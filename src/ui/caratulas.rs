@@ -1,0 +1,281 @@
+//! Carátulas del shell GPUI: imagen de disco o respaldo con el icono de curvas.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui::prelude::*;
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, App, Div, ElementId, Entity, Hsla,
+    ImageAssetLoader, ImageCache, ImageCacheError, ImageCacheItem, ObjectFit, RenderImage, Resource,
+    Window, div, ease_out_quint, hash, img, px, svg,
+};
+
+use crate::comps::tokens::texto_tenue;
+use crate::recursos::RUTA_ICONO_CURVAS;
+
+/// Radio de las esquinas de la portada.
+pub const RADIO_PORTADA: f32 = 6.0;
+
+/// Presupuesto de carátulas decodificadas en memoria (como Kael).
+///
+/// Con miniaturas de 192 px (~0,14 MB) caben ~230; una ventana grande muestra
+/// ~50. Al expulsar se llama a `drop_image` para liberar también el sprite del
+/// atlas. Las incrustadas (casete) no pasan por aquí.
+const PRESUPUESTO_BYTES: usize = 32 * 1024 * 1024;
+/// Reintento de una carátula que falló al decodificar.
+const REINTENTO_FALLO: Duration = Duration::from_secs(2);
+/// Fundido de entrada de la carátula al aparecer en pantalla.
+const MS_FUNDIDO_PORTADA: u64 = 320;
+
+/// Caché acotado por bytes para las imágenes del shell.
+///
+/// GPUI, sin un `ImageCache`, acumula en `App` cada imagen decodificada hasta
+/// que se llame a `remove_asset`, y nunca lo hace. Este caché FIFO mantiene
+/// como mucho `PRESUPUESTO_BYTES` y libera RGBA y atlas al expulsar.
+pub struct CacheCaratulas {
+    items: HashMap<u64, ImageCacheItem>,
+    bytes: HashMap<u64, usize>,
+    orden: VecDeque<u64>,
+    total: usize,
+    fallos: HashMap<u64, Instant>,
+    fijadas: HashSet<u64>,
+}
+
+fn recurso_de_ruta(ruta: &PathBuf) -> Resource {
+    Resource::Path(Arc::from(ruta.as_path()))
+}
+
+fn clave_de_ruta(ruta: &PathBuf) -> u64 {
+    hash(&recurso_de_ruta(ruta))
+}
+
+impl CacheCaratulas {
+    /// Crea el caché para registrarlo en `App`.
+    pub fn nueva(cx: &mut App) -> Entity<Self> {
+        cx.new(|_| Self {
+            items: HashMap::new(),
+            bytes: HashMap::new(),
+            orden: VecDeque::new(),
+            total: 0,
+            fallos: HashMap::new(),
+            fijadas: HashSet::new(),
+        })
+    }
+
+    /// Vacía el caché liberando las texturas de todas las carátulas.
+    pub fn limpiar(&mut self, cx: &mut App) {
+        for (_, item) in std::mem::take(&mut self.items) {
+            if let Some(Ok(imagen)) = item.get() {
+                cx.drop_image(imagen, None);
+            }
+        }
+        self.bytes.clear();
+        self.orden.clear();
+        self.fallos.clear();
+        self.fijadas.clear();
+        self.total = 0;
+    }
+
+    /// Protege una carátula de la expulsión (la pista en curso).
+    pub fn fijar(&mut self, ruta: &PathBuf) {
+        self.fijadas.insert(clave_de_ruta(ruta));
+    }
+
+    /// Suelta una carátula fijada; si solo estaba precargada y nunca se
+    /// pintó, la descarta para no retener memoria sin usar.
+    pub fn desfijar(&mut self, ruta: &PathBuf) {
+        let clave = clave_de_ruta(ruta);
+        self.fijadas.remove(&clave);
+        if self.items.contains_key(&clave) && !self.bytes.contains_key(&clave) {
+            self.items.remove(&clave);
+        }
+    }
+
+    /// Empieza a decodificar una carátula antes de que se muestre.
+    pub fn precargar(&mut self, ruta: &PathBuf, cx: &mut App) {
+        let recurso = recurso_de_ruta(ruta);
+        let clave = hash(&recurso);
+        if self.items.contains_key(&clave) {
+            return;
+        }
+        if let Some(instante) = self.fallos.get(&clave) {
+            if instante.elapsed() < REINTENTO_FALLO {
+                return;
+            }
+            self.fallos.remove(&clave);
+        }
+        self.items.insert(clave, ImageCacheItem::new(&recurso, cx));
+    }
+
+    fn bytes_de(imagen: &Arc<RenderImage>) -> usize {
+        (0..imagen.frame_count())
+            .map(|frame| {
+                let lado = imagen.size(frame);
+                (lado.width.0.max(0) as usize) * (lado.height.0.max(0) as usize) * 4
+            })
+            .sum()
+    }
+
+    /// Expulsa las carátulas más antiguas hasta volver al presupuesto.
+    fn recortar(&mut self, window: &mut Window, cx: &mut App) {
+        let mut intentos = self.orden.len();
+        while self.total > PRESUPUESTO_BYTES && intentos > 0 {
+            intentos -= 1;
+            let Some(clave) = self.orden.pop_front() else {
+                break;
+            };
+            if self.fijadas.contains(&clave) {
+                self.orden.push_back(clave);
+                continue;
+            }
+            let Some(item) = self.items.remove(&clave) else {
+                continue;
+            };
+            if let Some(bytes) = self.bytes.remove(&clave) {
+                self.total = self.total.saturating_sub(bytes);
+            }
+            if let Some(Ok(imagen)) = item.get() {
+                cx.drop_image(imagen, Some(window));
+            }
+        }
+    }
+}
+
+impl ImageCache for CacheCaratulas {
+    fn load(
+        &mut self,
+        resource: &Resource,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+        // Las capas incrustadas del casete no son carátulas: van al caché de
+        // assets de GPUI, que no expulsa.
+        if matches!(resource, Resource::Embedded(_)) {
+            return window.use_asset::<ImageAssetLoader>(resource, cx);
+        }
+
+        let clave = hash(resource);
+
+        if !self.items.contains_key(&clave) {
+            if let Some(instante) = self.fallos.get(&clave) {
+                if instante.elapsed() < REINTENTO_FALLO {
+                    return None;
+                }
+                self.fallos.remove(&clave);
+            }
+            self.items
+                .insert(clave, ImageCacheItem::new(resource, cx));
+        }
+
+        let resultado = self
+            .items
+            .get(&clave)
+            .and_then(|item| item.use_image(window));
+
+        match resultado {
+            None => None,
+            Some(Ok(imagen)) => {
+                if !self.bytes.contains_key(&clave) {
+                    let bytes = Self::bytes_de(&imagen);
+                    self.bytes.insert(clave, bytes);
+                    self.total = self.total.saturating_add(bytes);
+                    self.orden.push_back(clave);
+                    self.recortar(window, cx);
+                }
+                Some(Ok(imagen))
+            }
+            Some(Err(error)) => {
+                self.items.remove(&clave);
+                if let Some(bytes) = self.bytes.remove(&clave) {
+                    self.total = self.total.saturating_sub(bytes);
+                }
+                self.orden.retain(|otra| *otra != clave);
+                self.fallos.insert(clave, Instant::now());
+                Some(Err(error))
+            }
+        }
+    }
+}
+
+/// Identificador estable de la animación de entrada de una carátula.
+pub fn id_fundido(caratula: &PathBuf) -> ElementId {
+    ElementId::named_usize("portada", hash(caratula) as usize)
+}
+
+/// Animación de entrada suave de una carátula (respeta `reduce_motion`).
+pub fn animacion_fundido() -> Animation {
+    Animation::new(Duration::from_millis(MS_FUNDIDO_PORTADA)).with_easing(ease_out_quint())
+}
+
+/// Portada cuadrada de `lado` px con respaldo sólido o icono de curvas.
+pub fn portada(caratula: Option<&PathBuf>, lado: f32, fondo: Hsla) -> Div {
+    let base = div()
+        .relative()
+        .size(px(lado))
+        .flex_shrink_0()
+        .rounded(px(RADIO_PORTADA))
+        .overflow_hidden()
+        .bg(fondo);
+
+    let Some(ruta) = caratula else {
+        return base.child(icono_curvas(lado));
+    };
+
+    let imagen = img(ruta.clone())
+        .size_full()
+        .rounded(px(RADIO_PORTADA))
+        .object_fit(ObjectFit::Cover)
+        .with_fallback(move || icono_curvas(lado))
+        .with_animation(id_fundido(ruta), animacion_fundido(), |el, progreso| {
+            el.opacity(progreso)
+        });
+
+    base.child(
+        // `img` pinta su bitmap sin heredar el recorte redondeado del padre;
+        // el radio va también en la propia imagen para que la esquina se
+        // redondee de verdad (como `rounded_md` en Kael).
+        imagen,
+    )
+}
+
+/// Portada con marco de 2 px del acento dibujado por fuera, sin cambiar el
+/// tamaño de maquetación de la portada.
+pub fn portada_con_marco(
+    caratula: Option<&PathBuf>,
+    lado: f32,
+    borde: Hsla,
+    fondo: Hsla,
+) -> Div {
+    div()
+        .relative()
+        .flex_shrink_0()
+        .child(portada(caratula, lado, fondo))
+        .child(
+            div()
+                .absolute()
+                .inset(px(-2.0))
+                .rounded(px(8.0))
+                .border_2()
+                .border_color(borde),
+        )
+}
+
+/// Icono de curvas centrado para un álbum sin carátula.
+pub fn icono_curvas(lado: f32) -> AnyElement {
+    let lado_icono = (lado * 0.15).clamp(24.0, 72.0);
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            svg()
+                .path(RUTA_ICONO_CURVAS)
+                .size(px(lado_icono))
+                .text_color(texto_tenue()),
+        )
+        .into_any_element()
+}

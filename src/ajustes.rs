@@ -1,0 +1,865 @@
+//! Ajustes persistentes del usuario.
+//!
+//! Solo preferencias: la cola y la pista en curso viven en `sesion.json` (ver
+//! `crate::sesion`), porque cambian mucho más a menudo y no deben reescribir
+//! este archivo. La lectura y escritura reales las resuelve
+//! [`crate::utils::persistencia`], con respaldo y log de diagnóstico.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+
+use crate::idioma::{Clave, texto};
+use crate::utils::persistencia;
+
+/// Nombre del archivo dentro de la carpeta de datos.
+pub const NOMBRE_ARCHIVO: &str = "config.json";
+
+/// Número máximo de carpetas que se pueden indexar a la vez.
+pub const MAX_CARPETAS: usize = 3;
+
+/// Tema visual elegido por el usuario.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TemaAplicacion {
+    Claro,
+    Oscuro,
+    /// Valor por defecto
+    #[default]
+    Sistema,
+}
+
+/// Idioma de la interfaz elegido por el usuario.
+///
+/// `Auto` resuelve el idioma del sistema una vez al arrancar; si no es español,
+/// inglés ni chino, la interfaz queda en español (ver `crate::idioma`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IdiomaPreferido {
+    /// Sigue el idioma del sistema.
+    #[default]
+    Auto,
+    Espanol,
+    Ingles,
+    Chino,
+}
+
+/// Categoría de la colección que se muestra al abrir la aplicación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CategoriaColeccion {
+    /// Cuadrícula de álbumes.
+    #[default]
+    Albumes,
+    /// Todas las canciones de la colección.
+    Canciones,
+    /// Cuadrícula de artistas.
+    Artistas,
+    /// Favoritos, guardados como playlist M3U8.
+    Favoritos,
+    /// Listas de reproducción propias.
+    Listas,
+    /// Cola de reproducción actual.
+    ColaActual,
+}
+
+impl CategoriaColeccion {
+    /// Etiqueta visible en el sidebar y en las opciones de ajustes.
+    pub fn etiqueta(self) -> &'static str {
+        texto(match self {
+            Self::Albumes => Clave::CategoriaAlbumes,
+            Self::Canciones => Clave::CategoriaCanciones,
+            Self::Artistas => Clave::CategoriaArtistas,
+            Self::Favoritos => Clave::CategoriaFavoritos,
+            Self::Listas => Clave::CategoriaListas,
+            Self::ColaActual => Clave::CategoriaCola,
+        })
+    }
+
+    /// Categoría siguiente en el ciclo del sidebar (`Ctrl+Tab`): después de la
+    /// cola vuelve a Álbumes.
+    pub fn siguiente(self) -> Self {
+        match self {
+            Self::Albumes => Self::Canciones,
+            Self::Canciones => Self::Artistas,
+            Self::Artistas => Self::Favoritos,
+            Self::Favoritos => Self::Listas,
+            Self::Listas => Self::ColaActual,
+            Self::ColaActual => Self::Albumes,
+        }
+    }
+
+    /// Normaliza el valor que puede persistirse como categoría inicial.
+    ///
+    /// La Cola actual es navegación, no un punto de arranque válido en el
+    /// desplegable, así que los configs antiguos vuelven a `Álbumes`.
+    pub fn como_inicial(self) -> Self {
+        match self {
+            Self::ColaActual => Self::Albumes,
+            otra => otra,
+        }
+    }
+}
+
+/// Pestaña activa del lector de letras de la vista inmersiva.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PestanaLetras {
+    /// Letra incrustada en los tags del archivo.
+    DelArchivo,
+    /// Letra traída de LRCLib.
+    #[default]
+    Sincronizadas,
+}
+
+/// Nivel de color que muestra «Colores de la Interfaz».
+///
+/// No se persiste: se deriva de los cuatro interruptores al abrir el modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModoColores {
+    /// Tema completo de Retroly, sin ningún color de carátula.
+    Neutro,
+    /// Todos los colores de carátula (los cuatro interruptores encendidos).
+    #[default]
+    Colorido,
+    /// Combinación mixta de los interruptores de área.
+    Personalizado,
+}
+
+impl ModoColores {
+    /// Nivel correspondiente al estado de los cuatro interruptores.
+    pub fn de_interruptores(
+        interfaz: bool,
+        reproduccion: bool,
+        album: bool,
+        fondos: bool,
+    ) -> Self {
+        match (interfaz, reproduccion, album, fondos) {
+            (false, false, false, false) => Self::Neutro,
+            (true, true, true, true) => Self::Colorido,
+            _ => Self::Personalizado,
+        }
+    }
+}
+
+/// Criterio de orden de la cuadrícula de álbumes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrdenAlbumes {
+    /// Más pistas primero.
+    #[default]
+    Pistas,
+    /// Nombre A-Z.
+    Nombre,
+    /// Año más reciente primero.
+    Anio,
+    /// Fecha del archivo más reciente primero.
+    Agregado,
+}
+
+impl OrdenAlbumes {
+    pub fn etiqueta(self) -> &'static str {
+        match self {
+            Self::Pistas => texto(Clave::OrdenPistas),
+            Self::Nombre => texto(Clave::OrdenNombre),
+            Self::Anio => texto(Clave::OrdenAnio),
+            Self::Agregado => texto(Clave::OrdenAgregado),
+        }
+    }
+}
+
+/// Criterio de orden de la grilla de artistas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrdenArtistas {
+    /// Nombre A-Z.
+    #[default]
+    Nombre,
+    /// Más pistas primero.
+    Pistas,
+    /// Más álbumes primero.
+    Albumes,
+    /// Fecha del archivo más reciente primero.
+    Agregado,
+}
+
+impl OrdenArtistas {
+    pub fn etiqueta(self) -> &'static str {
+        match self {
+            Self::Nombre => texto(Clave::OrdenNombre),
+            Self::Pistas => texto(Clave::OrdenPistas),
+            Self::Albumes => texto(Clave::OrdenAlbumes),
+            Self::Agregado => texto(Clave::OrdenAgregado),
+        }
+    }
+}
+
+/// Criterio de orden de la lista de favoritos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrdenFavoritos {
+    /// Más recientes primero (orden inverso al de la playlist).
+    #[default]
+    Anadido,
+    /// Duración, de mayor a menor.
+    Duracion,
+    /// Artista A-Z.
+    Artista,
+    /// Álbum A-Z.
+    Album,
+}
+
+impl OrdenFavoritos {
+    pub fn etiqueta(self) -> &'static str {
+        match self {
+            Self::Anadido => texto(Clave::OrdenAgregado),
+            Self::Duracion => texto(Clave::OrdenDuracion),
+            Self::Artista => texto(Clave::OrdenArtista),
+            Self::Album => texto(Clave::OrdenAlbum),
+        }
+    }
+}
+
+/// Criterio de orden de la lista de canciones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrdenCanciones {
+    /// Título A-Z.
+    #[default]
+    Nombre,
+    /// Artista A-Z.
+    Artista,
+    /// Álbum A-Z.
+    Album,
+    /// Duración, de mayor a menor.
+    Duracion,
+    /// Fecha del archivo más reciente primero.
+    Agregado,
+}
+
+impl OrdenCanciones {
+    pub fn etiqueta(self) -> &'static str {
+        match self {
+            Self::Nombre => texto(Clave::OrdenNombre),
+            Self::Artista => texto(Clave::OrdenArtista),
+            Self::Album => texto(Clave::OrdenAlbum),
+            Self::Duracion => texto(Clave::OrdenDuracion),
+            Self::Agregado => texto(Clave::OrdenAgregado),
+        }
+    }
+}
+
+/// Ajustes persistentes de la aplicación.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Ajustes {
+    /// Primera carpeta de la colección musical.
+    #[serde(default = "carpeta_musica_por_defecto")]
+    pub carpeta_musica: PathBuf,
+    /// Carpetas adicionales que se indexan junto a `carpeta_musica`. El total
+    /// nunca supera [`MAX_CARPETAS`].
+    #[serde(default)]
+    pub carpetas_extra: Vec<PathBuf>,
+    /// Actualiza la colección cuando cambian los archivos de las carpetas.
+    ///
+    /// Desactivado, la app solo vuelve a indexar con `Reescanear` o al cambiar
+    /// de carpeta.
+    #[serde(default = "detectar_cambios_por_defecto")]
+    pub detectar_cambios: bool,
+    /// Tema visual de la aplicación.
+    #[serde(default)]
+    pub tema: TemaAplicacion,
+    /// Idioma de la interfaz (`auto`, `espanol`, `ingles` o `chino`).
+    #[serde(default)]
+    pub idioma: IdiomaPreferido,
+    /// Categoría de la colección activa al arrancar.
+    #[serde(default)]
+    pub categoria_inicial: CategoriaColeccion,
+    /// Criterio de orden de la vista de álbumes; se guarda entre arranques.
+    #[serde(default)]
+    pub orden_albumes: OrdenAlbumes,
+    /// Invierte el orden de los álbumes.
+    #[serde(default)]
+    pub invertir_albumes: bool,
+    /// Criterio de orden de la vista de artistas.
+    #[serde(default)]
+    pub orden_artistas: OrdenArtistas,
+    /// Invierte el orden de los artistas.
+    #[serde(default)]
+    pub invertir_artistas: bool,
+    /// Criterio de orden de la vista de favoritos.
+    #[serde(default)]
+    pub orden_favoritos: OrdenFavoritos,
+    /// Invierte el orden de los favoritos.
+    #[serde(default)]
+    pub invertir_favoritos: bool,
+    /// Criterio de orden de la vista de canciones.
+    #[serde(default)]
+    pub orden_canciones: OrdenCanciones,
+    /// Invierte el orden de las canciones.
+    #[serde(default)]
+    pub invertir_canciones: bool,
+    /// El sidebar arranca contraído (solo iconos); el usuario puede expandirlo
+    /// y la elección se conserva.
+    #[serde(default = "barra_lateral_por_defecto")]
+    pub barra_lateral_contraida: bool,
+    /// Fondo translúcido (Mica/Acrílico) en la ventana principal.
+    #[serde(default = "efecto_mica_por_defecto")]
+    pub efecto_mica: bool,
+    /// Nivel de color que guardaban versiones anteriores. Se lee para migrar
+    /// los interruptores y no se vuelve a escribir.
+    #[serde(rename = "colores", default, skip_serializing)]
+    nivel_legado: Option<ModoColores>,
+    /// Tiñe el acento y los bordes de toda la interfaz con la paleta de la
+    /// carátula (álbum abierto o pista en reproducción). Desactivado, la
+    /// interfaz general vuelve al color por defecto; el reproductor sigue lo
+    /// que diga `colores_reproduccion`.
+    #[serde(default = "interfaz_colorida_por_defecto")]
+    pub interfaz_colorida: bool,
+    /// Tiñe la barra de reproducción, la casetera, las letras y el
+    /// minireproductor con la paleta de la pista en curso. Desactivado, toman
+    /// el color por defecto de la app.
+    #[serde(default = "colores_reproduccion_por_defecto")]
+    pub colores_reproduccion: bool,
+    /// Tiñe la página del álbum abierto y sus fondos con la paleta de su
+    /// carátula. Desactivado, la página vuelve al color por defecto.
+    #[serde(default = "colores_album_por_defecto")]
+    pub colores_album: bool,
+    /// Tiñe el fondo de la vista inmersiva, la mini y la página del álbum con
+    /// la paleta de la carátula. Desactivado, usan el fondo del tema. Activado
+    /// por defecto.
+    #[serde(default = "fondos_color_por_defecto")]
+    pub fondos_color: bool,
+    /// Resplandor de vúmetro detrás del panel de la casetera.
+    #[serde(default = "efecto_resplandor_por_defecto")]
+    pub efecto_resplandor: bool,
+    /// La vista inmersiva muestra el casete suelto (2.5D) en vez de la
+    /// casetera que lo aloja.
+    ///
+    /// Se alterna con el botón del casete y se conserva al reabrir la app.
+    /// La casetera es la vista predeterminada.
+    #[serde(default)]
+    pub casete_clasico: bool,
+    /// Pestaña activa del lector de letras de la vista inmersiva.
+    #[serde(default)]
+    pub pestana_letras: PestanaLetras,
+    /// La vista inmersiva vuelve a abrirse en el lector de letras.
+    #[serde(default)]
+    pub letras_visibles: bool,
+    /// Volumen maestro de la sesión anterior (`0.0` a `1.0`).
+    #[serde(default = "volumen_por_defecto")]
+    pub volumen: f32,
+    /// Tamaño dejado por el usuario para la ventana principal (ancho y alto en
+    /// píxeles lógicos). `None` usa el tamaño por defecto.
+    #[serde(default)]
+    pub tamano_ventana: Option<(f32, f32)>,
+    /// Posición de la esquina superior izquierda de la ventana principal en
+    /// píxeles lógicos. `None` la centra en la pantalla de arranque.
+    #[serde(default)]
+    pub ventana_posicion: Option<(f32, f32)>,
+    /// Identificador estable de la pantalla donde estaba la ventana principal
+    /// (`PlatformDisplay::uuid`). Permite reabrirla en el mismo monitor. En
+    /// Windows depende del nombre del dispositivo; en X11 incluye el origen,
+    /// así que un reordenamiento de pantallas puede cambiarlo y se centra en
+    /// la pantalla actual.
+    #[serde(default)]
+    pub ventana_pantalla: Option<String>,
+    /// La ventana principal quedó maximizada al cerrar la app.
+    ///
+    /// Se guarda junto al tamaño de restauración (`tamano_ventana`): al reabrir
+    /// se maximiza directamente y, si el usuario la restaura, recupera ese
+    /// tamaño.
+    #[serde(default)]
+    pub ventana_maximizada: bool,
+    /// La mini queda siempre encima de las demás ventanas (chincheta).
+    #[serde(default)]
+    pub mini_siempre_visible: bool,
+    /// Posición de la esquina superior izquierda de la mini en píxeles lógicos.
+    /// `None` la centra en el monitor actual. Una posición guardada de un
+    /// monitor que ya no existe también se sustituye por el centro.
+    #[serde(default)]
+    pub mini_posicion: Option<(f32, f32)>,
+    /// Pantalla donde estaba la mini (`PlatformDisplay::uuid`). Si sigue
+    /// conectada, la mini se restaura en ella; si no, se centra en el monitor
+    /// actual.
+    #[serde(default)]
+    pub mini_pantalla: Option<String>,
+    /// Registra Retroly como reproductor de audio en el registro de Windows
+    /// (menú «Abrir con…» y tipos soportados). Se re-registra al arrancar.
+    #[serde(default = "asociar_archivos_por_defecto")]
+    pub asociar_archivos: bool,
+    /// Busca actualizaciones en GitHub una vez al día al abrir la app y las
+    /// descarga en segundo plano. Desactivado, solo se busca a mano desde
+    /// Ajustes. La versión MSIX de Microsoft Store no lo usa.
+    #[serde(default = "actualizacion_automatica_por_defecto")]
+    pub actualizacion_automatica: bool,
+}
+
+/// Carpeta de música predeterminada del sistema.
+pub fn carpeta_musica_por_defecto() -> PathBuf {
+    if let Some(ruta) = dirs::audio_dir().filter(|ruta| !ruta.as_os_str().is_empty()) {
+        return ruta;
+    }
+
+    // En instalaciones mínimas (WSL, contenedores) falta
+    // `~/.config/user-dirs.dirs` y `dirs::audio_dir()` devuelve `None`. Usar
+    // `~/Music` evita que la carpeta por defecto sea `./`, que apunta al cwd
+    // desde el que se lanzó la app.
+    #[cfg(target_os = "linux")]
+    if let Some(home) = dirs::home_dir() {
+        return home.join("Music");
+    }
+
+    PathBuf::from(".")
+}
+
+fn efecto_mica_por_defecto() -> bool {
+    true
+}
+
+fn detectar_cambios_por_defecto() -> bool {
+    true
+}
+
+fn actualizacion_automatica_por_defecto() -> bool {
+    true
+}
+
+fn barra_lateral_por_defecto() -> bool {
+    true
+}
+
+fn interfaz_colorida_por_defecto() -> bool {
+    true
+}
+
+fn colores_reproduccion_por_defecto() -> bool {
+    true
+}
+
+fn colores_album_por_defecto() -> bool {
+    true
+}
+
+fn fondos_color_por_defecto() -> bool {
+    true
+}
+
+fn efecto_resplandor_por_defecto() -> bool {
+    true
+}
+
+fn volumen_por_defecto() -> f32 {
+    1.0
+}
+
+fn asociar_archivos_por_defecto() -> bool {
+    true
+}
+
+impl Default for Ajustes {
+    fn default() -> Self {
+        Self {
+            carpeta_musica: carpeta_musica_por_defecto(),
+            carpetas_extra: Vec::new(),
+            detectar_cambios: detectar_cambios_por_defecto(),
+            tema: TemaAplicacion::default(),
+            idioma: IdiomaPreferido::default(),
+            categoria_inicial: CategoriaColeccion::default(),
+            orden_albumes: OrdenAlbumes::default(),
+            invertir_albumes: false,
+            orden_artistas: OrdenArtistas::default(),
+            invertir_artistas: false,
+            orden_favoritos: OrdenFavoritos::default(),
+            invertir_favoritos: false,
+            orden_canciones: OrdenCanciones::default(),
+            invertir_canciones: false,
+            barra_lateral_contraida: barra_lateral_por_defecto(),
+            efecto_mica: efecto_mica_por_defecto(),
+            nivel_legado: None,
+            interfaz_colorida: interfaz_colorida_por_defecto(),
+            colores_reproduccion: colores_reproduccion_por_defecto(),
+            colores_album: colores_album_por_defecto(),
+            fondos_color: fondos_color_por_defecto(),
+            efecto_resplandor: efecto_resplandor_por_defecto(),
+            casete_clasico: false,
+            pestana_letras: PestanaLetras::default(),
+            letras_visibles: false,
+            volumen: volumen_por_defecto(),
+            tamano_ventana: None,
+            ventana_posicion: None,
+            ventana_pantalla: None,
+            ventana_maximizada: false,
+            mini_siempre_visible: false,
+            mini_posicion: None,
+            mini_pantalla: None,
+            asociar_archivos: asociar_archivos_por_defecto(),
+            actualizacion_automatica: actualizacion_automatica_por_defecto(),
+        }
+    }
+}
+
+/// Agrega una carpeta a un borrador sin repetir y sin pasar del máximo.
+///
+/// Devuelve `true` si el borrador cambió. Lo usan la bienvenida y la pestaña
+/// `Carpetas` de ajustes, que trabajan sobre una lista temporal.
+pub(crate) fn agregar_carpeta_borrador(carpetas: &mut Vec<PathBuf>, ruta: PathBuf) -> bool {
+    if ruta.as_os_str().is_empty() || carpetas.contains(&ruta) || carpetas.len() >= MAX_CARPETAS {
+        return false;
+    }
+
+    carpetas.push(ruta);
+    true
+}
+
+/// Sustituye una carpeta de un borrador por otra, sin duplicarla.
+pub(crate) fn reemplazar_carpeta_borrador(
+    carpetas: &mut [PathBuf],
+    indice: usize,
+    ruta: PathBuf,
+) -> bool {
+    if ruta.as_os_str().is_empty() || indice >= carpetas.len() || carpetas[indice] == ruta {
+        return false;
+    }
+
+    if carpetas
+        .iter()
+        .enumerate()
+        .any(|(otro, existente)| otro != indice && existente == &ruta)
+    {
+        return false;
+    }
+
+    carpetas[indice] = ruta;
+    true
+}
+
+/// Quita la carpeta en `indice` de un borrador.
+pub(crate) fn quitar_carpeta_borrador(carpetas: &mut Vec<PathBuf>, indice: usize) -> bool {
+    if indice >= carpetas.len() {
+        return false;
+    }
+
+    carpetas.remove(indice);
+    true
+}
+
+impl Ajustes {
+    /// Cromo y controles de la interfaz teñidos.
+    pub fn usa_colores_interfaz(&self) -> bool {
+        self.interfaz_colorida
+    }
+
+    /// Barra, casetera, letras y mini teñidos con la pista en curso.
+    pub fn usa_colores_reproduccion(&self) -> bool {
+        self.colores_reproduccion
+    }
+
+    /// Página del álbum teñida con su carátula.
+    pub fn usa_colores_album(&self) -> bool {
+        self.colores_album
+    }
+
+    /// Fondos de color: vista inmersiva, mini y página del álbum usan la paleta
+    /// de la carátula; desactivado, el fondo del tema.
+    pub fn usa_fondos_color(&self) -> bool {
+        self.fondos_color
+    }
+
+    /// Nivel que se muestra al abrir ajustes, derivado de los interruptores.
+    pub fn modo_colores(&self) -> ModoColores {
+        ModoColores::de_interruptores(
+            self.interfaz_colorida,
+            self.colores_reproduccion,
+            self.colores_album,
+            self.fondos_color,
+        )
+    }
+
+    /// Pasa el antiguo campo `colores` a los interruptores y lo descarta.
+    /// Devuelve `true` si había algo que migrar (para reescribir el config).
+    fn migrar_nivel_legado(&mut self) -> bool {
+        let Some(nivel) = self.nivel_legado.take() else {
+            return false;
+        };
+        if nivel != ModoColores::Personalizado {
+            let activo = nivel == ModoColores::Colorido;
+            self.interfaz_colorida = activo;
+            self.colores_reproduccion = activo;
+            self.colores_album = activo;
+            self.fondos_color = activo;
+        }
+        true
+    }
+
+    /// Carpetas que se indexan, sin repetir y en orden de presentación.
+    ///
+    /// La primera es `carpeta_musica`. Puede devolver una lista vacía cuando la
+    /// configuración no tiene ninguna carpeta (por ejemplo, tras descartar las
+    /// que ya no existen): en ese caso la app pide configurar una al arrancar.
+    pub fn carpetas(&self) -> Vec<PathBuf> {
+        let mut carpetas = Vec::with_capacity(MAX_CARPETAS);
+
+        for ruta in std::iter::once(&self.carpeta_musica).chain(self.carpetas_extra.iter()) {
+            if !ruta.as_os_str().is_empty() && !carpetas.contains(ruta) {
+                carpetas.push(ruta.clone());
+                if carpetas.len() == MAX_CARPETAS {
+                    break;
+                }
+            }
+        }
+
+        carpetas
+    }
+
+    /// Descarta las carpetas configuradas que ya no existen en disco.
+    ///
+    /// Devuelve `true` si la lista cambió, para persistir el ajuste. Si ninguna
+    /// carpeta existe, la configuración queda sin carpetas y el llamador debe
+    /// pedir al usuario que configure una.
+    pub fn descartar_carpetas_ausentes(&mut self) -> bool {
+        let antes = self.carpetas();
+        let existentes: Vec<PathBuf> = antes
+            .iter()
+            .filter(|ruta| ruta.is_dir())
+            .cloned()
+            .collect();
+
+        if existentes.len() == antes.len() {
+            return false;
+        }
+
+        self.carpeta_musica = existentes.first().cloned().unwrap_or_default();
+        self.carpetas_extra = existentes.into_iter().skip(1).collect();
+        true
+    }
+
+    /// Normaliza las carpetas leídas de un `config.json` antiguo o editado a
+    /// mano: quita vacías, repetidas y el exceso sobre [`MAX_CARPETAS`].
+    pub fn normalizar_carpetas(&mut self) {
+        // En Linux, un `config.json` creado cuando faltaban los user-dirs pudo
+        // guardar `"."` como carpeta por defecto. Se sustituye por la carpeta
+        // convencional (`~/Music`) salvo que el usuario haya elegido otra.
+        #[cfg(target_os = "linux")]
+        if self.carpeta_musica == PathBuf::from(".") || self.carpeta_musica == PathBuf::from("./") {
+            self.carpeta_musica = carpeta_musica_por_defecto();
+        }
+
+        let mut carpetas = vec![self.carpeta_musica.clone()];
+        carpetas.extend(self.carpetas_extra.iter().cloned());
+        self.establecer_carpetas(carpetas);
+    }
+
+    /// Sustituye todas las carpetas por `nuevas`.
+    ///
+    /// Normaliza vacías, repetidas y el exceso sobre [`MAX_CARPETAS`]. Lo usa la
+    /// bienvenida para aplicar su borrador en un solo paso al pulsar `Aplicar`.
+    pub fn reemplazar_carpetas(&mut self, nuevas: Vec<PathBuf>) {
+        self.establecer_carpetas(nuevas);
+    }
+
+    fn establecer_carpetas(&mut self, nuevas: Vec<PathBuf>) {
+        let mut carpetas: Vec<PathBuf> = Vec::with_capacity(MAX_CARPETAS);
+
+        for ruta in nuevas {
+            if ruta.as_os_str().is_empty() || carpetas.contains(&ruta) {
+                continue;
+            }
+            carpetas.push(ruta);
+            if carpetas.len() == MAX_CARPETAS {
+                break;
+            }
+        }
+
+        if carpetas.is_empty() {
+            self.carpeta_musica = PathBuf::new();
+            self.carpetas_extra = Vec::new();
+            return;
+        }
+
+        self.carpeta_musica = carpetas.remove(0);
+        self.carpetas_extra = carpetas;
+    }
+}
+
+/// Carga los ajustes; si no existen o no se pueden leer, usa los valores por
+/// defecto.
+pub fn cargar() -> Ajustes {
+    if let Some(mut ajustes) = persistencia::leer_json::<Ajustes>(NOMBRE_ARCHIVO) {
+        ajustes.categoria_inicial = ajustes.categoria_inicial.como_inicial();
+        ajustes.volumen = ajustes.volumen.clamp(0.0, 1.0);
+        let migrado = ajustes.migrar_nivel_legado();
+        let antes = ajustes.carpetas();
+        ajustes.normalizar_carpetas();
+        let normalizado = ajustes.carpetas();
+        // Las carpetas que ya no existen se descartan (y se guarda) para que no
+        // sigan cargadas. Si ninguna existe, la app pedirá configurar una.
+        let ausentes = ajustes.descartar_carpetas_ausentes();
+        if ausentes || normalizado != antes || migrado {
+            let _ = guardar(&ajustes);
+        }
+        return ajustes;
+    }
+
+    // Primer arranque (o después de un reseteo): todavía no hay configuración.
+    // No se escribe `config.json`, no se elige carpeta por defecto y no se
+    // indexa nada: la bienvenida pide las carpetas y guarda al aplicar.
+    let mut ajustes = Ajustes::default();
+    ajustes.reemplazar_carpetas(Vec::new());
+    ajustes
+}
+
+/// Guarda los ajustes; los errores quedan en el log de diagnóstico.
+pub fn guardar(ajustes: &Ajustes) -> Result<()> {
+    let contenido = serde_json::to_vec_pretty(ajustes)?;
+    persistencia::escribir(NOMBRE_ARCHIVO, &contenido)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_idioma_se_persiste_sin_tildes() {
+        let ajustes = Ajustes::default();
+        assert_eq!(ajustes.idioma, IdiomaPreferido::Auto);
+
+        let json = serde_json::to_string(&ajustes).expect("serializa los ajustes");
+        assert!(json.contains("\"idioma\":\"auto\""));
+
+        let leido: Ajustes =
+            serde_json::from_str(r#"{"idioma":"ingles"}"#).expect("lee un config antiguo");
+        assert_eq!(leido.idioma, IdiomaPreferido::Ingles);
+        let chino: Ajustes =
+            serde_json::from_str(r#"{"idioma":"chino"}"#).expect("lee el idioma chino");
+        assert_eq!(chino.idioma, IdiomaPreferido::Chino);
+        // Los interruptores de color nuevos entran activos con un config viejo.
+        assert!(leido.colores_reproduccion);
+        assert!(leido.colores_album);
+        assert!(leido.fondos_color);
+        assert_eq!(leido.modo_colores(), ModoColores::Colorido);
+    }
+
+    #[test]
+    fn los_interruptores_deciden_el_nivel_mostrado() {
+        let mut ajustes = Ajustes::default();
+        assert_eq!(ajustes.modo_colores(), ModoColores::Colorido);
+        assert!(ajustes.usa_colores_interfaz());
+        assert!(ajustes.usa_colores_reproduccion());
+        assert!(ajustes.usa_colores_album());
+        assert!(ajustes.usa_fondos_color());
+
+        ajustes.interfaz_colorida = false;
+        assert_eq!(ajustes.modo_colores(), ModoColores::Personalizado);
+        assert!(!ajustes.usa_colores_interfaz());
+        assert!(ajustes.usa_colores_reproduccion());
+
+        ajustes.colores_reproduccion = false;
+        ajustes.colores_album = false;
+        ajustes.fondos_color = false;
+        assert_eq!(ajustes.modo_colores(), ModoColores::Neutro);
+        assert!(!ajustes.usa_colores_interfaz());
+        assert!(!ajustes.usa_colores_reproduccion());
+        assert!(!ajustes.usa_colores_album());
+        assert!(!ajustes.usa_fondos_color());
+    }
+
+    #[test]
+    fn el_config_antiguo_migra_el_nivel_a_los_interruptores() {
+        let mut neutro: Ajustes =
+            serde_json::from_str(r#"{"colores":"neutro"}"#).expect("lee config antiguo");
+        assert!(neutro.migrar_nivel_legado());
+        assert_eq!(neutro.modo_colores(), ModoColores::Neutro);
+        assert!(!neutro.usa_colores_interfaz());
+        assert!(!neutro.usa_fondos_color());
+
+        let mut colorido: Ajustes =
+            serde_json::from_str(r#"{"colores":"colorido","interfaz_colorida":false}"#)
+                .expect("lee config antiguo");
+        assert!(colorido.migrar_nivel_legado());
+        assert_eq!(colorido.modo_colores(), ModoColores::Colorido);
+
+        let mut personalizado: Ajustes = serde_json::from_str(
+            r#"{"colores":"personalizado","interfaz_colorida":false}"#,
+        )
+        .expect("lee config antiguo");
+        assert!(personalizado.migrar_nivel_legado());
+        assert_eq!(personalizado.modo_colores(), ModoColores::Personalizado);
+        assert!(!personalizado.interfaz_colorida);
+
+        // El nivel ya no se guarda.
+        let json = serde_json::to_string(&personalizado).expect("serializa los ajustes");
+        assert!(!json.contains("\"colores\""));
+    }
+
+    #[test]
+    fn el_borrador_de_carpetas_no_duplica_ni_pasa_del_maximo() {
+        let mut carpetas = Vec::new();
+
+        assert!(agregar_carpeta_borrador(
+            &mut carpetas,
+            PathBuf::from("/a")
+        ));
+        assert!(!agregar_carpeta_borrador(
+            &mut carpetas,
+            PathBuf::from("/a")
+        ));
+        assert!(agregar_carpeta_borrador(
+            &mut carpetas,
+            PathBuf::from("/b")
+        ));
+        assert!(agregar_carpeta_borrador(
+            &mut carpetas,
+            PathBuf::from("/c")
+        ));
+        assert!(!agregar_carpeta_borrador(
+            &mut carpetas,
+            PathBuf::from("/d")
+        ));
+
+        assert!(reemplazar_carpeta_borrador(
+            &mut carpetas,
+            0,
+            PathBuf::from("/d")
+        ));
+        assert!(quitar_carpeta_borrador(&mut carpetas, 1));
+        assert_eq!(
+            carpetas,
+            vec![PathBuf::from("/d"), PathBuf::from("/c")]
+        );
+    }
+
+    #[test]
+    fn los_ordenes_de_cada_vista_se_persisten() {
+        let mut ajustes = Ajustes::default();
+        ajustes.orden_albumes = OrdenAlbumes::Anio;
+        ajustes.invertir_albumes = true;
+        ajustes.orden_artistas = OrdenArtistas::Pistas;
+        ajustes.invertir_artistas = true;
+        ajustes.orden_favoritos = OrdenFavoritos::Duracion;
+        ajustes.invertir_favoritos = true;
+        ajustes.orden_canciones = OrdenCanciones::Agregado;
+        ajustes.invertir_canciones = true;
+
+        let json = serde_json::to_string(&ajustes).expect("serializa los ajustes");
+        let leido: Ajustes = serde_json::from_str(&json).expect("lee los ajustes");
+        assert_eq!(leido.orden_albumes, OrdenAlbumes::Anio);
+        assert!(leido.invertir_albumes);
+        assert_eq!(leido.orden_artistas, OrdenArtistas::Pistas);
+        assert!(leido.invertir_artistas);
+        assert_eq!(leido.orden_favoritos, OrdenFavoritos::Duracion);
+        assert!(leido.invertir_favoritos);
+        assert_eq!(leido.orden_canciones, OrdenCanciones::Agregado);
+        assert!(leido.invertir_canciones);
+
+        // Un config antiguo sin estos campos arranca con cada vista por defecto.
+        let antiguo: Ajustes = serde_json::from_str("{}").expect("lee un config antiguo");
+        assert_eq!(antiguo.orden_albumes, OrdenAlbumes::default());
+        assert_eq!(antiguo.orden_artistas, OrdenArtistas::default());
+        assert_eq!(antiguo.orden_favoritos, OrdenFavoritos::default());
+        assert_eq!(antiguo.orden_canciones, OrdenCanciones::default());
+        assert!(!antiguo.invertir_albumes);
+        assert!(!antiguo.invertir_canciones);
+    }
+}

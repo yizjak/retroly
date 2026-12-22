@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="111.06" height="111.06" viewBox="0 0 111.06 111.06">
+  <defs>
+    <mask id="mask-1" maskUnits="userSpaceOnUse" color-interpolation="sRGB" x="-100" y="-100" width="311.06" height="311.06">
+      <rect x="-100" y="-100" width="311.06" height="311.06" fill="#fff"/>
+      <path d="M55.53 11 C30.937 11 11 30.937 11 55.53 C11 80.123 30.937 100.06 55.53 100.06 C80.123 100.06 100.06 80.123 100.06 55.53 C100.06 30.937 80.123 11 55.53 11 Z" fill="#000"/>
+    </mask>
+  </defs>
+  <title>bobina</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <g>
+      <g>
+        <circle cx="55.53" cy="55.53" r="44.53" fill="none" stroke="#ffffff" stroke-width="22" stroke-miterlimit="10" mask="url(#mask-1)"/>
+      </g>
+      <g>
+        <line x1="55.521" y1="2.5" x2="55.521" y2="19.5" fill="none" stroke="#ffffff" stroke-width="14" stroke-miterlimit="10"/>
+        <line x1="101.461" y1="29.05" x2="86.731" y2="37.537" fill="none" stroke="#ffffff" stroke-width="14" stroke-miterlimit="10"/>
+        <line x1="101.393" y1="82.11" x2="86.685" y2="73.585" fill="none" stroke="#ffffff" stroke-width="14" stroke-miterlimit="10"/>
+        <line x1="55.386" y1="108.542" x2="55.429" y2="91.542" fill="none" stroke="#ffffff" stroke-width="14" stroke-miterlimit="10"/>
+        <line x1="9.513" y1="81.876" x2="24.264" y2="73.426" fill="none" stroke="#ffffff" stroke-width="14" stroke-miterlimit="10"/>
+        <line x1="9.715" y1="28.816" x2="24.402" y2="37.379" fill="none" stroke="#ffffff" stroke-width="14" stroke-miterlimit="10"/>
+      </g>
+    </g>
+  </g>
+</svg>

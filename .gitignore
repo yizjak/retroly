@@ -1,0 +1,37 @@
+/target
+/privado
+
+# Archivo accidental creado por redirecciones `2>nul` en shells que no
+# interpretan el dispositivo nulo de Windows (nombre reservado).
+nul
+
+# Empaquetado MSIX / Microsoft Store
+*.msix
+*.msixupload
+*.msixbundle
+*.appx
+*.appxupload
+*.appxbundle
+*.pfx
+
+# Datos privados de la cuenta de la Store
+/ms_store_info.md
+
+# Datos locales de la app y registros
+/datos/
+/cache/
+Retroly.log
+*.log
+*.tmp
+
+# Fuentes de diseño y configuración local (contienen rutas del equipo)
+*.vectorcraft
+/opencode.json
+
+# Entornos y editores
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

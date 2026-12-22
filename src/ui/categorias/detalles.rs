@@ -1,0 +1,1178 @@
+//! Detalles de álbum y de artista en el shell GPUI (4.8, 4.9, 4.10, 4.11).
+//!
+//! Ambos comparten scroll unificado con la cabecera dentro del scroll, el
+//! encogido de la carátula en los primeros 150 px y la sustitución del rótulo
+//! de la barra de título por el nombre cuando la cabecera queda tapada.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, Context, DispatchPhase, Font, FontStyle,
+    FontWeight, Hsla, IntoElement, MouseButton, ParentElement, Pixels, ScrollEvent, ScrollHandle,
+    SharedString, Styled, TextRun, Window, canvas, div, ease_out_quint, px,
+};
+use crate::comps::controles::{BotonRetro, TamanoBoton};
+use crate::comps::scroll::{
+    BarraScroll, RuedaSuave, sombra_inferior, sombra_superior_bajo_barra,
+};
+use crate::comps::tokens::{
+    ALTO_BARRA_TITULO, TOLERANCIA_FIN_SCROLL, familia_titulo, sombra_resplandor_album,
+};
+use crate::tema::panel_alt;
+use crate::ui::caratulas::{RADIO_PORTADA, portada_con_marco};
+use crate::ui::indicador::{
+    casilla_seleccion, duracion_fila, estrella, indicador_o_reproducir, numero_fila, resalte_fila,
+    titulo_fila,
+};
+use crate::ui::raiz::{Raiz};
+use crate::ui::seleccion::{AmbitoGpui, ZonaLista};
+use crate::ui::tema::color;
+use crate::ui::categorias::vistas::{barra_quitar_busqueda_compacta, colores_primario, colores_secundario};
+use crate::idioma::{Clave, artista_visible, texto as cadena};
+use crate::paleta_album::PaletaAlbum;
+use crate::recursos::{RUTA_ICONO_EDITAR, RUTA_ICONO_MEZCLAR};
+use crate::sesion::OrigenCola;
+use crate::tema::FAMILIA_FUENTE;
+use crate::utils::formatear::{duracion, plural};
+
+/// Lado de la carátula de la cabecera del detalle.
+pub(crate) const LADO_CARATULA_CABECERA: f32 = 187.0;
+const LADO_MIN_CARATULA: f32 = LADO_CARATULA_CABECERA * 0.5;
+const DISTANCIA_ENCOGER_CARATULA: f32 = 150.0;
+const RELLENO_CABECERA_ALBUM: f32 = 16.0;
+const SEPARACION_CABECERA_ALBUM: f32 = 12.0;
+/// Alto de una fila de pista del detalle de álbum.
+const ALTO_FILA_ALBUM: f32 = 36.0;
+/// Alto de una fila de la página de artista.
+const ALTO_FILA_LISTA: f32 = 52.0;
+/// Tamaño del título grande H4 de los detalles.
+const TAMANO_TITULO_DETALLE: f32 = 26.0;
+/// Alto de una línea del título H4 (la misma proporción que Kael).
+const ALTO_TITULO_H4: f32 = TAMANO_TITULO_DETALLE * 1.25;
+const ANCHO_ALBUM_ARTISTA: f32 = 220.0;
+const MS_ABRIR_CARATULA: u64 = 300;
+
+/// Carátula de un detalle según el desplazamiento de su scroll unificado.
+pub(crate) fn lado_caratula_detalle(desplazamiento: f32) -> f32 {
+    let progreso = (desplazamiento.max(0.0) / DISTANCIA_ENCOGER_CARATULA).clamp(0.0, 1.0);
+    LADO_CARATULA_CABECERA + (LADO_MIN_CARATULA - LADO_CARATULA_CABECERA) * progreso
+}
+
+/// `true` cuando el título grande ya quedó por debajo de la barra de título.
+pub(crate) fn titulo_detalle_en_barra(
+    desplazamiento: f32,
+    tiene_caratula: bool,
+    alto_titulo: f32,
+) -> bool {
+    let base = RELLENO_CABECERA_ALBUM + alto_titulo;
+    let umbral = if tiene_caratula {
+        base + lado_caratula_detalle(desplazamiento) + SEPARACION_CABECERA_ALBUM
+    } else {
+        base
+    };
+    desplazamiento >= umbral
+}
+
+/// Ancho útil del título grande: ventana menos sidebar, relleno y borde.
+pub(crate) fn ancho_titulo_detalle(ancho_ventana: f32, ancho_lateral: f32) -> f32 {
+    (ancho_ventana - ancho_lateral - 2.0 * RELLENO_CABECERA_ALBUM - 1.0).max(0.0)
+}
+
+/// Reparte el título por palabras completas midiendo con la fuente dot-matrix.
+pub(crate) fn lineas_titulo_detalle(
+    texto: &str,
+    ancho: f32,
+    window: &Window,
+) -> Vec<String> {
+    let ancho_de = |linea: &str| {
+        let run = TextRun {
+            len: linea.len(),
+            font: Font {
+                family: SharedString::from(FAMILIA_FUENTE),
+                features: Default::default(),
+                fallbacks: None,
+                weight: FontWeight::BOLD,
+                style: FontStyle::default(),
+            },
+            color: Hsla::default(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let layout = window.text_system().layout_line(
+            linea,
+            px(TAMANO_TITULO_DETALLE),
+            std::slice::from_ref(&run),
+            None,
+        );
+        f32::from(layout.width)
+    };
+
+    let mut lineas = Vec::new();
+    let mut actual = String::new();
+    for palabra in texto.split_whitespace() {
+        if actual.is_empty() {
+            actual.push_str(palabra);
+            continue;
+        }
+        let candidato = format!("{actual} {palabra}");
+        if ancho > 0.5 && ancho_de(&candidato) > ancho {
+            lineas.push(std::mem::take(&mut actual));
+            actual.push_str(palabra);
+        } else {
+            actual = candidato;
+        }
+    }
+    if !actual.is_empty() || lineas.is_empty() {
+        lineas.push(actual);
+    }
+    lineas
+}
+
+pub(crate) fn titulo_multilinea(lineas: Vec<String>, color_texto: Hsla) -> AnyElement {
+    let mut columna = div().flex().flex_col().w_full();
+    for linea in lineas {
+        columna = columna.child(
+            div()
+                .w_full()
+                .text_center()
+                .font_family(familia_titulo())
+                .text_size(px(TAMANO_TITULO_DETALLE))
+                .font_weight(FontWeight::BOLD)
+                .text_color(color_texto)
+                .child(linea),
+        );
+    }
+    columna.into_any_element()
+}
+
+/// Observa la rueda sobre el detalle y fuerza re-render mientras el scroll
+/// (incluida la animación de rueda suave) sigue moviéndose.
+pub(crate) fn observador_scroll_detalle(
+    entidad: gpui::WeakEntity<Raiz>,
+    handle: ScrollHandle,
+) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            let entidad = entidad.clone();
+            let handle = handle.clone();
+            window.on_mouse_event(move |evento: &ScrollEvent, fase, window, _cx| {
+                if fase != DispatchPhase::Capture || !bounds.contains(&evento.position) {
+                    return;
+                }
+                programar_vigilancia_scroll(entidad.clone(), handle.clone(), window);
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+    .into_any_element()
+}
+
+fn programar_vigilancia_scroll(
+    entidad: gpui::WeakEntity<Raiz>,
+    handle: ScrollHandle,
+    window: &mut Window,
+) {
+    let anterior = f32::from(handle.offset().y);
+    window.on_next_frame(move |window, cx| {
+        let actual = f32::from(handle.offset().y);
+        let cambio = (actual - anterior).abs() > 0.05;
+        if cambio {
+            entidad
+                .update(cx, |_this, cx| cx.notify())
+                .ok();
+            programar_vigilancia_scroll(entidad, handle, window);
+        }
+    });
+}
+
+impl Raiz {
+    pub(crate) fn render_album(
+        &mut self,
+        indice_album: usize,
+        _paleta_entrada: PaletaAlbum,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(album) = self.coleccion.albums.get(indice_album).cloned() else {
+            return crate::ui::categorias::vistas::estado_vacio(
+                cadena(Clave::AlbumNoEncontrado),
+                None,
+            );
+        };
+        let album = Arc::new(album);
+        let total = album.pistas.len();
+        let indices = self.indices_pistas_album(&album);
+        let visibles = indices.len();
+        let sin_resultados = self.busqueda_activa() && visibles == 0;
+        self.sincronizar_resplandor(cx);
+        let resplandor = self.resplandor_album;
+        let album_sonando = self
+            .cola
+            .actual()
+            .is_some_and(|pista| album.pistas.iter().any(|p| p.ruta == pista.ruta));
+
+        let mut paleta = self.paleta_interfaz(cx);
+        if !self.ajustes.usa_fondos_color() {
+            paleta.fondo = crate::tema::fondo();
+        }
+        let fondo_pagina = color(paleta.fondo);
+        let acento = color(paleta.acento);
+        let sobre_acento = color(paleta.sobre_acento);
+        let color_texto = color(paleta.texto);
+        let color_tenue = color(paleta.texto_tenue);
+        let hover_fila = color(paleta.hover_fila());
+        let panel_alt_c = color(panel_alt());
+
+        let titulo = album.titulo.clone();
+        let lineas = lineas_titulo_detalle(
+            &titulo,
+            ancho_titulo_detalle(
+                f32::from(window.viewport_size().width),
+                self.ancho_lateral,
+            ),
+            window,
+        );
+        self.alto_titulo_detalle = lineas.len().max(1) as f32 * ALTO_TITULO_H4;
+
+        let artista = artista_visible(&album.artista).to_string();
+        let caratula = album.caratula.clone();
+        let handle = self.scroll_unificado.clone();
+        let desplazamiento = f32::from(-handle.offset().y).max(0.0);
+        let lado = if caratula.is_some() {
+            lado_caratula_detalle(desplazamiento)
+        } else {
+            0.0
+        };
+
+        let mut meta = vec![plural(total, Clave::PistaSingular, Clave::PistaPlural)];
+        if let Some(anio) = album.anio {
+            meta.push(anio.to_string());
+        }
+        meta.push(duracion(album.duracion_total()));
+        let generos = album.generos.join(" · ");
+        if !generos.is_empty() {
+            meta.push(generos);
+        }
+        let meta = meta.join(" · ");
+
+        let origen = OrigenCola::Album(
+            album
+                .pistas
+                .first()
+                .map(|pista| pista.ruta.clone())
+                .unwrap_or_default(),
+        );
+        let (etiqueta_boton, icono_boton, etiqueta_ancho) = self.etiqueta_reproducir(
+            self.sonando_desde(origen.clone()),
+            cadena(Clave::ComunReproducir),
+        );
+        let debil = cx.entity().downgrade();
+        let focos_accion = self.focos_accion_contenido.clone();
+
+        let boton_aleatorio = BotonRetro::nuevo(
+            "reproducir_album_aleatorio",
+            cadena(Clave::ComunAleatorio),
+        )
+        .tamano(TamanoBoton::Sm)
+        .icono(RUTA_ICONO_MEZCLAR)
+        .colores(colores_secundario(&paleta))
+        .foco(focos_accion[0].clone())
+        .on_click({
+            let debil = debil.clone();
+            move |_, _, cx| {
+                debil
+                    .update(cx, |this, cx| {
+                        this.reproducir_album_aleatorio(indice_album, cx)
+                    })
+                    .ok();
+            }
+        });
+        let boton_reproducir = BotonRetro::nuevo("reproducir_album", etiqueta_boton)
+            .tamano(TamanoBoton::Sm)
+            .reservar_ancho(etiqueta_ancho)
+            .icono(icono_boton)
+            .colores(colores_primario(&paleta))
+            .foco(if total > 2 {
+                focos_accion[1].clone()
+            } else {
+                focos_accion[0].clone()
+            })
+            .on_click({
+                let debil = debil.clone();
+                let origen = origen.clone();
+                move |_, _, cx| {
+                    debil
+                        .update(cx, |this, cx| {
+                            if this.es_misma_cola(&origen) {
+                                this.alternar_reproduccion(cx);
+                            } else {
+                                this.reproducir_pista(indice_album, 0, cx);
+                            }
+                        })
+                        .ok();
+                }
+            });
+        let bounds_opciones = self.bounds_opciones_album.clone();
+        let boton_opciones = div()
+            .relative()
+            .child(
+                BotonRetro::nuevo("album_opciones", cadena(Clave::ComunOpciones))
+                    .tamano(TamanoBoton::Sm)
+                    .icono(RUTA_ICONO_EDITAR)
+                    .colores(colores_secundario(&paleta))
+                    .foco(if total > 2 {
+                        focos_accion[2].clone()
+                    } else {
+                        focos_accion[1].clone()
+                    })
+                    .on_click({
+                        let debil = debil.clone();
+                        move |_, _, cx| {
+                            debil
+                                .update(cx, |this, cx| this.alternar_menu_album(cx))
+                                .ok();
+                        }
+                    }),
+            )
+            .child(
+                canvas(
+                    move |bounds, _, _| bounds_opciones.set(bounds),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            );
+
+        let mut acciones = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .gap(px(8.0));
+        if self.busqueda_activa() {
+            acciones = acciones.child(barra_quitar_busqueda_compacta(
+                "album_quitar_busqueda",
+                paleta,
+                debil.clone(),
+                cx,
+                Some(focos_accion[0].clone()),
+            ));
+        } else {
+            if total > 2 {
+                acciones = acciones.child(boton_aleatorio);
+            }
+            acciones = acciones.child(boton_reproducir).child(boton_opciones);
+        }
+
+        // Carátula: con transición activa se oculta la cabecera mientras un
+        // overlay animado vuela desde el rectángulo original hasta el destino.
+        let transicion = self
+            .transicion_caratula
+            .clone()
+            .filter(|transicion| transicion.album == indice_album);
+        let mut portada_cabecera = div().flex().items_center().justify_center();
+        if let Some(caratula_ruta) = caratula.as_ref() {
+            let mut portada = portada_con_marco(
+                Some(caratula_ruta),
+                lado,
+                acento,
+                panel_alt_c,
+            );
+            if album_sonando && resplandor > 0.01 {
+                portada = portada
+                    .rounded(px(RADIO_PORTADA))
+                    .shadow(sombra_resplandor_album(acento, resplandor));
+            }
+            if transicion
+                .as_ref()
+                .is_some_and(|transicion| transicion.destino.is_none())
+            {
+                let entidad = cx.entity().downgrade();
+                let captura = canvas(
+                    move |bounds, window, app| {
+                        let entidad = entidad.clone();
+                        window.defer(app, move |_window, app| {
+                            entidad
+                                .update(app, |this, cx| {
+                                    this.registrar_destino_caratula(
+                                        indice_album,
+                                        bounds,
+                                        cx,
+                                    )
+                                })
+                                .ok();
+                        });
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0();
+                portada_cabecera = portada_cabecera
+                    .relative()
+                    .child(portada.opacity(0.0))
+                    .child(captura);
+            } else if transicion.is_some() {
+                portada_cabecera = portada_cabecera.relative().child(portada.opacity(0.0));
+            } else {
+                portada_cabecera = portada_cabecera.child(portada);
+            }
+        }
+
+        let tiene_caratula = caratula.is_some();
+        let mut cabecera = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .w_full()
+            .gap(px(12.0))
+            .p(px(16.0));
+        if tiene_caratula {
+            cabecera = cabecera.child(portada_cabecera);
+        }
+        let cabecera = cabecera
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(4.0))
+                    .w_full()
+                    .child(titulo_multilinea(lineas, color_texto))
+                    .child(
+                        div()
+                            .w_full()
+                            .text_center()
+                            .text_size(px(13.0))
+                            .text_color(color_tenue)
+                            .child(artista),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .text_center()
+                            .text_size(px(11.0))
+                            .text_color(acento)
+                            .child(meta),
+                    ),
+            )
+            .child(acciones);
+
+        let indices = Arc::new(indices);
+        let debil_filas = debil.clone();
+        let actual = self.cola.actual().map(|pista| pista.ruta.clone());
+        let reproduciendo = self.reproduciendo;
+        let ambito = AmbitoGpui::de_album(&album);
+        let modo_seleccion = self.hay_seleccion(&ambito);
+        let orden_visibles: Vec<PathBuf> = indices
+            .iter()
+            .filter_map(|i| album.pistas.get(*i).map(|pista| pista.ruta.clone()))
+            .collect();
+        let orden_visibles = Arc::new(orden_visibles);
+        let mut filas: Vec<AnyElement> = Vec::with_capacity(visibles);
+        if !sin_resultados {
+            for posicion in 0..visibles {
+                let indice_pista = indices[posicion];
+                let pista = &album.pistas[indice_pista];
+                let ruta = pista.ruta.clone();
+                let titulo_pista = pista.titulo.clone();
+                let numero = pista.numero as usize;
+                let dur = duracion(pista.duracion);
+                let es_actual = actual.as_deref() == Some(ruta.as_path());
+                let es_favorito = self.es_favorito(&ruta);
+                let seleccionada = modo_seleccion && self.esta_seleccionada(&ambito, &ruta);
+                let es_cursor = self.es_cursor(ZonaLista::PistasAlbum, posicion);
+                let es_cursor_copia = es_cursor;
+                let celda_cursor = self.bounds_fila_cursor.clone();
+
+                let ruta_click = ruta.clone();
+                let ambito_click = ambito.clone();
+                let orden_click = orden_visibles.clone();
+                let debil_click = debil_filas.clone();
+                let ruta_menu = ruta.clone();
+                let titulo_menu = titulo_pista.clone();
+                let ambito_menu = ambito.clone();
+                let debil_menu = debil_filas.clone();
+
+                let id_fila =
+                    SharedString::from(format!("album-pista-{indice_pista}"));
+                let mut fila = div()
+                    .group(id_fila.clone())
+                    .id(id_fila.clone())
+                    .relative()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .w_full()
+                    .h(px(ALTO_FILA_ALBUM))
+                    .px(px(16.0))
+                    .gap(px(12.0))
+                    .child(resalte_fila(
+                        id_fila,
+                        hover_fila,
+                        seleccionada || es_cursor,
+                    ))
+                    .child(numero_fila(numero));
+                if modo_seleccion {
+                    fila = fila.child(casilla_seleccion(seleccionada, acento, color_tenue));
+                }
+                if es_favorito {
+                    fila = fila.child(estrella(acento));
+                }
+                fila = fila
+                    .child(
+                        div()
+                            .flex()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(titulo_fila(
+                                titulo_pista,
+                                es_actual,
+                                color_texto,
+                                acento,
+                                sobre_acento,
+                            )),
+                    )
+                    .child(duracion_fila(dur, color_tenue))
+                    .child(indicador_o_reproducir(es_actual, reproduciendo, acento));
+                if es_cursor_copia {
+                    fila = fila.child(marca_cursor_fila(
+                        celda_cursor,
+                        ZonaLista::PistasAlbum,
+                        posicion,
+                    ));
+                }
+                fila = fila
+                    .on_click(move |evento, window, cx| {
+                        debil_click
+                            .update(cx, |this, cx| {
+                                if this.clic_seleccion(
+                                    &ambito_click,
+                                    &ruta_click,
+                                    &orden_click,
+                                    evento.modifiers().shift,
+                                    cx,
+                                ) {
+                                    return;
+                                }
+                                this.activar_pista_o_abrir(
+                                    &ruta_click,
+                                    window,
+                                    cx,
+                                    |this, cx| {
+                                        this.reproducir_pista_album(
+                                            indice_album,
+                                            indice_pista,
+                                            cx,
+                                        );
+                                    },
+                                );
+                                cx.notify();
+                            })
+                            .ok();
+                    })
+                    .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
+                        debil_menu
+                            .update(cx, |this, cx| {
+                                if this.hay_seleccion(&ambito_menu)
+                                    && !this.busqueda_activa()
+                                {
+                                    this.abrir_menu_seleccion(evento.position, cx);
+                                } else {
+                                    this.abrir_menu_cancion(
+                                        ruta_menu.clone(),
+                                        titulo_menu.clone(),
+                                        crate::ui::menus::OrigenCancionGpui::General,
+                                        None,
+                                        None,
+                                        None,
+                                        evento.position,
+                                        cx,
+                                    );
+                                }
+                            })
+                            .ok();
+                        cx.stop_propagation();
+                    });
+                filas.push(fila.into_any_element());
+            }
+        }
+
+        let mut lista_pistas = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .max_w(px(crate::tema::ANCHO_MAX_LISTA_PISTAS))
+            .flex_shrink_0();
+        for fila in filas {
+            lista_pistas = lista_pistas.child(fila);
+        }
+        let mut scroll = div()
+            .id("gpui-album-scroll")
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .w_full()
+            .overflow_y_scroll()
+            .track_scroll(&handle)
+            .child(div().h(px(ALTO_BARRA_TITULO)).flex_shrink_0())
+            .child(cabecera)
+            .child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .w_full()
+                    .flex_shrink_0()
+                    .child(lista_pistas),
+            );
+        if sin_resultados {
+            scroll = scroll.child(estado_detalle_vacio(
+                cadena(Clave::ComunSinResultados),
+                Some(cadena(Clave::PistasSinResultadosDetalle)),
+                color_tenue,
+            ));
+        }
+
+        let offset = handle.offset();
+        let maximo = handle.max_offset();
+        let sombra_sup = offset.y < px(-0.5);
+        let sombra_inf = f32::from(maximo.y) > 0.5
+            && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
+        let entidad = cx.entity().downgrade();
+        let handle_obs = handle.clone();
+        let handle_rueda = handle.clone();
+        let handle_barra = handle.clone();
+
+        let radio_tarjeta = crate::tema::ajustar_a_dispositivo(
+            crate::tema::RADIO_TARJETA,
+            window.scale_factor(),
+        );
+        let bounds_capa = self.bounds_detalle.clone();
+        let mut capa = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .w_full()
+            .bg(fondo_pagina)
+            .rounded_tl(px(radio_tarjeta))
+            .rounded_bl(px(radio_tarjeta))
+            .text_color(color_texto)
+            .child(
+                gpui::canvas(
+                    move |bounds, _, _| bounds_capa.set(bounds),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .child(scroll)
+            .child(observador_scroll_detalle(entidad, handle_obs))
+            .child(sombra_superior_bajo_barra("detalle-album-sup", fondo_pagina, sombra_sup))
+            .child(sombra_inferior("detalle-album-inf", fondo_pagina, sombra_inf))
+            .child(RuedaSuave::nueva("rueda_detalle_album", handle_rueda).respetar_bloqueo())
+            .child(
+                BarraScroll::vertical_con_acento("barra_detalle_album", handle_barra, acento)
+                    .respetar_bloqueo()
+                    .con_inset_superior(ALTO_BARRA_TITULO),
+            );
+
+        // Vuelo de la carátula desde la tarjeta de la rejilla.
+        if let Some(transicion) = transicion {
+            if let Some(destino) = transicion.destino {
+                let origen = transicion.origen;
+                // Coordenadas relativas al origen real de la vista (la tarjeta
+                // tiene 1 px de borde izquierdo): restar solo `ancho_lateral`
+                // dejaba la portada animada 1 px desplazada al aterrizar.
+                let capa_rect = self.bounds_detalle.get();
+                let base_x = if capa_rect.size.width > px(0.5) {
+                    f32::from(capa_rect.origin.x)
+                } else {
+                    self.ancho_lateral
+                };
+                let base_y = if capa_rect.size.height > px(0.5) {
+                    f32::from(capa_rect.origin.y)
+                } else {
+                    0.0
+                };
+                let x0 = f32::from(origen.origin.x) - base_x;
+                let y0 = f32::from(origen.origin.y) - base_y;
+                let x1 = f32::from(destino.origin.x) - base_x;
+                let y1 = f32::from(destino.origin.y) - base_y;
+                let w0 = f32::from(origen.size.width);
+                let h0 = f32::from(origen.size.height);
+                let w1 = f32::from(destino.size.width);
+                let h1 = f32::from(destino.size.height);
+                let contenido_portada: AnyElement = match caratula.as_ref() {
+                    Some(ruta) => gpui::img(ruta.clone())
+                        .size_full()
+                        .rounded(px(6.0))
+                        .object_fit(gpui::ObjectFit::Cover)
+                        .with_fallback(move || {
+                            crate::ui::caratulas::icono_curvas(187.0)
+                        })
+                        .into_any_element(),
+                    None => crate::ui::caratulas::icono_curvas(187.0),
+                };
+                let portada = div()
+                    .relative()
+                    .size_full()
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(px(6.0))
+                            .overflow_hidden()
+                            .bg(panel_alt_c)
+                            .child(contenido_portada),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset(px(-2.0))
+                            .rounded(px(8.0))
+                            .border_2()
+                            .border_color(acento),
+                    );
+                let generacion = transicion.generacion;
+                let animada = div()
+                    .absolute()
+                    .left(px(x0))
+                    .top(px(y0))
+                    .w(px(w0))
+                    .h(px(h0))
+                    .child(portada)
+                    .with_animation(
+                        SharedString::from(format!("caratula_album_{generacion}")),
+                        Animation::new(Duration::from_millis(MS_ABRIR_CARATULA))
+                            .with_easing(ease_out_quint()),
+                        move |el, progreso| {
+                            let x = x0 + (x1 - x0) * progreso;
+                            let y = y0 + (y1 - y0) * progreso;
+                            el.left(px(x))
+                                .top(px(y))
+                                .w(px(w0 + (w1 - w0) * progreso))
+                                .h(px(h0 + (h1 - h0) * progreso))
+                        },
+                    );
+                capa = capa.child(animada);
+            }
+        }
+
+        capa.into_any_element()
+    }
+
+    pub(crate) fn render_artista(
+        &mut self,
+        artista: &str,
+        _paleta_entrada: PaletaAlbum,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pistas = self.canciones_de_artista(artista);
+        let total = pistas.len();
+        let mut paleta = self.paleta_interfaz(cx);
+        if !self.ajustes.usa_fondos_color() {
+            paleta.fondo = crate::tema::fondo();
+        }
+        let fondo_pagina = color(paleta.fondo);
+        let acento = color(paleta.acento);
+        let sobre_acento = color(paleta.sobre_acento);
+        let color_texto = color(paleta.texto);
+        let color_tenue = color(paleta.texto_tenue);
+        let hover_fila = color(paleta.hover_fila());
+
+        let nombre_artista = artista_visible(artista).to_string();
+        let lineas = lineas_titulo_detalle(
+            &nombre_artista,
+            ancho_titulo_detalle(
+                f32::from(window.viewport_size().width),
+                self.ancho_lateral,
+            ),
+            window,
+        );
+        self.alto_titulo_detalle = lineas.len().max(1) as f32 * ALTO_TITULO_H4;
+
+        let origen = OrigenCola::Artista(artista.to_string());
+        let (etiqueta_boton, icono_boton, etiqueta_ancho) = self.etiqueta_reproducir(
+            self.sonando_desde(origen.clone()),
+            cadena(Clave::ComunReproducir),
+        );
+        let debil = cx.entity().downgrade();
+        let focos_accion = self.focos_accion_contenido.clone();
+        let artista_reproducir = artista.to_string();
+        let artista_aleatorio = artista.to_string();
+        let boton_play = BotonRetro::nuevo("reproducir_artista", etiqueta_boton)
+            .tamano(TamanoBoton::Sm)
+            .reservar_ancho(etiqueta_ancho)
+            .icono(icono_boton)
+            .colores(colores_primario(&paleta))
+            .foco(focos_accion[0].clone())
+            .on_click({
+                let debil = debil.clone();
+                let origen = origen.clone();
+                let artista = artista_reproducir.clone();
+                move |_, _, cx| {
+                    debil
+                        .update(cx, |this, cx| {
+                            if this.es_misma_cola(&origen) {
+                                this.alternar_reproduccion(cx);
+                            } else {
+                                this.reproducir_artista(&artista, cx);
+                            }
+                        })
+                        .ok();
+                }
+            });
+        let boton_aleatorio = BotonRetro::nuevo("aleatorio_artista", cadena(Clave::ComunAleatorio))
+            .tamano(TamanoBoton::Sm)
+            .icono(RUTA_ICONO_MEZCLAR)
+            .colores(colores_secundario(&paleta))
+            .foco(focos_accion[1].clone())
+            .on_click({
+                let debil = debil.clone();
+                let artista = artista_aleatorio.clone();
+                move |_, _, cx| {
+                    debil
+                        .update(cx, |this, cx| {
+                            this.reproducir_artista_aleatorio(&artista, cx)
+                        })
+                        .ok();
+                }
+            });
+        let mut acciones = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .gap(px(8.0));
+        if self.busqueda_activa() {
+            acciones = acciones.child(barra_quitar_busqueda_compacta(
+                "artista_quitar_busqueda",
+                paleta,
+                debil.clone(),
+                cx,
+                Some(focos_accion[0].clone()),
+            ));
+        } else if total > 0 {
+            acciones = acciones.child(boton_play).child(boton_aleatorio);
+        }
+
+        let cabecera = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .w_full()
+            .gap(px(8.0))
+            .p(px(16.0))
+            .child(titulo_multilinea(lineas, color_texto))
+            .child(
+                div()
+                    .w_full()
+                    .text_center()
+                    .text_size(px(11.0))
+                    .text_color(acento)
+                    .child(plural(total, Clave::CancionSingular, Clave::CancionPlural)),
+            )
+            .when(total > 0 || self.busqueda_activa(), |el| el.child(acciones));
+
+        let handle = self.scroll_unificado.clone();
+        let ambito = AmbitoGpui::Artista(artista.to_string());
+        let modo_seleccion = self.hay_seleccion(&ambito);
+        let actual = self.cola.actual().map(|pista| pista.ruta.clone());
+        let reproduciendo = self.reproduciendo;
+        let pistas_arc = Arc::new(pistas);
+        let orden_visibles: Vec<PathBuf> = pistas_arc
+            .iter()
+            .map(|pista| pista.ruta.clone())
+            .collect();
+        let orden_visibles = Arc::new(orden_visibles);
+        let debil_filas = debil.clone();
+        let artista_filas = Arc::new(artista.to_string());
+
+        let mut filas: Vec<AnyElement> = Vec::with_capacity(total);
+        for indice in 0..total {
+            let pista = &pistas_arc[indice];
+            let ruta = pista.ruta.clone();
+            let titulo_pista = pista.titulo.clone();
+            let album_nombre = pista.album.clone();
+            let dur = duracion(pista.duracion);
+            let es_actual = actual.as_deref() == Some(ruta.as_path());
+            let es_favorito = self.es_favorito(&ruta);
+            let seleccionada = modo_seleccion && self.esta_seleccionada(&ambito, &ruta);
+            let es_cursor = self.es_cursor(ZonaLista::ArtistaCanciones, indice);
+            let celda_cursor = self.bounds_fila_cursor.clone();
+
+            let ruta_click = ruta.clone();
+            let ambito_click = ambito.clone();
+            let orden_click = orden_visibles.clone();
+            let artista_click = artista_filas.clone();
+            let debil_click = debil_filas.clone();
+            let ruta_menu = ruta.clone();
+            let titulo_menu = titulo_pista.clone();
+            let ambito_menu = ambito.clone();
+            let debil_menu = debil_filas.clone();
+
+            let id_fila = SharedString::from(format!("artista-pista-{indice}"));
+            let mut fila = div()
+                .group(id_fila.clone())
+                .id(id_fila.clone())
+                .relative()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .w_full()
+                .h(px(ALTO_FILA_LISTA))
+                .px(px(16.0))
+                .gap(px(12.0))
+                .child(resalte_fila(
+                    id_fila,
+                    hover_fila,
+                    seleccionada || es_cursor,
+                ))
+                .child(numero_fila(indice + 1));
+            if modo_seleccion {
+                fila = fila.child(casilla_seleccion(seleccionada, acento, color_tenue));
+            }
+            if es_favorito {
+                fila = fila.child(estrella(acento));
+            }
+            fila = fila
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(titulo_fila(
+                            titulo_pista,
+                            es_actual,
+                            color_texto,
+                            acento,
+                            sobre_acento,
+                        )),
+                )
+                .child(
+                    div()
+                        .max_w(px(ANCHO_ALBUM_ARTISTA))
+                        .truncate()
+                        .text_size(px(11.0))
+                        .text_color(color_tenue)
+                        .child(album_nombre),
+                )
+                .child(duracion_fila(dur, color_tenue))
+                .child(indicador_o_reproducir(es_actual, reproduciendo, acento));
+            if es_cursor {
+                fila = fila.child(marca_cursor_fila(
+                    celda_cursor,
+                    ZonaLista::ArtistaCanciones,
+                    indice,
+                ));
+            }
+            fila = fila
+                .on_click(move |evento, window, cx| {
+                    debil_click
+                        .update(cx, |this, cx| {
+                            if this.clic_seleccion(
+                                &ambito_click,
+                                &ruta_click,
+                                &orden_click,
+                                evento.modifiers().shift,
+                                cx,
+                            ) {
+                                return;
+                            }
+                            this.activar_pista_o_abrir(
+                                &ruta_click,
+                                window,
+                                cx,
+                                |this, cx| {
+                                    this.reproducir_cancion_artista(
+                                        artista_click.as_str(),
+                                        indice,
+                                        cx,
+                                    );
+                                },
+                            );
+                            cx.notify();
+                        })
+                        .ok();
+                })
+                .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
+                    debil_menu
+                        .update(cx, |this, cx| {
+                            if this.hay_seleccion(&ambito_menu) && !this.busqueda_activa() {
+                                this.abrir_menu_seleccion(evento.position, cx);
+                            } else {
+                                this.abrir_menu_cancion(
+                                    ruta_menu.clone(),
+                                    titulo_menu.clone(),
+                                    crate::ui::menus::OrigenCancionGpui::General,
+                                    None,
+                                    None,
+                                    None,
+                                    evento.position,
+                                    cx,
+                                );
+                            }
+                        })
+                        .ok();
+                    cx.stop_propagation();
+                });
+            filas.push(fila.into_any_element());
+        }
+
+        let mensaje_vacio = if self.busqueda_activa() {
+            (
+                cadena(Clave::ComunSinResultados),
+                Some(cadena(Clave::CancionesSinResultadosDetalle)),
+            )
+        } else {
+            (
+                cadena(Clave::ComunSinCanciones),
+                Some(cadena(Clave::ArtistaSinCancionesDetalle)),
+            )
+        };
+        let mut scroll = div()
+            .id("gpui-artista-scroll")
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .w_full()
+            .overflow_y_scroll()
+            .track_scroll(&handle)
+            .child(div().h(px(ALTO_BARRA_TITULO)).flex_shrink_0())
+            .child(cabecera);
+        if total == 0 {
+            scroll = scroll.child(estado_detalle_vacio(
+                mensaje_vacio.0,
+                mensaje_vacio.1,
+                color_tenue,
+            ));
+        } else {
+            let mut lista_pistas = div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .max_w(px(crate::tema::ANCHO_MAX_LISTA_PISTAS))
+                .flex_shrink_0();
+            for fila in filas {
+                lista_pistas = lista_pistas.child(fila);
+            }
+            scroll = scroll.child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .w_full()
+                    .flex_shrink_0()
+                    .child(lista_pistas),
+            );
+        }
+
+        let offset = handle.offset();
+        let maximo = handle.max_offset();
+        let sombra_sup = offset.y < px(-0.5);
+        let sombra_inf = f32::from(maximo.y) > 0.5
+            && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
+        let entidad = cx.entity().downgrade();
+        let handle_obs = handle.clone();
+        let handle_rueda = handle.clone();
+        let handle_barra = handle.clone();
+        let radio_tarjeta = crate::tema::ajustar_a_dispositivo(
+            crate::tema::RADIO_TARJETA,
+            window.scale_factor(),
+        );
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .w_full()
+            .bg(fondo_pagina)
+            .rounded_tl(px(radio_tarjeta))
+            .rounded_bl(px(radio_tarjeta))
+            .text_color(color_texto)
+            .child(scroll)
+            .child(observador_scroll_detalle(entidad, handle_obs))
+            .child(sombra_superior_bajo_barra(
+                "detalle-artista-sup",
+                fondo_pagina,
+                sombra_sup,
+            ))
+            .child(sombra_inferior(
+                "detalle-artista-inf",
+                fondo_pagina,
+                sombra_inf,
+            ))
+            .child(RuedaSuave::nueva("rueda_detalle_artista", handle_rueda).respetar_bloqueo())
+            .child(
+                BarraScroll::vertical_con_acento("barra_detalle_artista", handle_barra, acento)
+                    .respetar_bloqueo()
+                    .con_inset_superior(ALTO_BARRA_TITULO),
+            )
+            .into_any_element()
+    }
+}
+
+/// Marca invisible que guarda el rectángulo de la fila del cursor para anclar
+/// el menú contextual de teclado.
+fn marca_cursor_fila(
+    celda: std::rc::Rc<std::cell::Cell<Option<(ZonaLista, usize, gpui::Point<Pixels>)>>>,
+    zona: ZonaLista,
+    indice: usize,
+) -> AnyElement {
+    canvas(
+        move |bounds, _, _| {
+            celda.set(Some((zona, indice, bounds.origin)));
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0()
+    .into_any_element()
+}
+
+fn estado_detalle_vacio(
+    mensaje: &'static str,
+    ayuda: Option<&'static str>,
+    color_tenue: Hsla,
+) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .w_full()
+        .py(px(48.0))
+        .gap(px(6.0))
+        .child(
+            div()
+                .text_size(px(13.0))
+                .text_color(color_tenue)
+                .child(mensaje),
+        )
+        .when_some(ayuda, |el, ayuda| {
+            el.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(color_tenue)
+                    .child(ayuda),
+            )
+        })
+        .into_any_element()
+}
+

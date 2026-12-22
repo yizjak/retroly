@@ -1,0 +1,1924 @@
+//! Lector de letras (4.40) y modal «Letras encontradas» (4.41).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{
+    AnyElement, Context, CursorStyle, Entity, FocusHandle, Focusable, Hsla, IntoElement, Point,
+    SharedString, Styled, Window, div, px, svg,
+};
+use gpui_base::input::{InputEvent, InputState};
+
+use crate::ajustes::PestanaLetras;
+use crate::coleccion::escaner::ARTISTA_DESCONOCIDO;
+use crate::coleccion::metadata;
+use crate::coleccion::models::Pista;
+use crate::comps::campo::{campo_texto, enfocar_al_final, nuevo_estado};
+use crate::comps::controles::{BotonPixelado, BotonRetro, ColoresBoton, TamanoBoton};
+use crate::comps::interaccion::Marquesina;
+use crate::comps::pintura::{anillo_foco_pixelado, silueta_pixelada};
+use crate::comps::tokens::{
+    LADO_BOTON_ICONO_GRANDE, RECORTE_BOTON_GRANDE,
+};
+use crate::comps::overlays::{
+    alto_modal, boton_cerrar_modal, cabecera_modal, espera_animacion_modal, modal_animado,
+    panel_modal_con_acento, titulo_modal,
+};
+use crate::comps::scroll::{
+    BarraScroll, RuedaSuave, sombras_scroll_dinamicas_inset,
+};
+use crate::comps::pintura::marco_pixelado;
+use crate::ui::raiz::Raiz;
+use crate::ui::reproductor::barra_play::con_tooltip_gpui;
+use crate::ui::tema::color;
+use crate::idioma::{Clave, texto as cadena, texto_con};
+use crate::letras::cache as cache_letras;
+use crate::letras::lrc;
+use crate::letras::modelo::{Consulta, Letra, LineaLetra, ResultadoBusqueda, Sincronia};
+use crate::letras::servicio::{self, Respuesta};
+use crate::paleta_album::PaletaAlbum;
+use crate::recursos::{
+    RUTA_ICONO_BAJAR, RUTA_ICONO_BUSCAR_WEB, RUTA_ICONO_ENLACE, RUTA_ICONO_SUBIR,
+};
+use crate::tema::{FAMILIA_FUENTE, FAMILIA_UI};
+
+const MAX_LETRAS_MEMORIA: usize = 6;
+const MAX_BYTES_LETRA_MEMORIA: usize = 200_000;
+/// Pausa del seguimiento tras un scroll manual (como Kael: 4 s).
+const MS_PAUSA_MANUAL_LETRAS: u64 = 4_000;
+/// Líneas que avanza `Página arriba/abajo` en el karaoke.
+const LINEAS_POR_PAGINA: usize = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum FaseLetrasGpui {
+    #[default]
+    Inactivo,
+    Buscando,
+    Listo,
+    SinResultados,
+    SinConexion,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EstadoLetrasGpui {
+    pub fase: FaseLetrasGpui,
+    pub clave: Option<String>,
+    pub consulta: Option<Consulta>,
+    pub resultados: Vec<ResultadoBusqueda>,
+    pub seleccion: Option<ResultadoBusqueda>,
+    pub desde_cache: bool,
+}
+
+/// Estado del modal de elección de letras.
+pub(crate) struct ElegirLetraGpui {
+    pub input: Entity<InputState>,
+    pub seleccion: Option<usize>,
+    pub lista_activa: bool,
+    pub cursor: Option<usize>,
+    pub bounds_resultados: Rc<RefCell<Vec<gpui::Bounds<gpui::Pixels>>>>,
+    pub foco_panel: FocusHandle,
+    pub foco_cerrar: FocusHandle,
+    pub foco_buscar: FocusHandle,
+    pub foco_lista: FocusHandle,
+    pub scroll: gpui::ScrollHandle,
+    pub cerrando: bool,
+    pub generacion: u64,
+    pub _sub: gpui::Subscription,
+}
+
+/// Consulta inicial con los metadatos reales de la pista, sin repetidos.
+pub(crate) fn consulta_sugerida_gpui(pista: &Pista) -> String {
+    let mut partes: Vec<&str> = Vec::new();
+    for valor in [pista.artista.as_str(), pista.titulo.as_str(), pista.album.as_str()] {
+        let valor = valor.trim();
+        if valor.is_empty() || valor == ARTISTA_DESCONOCIDO {
+            continue;
+        }
+        if !partes.iter().any(|parte| *parte == valor) {
+            partes.push(valor);
+        }
+    }
+    partes.join(" ")
+}
+
+/// Índice de la línea activa para un tiempo dado (la última que ya empezó).
+pub(crate) fn indice_linea_activa(lineas: &[LineaLetra], tiempo_ms: u64) -> Option<usize> {
+    let mut activa = None;
+    for (indice, linea) in lineas.iter().enumerate() {
+        if linea.inicio_ms <= tiempo_ms {
+            activa = Some(indice);
+        } else {
+            break;
+        }
+    }
+    activa
+}
+
+/// Mueve el cursor de líneas del karaoke con los límites de la lista.
+///
+/// `None` cuando la tecla no mueve el cursor (incluida una lista vacía).
+fn mover_cursor_letras(actual: usize, total: usize, clave: &str) -> Option<usize> {
+    if total == 0 {
+        return None;
+    }
+    let actual = actual.min(total - 1);
+    match clave {
+        "up" | "left" => Some(actual.saturating_sub(1)),
+        "down" | "right" => Some((actual + 1).min(total - 1)),
+        "pageup" => Some(actual.saturating_sub(LINEAS_POR_PAGINA)),
+        "pagedown" => Some((actual + LINEAS_POR_PAGINA).min(total - 1)),
+        "home" => Some(0),
+        "end" => Some(total - 1),
+        _ => None,
+    }
+}
+
+/// Hasta dos líneas visibles de un resultado para la vista previa.
+fn vista_previa(resultado: &ResultadoBusqueda) -> Vec<String> {
+    resultado
+        .letra
+        .lineas
+        .iter()
+        .filter(|linea| !linea.instrumental && !linea.texto.trim().is_empty())
+        .map(|linea| linea.texto.clone())
+        .take(2)
+        .collect()
+}
+
+/// Interpreta la letra incrustada como LRC si tiene marcas de tiempo.
+fn lineas_de_texto(texto: &str) -> (Vec<LineaLetra>, bool) {
+    let lineas = lrc::analizar(texto);
+    let sincronizada = lineas.iter().any(|linea| linea.inicio_ms > 0 || linea.instrumental);
+    if lineas.is_empty() {
+        (lrc::analizar_plana(texto), false)
+    } else if sincronizada {
+        (lineas, true)
+    } else {
+        (lrc::analizar_plana(texto), false)
+    }
+}
+
+impl Raiz {
+    pub(crate) fn consulta_letras_gpui(&self) -> Option<Consulta> {
+        self.cola.actual().map(Consulta::desde_pista)
+    }
+
+    pub(crate) fn reiniciar_letras_pista(&mut self, cx: &mut Context<Self>) {
+        let ruta = self.cola.actual().map(|pista| pista.ruta.clone());
+        if self.letras_pista == ruta {
+            return;
+        }
+        self.letras_pista = ruta;
+        self.letras_generacion = self.letras_generacion.wrapping_add(1);
+        self.letras_estado = EstadoLetrasGpui::default();
+        self.letras_pausa_seguir = false;
+        self.letras_pausa_hasta = None;
+        self.letras_offset_auto = Point::default();
+        self.letras_offset_esperado = None;
+        self.letras_cursor = None;
+        self.letras_animando = false;
+        self.scroll_letra_archivo
+            .set_offset(Point::new(px(0.0), px(0.0)));
+        self.scroll_letra_sinc
+            .set_offset(Point::new(px(0.0), px(0.0)));
+        self.letra_archivo_cache = None;
+        if self.estado_pantalla != crate::ui::reproductor::pantalla_completa::EstadoPantallaGpui::Cerrada
+            && self.letras_visibles
+        {
+            self.asegurar_letras(cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn asegurar_letras(&mut self, cx: &mut Context<Self>) {
+        if !self.letras_visibles || self.letras_estado.fase == FaseLetrasGpui::Buscando {
+            return;
+        }
+        let Some(consulta) = self.consulta_letras_gpui() else {
+            return;
+        };
+        let clave = cache_letras::clave(&consulta);
+        if self.letras_estado.clave.as_deref() == Some(clave.as_str())
+            && self.letras_estado.fase != FaseLetrasGpui::Inactivo
+        {
+            return;
+        }
+        self.iniciar_busqueda_letras(consulta, false, cx);
+    }
+
+    pub(crate) fn reintentar_busqueda_letras(
+        &mut self,
+        texto: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(mut consulta) = self
+            .letras_estado
+            .consulta
+            .clone()
+            .or_else(|| self.consulta_letras_gpui())
+        else {
+            return;
+        };
+        match texto {
+            Some(texto) if !texto.trim().is_empty() => {
+                consulta = consulta.con_texto(texto);
+            }
+            _ => consulta.texto_libre = None,
+        }
+        self.iniciar_busqueda_letras(consulta, true, cx);
+    }
+
+    fn recordar_letras(&mut self, clave: String, resultados: Vec<ResultadoBusqueda>) {
+        let bytes: usize = resultados
+            .iter()
+            .flat_map(|resultado| resultado.letra.lineas.iter())
+            .map(|linea| linea.texto.len())
+            .sum();
+        if bytes > MAX_BYTES_LETRA_MEMORIA {
+            return;
+        }
+        if self.letras_memoria.len() >= MAX_LETRAS_MEMORIA {
+            self.letras_memoria.clear();
+        }
+        self.letras_memoria.insert(clave, resultados);
+    }
+
+    fn iniciar_busqueda_letras(
+        &mut self,
+        consulta: Consulta,
+        forzar: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let clave = cache_letras::clave(&consulta);
+        let pin = self.pines_letras.obtener(&clave);
+
+        if !forzar {
+            if let Some(resultados) = self.letras_memoria.get(&clave).cloned() {
+                let seleccion = servicio::elegir(&resultados, pin);
+                self.letras_estado = EstadoLetrasGpui {
+                    fase: FaseLetrasGpui::Listo,
+                    clave: Some(clave),
+                    consulta: Some(consulta),
+                    resultados,
+                    seleccion,
+                    desde_cache: true,
+                };
+                self.letras_pausa_seguir = false;
+                self.letras_animando = false;
+                cx.notify();
+                return;
+            }
+        }
+
+        self.letras_generacion = self.letras_generacion.wrapping_add(1);
+        let generacion = self.letras_generacion;
+        let clave_estado = clave.clone();
+
+        self.letras_estado = EstadoLetrasGpui {
+            fase: FaseLetrasGpui::Buscando,
+            clave: Some(clave_estado.clone()),
+            consulta: Some(consulta.clone()),
+            resultados: Vec::new(),
+            seleccion: None,
+            desde_cache: false,
+        };
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            let respuesta = cx
+                .background_spawn(async move { servicio::cargar(&consulta, forzar, pin) })
+                .await;
+            this.update(cx, |this, cx| {
+                if this.letras_generacion != generacion {
+                    return;
+                }
+                let desde_cache = matches!(&respuesta, Respuesta::Cacheado(_));
+                match respuesta {
+                    Respuesta::Cacheado(resultados) | Respuesta::Red(resultados) => {
+                        let seleccion = servicio::elegir(&resultados, pin);
+                        this.recordar_letras(clave_estado, resultados.clone());
+                        this.letras_estado.fase = FaseLetrasGpui::Listo;
+                        this.letras_estado.resultados = resultados;
+                        this.letras_estado.seleccion = seleccion;
+                        this.letras_estado.desde_cache = desde_cache;
+                        this.letras_pausa_seguir = false;
+                        this.letras_animando = false;
+                    }
+                    Respuesta::Vacio => {
+                        this.letras_estado.fase = FaseLetrasGpui::SinResultados;
+                    }
+                    Respuesta::SinConexion => {
+                        this.letras_estado.fase = FaseLetrasGpui::SinConexion;
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(crate) fn alternar_letras(&mut self, cx: &mut Context<Self>) {
+        self.soltar_velo_casetera();
+        self.letras_visibles = !self.letras_visibles;
+        self.ajustes.letras_visibles = self.letras_visibles;
+        self.persistir_ajustes(cx);
+        if self.letras_visibles {
+            self.letras_pausa_seguir = false;
+            self.letras_pausa_hasta = None;
+            self.letras_offset_auto = Point::default();
+            self.letras_offset_esperado = None;
+            self.letras_animando = false;
+            self.scroll_letra_archivo
+                .set_offset(Point::new(px(0.0), px(0.0)));
+            self.scroll_letra_sinc
+                .set_offset(Point::new(px(0.0), px(0.0)));
+            self.asegurar_letras(cx);
+        } else {
+            self.modal_elegir_letra = None;
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn elegir_pestana_letras(
+        &mut self,
+        pestana: PestanaLetras,
+        cx: &mut Context<Self>,
+    ) {
+        if self.pestana_letras == pestana {
+            return;
+        }
+        self.pestana_letras = pestana;
+        self.ajustes.pestana_letras = pestana;
+        self.persistir_ajustes(cx);
+        self.letras_cursor = None;
+        self.letras_pausa_seguir = false;
+        self.letras_pausa_hasta = None;
+        self.letras_offset_auto = Point::default();
+        self.letras_offset_esperado = None;
+        self.letras_animando = false;
+        if pestana == PestanaLetras::Sincronizadas {
+            self.asegurar_letras(cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn letra_archivo_actual(&mut self) -> Option<SharedString> {
+        let pista = self.cola.actual()?.clone();
+        let cacheada = self
+            .letra_archivo_cache
+            .as_ref()
+            .is_some_and(|(ruta, _)| ruta == &pista.ruta);
+        if !cacheada {
+            let letra = if pista.tiene_letra {
+                metadata::leer_letra(&pista.ruta).map(SharedString::from)
+            } else {
+                None
+            };
+            self.letra_archivo_cache = Some((pista.ruta, letra));
+        }
+        self.letra_archivo_cache
+            .as_ref()
+            .and_then(|(_, letra)| letra.clone())
+    }
+
+    /// Letra visible según la pestaña activa: líneas, si es sincronizada y la
+    /// letra que la respalda.
+    pub(crate) fn letras_visibles_actuales(&mut self) -> (Vec<LineaLetra>, bool, Option<Letra>) {
+        match self.pestana_letras {
+            PestanaLetras::DelArchivo => match self.letra_archivo_actual() {
+                Some(texto) => {
+                    let (lineas, sincronizada) = lineas_de_texto(&texto);
+                    (lineas, sincronizada, None)
+                }
+                None => (Vec::new(), false, None),
+            },
+            PestanaLetras::Sincronizadas => self
+                .letras_estado
+                .seleccion
+                .clone()
+                .map(|resultado| {
+                    let sincronizada = resultado.letra.sincronia == Sincronia::Linea;
+                    (resultado.letra.lineas.clone(), sincronizada, Some(resultado.letra))
+                })
+                .unwrap_or_default(),
+        }
+    }
+
+    pub(crate) fn saltar_a_linea_letra_gpui(&mut self, inicio_ms: u64, cx: &mut Context<Self>) {
+        let destino = Duration::from_millis(inicio_ms);
+        self.ultimo_seek = Some(std::time::Instant::now());
+        match &self.motor {
+            Some(motor) => {
+                let _ = motor.buscar(destino);
+                self.posicion = destino;
+            }
+            None => {
+                self.posicion = destino;
+                self.pendiente_reanudar = Some(destino);
+            }
+        }
+        self.instante_posicion = std::time::Instant::now();
+        self.letras_pausa_seguir = false;
+        self.letras_pausa_hasta = None;
+        self.letras_intentos_centrado = 0;
+        self.letras_offset_auto = self.scroll_letra_sinc.offset();
+        self.letras_offset_esperado = None;
+        self.letras_animando = false;
+        cx.notify();
+    }
+
+    /// Reanuda el seguimiento del karaoke tras una pausa manual o el botón
+    /// flotante de recentrar.
+    pub(crate) fn reanudar_letras(&mut self, cx: &mut Context<Self>) {
+        self.letras_pausa_seguir = false;
+        self.letras_pausa_hasta = None;
+        self.letras_intentos_centrado = 0;
+        self.letras_offset_auto = self.scroll_letra_sinc.offset();
+        self.letras_offset_esperado = None;
+        self.letras_animando = false;
+        cx.notify();
+    }
+
+    /// Desplaza el karaoke para dejar centrada la línea del cursor.
+    fn desplazar_letras_a_linea(&mut self, indice: usize, window: &mut Window) {
+        let Some(centro) = self
+            .letras_medidas
+            .borrow()
+            .get(indice)
+            .map(|rect| f32::from(rect.origin.y + rect.size.height / 2.0))
+        else {
+            return;
+        };
+        let handle = self.scroll_letra_sinc.clone();
+        let maximo = f32::from(handle.max_offset().y).max(0.0);
+        let actual = f32::from(handle.offset().y);
+        let vista = handle.bounds();
+        let centro_vista = f32::from(vista.origin.y + vista.size.height / 2.0);
+        let destino = (actual - (centro - centro_vista)).clamp(-maximo, 0.0);
+        let punto = Point::new(px(0.0), px(destino));
+        handle.set_offset(punto);
+        self.letras_offset_esperado = Some(punto);
+        window.refresh();
+    }
+
+    /// Teclado del karaoke sincronizado con el foco en su lista de líneas:
+    /// flechas/Home/End/RePág/AvPág mueven el cursor (pausando el seguimiento)
+    /// y `Enter` salta a la línea marcada.
+    pub(crate) fn teclado_letras(
+        &mut self,
+        clave: &str,
+        mods: gpui::Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if mods.control || mods.alt || mods.platform {
+            return false;
+        }
+        if self.pestana_letras != PestanaLetras::Sincronizadas {
+            return false;
+        }
+        let (lineas, sincronizada, _) = self.letras_visibles_actuales();
+        if !sincronizada || lineas.is_empty() {
+            return false;
+        }
+        let total = lineas.len();
+        let tiempo_ms = u64::try_from(self.posicion.as_millis()).unwrap_or(0);
+        let activa = indice_linea_activa(&lineas, tiempo_ms).unwrap_or(0);
+        let actual = self.letras_cursor.unwrap_or(activa).min(total - 1);
+        if clave == "enter" {
+            self.saltar_a_linea_letra_gpui(lineas[actual].inicio_ms, cx);
+            return true;
+        }
+        let Some(nuevo) = mover_cursor_letras(actual, total, clave) else {
+            return false;
+        };
+        self.letras_cursor = Some(nuevo);
+        self.letras_pausa_seguir = true;
+        self.letras_pausa_hasta = Some(
+            std::time::Instant::now() + Duration::from_millis(MS_PAUSA_MANUAL_LETRAS),
+        );
+        self.letras_animando = false;
+        self.desplazar_letras_a_linea(nuevo, window);
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn render_lector_letras(
+        &mut self,
+        paleta: PaletaAlbum,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let acento = color(paleta.acento);
+        let sobre_acento = color(paleta.sobre_acento);
+        let tenue_c = color(paleta.texto_tenue);
+        let borde_c = color(paleta.borde);
+        let debil = cx.entity().downgrade();
+
+        let pestana_activa = self.pestana_letras;
+        let hay_archivo = self.letra_archivo_actual().is_some();
+        let foco_archivo = self.foco_tab_archivo.clone();
+        let foco_sinc = self.foco_tab_sinc.clone();
+        let foco_scroll = self.foco_letras_scroll.clone();
+        let debil_tab_archivo = debil.clone();
+        let debil_tab_sinc = debil.clone();
+        let pestana = |id: &'static str,
+                       etiqueta: SharedString,
+                       activa: bool,
+                       habilitada: bool,
+                       foco: FocusHandle,
+                       debil: gpui::WeakEntity<Raiz>,
+                       valor: PestanaLetras| {
+            let hover_c = color(paleta.hover());
+            let enfocada = crate::comps::foco::anillo_visible(Some(&foco), window);
+            let mut el = div()
+                .id(id)
+                .track_focus(&foco)
+                .relative()
+                .px(px(14.0))
+                .py(px(8.0))
+                .border_b_2()
+                .border_color(if activa { acento } else { borde_c })
+                .text_size(px(12.0))
+                .text_color(if activa { acento } else { tenue_c })
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .when(!activa, move |el| el.hover(move |estilo| estilo.bg(hover_c)))
+                .when(enfocada, |el| el.bg(hover_c))
+                .on_click(move |_, _, cx| {
+                    debil
+                        .update(cx, |this, cx| this.elegir_pestana_letras(valor, cx))
+                        .ok();
+                })
+                .child(
+                    div()
+                        .opacity(if habilitada { 1.0 } else { 0.45 })
+                        .child(etiqueta),
+                );
+            if enfocada {
+                el = el.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
+            }
+            el
+        };
+        let tabs = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(6.0))
+            .w_full()
+            .pt(px(10.0))
+            .pb(px(2.0))
+            .child(pestana(
+                "gpui-tab-letras-sinc",
+                cadena(Clave::LetrasPestanaSincronizadas).into(),
+                pestana_activa == PestanaLetras::Sincronizadas,
+                true,
+                foco_sinc,
+                debil_tab_sinc,
+                PestanaLetras::Sincronizadas,
+            ))
+            .child(pestana(
+                "gpui-tab-letras-archivo",
+                cadena(Clave::LetrasPestanaArchivo).into(),
+                pestana_activa == PestanaLetras::DelArchivo,
+                hay_archivo,
+                foco_archivo,
+                debil_tab_archivo,
+                PestanaLetras::DelArchivo,
+            ));
+
+        let (lineas, sincronizada, letra) = self.letras_visibles_actuales();
+        let tiempo_ms = u64::try_from(self.posicion.as_millis()).unwrap_or(0);
+        let activa = if sincronizada {
+            indice_linea_activa(&lineas, tiempo_ms)
+        } else {
+            None
+        };
+
+        // Un desplazamiento que no programó el seguimiento es scroll manual:
+        // pausa el centrado 4 s y muestra el botón flotante de recentrar.
+        if pestana_activa == PestanaLetras::Sincronizadas && sincronizada {
+            if self.letras_indice_activo != activa {
+                self.letras_indice_activo = activa;
+                self.letras_intentos_centrado = 0;
+            }
+            let ahora = std::time::Instant::now();
+            if self.letras_pausa_seguir
+                && self
+                    .letras_pausa_hasta
+                    .is_some_and(|hasta| self.reproduciendo && ahora >= hasta)
+            {
+                self.letras_pausa_seguir = false;
+                self.letras_pausa_hasta = None;
+                self.letras_animando = false;
+            }
+            let actual = self.scroll_letra_sinc.offset();
+            let maximo = self.scroll_letra_sinc.max_offset().y;
+            let referencia = self
+                .letras_offset_esperado
+                .take()
+                .map(|esperado| {
+                    Point::new(
+                        esperado.x,
+                        px(f32::from(esperado.y).clamp(-f32::from(maximo), 0.0)),
+                    )
+                })
+                .unwrap_or(self.letras_offset_auto);
+            if (f32::from(actual.y) - f32::from(referencia.y)).abs() > 0.5 {
+                self.letras_pausa_seguir = true;
+                self.letras_pausa_hasta = Some(
+                    ahora + Duration::from_millis(MS_PAUSA_MANUAL_LETRAS),
+                );
+                self.letras_animando = false;
+            }
+            self.letras_offset_auto = actual;
+        }
+
+        // Centrado suave del karaoke en el propio render (como Kael): así el
+        // scroll manual no compite con un bucle de frames que lo devuelva a la
+        // línea activa ni traba la animación de la rueda/barra.
+        if pestana_activa == PestanaLetras::Sincronizadas && sincronizada {
+            let ahora = std::time::Instant::now();
+            let mut pedir_frame = false;
+            if !self.letras_pausa_seguir {
+                if let Some(indice) = activa {
+                    let rect = self.letras_medidas.borrow().get(indice).copied();
+                    if let Some(rect) = rect {
+                        let vista = self.scroll_letra_sinc.bounds();
+                        let centro =
+                            f32::from(rect.origin.y + rect.size.height / 2.0);
+                        let centro_vista =
+                            f32::from(vista.origin.y + vista.size.height / 2.0);
+                        let offset_actual = self.scroll_letra_sinc.offset();
+                        let actual = f32::from(offset_actual.y);
+                        let maximo =
+                            f32::from(self.scroll_letra_sinc.max_offset().y).max(0.0);
+                        let destino = (actual - (centro - centro_vista)).clamp(-maximo, 0.0);
+                        let restante = destino - actual;
+                        if restante.abs() > 0.5 {
+                            let dt = self
+                                .letras_frame_previo
+                                .map(|previo| {
+                                    ahora.saturating_duration_since(previo).as_secs_f32()
+                                })
+                                .unwrap_or(1.0 / 60.0)
+                                .clamp(0.001, 0.1);
+                            let fraccion = 1.0 - (-dt / 0.14).exp();
+                            let nuevo = if cx.reduce_motion() || restante.abs() < 1.0 {
+                                destino
+                            } else {
+                                actual + restante * fraccion
+                            };
+                            let punto = Point::new(offset_actual.x, px(nuevo));
+                            self.scroll_letra_sinc.set_offset(punto);
+                            self.letras_offset_esperado = Some(punto);
+                            self.letras_animando = true;
+                            if self.reproduciendo || self.letras_intentos_centrado < 60 {
+                                self.letras_intentos_centrado =
+                                    self.letras_intentos_centrado.saturating_add(1);
+                                pedir_frame = true;
+                            }
+                        } else {
+                            self.letras_animando = false;
+                        }
+                    }
+                } else {
+                    self.letras_animando = false;
+                }
+            } else {
+                self.letras_animando = false;
+            }
+            self.letras_frame_previo = Some(ahora);
+            if pedir_frame {
+                window.request_animation_frame();
+                window.refresh();
+            }
+        }
+
+        let cuerpo: AnyElement = if pestana_activa == PestanaLetras::DelArchivo && lineas.is_empty() {
+            mensaje_letras(
+                cadena(Clave::LetrasSinDetectadas),
+                "",
+                tenue_c,
+            )
+        } else if pestana_activa == PestanaLetras::Sincronizadas
+            && lineas.is_empty()
+        {
+            match self.letras_estado.fase {
+                FaseLetrasGpui::Buscando | FaseLetrasGpui::Inactivo => mensaje_letras(
+                    cadena(Clave::LetrasBuscando),
+                    cadena(Clave::LetrasConsultandoDetalle),
+                    tenue_c,
+                ),
+                FaseLetrasGpui::SinConexion => mensaje_letras(
+                    cadena(Clave::LetrasSinConexion),
+                    cadena(Clave::LetrasConexionDetalle),
+                    tenue_c,
+                ),
+                FaseLetrasGpui::SinResultados => mensaje_letras(
+                    cadena(Clave::LetrasSinResultados),
+                    cadena(Clave::LetrasSinResultadosDetalle),
+                    tenue_c,
+                ),
+                FaseLetrasGpui::Listo => {
+                    mensaje_letras(cadena(Clave::LetrasSinSincronizadas), "", tenue_c)
+                }
+            }
+        } else {
+            let handle = if pestana_activa == PestanaLetras::DelArchivo {
+                self.scroll_letra_archivo.clone()
+            } else {
+                self.scroll_letra_sinc.clone()
+            };
+            let medidas_letras = self.letras_medidas.clone();
+            let mut columna = div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(10.0))
+                .px(px(24.0))
+                .py(px(40.0))
+                .w_full()
+                .on_children_prepainted(move |bounds, _window, _cx| {
+                    *medidas_letras.borrow_mut() = bounds;
+                });
+            let ancho_linea = (f32::from(window.viewport_size().width)
+                - 2.0 * 24.0
+                - 2.0 * 14.0
+                - 8.0)
+                .clamp(180.0, 760.0);
+            for (indice, linea) in lineas.iter().enumerate() {
+                let es_activa = activa == Some(indice);
+                let es_cursor = self.letras_cursor == Some(indice);
+                let debil_linea = debil.clone();
+                let inicio_ms = linea.inicio_ms;
+                let color_linea = if es_activa { sobre_acento } else { tenue_c };
+                let tamano = if es_activa { 17.0 * 1.3 } else { 17.0 };
+                let interior = div()
+                    .id(SharedString::from(format!("letra_linea_{indice}")))
+                    .relative()
+                    .flex()
+                    .justify_center()
+                    .max_w(px(ancho_linea + 2.0 * 14.0))
+                    .px(px(14.0))
+                    .py(px(5.0))
+                    .rounded(px(6.0))
+                    .text_size(px(tamano))
+                    .text_color(color_linea)
+                    .font_family(FAMILIA_UI)
+                    .when(es_activa, |el| el.bg(acento))
+                    .when(es_activa, |el| el.font_weight(gpui::FontWeight::SEMIBOLD))
+                    .when(!es_activa && es_cursor, |el| {
+                        el.bg(color(paleta.hover_fila()))
+                    })
+                    
+                    .on_click(move |_, _, cx| {
+                        if sincronizada {
+                            debil_linea
+                                .update(cx, |this, cx| {
+                                    this.saltar_a_linea_letra_gpui(inicio_ms, cx)
+                                })
+                                .ok();
+                        }
+                    })
+                    .child(
+                        div()
+                            .w_full()
+                            .text_align(gpui::TextAlign::Center)
+                            .child(linea.texto.clone()),
+                    );
+                let fila = div()
+                    .flex()
+                    .justify_center()
+                    .w_full()
+                    .child(interior);
+                columna = columna.child(fila);
+            }
+            if pestana_activa == PestanaLetras::Sincronizadas && letra.is_some() {
+                let debil_atrib = debil.clone();
+                columna = columna.child(
+                    div()
+                        .w_full()
+                        .pt(px(30.0))
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div()
+                                .id("gpui_atribucion_letras_sinc")
+                                .cursor(CursorStyle::PointingHand)
+                                .text_size(px(11.0))
+                                .text_color(tenue_c)
+                                .on_click(move |_, _, _cx| {
+                                    let _ = &debil_atrib;
+                                    crate::utils::enlace::abrir(
+                                        crate::letras::lrclib::ENLACE_LRCLIB,
+                                    );
+                                })
+                                .child(if sincronizada {
+                                    cadena(Clave::LetrasDeLrclib)
+                                } else {
+                                    cadena(Clave::LetrasDeLrclibSinSincronizar)
+                                }),
+                        ),
+                );
+            }
+            let handle_rueda = handle.clone();
+            let handle_barra = handle.clone();
+            let handle_sombras = handle.clone();
+            let contenedor = div()
+                .id(if pestana_activa == PestanaLetras::DelArchivo {
+                    "gpui-letras-archivo-scroll"
+                } else {
+                    "gpui-letras-sinc-scroll"
+                })
+                .relative()
+                .flex_1()
+                .min_h(px(0.0))
+                .w_full()
+                .overflow_y_scroll()
+                .track_scroll(&handle)
+                .track_focus(&foco_scroll)
+                .child(columna);
+            let destino_recentrar: Option<(&'static str, bool)> =
+                if self.letras_pausa_seguir && sincronizada {
+                    let vista = self.scroll_letra_sinc.bounds();
+                    activa
+                        .and_then(|indice| {
+                            self.letras_medidas
+                                .borrow()
+                                .get(indice)
+                                .map(|rect| f32::from(rect.origin.y + rect.size.height / 2.0))
+                        })
+                        .and_then(|centro| {
+                            if centro < f32::from(vista.top()) {
+                                Some((RUTA_ICONO_SUBIR, true))
+                            } else if centro > f32::from(vista.bottom()) {
+                                Some((RUTA_ICONO_BAJAR, false))
+                            } else {
+                                None
+                            }
+                        })
+                } else {
+                    None
+                };
+            let enfocada_scroll = crate::comps::foco::anillo_visible(Some(&foco_scroll), window);
+            let mut vista_letras = div()
+                .relative()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.0))
+                .w_full()
+                .child(contenedor)
+                .child(sombras_scroll_dinamicas_inset(
+                    handle_sombras,
+                    color(paleta.fondo),
+                    0.0,
+                ))
+                .when(enfocada_scroll, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .border_1()
+                            .border_color(acento),
+                    )
+                })
+                .child(
+                    RuedaSuave::nueva("rueda_letras", handle_rueda).respetar_bloqueo(),
+                )
+                .child(BarraScroll::vertical_con_acento(
+                    "barra_letras",
+                    handle_barra,
+                    acento,
+                ).modo(if pestana_activa == PestanaLetras::Sincronizadas {
+                    crate::comps::scroll::VisibilidadBarra::AlAcercarse
+                } else {
+                    crate::comps::scroll::VisibilidadBarra::AlPasar
+                }));
+            if let Some((icono, arriba)) = destino_recentrar {
+                let debil_centrar = debil.clone();
+                let foco_boton = self.foco_subir_letras.clone();
+                let foco_clic = foco_boton.clone();
+                let id = if arriba {
+                    "gpui-letras-recentrar-subir"
+                } else {
+                    "gpui-letras-recentrar-bajar"
+                };
+                // Mismo botón flotante que Kael: silueta oscura opaca con
+                // sombra pixelada desplazada y brillo al hover (no un simple
+                // glifo transparente), con el glifo claro y foco visible.
+                let base: Hsla = color(paleta.fondo);
+                let fondo = Hsla {
+                    l: 0.14,
+                    a: 0.94,
+                    ..base
+                };
+                let brillo = Hsla {
+                    l: 0.19,
+                    a: 0.98,
+                    ..base
+                };
+                let sombra = Hsla {
+                    l: 0.04,
+                    a: 0.8,
+                    ..base
+                };
+                let glifo = Hsla {
+                    l: acento.l.max(0.72),
+                    ..acento
+                };
+                let mut boton = div()
+                    .id(id)
+                    .group(id)
+                    .relative()
+                    .occlude()
+                    .size(px(LADO_BOTON_ICONO_GRANDE))
+                    .flex_shrink_0()
+                    .aria_label(cadena(Clave::LetrasRecentrar))
+                    .track_focus(&foco_boton)
+                    .child(crate::comps::foco::observar_foco(foco_boton.clone()))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(3.0))
+                            .top(px(3.0))
+                            .size(px(LADO_BOTON_ICONO_GRANDE))
+                            .child(silueta_pixelada(sombra, RECORTE_BOTON_GRANDE)),
+                    )
+                    .child(silueta_pixelada(fondo, RECORTE_BOTON_GRANDE))
+                    .child(
+                        silueta_pixelada(brillo, RECORTE_BOTON_GRANDE)
+                            .opacity(0.0)
+                            .group_hover(id, |estilo| estilo.opacity(1.0)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                svg()
+                                    .path(icono)
+                                    .size(px(24.0))
+                                    .text_color(glifo),
+                            ),
+                    )
+                    .on_click(move |_, window, cx| {
+                        // El botón flota sobre las líneas: este clic no debe
+                        // saltar además a la línea que quede debajo.
+                        cx.stop_propagation();
+                        foco_clic.focus(window, cx);
+                        debil_centrar
+                            .update(cx, |this, cx| {
+                                this.reanudar_letras(cx);
+                            })
+                            .ok();
+                    });
+                if crate::comps::foco::anillo_visible(Some(&foco_boton), window) {
+                    boton = boton.child(anillo_foco_pixelado(2.0));
+                }
+                let mut flotante = div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center();
+                flotante = if arriba {
+                    flotante.top(px(10.0))
+                } else {
+                    flotante.bottom(px(10.0))
+                };
+                vista_letras = vista_letras.child(flotante.child(boton));
+            }
+            vista_letras.into_any_element()
+        };
+
+        // Barra de estado al pie: estado y botón de solo icono centrados.
+        let debil_buscar = debil.clone();
+        let buscando = self.letras_estado.fase == FaseLetrasGpui::Buscando;
+        let estado_txt: String = match pestana_activa {
+            PestanaLetras::DelArchivo => {
+                let sinc = letra.is_some() || lineas.iter().any(|l| l.inicio_ms > 0);
+                if sinc {
+                    cadena(Clave::LetrasSincronizada).to_string()
+                } else {
+                    cadena(Clave::LetrasSinSincronizar).to_string()
+                }
+            }
+            PestanaLetras::Sincronizadas => {
+                let mut partes: Vec<String> = Vec::new();
+                if let Some(resultado) = letra.as_ref() {
+                    if resultado.sincronia == Sincronia::Linea {
+                        partes.push(cadena(Clave::LetrasSincronizada).to_string());
+                    } else {
+                        partes.push(cadena(Clave::LetrasSinSincronizar).to_string());
+                    }
+                } else if buscando {
+                    partes.push(cadena(Clave::LetrasBuscandoMayus).to_string());
+                }
+                if self.letras_estado.desde_cache {
+                    partes.push(cadena(Clave::LetrasCache).to_string());
+                }
+                partes.join(" · ")
+            }
+        };
+        let etiqueta_buscar = if buscando {
+            cadena(Clave::LetrasBuscandoPuntos).to_string()
+        } else {
+            cadena(Clave::ComunBuscarMayus).to_string()
+        };
+        let buscar = con_tooltip_gpui(
+            SharedString::from("tip-buscar-letras"),
+            etiqueta_buscar.clone(),
+            BotonPixelado::nuevo(
+                "gpui-buscar-letras",
+                RUTA_ICONO_BUSCAR_WEB,
+                false,
+                move |_, window, cx| {
+                    debil_buscar
+                        .update(cx, |this, cx| this.abrir_modal_letras(window, cx))
+                        .ok();
+                },
+            )
+            .grande()
+            .paleta(paleta)
+            .etiqueta(etiqueta_buscar)
+            .foco(self.foco_buscar_letras.clone())
+            .deshabilitado(buscando),
+        );
+        let pie = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(12.0))
+            .w_full()
+            .px(px(24.0))
+            .pt(px(4.0))
+            .pb(px(6.0))
+            .when(!estado_txt.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(tenue_c)
+                        .child(estado_txt),
+                )
+            })
+            .child(buscar);
+
+        // Etiqueta título · artista al pie, centrada, en la fuente de interfaz
+        // y con marquesina si no cabe.
+        let etiqueta_pista = self
+            .cola
+            .actual()
+            .map(|pista| {
+                format!(
+                    "{} · {}",
+                    pista.titulo,
+                    crate::idioma::artista_visible(&pista.artista)
+                )
+            })
+            .unwrap_or_default();
+        let etiqueta = if etiqueta_pista.is_empty() {
+            div().into_any_element()
+        } else {
+            let ancho_etiqueta = (f32::from(window.viewport_size().width) - 48.0).max(80.0);
+            div()
+                .flex()
+                .justify_center()
+                .w_full()
+                .px(px(24.0))
+                .pb(px(4.0))
+                .child(
+                    Marquesina::nueva(etiqueta_pista, acento)
+                        .tamano(12.0)
+                        .hasta(ancho_etiqueta)
+                        .centrada(),
+                )
+                .into_any_element()
+        };
+
+        let _ = (sobre_acento, borde_c);
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .w_full()
+            .child(tabs)
+            .child(cuerpo)
+            .child(pie)
+            .child(etiqueta)
+            .into_any_element()
+    }
+
+    // -----------------------------------------------------------------
+    // Modal «Letras encontradas» (4.41)
+    // -----------------------------------------------------------------
+
+    pub(crate) fn abrir_modal_letras(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.modal_elegir_letra.is_some() {
+            return;
+        }
+        let Some(pista) = self.cola.actual().cloned() else {
+            return;
+        };
+        let consulta_actual = self
+            .letras_estado
+            .consulta
+            .clone()
+            .unwrap_or_else(|| Consulta::desde_pista(&pista));
+        let valor = consulta_actual
+            .texto_libre
+            .clone()
+            .unwrap_or_else(|| consulta_sugerida_gpui(&pista));
+        let input = nuevo_estado(window, cx, valor.clone(), cadena(Clave::LetrasPlaceholder));
+        let sub = cx.subscribe(&input, |_, _, _evento: &InputEvent, cx| cx.notify());
+        enfocar_al_final(&input, &valor, window, cx);
+        let seleccion = self.letras_estado.seleccion.as_ref().and_then(|seleccion| {
+            self.letras_estado
+                .resultados
+                .iter()
+                .position(|resultado| resultado.letra.id == seleccion.letra.id)
+        });
+        self.modal_elegir_letra = Some(ElegirLetraGpui {
+            input,
+            seleccion,
+            lista_activa: false,
+            cursor: None,
+            bounds_resultados: Rc::new(RefCell::new(Vec::new())),
+            foco_panel: cx.focus_handle(),
+            foco_cerrar: cx.focus_handle().tab_stop(true),
+            foco_buscar: cx.focus_handle().tab_stop(true),
+            foco_lista: cx.focus_handle().tab_stop(true),
+            scroll: gpui::ScrollHandle::new(),
+            cerrando: false,
+            generacion: self.generacion_menu_cancion.wrapping_add(1),
+            _sub: sub,
+        });
+        self.asegurar_letras(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn cerrar_modal_letras(&mut self, cx: &mut Context<Self>) {
+        let Some(modal) = &mut self.modal_elegir_letra else {
+            return;
+        };
+        if modal.cerrando {
+            return;
+        }
+        modal.cerrando = true;
+        modal.generacion = modal.generacion.wrapping_add(1);
+        let generacion = modal.generacion;
+        let espera = espera_animacion_modal(cx.reduce_motion());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(espera).await;
+            this.update(cx, |this, cx| {
+                if this
+                    .modal_elegir_letra
+                    .as_ref()
+                    .is_some_and(|modal| modal.cerrando && modal.generacion == generacion)
+                {
+                    this.modal_elegir_letra = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(crate) fn confirmar_busqueda_modal_letras(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(modal) = &self.modal_elegir_letra else {
+            return;
+        };
+        let texto = modal.input.read(cx).value().to_string();
+        let _ = window;
+        if texto.trim().is_empty() {
+            self.reintentar_busqueda_letras(None, cx);
+        } else {
+            self.reintentar_busqueda_letras(Some(texto), cx);
+        }
+    }
+
+    pub(crate) fn elegir_letra_gpui(&mut self, indice: usize, cx: &mut Context<Self>) {
+        let Some(resultado) = self.letras_estado.resultados.get(indice).cloned() else {
+            return;
+        };
+        let Some(clave) = self.letras_estado.clave.clone() else {
+            return;
+        };
+        self.pines_letras.fijar(clave, resultado.letra.id);
+        if let Err(error) = self.pines_letras.guardar() {
+            let aviso = texto_con(
+                Clave::AvisoLetraPinError,
+                &[("{error}", &error.to_string())],
+            );
+            self.mostrar_aviso(aviso, true, cx);
+        }
+        self.letras_estado.fase = FaseLetrasGpui::Listo;
+        self.letras_estado.seleccion = Some(resultado);
+        self.letras_estado.desde_cache = false;
+        self.letras_visibles = true;
+        self.ajustes.letras_visibles = true;
+        self.pestana_letras = PestanaLetras::Sincronizadas;
+        self.ajustes.pestana_letras = PestanaLetras::Sincronizadas;
+        self.persistir_ajustes(cx);
+        self.letras_pausa_seguir = false;
+        self.letras_pausa_hasta = None;
+        self.letras_offset_auto = Point::default();
+        self.letras_offset_esperado = None;
+        self.letras_cursor = None;
+        self.letras_animando = false;
+        self.scroll_letra_sinc
+            .set_offset(Point::new(px(0.0), px(0.0)));
+        self.cerrar_modal_letras(cx);
+        cx.notify();
+    }
+
+    fn asegurar_cursor_letras_visible(&self, indice: usize) {
+        let Some(modal) = self.modal_elegir_letra.as_ref() else {
+            return;
+        };
+        let elemento = modal.bounds_resultados.borrow().get(indice).copied();
+        let Some(elemento) = elemento else {
+            return;
+        };
+        let vista = modal.scroll.bounds();
+        if f32::from(vista.size.height) <= 0.0 {
+            return;
+        }
+        let offset = modal.scroll.offset();
+        let limite = modal.scroll.max_offset().y;
+        if let Some(nuevo) =
+            crate::comps::foco::desplazamiento_a_visible(vista, elemento, offset, limite)
+            && nuevo != offset
+        {
+            modal.scroll.set_offset(nuevo);
+        }
+    }
+
+    pub(crate) fn manejar_tecla_elegir_letra(
+        &mut self,
+        clave: &str,
+        mods: gpui::Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(modal) = self.modal_elegir_letra.as_ref() else {
+            return false;
+        };
+        let input = modal.input.clone();
+        let input_foco = input.read(cx).focus_handle(cx);
+        let foco_panel = modal.foco_panel.clone();
+        let foco_lista = modal.foco_lista.clone();
+        let foco_buscar = modal.foco_buscar.clone();
+        let foco_cerrar = modal.foco_cerrar.clone();
+        let lista_activa = modal.lista_activa;
+        let cursor = modal.cursor;
+        let en_input = input_foco.is_focused(window);
+        let en_lista = foco_lista.is_focused(window);
+        let sin_mods = !mods.control && !mods.shift && !mods.alt && !mods.platform;
+        let hay_lista = self.letras_estado.fase == FaseLetrasGpui::Listo
+            && !self.letras_estado.resultados.is_empty();
+
+        if clave == "escape" && sin_mods {
+            if lista_activa || en_lista {
+                if let Some(modal) = self.modal_elegir_letra.as_mut() {
+                    modal.lista_activa = false;
+                    modal.cursor = None;
+                }
+                window.focus(&foco_panel, cx);
+                cx.notify();
+                return true;
+            }
+            self.cerrar_modal_letras(cx);
+            let foco = if self.estado_pantalla
+                != crate::ui::reproductor::pantalla_completa::EstadoPantallaGpui::Cerrada
+            {
+                self.foco_buscar_letras.clone()
+            } else {
+                self.foco_raiz.clone()
+            };
+            window.focus(&foco, cx);
+            return true;
+        }
+
+        let mut focos: Vec<FocusHandle> = vec![input_foco.clone(), foco_buscar.clone()];
+        if hay_lista {
+            focos.push(foco_lista.clone());
+        }
+        focos.push(foco_cerrar.clone());
+
+        if clave == "tab" && !mods.control && !mods.alt && !mods.platform {
+            self.activar_modo_teclado_gpui(cx);
+            if let Some(modal) = self.modal_elegir_letra.as_mut() {
+                modal.lista_activa = false;
+                modal.cursor = None;
+            }
+            let actual = focos.iter().position(|foco| foco.is_focused(window));
+            let delta = if mods.shift { -1isize } else { 1isize };
+            let nuevo = match actual {
+                Some(indice) => {
+                    (indice as isize + delta).rem_euclid(focos.len() as isize) as usize
+                }
+                None => 0,
+            };
+            if focos[nuevo] == input_foco {
+                let valor = input.read(cx).value().to_string();
+                enfocar_al_final(&input, &valor, window, cx);
+            } else {
+                window.focus(&focos[nuevo], cx);
+            }
+            cx.notify();
+            return true;
+        }
+
+        if clave == "enter" && sin_mods && en_input {
+            self.confirmar_busqueda_modal_letras(window, cx);
+            return true;
+        }
+
+        if matches!(clave, "enter" | "space") && sin_mods && !en_input {
+            if en_lista && clave == "enter" {
+                let total = self.letras_estado.resultados.len();
+                if total > 0 {
+                    if lista_activa {
+                        let indice = cursor.unwrap_or(0).min(total - 1);
+                        self.elegir_letra_gpui(indice, cx);
+                    } else {
+                        let inicial = cursor
+                            .filter(|indice| *indice < total)
+                            .or_else(|| {
+                                self.modal_elegir_letra
+                                    .as_ref()
+                                    .and_then(|modal| modal.seleccion)
+                                    .filter(|indice| *indice < total)
+                            })
+                            .unwrap_or(0);
+                        if let Some(modal) = self.modal_elegir_letra.as_mut() {
+                            modal.lista_activa = true;
+                            modal.cursor = Some(inicial);
+                        }
+                        self.asegurar_cursor_letras_visible(inicial);
+                        cx.notify();
+                    }
+                }
+                return true;
+            }
+            if en_lista {
+                return true;
+            }
+            if foco_buscar.is_focused(window) {
+                if clave == "enter" {
+                    self.confirmar_busqueda_modal_letras(window, cx);
+                }
+            } else if foco_cerrar.is_focused(window) {
+                self.cerrar_modal_letras(cx);
+                let foco = if self.estado_pantalla
+                    != crate::ui::reproductor::pantalla_completa::EstadoPantallaGpui::Cerrada
+                {
+                    self.foco_buscar_letras.clone()
+                } else {
+                    self.foco_raiz.clone()
+                };
+                window.focus(&foco, cx);
+            }
+            return true;
+        }
+
+        let es_movimiento = matches!(
+            clave,
+            "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
+        ) && !mods.control
+            && !mods.alt
+            && !mods.platform;
+        if es_movimiento {
+            let sale_vertical_input =
+                self.modo_teclado && sin_mods && matches!(clave, "up" | "down");
+            if en_input && !sale_vertical_input {
+                return false;
+            }
+            if en_lista && lista_activa {
+                let total = self.letras_estado.resultados.len();
+                if total > 0 {
+                    let actual = cursor.unwrap_or(0).min(total - 1);
+                    if let Some(nuevo) = crate::ui::seleccion::mover_cursor(
+                        clave,
+                        Some(actual),
+                        total,
+                        1,
+                        false,
+                    ) && nuevo != actual
+                    {
+                        if let Some(modal) = self.modal_elegir_letra.as_mut() {
+                            modal.cursor = Some(nuevo);
+                        }
+                        self.asegurar_cursor_letras_visible(nuevo);
+                        cx.notify();
+                    }
+                }
+                return true;
+            }
+            if matches!(clave, "up" | "down" | "left" | "right") {
+                let atras = matches!(clave, "up" | "left");
+                if let Some(foco) =
+                    crate::comps::foco::foco_circular(&focos, window, atras)
+                {
+                    if let Some(modal) = self.modal_elegir_letra.as_mut() {
+                        modal.lista_activa = false;
+                        modal.cursor = None;
+                    }
+                    if foco == input_foco {
+                        let valor = input.read(cx).value().to_string();
+                        enfocar_al_final(&input, &valor, window, cx);
+                    } else {
+                        window.focus(&foco, cx);
+                    }
+                    self.activar_modo_teclado_gpui(cx);
+                    cx.notify();
+                }
+            }
+            return true;
+        }
+
+        if en_input {
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn render_modal_elegir_letra(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let modal = self.modal_elegir_letra.as_ref()?;
+        let input = modal.input.clone();
+        let seleccion = modal.seleccion;
+        let foco_panel = modal.foco_panel.clone();
+        let foco_cerrar = modal.foco_cerrar.clone();
+        let foco_buscar = modal.foco_buscar.clone();
+        let foco_lista = modal.foco_lista.clone();
+        let scroll = modal.scroll.clone();
+        let cerrando = modal.cerrando;
+        let generacion = modal.generacion;
+        let lista_activa = modal.lista_activa;
+        let cursor_lista = modal.cursor;
+        let bounds_resultados = modal.bounds_resultados.clone();
+        let paleta = self.paleta_modal(cx);
+        let acento = color(paleta.acento);
+        let texto_c = color(paleta.texto);
+        let tenue_c = color(paleta.texto_tenue);
+        let borde_c = color(paleta.borde);
+        let panel_c = color(paleta.panel);
+        let panel_alt_c = color(paleta.panel_alt);
+        let sobre_acento = color(paleta.sobre_acento);
+        let acento_opaco = Hsla { a: 0.0, ..acento };
+        let acento_hover = Hsla { a: 0.14, ..acento };
+        let debil = cx.entity().downgrade();
+
+        let titulo_pista = self
+            .cola
+            .actual()
+            .map(|pista| pista.titulo.clone())
+            .unwrap_or_default();
+        let fase = self.letras_estado.fase;
+        let resultados = self.letras_estado.resultados.clone();
+        let seleccionada_id = self.letras_estado.seleccion.as_ref().map(|r| r.letra.id);
+        let buscando = fase == FaseLetrasGpui::Buscando;
+
+        let debil_cerrar = debil.clone();
+        let foco_retorno = if self.estado_pantalla
+            != crate::ui::reproductor::pantalla_completa::EstadoPantallaGpui::Cerrada
+        {
+            self.foco_buscar_letras.clone()
+        } else {
+            self.foco_raiz.clone()
+        };
+        let cerrar = boton_cerrar_modal(
+            "elegir_letra_cerrar",
+            cadena(Clave::ComunCerrar),
+            &paleta,
+            Some(foco_cerrar),
+            move |_, window, cx| {
+                debil_cerrar
+                    .update(cx, |this, cx| this.cerrar_modal_letras(cx))
+                    .ok();
+                window.focus(&foco_retorno, cx);
+            },
+        );
+        let debil_buscar = debil.clone();
+        let buscar = BotonRetro::nuevo("elegir_letra_buscar", cadena(Clave::ComunBuscarMayus))
+            .icono(crate::recursos::RUTA_ICONO_BUSCAR_WEB)
+            .tamano(TamanoBoton::Sm)
+            .colores(ColoresBoton {
+                background: acento,
+                foreground: sobre_acento,
+                hover_background: acento,
+                border: None,
+            })
+            .foco(foco_buscar)
+            .deshabilitado(buscando)
+            .on_click(move |_, window, cx| {
+                debil_buscar
+                    .update(cx, |this, cx| this.confirmar_busqueda_modal_letras(window, cx))
+                    .ok();
+            });
+
+        let contenido: AnyElement = match fase {
+            FaseLetrasGpui::Buscando | FaseLetrasGpui::Inactivo => mensaje_letras(
+                cadena(Clave::LetrasBuscando),
+                cadena(Clave::LetrasConsultandoDetalle),
+                tenue_c,
+            ),
+            FaseLetrasGpui::SinConexion => mensaje_letras(
+                cadena(Clave::LetrasSinConexion),
+                cadena(Clave::LetrasConexionDetalle),
+                tenue_c,
+            ),
+            FaseLetrasGpui::SinResultados => mensaje_letras(
+                cadena(Clave::LetrasSinResultados),
+                cadena(Clave::LetrasSinResultadosDetalle),
+                tenue_c,
+            ),
+            FaseLetrasGpui::Listo if resultados.is_empty() => mensaje_letras(
+                cadena(Clave::LetrasSinResultados),
+                cadena(Clave::LetrasSinResultadosDetalle),
+                tenue_c,
+            ),
+            FaseLetrasGpui::Listo => {
+                let mut lista = div().flex().flex_col().gap(px(10.0)).w_full();
+                for (indice, resultado) in resultados.iter().enumerate() {
+                    let elegida = seleccion == Some(indice);
+                    let es_cursor = lista_activa && cursor_lista == Some(indice);
+                    let en_uso = seleccionada_id == Some(resultado.letra.id);
+                    let debil_tarjeta = debil.clone();
+                    let debil_usar = debil.clone();
+                    let sincronizada = resultado.letra.sincronia == Sincronia::Linea;
+                    let insignia = if sincronizada {
+                        cadena(Clave::LetrasSincronizada)
+                    } else {
+                        cadena(Clave::LetrasSinSincronizar)
+                    };
+                    let interprete = if resultado.letra.album.trim().is_empty() {
+                        resultado.letra.artista.clone()
+                    } else {
+                        format!("{} — {}", resultado.letra.artista, resultado.letra.album)
+                    };
+                    let total = crate::utils::formatear::duracion(Duration::from_millis(
+                        resultado.letra.duracion_ms,
+                    ));
+                    let mut datos = div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .min_w(px(0.0))
+                        .flex_1()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .truncate()
+                                        .font_family(FAMILIA_FUENTE)
+                                        .text_size(px(14.0))
+                                        .text_color(texto_c)
+                                        .child(resultado.letra.titulo.clone()),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.0))
+                                        .text_color(if sincronizada { acento } else { tenue_c })
+                                        .child(insignia),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(tenue_c)
+                                .truncate()
+                                .child(interprete),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(tenue_c)
+                                .child(total),
+                        );
+                    for linea in vista_previa(resultado) {
+                        datos = datos.child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(tenue_c)
+                                .truncate()
+                                .child(linea),
+                        );
+                    }
+                    let mut tarjeta = div()
+                        .id(SharedString::from(format!("letra_resultado_{indice}")))
+                        .relative()
+                        .w_full()
+                        .p(px(12.0))
+                        .rounded(px(6.0))
+                        .border_1()
+                        .border_color(if elegida { acento } else { borde_c })
+                        .bg(if elegida || es_cursor {
+                            panel_alt_c
+                        } else {
+                            panel_c
+                        })
+                        .on_click(move |_, _, cx| {
+                            debil_tarjeta
+                                .update(cx, |this, cx| {
+                                    if let Some(modal) = this.modal_elegir_letra.as_mut() {
+                                        modal.seleccion = Some(indice);
+                                        modal.lista_activa = false;
+                                        modal.cursor = None;
+                                        cx.notify();
+                                    }
+                                })
+                                .ok();
+                        })
+                        .child(datos);
+                    if elegida {
+                        let etiqueta = if en_uso {
+                            cadena(Clave::LetrasEnUso)
+                        } else {
+                            cadena(Clave::LetrasUsarEsta)
+                        };
+                        let boton = BotonRetro::nuevo(
+                            SharedString::from(format!("letra_usar_{indice}")),
+                            etiqueta,
+                        )
+                        .tamano(TamanoBoton::Sm)
+                        .colores(if en_uso {
+                            ColoresBoton {
+                                background: acento,
+                                foreground: sobre_acento,
+                                hover_background: acento,
+                                border: None,
+                            }
+                        } else {
+                            ColoresBoton {
+                                background: acento_opaco,
+                                foreground: acento,
+                                hover_background: acento_hover,
+                                border: Some(acento),
+                            }
+                        })
+                        .on_click(move |_, _, cx| {
+                            debil_usar
+                                .update(cx, |this, cx| this.elegir_letra_gpui(indice, cx))
+                                .ok();
+                        });
+                        tarjeta = tarjeta.child(
+                            div().flex().justify_end().w_full().mt(px(8.0)).child(boton),
+                        );
+                    }
+                    if es_cursor {
+                        tarjeta = tarjeta.child(anillo_foco_pixelado(2.0));
+                    }
+                    lista = lista.child(tarjeta);
+                }
+                let bounds_lista = bounds_resultados.clone();
+                lista = lista.on_children_prepainted(move |bounds, _, _| {
+                    *bounds_lista.borrow_mut() = bounds;
+                });
+                let handle_rueda = scroll.clone();
+                let handle_barra = scroll.clone();
+                let handle_sombras = scroll.clone();
+                let enfocada_lista =
+                    crate::comps::foco::anillo_visible(Some(&foco_lista), window);
+                let mut zona = div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .w_full()
+                    .child(
+                        div()
+                            .id("gpui-resultados-letras-scroll")
+                            .relative()
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .track_focus(&foco_lista)
+                            .px(px(20.0))
+                            .pb(px(20.0))
+                            .child(lista),
+                    )
+                    .child(RuedaSuave::nueva("rueda_resultados_letras", handle_rueda))
+                    .child(sombras_scroll_dinamicas_inset(
+                        handle_sombras,
+                        crate::comps::tokens::panel(),
+                        crate::tema::RECORTE_MODAL,
+                    ))
+                    .child(BarraScroll::vertical_con_acento(
+                        "barra_resultados_letras",
+                        handle_barra,
+                        acento,
+                    ));
+                if enfocada_lista {
+                    zona = zona.child(marco_pixelado(acento, 2.0, 2.0));
+                }
+                zona.into_any_element()
+            }
+        };
+
+        let campo = campo_texto("gpui_campo_busqueda_letras", &input, acento, cx);
+        let atribucion = {
+            let debil = debil.clone();
+            div()
+                .flex()
+                .justify_center()
+                .w_full()
+                .px(px(20.0))
+                .pb(px(12.0))
+                .child(
+                    div()
+                        .id("gpui_atribucion_letras")
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .cursor(CursorStyle::PointingHand)
+                        .text_size(px(11.0))
+                        .text_color(tenue_c)
+                        .on_click(move |_, _, _cx| {
+                            let _ = &debil;
+                            crate::utils::enlace::abrir(crate::letras::lrclib::ENLACE_LRCLIB);
+                        })
+                        .child(
+                            svg()
+                                .path(RUTA_ICONO_ENLACE)
+                                .size(px(11.0))
+                                .flex_shrink_0()
+                                .text_color(tenue_c),
+                        )
+                        .child(cadena(Clave::LetrasDeLrclib)),
+                )
+        };
+
+        let panel = panel_modal_con_acento(acento)
+            .w(px(640.0))
+            .max_h(alto_modal(window, 580.0))
+            .track_focus(&foco_panel)
+            .flex()
+            .flex_col()
+            .child(cabecera_modal(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .min_w(px(0.0))
+                    .child(titulo_modal(cadena(Clave::LetrasEncontradas), acento))
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(tenue_c)
+                            .truncate()
+                            .child(titulo_pista),
+                    ),
+                cerrar,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(px(10.0))
+                    .px(px(20.0))
+                    .pb(px(10.0))
+                    .child(div().flex_1().min_w(px(0.0)).child(campo))
+                    .child(buscar),
+            )
+            .child(div().w_full().flex().flex_col().flex_1().min_h(px(0.0)).child(contenido))
+            .child(div().flex_shrink_0().child(atribucion));
+
+        let overlay = modal_animado(
+            SharedString::from(format!("elegir_letra_{generacion}")),
+            cerrando,
+            panel,
+            window,
+            cx,
+        );
+        let _ = foco_lista;
+        Some(overlay.into_any_element())
+    }
+}
+
+/// Bloque centrado de mensaje para estados de letras.
+fn mensaje_letras(titulo: &str, detalle: &str, color: Hsla) -> AnyElement {
+    let mut col = div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(8.0))
+        .flex_1()
+        .w_full()
+        .h_full()
+        .px(px(24.0))
+        .text_color(color)
+        .child(div().text_size(px(16.0)).child(titulo.to_string()));
+    if !detalle.is_empty() {
+        col = col.child(
+            div()
+                .text_size(px(12.0))
+                .child(detalle.to_string()),
+        );
+    }
+    col.into_any_element()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::{consulta_sugerida_gpui, indice_linea_activa, mover_cursor_letras};
+    use crate::coleccion::escaner::ARTISTA_DESCONOCIDO;
+    use crate::coleccion::models::Pista;
+    use crate::letras::modelo::LineaLetra;
+
+    #[test]
+    fn el_cursor_de_letras_respeta_los_limites_del_karaoke() {
+        assert_eq!(mover_cursor_letras(0, 4, "up"), Some(0));
+        assert_eq!(mover_cursor_letras(0, 4, "down"), Some(1));
+        assert_eq!(mover_cursor_letras(3, 4, "down"), Some(3));
+        assert_eq!(mover_cursor_letras(2, 4, "pageup"), Some(0));
+        assert_eq!(mover_cursor_letras(1, 9, "pagedown"), Some(6));
+        assert_eq!(mover_cursor_letras(2, 4, "home"), Some(0));
+        assert_eq!(mover_cursor_letras(0, 4, "end"), Some(3));
+        assert_eq!(mover_cursor_letras(0, 0, "down"), None);
+        assert_eq!(mover_cursor_letras(0, 4, "enter"), None);
+    }
+
+    #[test]
+    fn la_linea_activa_es_la_ultima_que_ya_empezo() {
+        let lineas = vec![
+            LineaLetra {
+                inicio_ms: 1000,
+                texto: "uno".into(),
+                instrumental: false,
+            },
+            LineaLetra {
+                inicio_ms: 3000,
+                texto: "dos".into(),
+                instrumental: false,
+            },
+        ];
+        assert_eq!(indice_linea_activa(&lineas, 0), None);
+        assert_eq!(indice_linea_activa(&lineas, 1000), Some(0));
+        assert_eq!(indice_linea_activa(&lineas, 2999), Some(0));
+        assert_eq!(indice_linea_activa(&lineas, 3000), Some(1));
+        assert_eq!(indice_linea_activa(&lineas, 99999), Some(1));
+    }
+
+    fn pista_base(titulo: &str, artista: &str, album: &str) -> Pista {
+        Pista {
+            ruta: std::path::PathBuf::from("cancion.flac"),
+            titulo: titulo.into(),
+            artista: artista.into(),
+            album: album.into(),
+            album_artista: String::new(),
+            album_artista_tag: String::new(),
+            numero: 1,
+            duracion: std::time::Duration::from_secs(60),
+            agregado: 0,
+            anio: None,
+            generos: Vec::new(),
+            formato: "FLAC".into(),
+            tasa: None,
+            frecuencia: None,
+            caratula: None,
+            caratula_grande: None,
+            tiene_letra: false,
+        }
+    }
+
+    #[test]
+    fn la_consulta_inicial_no_repite_metadatos() {
+        let pista = pista_base("Titulo", ARTISTA_DESCONOCIDO, "Album");
+        assert_eq!(consulta_sugerida_gpui(&pista), "Titulo Album");
+        let repetida = pista_base("Mismo", "Mismo", "Mismo");
+        assert_eq!(consulta_sugerida_gpui(&repetida), "Mismo");
+    }
+}
+

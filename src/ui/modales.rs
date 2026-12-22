@@ -1,0 +1,1221 @@
+//! Modales simples (atajos, información de pista) y bienvenida (4.26/4.29/4.30).
+
+use gpui::prelude::*;
+use gpui::{
+    AnyElement, Context, FocusHandle, Hsla, IntoElement, ParentElement, SharedString, Styled,
+    Window, div, px, svg,
+};
+
+use crate::ajustes::{self, IdiomaPreferido, MAX_CARPETAS, TemaAplicacion};
+use crate::comps::controles::{BotonRetro, ColoresBoton, TamanoBoton};
+use crate::comps::overlays::{
+    alto_modal, boton_cerrar_modal, cabecera_modal,
+    espera_animacion_modal, modal_animado, mover_seleccion, panel_modal_con_acento, titulo_modal,
+    TituloParallaxGpui, ALTO_TITULO_PARALLAX,
+};
+use crate::ui::ajustes_modal::{
+    ETIQUETAS_IDIOMA, ancho_trigger_desplegable, idioma_desde_indice, indice_idioma,
+    render_tarjeta_idioma, render_tarjeta_tema, tarjeta_ajuste, DesplegableAjustes,
+};
+use crate::comps::scroll::{
+    BarraScroll, RuedaSuave, muestreo_scroll, sombras_scroll_dinamicas_inset,
+};
+use crate::comps::tokens::{familia_titulo, familia_ui};
+use crate::ui::raiz::Raiz;
+use crate::ui::tema::color;
+use crate::paleta_album::PaletaAlbum;
+use crate::idioma::{Clave, artista_visible, texto as cadena};
+use crate::recursos::{RUTA_ICONO_CARPETA, RUTA_ICONO_MAS, RUTA_ICONO_QUITAR};
+use crate::tema::{
+    acento as acento_tema, borde, panel, panel_alt, texto as texto_color, texto_tenue,
+};
+use crate::utils::formatear::{duracion, frecuencia};
+
+pub(super) struct ModalSimpleGpui {
+    pub foco_panel: FocusHandle,
+    pub foco_cerrar: FocusHandle,
+    pub cerrando: bool,
+    pub generacion: u64,
+    pub scroll: gpui::ScrollHandle,
+    pub titulo: TituloParallaxGpui,
+    pub foco_inicial_pendiente: bool,
+    pub foco_previo: Option<FocusHandle>,
+}
+
+impl ModalSimpleGpui {
+    fn nuevo(cx: &mut Context<Raiz>, generacion: u64) -> Self {
+        Self {
+            foco_panel: cx.focus_handle(),
+            foco_cerrar: cx.focus_handle().tab_stop(true),
+            cerrando: false,
+            generacion,
+            scroll: gpui::ScrollHandle::new(),
+            titulo: TituloParallaxGpui::default(),
+            foco_inicial_pendiente: true,
+            foco_previo: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Tecla {
+    Fija(&'static str),
+    Texto(Clave),
+}
+
+fn nombre_tecla(tecla: Tecla) -> SharedString {
+    match tecla {
+        Tecla::Fija(teclas) => teclas.into(),
+        Tecla::Texto(clave) => cadena(clave).into(),
+    }
+}
+
+const REPRODUCCION: [(Tecla, Clave); 7] = [
+    (Tecla::Texto(Clave::AtajosTeclaEspacio), Clave::AtajosReproducirPausar),
+    (Tecla::Fija("Shift + ←"), Clave::AtajosPistaAnterior),
+    (Tecla::Fija("Shift + →"), Clave::AtajosPistaSiguiente),
+    (Tecla::Fija("Ctrl + ←"), Clave::AtajosRetroceder),
+    (Tecla::Fija("Ctrl + →"), Clave::AtajosAdelantar),
+    (Tecla::Fija("Ctrl + ↑"), Clave::AtajosSubirVolumen),
+    (Tecla::Fija("Ctrl + ↓"), Clave::AtajosBajarVolumen),
+];
+
+const INTERFAZ: [(Tecla, Clave); 7] = [
+    (Tecla::Fija("f1"), Clave::AtajosAbrirAtajos),
+    (Tecla::Fija("f2"), Clave::AtajosAbrirAjustes),
+    (Tecla::Fija("Ctrl + Enter"), Clave::AtajosVistaInmersiva),
+    (Tecla::Fija("Ctrl + F"), Clave::AtajosBuscador),
+    (Tecla::Fija("Ctrl + O"), Clave::AtajosOrden),
+    (Tecla::Fija("Ctrl + Tab"), Clave::AtajosCategoriaSiguiente),
+    (Tecla::Fija("Esc"), Clave::AtajosCerrarDialogo),
+];
+
+const MODO_TECLADO: [(Tecla, Clave); 6] = [
+    (Tecla::Fija("Tab / Shift + Tab"), Clave::AtajosNavegar),
+    (Tecla::Fija("↑ ↓ ← →"), Clave::AtajosRecorrer),
+    (Tecla::Fija("Home / End"), Clave::AtajosExtremos),
+    (Tecla::Fija("Enter"), Clave::AtajosActivar),
+    (Tecla::Fija("Menú / Shift + Enter"), Clave::AtajosMenu),
+    (Tecla::Texto(Clave::AtajosTeclaRetroceso), Clave::AtajosAtras),
+];
+
+impl Raiz {
+    // -----------------------------------------------------------------
+    // Atajos
+    // -----------------------------------------------------------------
+
+    pub(super) fn abrir_atajos(&mut self, cx: &mut Context<Self>) {
+        if self.atajos_modal.is_some() {
+            return;
+        }
+        let modal = ModalSimpleGpui::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
+        self.atajos_modal = Some(modal);
+        self.info_pista_modal = None;
+        self.cerrar_menu_cancion_sin_animacion(cx);
+        self.cerrar_menu_album(cx);
+        cx.notify();
+    }
+
+    pub(super) fn cerrar_atajos(&mut self, cx: &mut Context<Self>) {
+        let Some(modal) = &mut self.atajos_modal else {
+            return;
+        };
+        if modal.cerrando {
+            return;
+        }
+        modal.cerrando = true;
+        modal.generacion = modal.generacion.wrapping_add(1);
+        let generacion = modal.generacion;
+        let espera = espera_animacion_modal(cx.reduce_motion());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(espera).await;
+            this.update(cx, |this, cx| {
+                if this
+                    .atajos_modal
+                    .as_ref()
+                    .is_some_and(|m| m.cerrando && m.generacion == generacion)
+                {
+                    this.atajos_modal = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn render_atajos(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if let Some(modal) = self.atajos_modal.as_mut() {
+            if modal.foco_inicial_pendiente {
+                modal.foco_previo = window.focused(cx);
+                modal.foco_inicial_pendiente = false;
+                let foco = modal.foco_panel.clone();
+                window.focus(&foco, cx);
+            }
+        }
+        let (foco_panel, foco_cerrar, scroll_handle, cerrando, generacion, titulo, foco_previo) = {
+            let modal = self.atajos_modal.as_ref()?;
+            (
+                modal.foco_panel.clone(),
+                modal.foco_cerrar.clone(),
+                modal.scroll.clone(),
+                modal.cerrando,
+                modal.generacion,
+                modal.titulo.clone(),
+                modal.foco_previo.clone(),
+            )
+        };
+        let paleta = self.paleta_modal(cx);
+        let acento = color(paleta.acento);
+        let tenue_c = color(texto_tenue());
+        let texto_c = color(texto_color());
+        let borde_c = color(borde());
+        let panel_alt_c = color(panel_alt());
+        let debil = cx.entity().downgrade();
+        let debil_cerrar = debil.clone();
+        let foco_raiz = self.foco_raiz.clone();
+        let cerrar = boton_cerrar_modal(
+            "atajos_cerrar",
+            cadena(Clave::ComunCerrar),
+            &paleta,
+            Some(foco_cerrar),
+            move |_, window, cx| {
+                debil_cerrar
+                    .update(cx, |this, cx| this.cerrar_atajos(cx))
+                    .ok();
+                let destino = foco_previo.as_ref().unwrap_or(&foco_raiz);
+                window.focus(destino, cx);
+            },
+        );
+        let cuerpo = div()
+            .flex()
+            .flex_col()
+            .gap(px(18.0))
+            .w_full()
+            .pt(px(ALTO_TITULO_PARALLAX))
+            .pb(px(20.0))
+            .child(seccion_atajos(cadena(Clave::AtajosReproduccion), &REPRODUCCION, acento, texto_c, tenue_c, borde_c, panel_alt_c))
+            .child(seccion_atajos(cadena(Clave::AtajosInterfaz), &INTERFAZ, acento, texto_c, tenue_c, borde_c, panel_alt_c))
+            .child(seccion_atajos(cadena(Clave::AtajosModoTeclado), &MODO_TECLADO, acento, texto_c, tenue_c, borde_c, panel_alt_c));
+        let grande = titulo.grande(cadena(Clave::AtajosTitulo), acento);
+        let rotulo = titulo.rotulo("atajos", cadena(Clave::AtajosTitulo), acento, 18.0);
+        let scroll = div()
+            .id("atajos_scroll")
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .overflow_y_scroll()
+            .track_scroll(&scroll_handle)
+            .px(px(20.0))
+            .child(cuerpo);
+        let debil_muestreo = debil.clone();
+        let handle_muestreo = scroll_handle.clone();
+        let muestreo = muestreo_scroll(handle_muestreo, move |offset, _window, app| {
+            debil_muestreo
+                .update(app, |this, cx| this.registrar_scroll_modal_atajos(offset.y, cx))
+                .ok();
+        });
+        let panel = panel_modal_con_acento(acento)
+            .w(px(600.0))
+            .max_h(alto_modal(window, 680.0))
+            .track_focus(&foco_panel)
+            .child(cabecera_modal(rotulo, cerrar))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .child(grande)
+                    .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .w_full()
+                            .child(scroll)
+                            .child(sombras_scroll_dinamicas_inset(
+                                scroll_handle.clone(),
+                                color(panel()),
+                                crate::tema::RECORTE_MODAL,
+                            )),
+                    )
+                    .child(RuedaSuave::nueva("atajos_rueda", scroll_handle.clone()))
+                    .child(BarraScroll::vertical_con_acento(
+                        "atajos_barra",
+                        scroll_handle,
+                        acento,
+                    ))
+                    .child(muestreo),
+            );
+        let overlay = modal_animado(
+            SharedString::from(format!("atajos_{generacion}")),
+            cerrando,
+            panel,
+            window,
+            cx,
+        );
+        Some(overlay.into_any_element())
+    }
+
+    fn registrar_scroll_modal_atajos(&mut self, offset_y: gpui::Pixels, cx: &mut Context<Self>) {
+        if let Some(modal) = self.atajos_modal.as_mut() {
+            if modal.titulo.registrar(f32::from(offset_y)) {
+                cx.notify();
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Información de la pista
+    // -----------------------------------------------------------------
+
+    pub(super) fn abrir_info_pista(&mut self, cx: &mut Context<Self>) {
+        if self.info_pista_modal.is_some() || self.cola.actual().is_none() {
+            return;
+        }
+        let modal = ModalSimpleGpui::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
+        self.info_pista_modal = Some(modal);
+        self.atajos_modal = None;
+        self.cerrar_menu_cancion_sin_animacion(cx);
+        cx.notify();
+    }
+
+    pub(super) fn cerrar_info_pista(&mut self, cx: &mut Context<Self>) {
+        let Some(modal) = &mut self.info_pista_modal else {
+            return;
+        };
+        if modal.cerrando {
+            return;
+        }
+        modal.cerrando = true;
+        modal.generacion = modal.generacion.wrapping_add(1);
+        let generacion = modal.generacion;
+        let espera = espera_animacion_modal(cx.reduce_motion());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(espera).await;
+            this.update(cx, |this, cx| {
+                if this
+                    .info_pista_modal
+                    .as_ref()
+                    .is_some_and(|m| m.cerrando && m.generacion == generacion)
+                {
+                    this.info_pista_modal = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn render_info_pista(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if let Some(modal) = self.info_pista_modal.as_mut() {
+            if modal.foco_inicial_pendiente {
+                modal.foco_previo = window.focused(cx);
+                modal.foco_inicial_pendiente = false;
+                let foco = modal.foco_panel.clone();
+                window.focus(&foco, cx);
+            }
+        }
+        let (foco_panel, foco_cerrar, scroll_handle, cerrando, generacion, foco_previo) = {
+            let modal = self.info_pista_modal.as_ref()?;
+            (
+                modal.foco_panel.clone(),
+                modal.foco_cerrar.clone(),
+                modal.scroll.clone(),
+                modal.cerrando,
+                modal.generacion,
+                modal.foco_previo.clone(),
+            )
+        };
+        let Some(pista) = self.cola.actual().cloned() else {
+            self.info_pista_modal = None;
+            return None;
+        };
+        let paleta = self.paleta_modal(cx);
+        let acento = color(paleta.acento);
+        let texto_c = color(texto_color());
+        let tenue_c = color(texto_tenue());
+        let archivo = pista
+            .ruta
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| pista.ruta.display().to_string());
+        let carpeta = pista
+            .ruta
+            .parent()
+            .map(|r| r.display().to_string())
+            .filter(|r| !r.is_empty())
+            .unwrap_or_else(|| "—".to_string());
+        let tasa = pista
+            .tasa
+            .filter(|k| *k > 0)
+            .map(|kbps| format!("{kbps} kbps"))
+            .unwrap_or_else(|| "—".to_string());
+        let muestreo = pista
+            .frecuencia
+            .filter(|hz| *hz > 0)
+            .map(frecuencia)
+            .unwrap_or_else(|| "—".to_string());
+        let filas = vec![
+            (cadena(Clave::EtiquetaArchivo), archivo),
+            (cadena(Clave::EtiquetaCarpeta), carpeta),
+            (cadena(Clave::EtiquetaFormato), pista.formato.clone()),
+            (cadena(Clave::EtiquetaBitrate), tasa),
+            (cadena(Clave::EtiquetaFrecuencia), muestreo),
+            (cadena(Clave::EtiquetaDuracion), duracion(pista.duracion)),
+            (cadena(Clave::EtiquetaTitulo), pista.titulo.clone()),
+            (
+                cadena(Clave::EtiquetaArtista),
+                artista_visible(&pista.artista).to_string(),
+            ),
+            (cadena(Clave::EtiquetaAlbum), pista.album.clone()),
+            (
+                cadena(Clave::EtiquetaArtistaAlbum),
+                if pista.album_artista.is_empty() {
+                    "—".to_string()
+                } else {
+                    artista_visible(&pista.album_artista).to_string()
+                },
+            ),
+            (
+                cadena(Clave::EtiquetaAnio),
+                pista
+                    .anio
+                    .map(|a| a.to_string())
+                    .unwrap_or_else(|| "—".to_string()),
+            ),
+            (
+                cadena(Clave::EtiquetaGenero),
+                if pista.generos.is_empty() {
+                    "—".to_string()
+                } else {
+                    pista.generos.join(" · ")
+                },
+            ),
+            (
+                cadena(Clave::EtiquetaNumeroPista),
+                if pista.numero > 0 {
+                    pista.numero.to_string()
+                } else {
+                    "—".to_string()
+                },
+            ),
+        ];
+        let mut cuerpo = div().flex().flex_col().gap(px(6.0)).w_full().pb(px(20.0));
+        for (etiqueta, valor) in filas {
+            cuerpo = cuerpo.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(14.0))
+                    .w_full()
+                    .child(
+                        div()
+                            .w(px(150.0))
+                            .flex_shrink_0()
+                            .text_size(px(11.0))
+                            .text_color(tenue_c)
+                            .child(etiqueta),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .truncate()
+                            .text_size(px(13.0))
+                            .text_color(texto_c)
+                            .child(valor),
+                    ),
+            );
+        }
+        let debil = cx.entity().downgrade();
+        let debil_cerrar = debil.clone();
+        let foco_raiz = self.foco_raiz.clone();
+        let cerrar = boton_cerrar_modal(
+            "info_cerrar",
+            cadena(Clave::ComunCerrar),
+            &paleta,
+            Some(foco_cerrar),
+            move |_, window, cx| {
+                debil_cerrar
+                    .update(cx, |this, cx| this.cerrar_info_pista(cx))
+                    .ok();
+                let destino = foco_previo.as_ref().unwrap_or(&foco_raiz);
+                window.focus(destino, cx);
+            },
+        );
+        let scroll = div()
+            .id("info_pista_scroll")
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .overflow_y_scroll()
+            .track_scroll(&scroll_handle)
+            .px(px(20.0))
+            .py(px(14.0))
+            .child(cuerpo);
+        let panel = panel_modal_con_acento(acento)
+            .w(px(560.0))
+            .max_h(alto_modal(window, 680.0))
+            .track_focus(&foco_panel)
+            .child(cabecera_modal(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .min_w(px(0.0))
+                    .child(titulo_modal(cadena(Clave::InfoTitulo), acento))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(11.0))
+                            .text_color(tenue_c)
+                            .child(pista.titulo.clone()),
+                    ),
+                cerrar,
+            ))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .w_full()
+                            .child(scroll)
+                            .child(sombras_scroll_dinamicas_inset(
+                                scroll_handle.clone(),
+                                color(panel()),
+                                crate::tema::RECORTE_MODAL,
+                            )),
+                    )
+                    .child(RuedaSuave::nueva("info_pista_rueda", scroll_handle.clone()))
+                    .child(BarraScroll::vertical_con_acento(
+                        "info_pista_barra",
+                        scroll_handle,
+                        acento,
+                    )),
+            );
+        let overlay = modal_animado(
+            SharedString::from(format!("info_pista_{generacion}")),
+            cerrando,
+            panel,
+            window,
+            cx,
+        );
+        Some(overlay.into_any_element())
+    }
+
+    // -----------------------------------------------------------------
+    // Bienvenida
+    // -----------------------------------------------------------------
+
+    pub(super) fn abrir_bienvenida(&mut self, cx: &mut Context<Self>) {
+        if self.bienvenida_abierta || !self.ajustes.carpetas().is_empty() {
+            return;
+        }
+        if self.ajustes_modal.is_some() {
+            self.ajustes_modal = None;
+        }
+        self.atajos_modal = None;
+        self.info_pista_modal = None;
+        self.dialogo_eliminar = None;
+        self.detener_audio_conservando_cola(cx);
+        self.salir_cola_temporal_gpui();
+        self.cola = crate::play::cola::Cola::default();
+        self.origen_cola = crate::sesion::OrigenCola::Ninguno;
+        self.guardar_sesion_actual();
+        self.paletas_album.clear();
+        self.paletas_pendientes.clear();
+        self.ultima_paleta_interfaz = None;
+        crate::utils::persistencia::descartar_datos_coleccion_anterior();
+        self.bienvenida_carpetas = self.ajustes.carpetas();
+        self.bienvenida_tema = self.ajustes.tema;
+        self.bienvenida_idioma = self.ajustes.idioma;
+        self.bienvenida_desplegable_abierto = false;
+        self.bienvenida_desplegable_resaltado = 0;
+        self.bienvenida_desplegable_cerrando = false;
+        self.bienvenida_desplegable_generacion =
+            self.bienvenida_desplegable_generacion.wrapping_add(1);
+        self.bienvenida_abierta = true;
+        self.estado = crate::ui::raiz::EstadoCarga::Vacio;
+        cx.notify();
+    }
+
+    pub(super) fn aplicar_bienvenida(&mut self, cx: &mut Context<Self>) {
+        if self.bienvenida_carpetas.is_empty() {
+            return;
+        }
+        let anteriores = self.ajustes.carpetas();
+        let cambio = anteriores != self.bienvenida_carpetas;
+        let cambio_idioma = self.ajustes.idioma != self.bienvenida_idioma;
+        self.ajustes
+            .reemplazar_carpetas(self.bienvenida_carpetas.clone());
+        self.ajustes.tema = self.bienvenida_tema;
+        if cambio_idioma {
+            self.ajustes.idioma = self.bienvenida_idioma;
+            crate::idioma::fijar(self.bienvenida_idioma.resolver());
+        }
+        let aparece_oscuro = matches!(
+            cx.window_appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        );
+        crate::tema::aplicar_tema(self.ajustes.tema, aparece_oscuro);
+        crate::ui::tema::instalar_tema_base(cx);
+        self.volcar_ajustes_ahora();
+        if cambio_idioma {
+            self.barra_tareas
+                .refrescar_textos(self.cola.actual().is_some(), self.reproduciendo);
+            if self.ajustes.asociar_archivos
+                && !crate::utils::asociaciones::empaquetado()
+                && let Err(error) = crate::utils::asociaciones::registrar()
+            {
+                crate::utils::diagnostico::anotar(&format!("asociaciones: {error:#}"));
+            }
+        }
+        self.bienvenida_carpetas.clear();
+        self.bienvenida_abierta = false;
+        if cambio {
+            self.coleccion = std::sync::Arc::new(crate::coleccion::models::Coleccion::default());
+            self.huellas = std::sync::Arc::new(std::collections::BTreeMap::new());
+            self.paletas_album.clear();
+            self.paletas_pendientes.clear();
+            crate::utils::persistencia::limpiar_cache();
+        }
+        self.iniciar_carga(cx);
+        self.reiniciar_observador_gpui(cx);
+        cx.notify();
+    }
+
+    pub(super) fn elegir_carpeta_bienvenida(
+        &mut self,
+        indice: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.eligiendo_carpeta {
+            return;
+        }
+        let actual = self.ajustes.carpeta_musica.clone();
+        let dueno = self.dueno_dialogos(cx);
+        self.eligiendo_carpeta = true;
+        cx.spawn(async move |this, cx| {
+            let elegida = cx
+                .background_spawn(async move {
+                    crate::utils::carpeta::elegir_carpeta(&actual, dueno)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.eligiendo_carpeta = false;
+                if let Some(ruta) = elegida {
+                    let cambio = match indice {
+                        Some(indice) => ajustes::reemplazar_carpeta_borrador(
+                            &mut this.bienvenida_carpetas,
+                            indice,
+                            ruta,
+                        ),
+                        None => {
+                            ajustes::agregar_carpeta_borrador(&mut this.bienvenida_carpetas, ruta)
+                        }
+                    };
+                    let _ = cambio;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn manejar_tecla_bienvenida(
+        &mut self,
+        clave: &str,
+        mods: gpui::Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.bienvenida_desplegable_abierto && !self.bienvenida_desplegable_cerrando {
+            let sin_mods = !mods.control && !mods.shift && !mods.alt && !mods.platform;
+            if clave == "escape" {
+                self.cerrar_desplegable_idioma_contexto(true, cx);
+                let foco = self.foco_bienvenida_idioma.clone();
+                window.focus(&foco, cx);
+                cx.notify();
+                return;
+            }
+            if clave == "tab" && !mods.control && !mods.alt && !mods.platform {
+                self.cerrar_desplegable_idioma_contexto(true, cx);
+                let foco_trigger = self.foco_bienvenida_idioma.clone();
+                window.focus(&foco_trigger, cx);
+                let focos = self.focos_bienvenida();
+                if let Some(actual) = focos.iter().position(|foco| foco == &foco_trigger) {
+                    let delta = if mods.shift { -1isize } else { 1 };
+                    let nuevo =
+                        (actual as isize + delta).rem_euclid(focos.len() as isize) as usize;
+                    window.focus(&focos[nuevo], cx);
+                }
+                cx.notify();
+                return;
+            }
+            if (clave == "up" || clave == "down") && sin_mods {
+                let delta = if clave == "up" { -1 } else { 1 };
+                let nuevo = mover_seleccion(
+                    self.bienvenida_desplegable_resaltado,
+                    ETIQUETAS_IDIOMA.len(),
+                    delta,
+                );
+                self.bienvenida_desplegable_resaltado = nuevo;
+                if let Some(foco) = self.focos_bienvenida_idioma_opcion.get(nuevo) {
+                    window.focus(foco, cx);
+                }
+                cx.notify();
+                return;
+            }
+            if (clave == "home" || clave == "end") && sin_mods {
+                let nuevo = if clave == "home" {
+                    0
+                } else {
+                    ETIQUETAS_IDIOMA.len().saturating_sub(1)
+                };
+                self.bienvenida_desplegable_resaltado = nuevo;
+                if let Some(foco) = self.focos_bienvenida_idioma_opcion.get(nuevo) {
+                    window.focus(foco, cx);
+                }
+                cx.notify();
+                return;
+            }
+            if (clave == "enter" || clave == "space") && sin_mods {
+                let idioma = idioma_desde_indice(self.bienvenida_desplegable_resaltado);
+                self.fijar_idioma_bienvenida(idioma, cx);
+                self.cerrar_desplegable_idioma_contexto(true, cx);
+                let foco = self.foco_bienvenida_idioma.clone();
+                window.focus(&foco, cx);
+                cx.notify();
+                return;
+            }
+            return;
+        }
+        if clave == "escape" || self.eligiendo_carpeta {
+            return;
+        }
+        if clave == "tab" && !mods.control && !mods.alt && !mods.platform {
+            let focos = self.focos_bienvenida();
+            if focos.is_empty() {
+                return;
+            }
+            let actual = focos.iter().position(|foco| foco.is_focused(window));
+            let delta = if mods.shift { -1isize } else { 1 };
+            let nuevo = match actual {
+                Some(i) => (i as isize + delta).rem_euclid(focos.len() as isize) as usize,
+                None => 0,
+            };
+            window.focus(&focos[nuevo], cx);
+            cx.notify();
+            return;
+        }
+        if matches!(clave, "up" | "down" | "left" | "right")
+            && !mods.control
+            && !mods.alt
+            && !mods.platform
+        {
+            let focos = self.focos_bienvenida();
+            let atras = matches!(clave, "up" | "left");
+            if let Some(foco) =
+                crate::comps::foco::foco_circular(&focos, window, atras)
+            {
+                window.focus(&foco, cx);
+                cx.notify();
+            }
+            return;
+        }
+        if (clave == "enter" || clave == "space")
+            && !mods.control
+            && !mods.alt
+            && !mods.platform
+        {
+            if let Some(indice) = self
+                .focos_bienvenida_tema
+                .iter()
+                .position(|foco| foco.is_focused(window))
+            {
+                let valor = [
+                    TemaAplicacion::Claro,
+                    TemaAplicacion::Oscuro,
+                    TemaAplicacion::Sistema,
+                ][indice];
+                self.fijar_tema_bienvenida(valor, window, cx);
+            } else if self.foco_bienvenida_idioma.is_focused(window) {
+                let indice = indice_idioma(self.bienvenida_idioma);
+                self.abrir_desplegable_idioma_contexto(true, cx);
+                if let Some(foco) = self.focos_bienvenida_idioma_opcion.get(indice) {
+                    window.focus(foco, cx);
+                }
+                cx.notify();
+            } else if self.foco_bienvenida_agregar.is_focused(window) {
+                self.elegir_carpeta_bienvenida(None, cx);
+            } else if self.foco_bienvenida_defecto.is_focused(window) {
+                let ruta = ajustes::carpeta_musica_por_defecto();
+                let disponible = ruta.is_dir()
+                    && !self.bienvenida_carpetas.contains(&ruta)
+                    && self.bienvenida_carpetas.len() < MAX_CARPETAS;
+                if disponible {
+                    ajustes::agregar_carpeta_borrador(&mut self.bienvenida_carpetas, ruta);
+                    cx.notify();
+                }
+            } else if self.foco_bienvenida_salir.is_focused(window) {
+                self.salir_gpui(cx);
+            } else if self.foco_bienvenida_aceptar.is_focused(window) {
+                self.aplicar_bienvenida(cx);
+            }
+        }
+    }
+
+    pub(super) fn fijar_idioma_bienvenida(
+        &mut self,
+        idioma: IdiomaPreferido,
+        cx: &mut Context<Self>,
+    ) {
+        if self.bienvenida_idioma != idioma {
+            self.bienvenida_idioma = idioma;
+            crate::idioma::fijar(idioma.resolver());
+        }
+        cx.notify();
+    }
+
+    pub(super) fn fijar_tema_bienvenida(
+        &mut self,
+        valor: TemaAplicacion,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.bienvenida_tema = valor;
+        let aparece_oscuro = matches!(
+            cx.window_appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        );
+        crate::tema::aplicar_tema(valor, aparece_oscuro);
+        crate::ui::tema::instalar_tema_base(cx);
+        crate::utils::ventana::aplicar_fondo_ventana(window, self.ajustes.efecto_mica);
+        cx.notify();
+    }
+
+    /// Controles visibles de la bienvenida en el orden de `Tab`.
+    fn focos_bienvenida(&self) -> Vec<FocusHandle> {
+        let mut focos: Vec<FocusHandle> = self.focos_bienvenida_tema.to_vec();
+        focos.push(self.foco_bienvenida_idioma.clone());
+        let puede_agregar = self.bienvenida_carpetas.len() < MAX_CARPETAS;
+        if puede_agregar {
+            focos.push(self.foco_bienvenida_agregar.clone());
+            let por_defecto = ajustes::carpeta_musica_por_defecto();
+            if por_defecto.is_dir() && !self.bienvenida_carpetas.contains(&por_defecto) {
+                focos.push(self.foco_bienvenida_defecto.clone());
+            }
+        }
+        focos.push(self.foco_bienvenida_salir.clone());
+        if !self.bienvenida_carpetas.is_empty() {
+            focos.push(self.foco_bienvenida_aceptar.clone());
+        }
+        focos
+    }
+
+    pub(super) fn render_bienvenida(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let foco_panel = self.foco_bienvenida_panel.clone();
+        let focos_tema = self.focos_bienvenida_tema.clone();
+        let foco_agregar = self.foco_bienvenida_agregar.clone();
+        let foco_defecto = self.foco_bienvenida_defecto.clone();
+        let foco_salir = self.foco_bienvenida_salir.clone();
+        let foco_aceptar = self.foco_bienvenida_aceptar.clone();
+        let focos_actuales = self.focos_bienvenida();
+        if !focos_actuales
+            .iter()
+            .any(|foco| foco.is_focused(window))
+            && !foco_panel.is_focused(window)
+        {
+            window.focus(&foco_panel, cx);
+        }
+        let carpetas = self.bienvenida_carpetas.clone();
+        let hay_carpetas = !carpetas.is_empty();
+        let puede_agregar = carpetas.len() < MAX_CARPETAS;
+        let tema_actual = self.bienvenida_tema;
+        let eligiendo = self.eligiendo_carpeta;
+        let por_defecto = ajustes::carpeta_musica_por_defecto();
+        let por_defecto_disponible = por_defecto.is_dir()
+            && !carpetas.contains(&por_defecto)
+            && puede_agregar;
+        let acento = color(acento_tema());
+        let texto_c = color(texto_color());
+        let tenue_c = color(texto_tenue());
+        let panel_alt_c = color(panel_alt());
+        let debil = cx.entity().downgrade();
+
+        let mut lista = div().flex().flex_col().gap(px(6.0)).w_full();
+        if carpetas.is_empty() {
+            lista = lista.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(tenue_c)
+                    .child(cadena(Clave::BienvenidaSinCarpetas)),
+            );
+        }
+        for (indice, ruta) in carpetas.iter().enumerate() {
+            let debil_fila = debil.clone();
+            let debil_x = debil.clone();
+            let ruta_txt = ruta.display().to_string();
+            lista = lista.child(
+                div()
+                    .id(SharedString::from(format!("bienvenida_carpeta_{indice}")))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .w_full()
+                    .px(px(12.0))
+                    .h(px(36.0))
+                    .rounded(px(6.0))
+                    .bg(panel_alt_c)
+                    .child(
+                        svg()
+                            .path(RUTA_ICONO_CARPETA)
+                            .size(px(16.0))
+                            .flex_shrink_0()
+                            .text_color(tenue_c),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .truncate()
+                            .text_size(px(12.0))
+                            .text_color(acento)
+                            .child(ruta_txt),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("bienvenida_quitar_{indice}")))
+                            .size(px(28.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .on_click(move |_, _, cx| {
+                                cx.stop_propagation();
+                                debil_x
+                                    .update(cx, |this, cx| {
+                                        ajustes::quitar_carpeta_borrador(
+                                            &mut this.bienvenida_carpetas,
+                                            indice,
+                                        );
+                                        cx.notify();
+                                    })
+                                    .ok();
+                            })
+                            .child(
+                                svg()
+                                    .path(RUTA_ICONO_QUITAR)
+                                    .size(px(12.0))
+                                    .text_color(tenue_c),
+                            ),
+                    )
+                    .on_click(move |evento, _, cx| {
+                        let doble = matches!(
+                            evento,
+                            gpui::ClickEvent::Mouse(mouse) if mouse.down.click_count >= 2
+                        );
+                        if doble {
+                            debil_fila
+                                .update(cx, |this, cx| {
+                                    this.elegir_carpeta_bienvenida(Some(indice), cx)
+                                })
+                                .ok();
+                        }
+                    }),
+            );
+        }
+
+        let tarjeta_tema = render_tarjeta_tema(tema_actual, focos_tema, debil.clone(), true);
+        let ancho_idioma = ancho_trigger_desplegable(DesplegableAjustes::Idioma, window);
+        let abierto_idioma = self.bienvenida_desplegable_abierto;
+        let tarjeta_idioma = render_tarjeta_idioma(
+            self.bienvenida_idioma,
+            abierto_idioma,
+            ancho_idioma,
+            self.foco_bienvenida_idioma.clone(),
+            self.bounds_bienvenida_idioma.clone(),
+            debil.clone(),
+            true,
+            window,
+        );
+
+        let debil_agregar = debil.clone();
+        let mut acciones = div().flex().items_center().gap(px(8.0)).w_full();
+        if puede_agregar {
+            acciones = acciones.child(
+                BotonRetro::nuevo("bienvenida_agregar", cadena(Clave::AjustesAgregarCarpeta))
+                    .tamano(TamanoBoton::Sm)
+                    .icono(RUTA_ICONO_MAS)
+                    .colores(ColoresBoton::secundario())
+                    .foco(foco_agregar)
+                    .deshabilitado(eligiendo)
+                    .on_click(move |_, _, cx| {
+                        debil_agregar
+                            .update(cx, |this, cx| this.elegir_carpeta_bienvenida(None, cx))
+                            .ok();
+                    }),
+            );
+        }
+        let debil_defecto = debil.clone();
+        acciones = acciones.child(
+            BotonRetro::nuevo(
+                "bienvenida_por_defecto",
+                cadena(Clave::BienvenidaUsarPorDefecto),
+            )
+            .tamano(TamanoBoton::Sm)
+            .icono(RUTA_ICONO_CARPETA)
+            .colores(ColoresBoton::secundario())
+            .foco(foco_defecto)
+            .deshabilitado(!por_defecto_disponible || eligiendo)
+            .on_click(move |_, _, cx| {
+                debil_defecto
+                    .update(cx, |this, cx| {
+                        ajustes::agregar_carpeta_borrador(
+                            &mut this.bienvenida_carpetas,
+                            ajustes::carpeta_musica_por_defecto(),
+                        );
+                        cx.notify();
+                    })
+                    .ok();
+            }),
+        );
+        let ayuda = div()
+            .w_full()
+            .text_size(px(11.0))
+            .text_color(tenue_c)
+            .child(if eligiendo {
+                cadena(Clave::AjustesAbriendoExplorador)
+            } else if !puede_agregar {
+                cadena(Clave::AjustesMaximoCarpetas)
+            } else {
+                cadena(Clave::AjustesDobleClicRuta)
+            });
+
+        let tarjeta_carpetas = tarjeta_ajuste(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .w_full()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .text_size(px(13.0))
+                        .text_color(texto_c)
+                        .child(
+                            svg()
+                                .path(RUTA_ICONO_CARPETA)
+                                .size(px(14.0))
+                                .text_color(tenue_c),
+                        )
+                        .child(cadena(Clave::AjustesPestanaCarpetas)),
+                )
+                .child(lista)
+                .child(acciones)
+                .child(ayuda)
+                .into_any_element(),
+            false,
+            color(borde()),
+            color(panel()),
+        );
+
+        let debil_salir = debil.clone();
+        let debil_aplicar = debil.clone();
+        let mut pie = div()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(8.0))
+            .w_full()
+            .child(
+                BotonRetro::nuevo("bienvenida_salir", cadena(Clave::BienvenidaSalir))
+                    .tamano(TamanoBoton::Sm)
+                    .colores(ColoresBoton::secundario())
+                    .foco(foco_salir)
+                    .deshabilitado(eligiendo)
+                    .on_click(move |_, _window, cx| {
+                        debil_salir
+                            .update(cx, |this, cx| this.salir_gpui(cx))
+                            .ok();
+                    }),
+            );
+        if hay_carpetas {
+            pie = pie.child(
+                BotonRetro::nuevo("bienvenida_aceptar", cadena(Clave::BienvenidaAceptar))
+                    .tamano(TamanoBoton::Sm)
+                    .colores(ColoresBoton::primario_paleta(&PaletaAlbum::del_tema()))
+                    .foco(foco_aceptar)
+                    .deshabilitado(eligiendo)
+                    .on_click(move |_, _, cx| {
+                        debil_aplicar
+                            .update(cx, |this, cx| this.aplicar_bienvenida(cx))
+                            .ok();
+                    }),
+            );
+        }
+
+        let debil_captura = debil.clone();
+        let debil_raton_raiz = cx.entity().downgrade();
+        let guarda_raiz = crate::comps::foco::guarda_raton(move |_window, cx| {
+            debil_raton_raiz
+                .update(cx, |this, cx| this.apagar_modo_teclado_por_raton(cx))
+                .ok();
+        });
+        let mut raiz = div()
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size_full()
+            .text_color(texto_c)
+            .font_family(familia_ui())
+            .track_focus(&foco_panel)
+            .on_action(cx.listener(Self::accion_area_siguiente))
+            .on_action(cx.listener(Self::accion_area_anterior))
+            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+                crate::comps::foco::marcar_raton();
+            })
+            .child(guarda_raiz)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.0))
+                    .w(px(520.0))
+                    .max_w(px(520.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .w_full()
+                            .child(
+                                div()
+                                    .font_family(familia_titulo())
+                                    .text_size(px(28.0))
+                                    .text_color(texto_c)
+                                    .child(cadena(Clave::BienvenidaTitulo)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .text_color(tenue_c)
+                                    .child(cadena(Clave::BienvenidaMensaje)),
+                            ),
+                    )
+                    .child(tarjeta_tema)
+                    .child(tarjeta_idioma)
+                    .child(tarjeta_carpetas)
+                    .child(pie),
+            );
+        raiz = raiz.capture_key_down(move |evento, window, cx| {
+            debil_captura
+                .update(cx, |this, cx| this.manejar_tecla(evento, window, cx))
+                .ok();
+        });
+        let debil_aviso = cx.entity().downgrade();
+        for aviso in self.render_avisos_gpui(
+            crate::paleta_album::PaletaAlbum::del_tema(),
+            debil_aviso,
+        ) {
+            raiz = raiz.child(aviso);
+        }
+        raiz.into_any_element()
+    }
+}
+
+fn seccion_atajos(
+    titulo: &'static str,
+    filas: &'static [(Tecla, Clave)],
+    acento: Hsla,
+    texto: Hsla,
+    tenue: Hsla,
+    borde: Hsla,
+    panel_alt: Hsla,
+) -> AnyElement {
+    let mut columna = div().flex().flex_col().w_full().child(
+        div()
+            .w_full()
+            .flex()
+            .justify_center()
+            .pb(px(6.0))
+            .text_size(px(12.0))
+            .text_color(texto)
+            .child(titulo),
+    );
+    for (indice, (teclas, descripcion)) in filas.iter().enumerate() {
+        let mut fila = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(14.0))
+            .w_full()
+            .px(px(8.0))
+            .py(px(9.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .text_size(px(13.0))
+                    .text_color(tenue)
+                    .child(cadena(*descripcion)),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .rounded(px(4.0))
+                    .border_1()
+                    .border_color(borde)
+                    .bg(panel_alt)
+                    .px(px(8.0))
+                    .py(px(4.0))
+                    .text_size(px(11.0))
+                    .text_color(acento)
+                    .child(nombre_tecla(*teclas)),
+            );
+        if indice + 1 < filas.len() {
+            fila = fila.border_b_1().border_color(borde);
+        }
+        columna = columna.child(fila);
+    }
+    let _ = texto;
+    columna.into_any_element()
+}
+
+

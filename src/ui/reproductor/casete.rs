@@ -1,0 +1,1051 @@
+//! Casete 2.5D y casetera para la vista inmersiva (4.39).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, Bounds, BoxShadow, Corners, FontWeight, Hsla,
+    IntoElement, Point, RenderImage, Transformation, canvas, div, ease_out_quint, fill, img,
+    linear_color_stop, linear_gradient, point, px, radians, size, svg,
+};
+use std::f32::consts::TAU;
+
+use crate::comps::tokens::mezclar_hsla;
+use crate::ui::caratulas::{animacion_fundido, id_fundido};
+use crate::ui::tema::color;
+use crate::recursos::{
+    RUTA_CASETE_ATRAS, RUTA_CASETE_BOBINA, RUTA_CASETE_CINTA, RUTA_CASETE_FRENTE,
+    RUTA_CASETE_MEDIO1, RUTA_CASETE_MEDIO2, RUTA_ICONO_CURVAS, RUTA_PUNTEADO, SVG_CASETE_MEDIO1,
+    SVG_CASETE_MEDIO2,
+};
+use crate::tema::FAMILIA_FUENTE;
+
+/// Dimensiones canónicas del casete.
+const ANCHO: f32 = 890.0;
+const ALTO: f32 = 564.0;
+
+const CENTRO_IZQ_X: f32 = 254.891;
+const CENTRO_DER_X: f32 = 635.109;
+const CENTRO_Y: f32 = 262.957;
+
+const BOBINA_LADO: f32 = 111.06;
+
+const RADIO_HUB: f32 = 50.0;
+const RADIO_LLENADO_MAX: f32 = 210.0;
+const DURACION_TOPE: f32 = 210.0;
+
+const CINTA_ANCHO: f32 = 816.27;
+const CINTA_ALTO: f32 = 322.747;
+const CINTA_MARGEN_ABAJO: f32 = 12.0;
+
+/// Parallax máximo por capa, en píxeles de pantalla.
+const MAX_PARALLAX: f32 = 10.0;
+
+/// Margen de la zona fantasma alrededor del casete (igual que Kael).
+pub(crate) const ZONA_FANTASMA: f32 = 20.0;
+/// Duración del retorno suave al estado normal.
+pub(crate) const MS_ASENTAR: u64 = 280;
+/// Constante de tiempo del suavizado mientras el puntero está en la zona.
+pub(crate) const TAU_SUAVIZADO: f32 = 0.070;
+/// Diferencia por debajo de la cual la inclinación se da por asentada.
+pub(crate) const EPS_ASENTADO: f32 = 0.0015;
+/// Inclinación máxima, en grados, aplicada como sesgo.
+const MAX_INCLINACION: f32 = 1.6;
+/// Giro máximo alrededor del eje Z, en grados.
+const MAX_ROTACION: f32 = 0.35;
+/// Cuánto crece el casete al acercarse (el «empujón» en Z).
+const MAX_ESCALA: f32 = 0.022;
+/// Desplazamiento máximo, en píxeles, hacia el puntero.
+const MAX_DESPLAZAMIENTO: f32 = 3.0;
+
+/// Cruz retro del brillo: largo como fracción del lado menor del casete.
+const CRUZ_LARGO: f32 = 0.22;
+/// Grosor de cada barra como fracción de su largo.
+const CRUZ_GROSOR: f32 = 0.080;
+/// Alfa en el centro de cada barra; las puntas caen a transparente.
+const CRUZ_ALFA: f32 = 0.10;
+/// Alfa del núcleo central.
+const CRUZ_ALFA_NUCLEO: f32 = 0.10;
+/// Alfa de cada anillo del halo del destello.
+const CRUZ_ALFA_HALO: f32 = 0.025;
+/// Anillos concéntricos del halo.
+const CRUZ_HALO_CAPAS: u32 = 4;
+
+/// Velocidad de giro de las bobinas: 12 vueltas en 3:30.
+pub(crate) const GIRO_VUELTAS_POR_SEGUNDO: f32 = 12.0 / DURACION_TOPE;
+const DIRECCION_GIRO: f32 = -1.0;
+
+const ETIQUETA_TOP: f32 = 35.0;
+const ETIQUETA_LEFT: f32 = 40.0;
+const ETIQUETA_CARATULA: f32 = 70.0;
+const ETIQUETA_MARGEN_DERECHO: f32 = ETIQUETA_LEFT;
+const ETIQUETA_TITULO_PADDING: f32 = 10.0;
+const ETIQUETA_ALFA: u8 = 180;
+
+const CENTRO_CARRETE: f32 = 8.0 / 64.0;
+const CRECIMIENTO_CARRETE: f32 = 0.35;
+const LADO_ANILLO_CARRETE: f32 = 58.0 / 64.0;
+const GROSOR_ANILLO_PAUSA: f32 = 2.0;
+const GROSOR_ANILLO_SONANDO: f32 = 6.0;
+const OPACIDAD_CARRETE_BASE: f32 = 0.4;
+/// Duración del latido del carrete (punto, anillo y color).
+const MS_LATIDO_CARRETE: u64 = 280;
+
+const NIVEL_PISO_DB: f32 = -45.0;
+const NIVEL_TECHO_DB: f32 = -3.0;
+const ALFA_VIDRIO_CASETERA: u8 = 160;
+/// Radio del panel de la casetera (`rounded_2xl` de Kael = 16 px).
+pub(crate) const RADIO_CASETERA: f32 = 16.0;
+const RELLENO_RELATIVO: f32 = 0.08;
+const RELLENO_MIN: f32 = 14.0;
+const RELLENO_MAX: f32 = 36.0;
+const RELLENO_HORIZONTAL: f32 = 1.5;
+
+/// Placas apiladas (ruta, ancho, alto, offset x/y, profundidad).
+const CAPAS: [(&str, f32, f32, f32, f32, f32); 4] = [
+    (RUTA_CASETE_ATRAS, 890.0, 565.0, 0.0, 0.753, 0.15),
+    (RUTA_CASETE_MEDIO1, 893.0, 577.0, 0.0, 5.713, 0.30),
+    (RUTA_CASETE_MEDIO2, 905.0, 576.0, 7.531, 7.05, 0.70),
+    (RUTA_CASETE_FRENTE, 890.0, 564.0, 0.0, 0.0, 1.0),
+];
+
+/// Inclinación suavizada del casete.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct InclinacionGpui {
+    pub x: f32,
+    pub y: f32,
+    pub cercania: f32,
+}
+
+/// Datos de la etiqueta pegada al casete.
+pub(crate) struct EtiquetaCaseteGpui<'a> {
+    pub caratula: Option<&'a PathBuf>,
+    pub artista: String,
+    pub titulo: String,
+    pub album: String,
+    pub acento: Hsla,
+    pub texto: Hsla,
+}
+
+/// Relleno vertical de la casetera para un casete dado.
+pub(crate) fn relleno_casetera(alto_casete: f32) -> f32 {
+    (alto_casete * RELLENO_RELATIVO).clamp(RELLENO_MIN, RELLENO_MAX)
+}
+
+pub(crate) fn relleno_horizontal_casetera(alto_casete: f32) -> f32 {
+    relleno_casetera(alto_casete) * RELLENO_HORIZONTAL
+}
+
+/// Intensidad del vúmetro a partir del nivel RMS.
+pub(crate) fn intensidad_vu(nivel: f32) -> f32 {
+    if !(nivel > 0.0) {
+        return 0.0;
+    }
+    let db = 20.0 * nivel.log10();
+    ((db - NIVEL_PISO_DB) / (NIVEL_TECHO_DB - NIVEL_PISO_DB)).clamp(0.0, 1.0)
+}
+
+/// Resplandor del vúmetro con el acento de la paleta.
+pub(crate) fn sombra_audio_gpui(intensidad: f32, acento: Hsla) -> Vec<BoxShadow> {
+    let intensidad = intensidad.clamp(0.0, 1.0);
+    if intensidad <= 0.0 {
+        return Vec::new();
+    }
+    vec![
+        BoxShadow {
+            color: Hsla {
+                a: 0.50 * intensidad,
+                ..acento
+            },
+            offset: point(px(0.0), px(5.0)),
+            blur_radius: px(15.0),
+            spread_radius: px(1.0),
+            inset: false,
+        },
+        BoxShadow {
+            color: Hsla {
+                a: 0.30 * intensidad,
+                ..acento
+            },
+            offset: point(px(0.0), px(10.0)),
+            blur_radius: px(30.0),
+            spread_radius: px(6.0),
+            inset: false,
+        },
+    ]
+}
+
+/// Inclinación objetivo a partir del rectángulo del casete y el puntero.
+///
+/// Misma fórmula que `inclinacion::calcular_objetivo` de Kael: `x`/`y` van de
+/// -1 a 1 dentro del casete y `cercania` cae de 1 a 0 en la zona fantasma de
+/// `ZONA_FANTASMA` píxeles que lo rodea.
+pub(crate) fn inclinacion_desde_puntero(
+    rect: Bounds<gpui::Pixels>,
+    posicion: Point<gpui::Pixels>,
+) -> InclinacionGpui {
+    let ancho = f32::from(rect.size.width);
+    let alto = f32::from(rect.size.height);
+    if ancho <= 0.0 || alto <= 0.0 {
+        return InclinacionGpui::default();
+    }
+    let centro = rect.center();
+    let mitad_ancho = ancho * 0.5;
+    let mitad_alto = alto * 0.5;
+    let dx = f32::from(posicion.x) - f32::from(centro.x);
+    let dy = f32::from(posicion.y) - f32::from(centro.y);
+    let x = (dx / mitad_ancho).clamp(-1.0, 1.0);
+    let y = (dy / mitad_alto).clamp(-1.0, 1.0);
+    let fuera_x = (dx.abs() - mitad_ancho).max(0.0);
+    let fuera_y = (dy.abs() - mitad_alto).max(0.0);
+    let distancia = (fuera_x * fuera_x + fuera_y * fuera_y).sqrt();
+    let cercania = (1.0 - distancia / ZONA_FANTASMA).clamp(0.0, 1.0);
+    InclinacionGpui { x, y, cercania }
+}
+
+fn parallax(profundidad: f32, inclinacion: InclinacionGpui) -> (f32, f32) {
+    let fuerza = inclinacion.cercania.clamp(0.0, 1.0);
+    // 0 (atrás) → -1, 1 (frente) → +1: el interior se mueve al revés que el frente.
+    let factor = profundidad * 2.0 - 1.0;
+    (
+        -inclinacion.x * fuerza * MAX_PARALLAX * factor,
+        -inclinacion.y * fuerza * MAX_PARALLAX * factor,
+    )
+}
+
+/// Transformación afín de la caja completa del casete (paridad con `aplicar`
+/// de Kael: traslación, escala con origen 0.5/0.65, sesgo y giro).
+///
+/// GPUI 0.3 no aplica transformaciones a `div`/imágenes, así que se usa para
+/// recolocar y escalar cada capa (su centro sigue la matriz exacta). El sesgo y
+/// el giro no deforman el mapa de bits; se aproximan moviendo el centro de cada
+/// capa y sumando el giro a las piezas vectoriales.
+#[derive(Debug, Clone, Copy)]
+struct CajaGpui {
+    origen_x: f32,
+    origen_y: f32,
+    escala: f32,
+    tx: f32,
+    ty: f32,
+    rotacion: f32,
+    skew_x: f32,
+    skew_y: f32,
+}
+
+impl CajaGpui {
+    fn nueva(ancho: f32, alto: f32, inclinacion: InclinacionGpui) -> Self {
+        let fuerza = inclinacion.cercania.clamp(0.0, 1.0);
+        let nx = inclinacion.x * fuerza;
+        let ny = inclinacion.y * fuerza;
+        Self {
+            origen_x: ancho * 0.5,
+            origen_y: alto * 0.65,
+            escala: 1.0 + MAX_ESCALA * fuerza,
+            tx: -nx * MAX_DESPLAZAMIENTO,
+            ty: -ny * MAX_DESPLAZAMIENTO * 0.75,
+            rotacion: (nx * MAX_ROTACION).to_radians(),
+            skew_x: (ny * MAX_INCLINACION).to_radians(),
+            skew_y: (-nx * MAX_INCLINACION).to_radians(),
+        }
+    }
+
+    /// Orden de Kael: sesgo → giro → escala → traslación, alrededor del origen.
+    fn punto(&self, x: f32, y: f32) -> (f32, f32) {
+        let dx = x - self.origen_x;
+        let dy = y - self.origen_y;
+        let sesgada_x = dx + self.skew_x.tan() * dy;
+        let sesgada_y = dy + self.skew_y.tan() * dx;
+        let rotada_x = sesgada_x * self.rotacion.cos() - sesgada_y * self.rotacion.sin();
+        let rotada_y = sesgada_x * self.rotacion.sin() + sesgada_y * self.rotacion.cos();
+        (
+            self.origen_x + self.tx + rotada_x * self.escala,
+            self.origen_y + self.ty + rotada_y * self.escala,
+        )
+    }
+
+    fn caja(
+        &self,
+        centro_x: f32,
+        centro_y: f32,
+        ancho: f32,
+        alto: f32,
+    ) -> (f32, f32, f32, f32) {
+        let (x, y) = self.punto(centro_x, centro_y);
+        let ancho = ancho * self.escala;
+        let alto = alto * self.escala;
+        (x - ancho * 0.5, y - alto * 0.5, ancho, alto)
+    }
+}
+
+fn placa_gpui(
+    capa: &(&str, f32, f32, f32, f32, f32),
+    s: f32,
+    inclinacion: InclinacionGpui,
+    caja: CajaGpui,
+    atras: f32,
+) -> AnyElement {
+    let (ruta, ancho, alto, off_x, off_y, profundidad) = *capa;
+    let (dx, dy) = parallax(profundidad, inclinacion);
+    let (left, top, ancho, alto) = caja.caja(
+        (-off_x + ancho * 0.5) * s + dx,
+        (-off_y + alto * 0.5) * s + dy,
+        ancho * s,
+        alto * s,
+    );
+    img(ruta)
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .w(px(ancho))
+        .h(px(alto))
+        .opacity(1.0 - atras)
+        .into_any_element()
+}
+
+/// Rasteriza una vez las placas `medio1`/`medio2` teñidas con el acento.
+/// Replicar el SVG en cada frame obligaba a resvg a rasterizarlo a cada alto
+/// nuevo de la ventana (filtros y degradados incluidos) al redimensionar.
+pub(crate) fn preparar_placas_casete(
+    acento: u32,
+    svg_renderer: &gpui::SvgRenderer,
+) -> Option<(Arc<RenderImage>, Arc<RenderImage>, Arc<RenderImage>)> {
+    let preparar = |bytes: &[u8], color_original: &str| -> Option<Arc<RenderImage>> {
+        let svg = std::str::from_utf8(bytes).ok()?;
+        let tintado = svg.replace(color_original, &format!("#{acento:06x}"));
+        svg_renderer
+            .render_single_frame(tintado.as_bytes(), 1.0)
+            .ok()
+    };
+    let cinta = crate::recursos::cargar(RUTA_CASETE_CINTA).ok().flatten()?;
+    Some((
+        preparar(SVG_CASETE_MEDIO1, "#ffffff")?,
+        preparar(SVG_CASETE_MEDIO2, "#ffffff")?,
+        preparar(cinta.as_ref(), "#452a2a")?,
+    ))
+}
+
+/// Placa interior ya teñida y rasterizada (sin SVG en vivo).
+fn placa_imagen_gpui(
+    capa: &(&str, f32, f32, f32, f32, f32),
+    s: f32,
+    inclinacion: InclinacionGpui,
+    caja: CajaGpui,
+    imagen: Arc<RenderImage>,
+) -> AnyElement {
+    let (_ruta, ancho, alto, off_x, off_y, profundidad) = *capa;
+    let (dx, dy) = parallax(profundidad, inclinacion);
+    let (left, top, ancho, alto) = caja.caja(
+        (-off_x + ancho * 0.5) * s + dx,
+        (-off_y + alto * 0.5) * s + dy,
+        ancho * s,
+        alto * s,
+    );
+    img(imagen)
+        .absolute()
+        .left(px(left))
+        .top(px(top))
+        .w(px(ancho))
+        .h(px(alto))
+        .into_any_element()
+}
+
+/// Respaldo mientras se rasterizan las placas teñidas (sin SVG en vivo).
+fn placa_respaldo_gpui(
+    capa: &(&str, f32, f32, f32, f32, f32),
+    s: f32,
+    inclinacion: InclinacionGpui,
+    caja: CajaGpui,
+    opacidad: f32,
+) -> AnyElement {
+    placa_gpui(capa, s, inclinacion, caja, 1.0 - opacidad)
+}
+
+/// Geometría de un anillo de cinta en píxeles de pantalla (como Kael).
+#[derive(Clone, Copy)]
+struct AnilloGpui {
+    cx: f32,
+    cy: f32,
+    d_hub: f32,
+    d_out: f32,
+}
+
+fn anillo_gpui(cx: f32, cy: f32, s: f32, llenado: f32) -> AnilloGpui {
+    let llenado = llenado.clamp(0.0, 1.0);
+    let r_out = RADIO_HUB + (RADIO_LLENADO_MAX - RADIO_HUB) * llenado;
+    AnilloGpui {
+        cx: cx * s,
+        cy: cy * s,
+        d_hub: RADIO_HUB * 2.0 * s,
+        d_out: r_out * 2.0 * s,
+    }
+}
+
+/// Pinta un anillo (hub fijo, grosor variable) como el borde de un círculo.
+fn pintar_anillo_gpui(
+    window: &mut gpui::Window,
+    bounds: Bounds<gpui::Pixels>,
+    caja: CajaGpui,
+    anillo: AnilloGpui,
+    color: Hsla,
+) {
+    if anillo.d_out <= anillo.d_hub {
+        return;
+    }
+    let (cx, cy) = caja.punto(anillo.cx, anillo.cy);
+    let cx = f32::from(bounds.origin.x) + cx;
+    let cy = f32::from(bounds.origin.y) + cy;
+    let lado = anillo.d_out * caja.escala;
+    let d_hub = anillo.d_hub * caja.escala;
+    let grosor = (lado - d_hub) * 0.5;
+    let area = Bounds::new(
+        point(px(cx - lado * 0.5), px(cy - lado * 0.5)),
+        size(px(lado), px(lado)),
+    );
+    window.paint_quad(
+        fill(area, Hsla::transparent_black())
+            .corner_radii(px(lado * 0.5))
+            .border_widths(px(grosor))
+            .border_color(color),
+    );
+}
+
+/// Casete por capas con bobinas giratorias, cinta y etiqueta opcional.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_casete_gpui(
+    progreso: f32,
+    duracion: Duration,
+    ancho: f32,
+    inclinacion: InclinacionGpui,
+    inclinacion_caja: InclinacionGpui,
+    acento: Hsla,
+    _texto_color: Hsla,
+    etiqueta: Option<EtiquetaCaseteGpui<'_>>,
+    etiqueta_enfocada: bool,
+    sin_etiqueta_opacidad: f32,
+    cruz: bool,
+    placas: Option<(Arc<RenderImage>, Arc<RenderImage>, Arc<RenderImage>)>,
+) -> AnyElement {
+    let s = ancho / ANCHO;
+    let alto = ALTO * s;
+    let caja = CajaGpui::nueva(ancho, alto, inclinacion_caja);
+    let mut contenedor = div().relative().w(px(ancho)).h(px(alto));
+
+    let medio1 = placas.as_ref().map(|(m1, _, _)| m1.clone());
+    let medio2 = placas.as_ref().map(|(_, m2, _)| m2.clone());
+    let cinta_imagen = placas.map(|(_, _, cinta)| cinta);
+    contenedor = contenedor
+        .child(placa_gpui(
+            &CAPAS[0],
+            s,
+            inclinacion,
+            caja,
+            sin_etiqueta_opacidad,
+        ))
+        .child(match medio1 {
+            Some(imagen) => placa_imagen_gpui(&CAPAS[1], s, inclinacion, caja, imagen),
+            None => placa_respaldo_gpui(&CAPAS[1], s, inclinacion, caja, 0.32),
+        });
+
+    let llenado_max = (duracion.as_secs_f32() / DURACION_TOPE).clamp(0.0, 1.0);
+    let progreso = progreso.clamp(0.0, 1.0);
+    let anillo_izq = anillo_gpui(
+        CENTRO_IZQ_X,
+        CENTRO_Y,
+        s,
+        (1.0 - progreso) * llenado_max,
+    );
+    let anillo_der = anillo_gpui(CENTRO_DER_X, CENTRO_Y, s, progreso * llenado_max);
+    let anillos = canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            pintar_anillo_gpui(window, bounds, caja, anillo_izq, acento);
+            pintar_anillo_gpui(window, bounds, caja, anillo_der, acento);
+        },
+    )
+    .absolute()
+    .inset_0();
+    contenedor = contenedor.child(anillos);
+
+    // Los rodillos interiores giran en radianes crudos (GPUI no convierte
+    // grados): -vueltas.fract() * TAU, igual que los carretes de la casetera.
+    let vueltas = progreso * duracion.as_secs_f32() * GIRO_VUELTAS_POR_SEGUNDO;
+    let angulo = -vueltas.fract() * TAU + caja.rotacion;
+    let bobina_tinta = color(crate::tema::texto());
+    let (bobina_dx, bobina_dy) = parallax(0.45, inclinacion);
+    let bobina = |centro_x: f32| {
+        let (left, top, lado, _) = caja.caja(
+            centro_x * s + bobina_dx,
+            CENTRO_Y * s + bobina_dy,
+            BOBINA_LADO * s,
+            BOBINA_LADO * s,
+        );
+        div()
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .w(px(lado))
+            .h(px(lado))
+            .child(
+                svg()
+                    .path(RUTA_CASETE_BOBINA)
+                    .size(px(lado))
+                    .text_color(bobina_tinta)
+                    .with_transformation(Transformation::rotate(radians(angulo))),
+            )
+    };
+    contenedor = contenedor
+        .child(bobina(CENTRO_IZQ_X))
+        .child(bobina(CENTRO_DER_X));
+
+    let (cinta_left, cinta_top, cinta_ancho, cinta_alto) = caja.caja(
+        ANCHO * 0.5 * s + bobina_dx,
+        ((ALTO - CINTA_ALTO - CINTA_MARGEN_ABAJO) + CINTA_ALTO * 0.5) * s + bobina_dy,
+        CINTA_ANCHO * s,
+        CINTA_ALTO * s,
+    );
+    contenedor = contenedor.child(match cinta_imagen {
+        Some(imagen) => img(imagen)
+            .absolute()
+            .left(px(cinta_left))
+            .top(px(cinta_top))
+            .w(px(cinta_ancho))
+            .h(px(cinta_alto))
+            .into_any_element(),
+        None => svg()
+            .path(RUTA_CASETE_CINTA)
+            .absolute()
+            .left(px(cinta_left))
+            .top(px(cinta_top))
+            .w(px(cinta_ancho))
+            .h(px(cinta_alto))
+            .text_color(acento)
+            .into_any_element(),
+    });
+
+    contenedor = contenedor.child(match medio2 {
+        Some(imagen) => placa_imagen_gpui(&CAPAS[2], s, inclinacion, caja, imagen),
+        None => placa_respaldo_gpui(&CAPAS[2], s, inclinacion, caja, 0.22),
+    });
+    if cruz {
+        let luz = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                pintar_cruz_gpui(window, bounds, caja, inclinacion, acento);
+            },
+        )
+        .absolute()
+        .inset_0();
+        contenedor = contenedor.child(luz);
+    }
+    contenedor = contenedor.child(placa_gpui(&CAPAS[3], s, inclinacion, caja, 0.0));
+
+    if let Some(datos) = etiqueta {
+        // Igual que Kael: la etiqueta se mide en píxeles fijos (no por `s`),
+        // solo la escala de la caja la agranda o encoge al inclinarse.
+        let (frente_dx, frente_dy) = parallax(1.0, inclinacion);
+        let ancho_etiqueta = (ancho - ETIQUETA_LEFT - ETIQUETA_MARGEN_DERECHO).max(0.0);
+        let alto_etiqueta = ETIQUETA_CARATULA;
+        let (etiqueta_left, etiqueta_top, etiqueta_ancho, etiqueta_alto) = caja.caja(
+            ETIQUETA_LEFT + ancho_etiqueta * 0.5 + frente_dx,
+            ETIQUETA_TOP + alto_etiqueta * 0.5 + frente_dy,
+            ancho_etiqueta,
+            alto_etiqueta,
+        );
+        let k = caja.escala;
+        let lado_caratula = ETIQUETA_CARATULA * k;
+        let mut etiqueta_div = div()
+            .absolute()
+            .left(px(etiqueta_left))
+            .top(px(etiqueta_top))
+            .w(px(etiqueta_ancho))
+            .h(px(etiqueta_alto))
+            .flex()
+            .items_center()
+            .bg(Hsla {
+                a: f32::from(ETIQUETA_ALFA) / 255.0,
+                ..datos.acento
+            })
+            .child(match datos.caratula {
+                Some(ruta) => div()
+                    .size(px(lado_caratula))
+                    .flex_shrink_0()
+                    .overflow_hidden()
+                    .child(
+                        img(ruta.clone())
+                            .size_full()
+                            .object_fit(gpui::ObjectFit::Cover)
+                            .with_animation(id_fundido(ruta), animacion_fundido(), |el, progreso| {
+                                el.opacity(progreso)
+                            }),
+                    )
+                    .into_any_element(),
+                None => div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(lado_caratula))
+                    .flex_shrink_0()
+                    .child(
+                        svg()
+                            .path(RUTA_ICONO_CURVAS)
+                            .size(px(24.0 * k))
+                            .text_color(datos.texto),
+                    )
+                    .into_any_element(),
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .flex_col()
+                    .justify_center()
+                    .min_w(px(0.0))
+                    .px(px(ETIQUETA_TITULO_PADDING * k))
+                    .child(
+                        div()
+                            .text_size(px(12.0 * k))
+                            .line_height(px(12.0 * 1.4286 * k))
+                            .text_color(datos.texto)
+                            .truncate()
+                            .child(datos.artista),
+                    )
+                    .child(
+                        div()
+                            .font_family(FAMILIA_FUENTE)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(20.0 * k))
+                            .line_height(px(20.0 * 1.4 * k))
+                            .text_color(datos.texto)
+                            .truncate()
+                            .child(datos.titulo),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0 * k))
+                            .line_height(px(12.0 * 1.4286 * k))
+                            .text_color(datos.texto)
+                            .truncate()
+                            .child(datos.album),
+                    ),
+            );
+        if etiqueta_enfocada {
+            etiqueta_div = etiqueta_div
+                .border_2()
+                .border_color(color(crate::tema::anillo_foco()));
+        }
+        contenedor = contenedor.child(etiqueta_div);
+    }
+
+    contenedor.into_any_element()
+}
+
+/// Cruz retro de brillo que sigue al puntero sobre el casete suelto.
+fn pintar_cruz_gpui(
+    window: &mut gpui::Window,
+    bounds: Bounds<gpui::Pixels>,
+    caja: CajaGpui,
+    inclinacion: InclinacionGpui,
+    acento: Hsla,
+) {
+    let cercania = inclinacion.cercania.clamp(0.0, 1.0);
+    if cercania <= 0.001 {
+        return;
+    }
+    let ancho = f32::from(bounds.size.width);
+    let alto = f32::from(bounds.size.height);
+    let lado = ancho.min(alto);
+    if lado <= 0.0 {
+        return;
+    }
+    let base = Hsla {
+        // Un brillo, no una mancha: se aclara el acento y se desatura.
+        s: acento.s * 0.25,
+        l: 0.55 + acento.l * 0.45,
+        ..acento
+    };
+    let (cx, cy) = caja.punto(
+        (inclinacion.x * 0.5 + 0.5) * ancho,
+        (inclinacion.y * 0.5 + 0.5) * alto,
+    );
+    let cx = f32::from(bounds.origin.x) + cx;
+    let cy = f32::from(bounds.origin.y) + cy;
+    let largo = lado * CRUZ_LARGO * caja.escala;
+    let grosor = (largo * CRUZ_GROSOR).max(1.0);
+    let nucleo = (grosor * 2.4).max(3.0);
+    let transparente = base.opacity(0.0);
+
+    // Halo del destello: anillos concéntricos que se suman en el centro.
+    for capa in 0..CRUZ_HALO_CAPAS {
+        let t = (capa + 1) as f32 / CRUZ_HALO_CAPAS as f32;
+        let radio = nucleo * (0.9 + 2.1 * t);
+        let area = Bounds::new(
+            point(px(cx - radio), px(cy - radio)),
+            size(px(radio * 2.0), px(radio * 2.0)),
+        );
+        window.paint_quad(
+            fill(
+                area,
+                Hsla {
+                    a: CRUZ_ALFA_HALO * cercania,
+                    ..base
+                },
+            )
+            .corner_radii(px(radio)),
+        );
+    }
+
+    let brillo = Hsla {
+        a: CRUZ_ALFA * cercania,
+        ..base
+    };
+    let mitad = largo * 0.5;
+    let radio = px(grosor * 0.5);
+    let cero = px(0.0);
+
+    // Barra vertical: dos mitades con la caída a transparente en las puntas.
+    window.paint_quad(
+        fill(
+            Bounds::new(
+                point(px(cx - grosor * 0.5), px(cy - largo * 0.5)),
+                size(px(grosor), px(mitad)),
+            ),
+            linear_gradient(
+                180.0,
+                linear_color_stop(transparente, 0.0),
+                linear_color_stop(brillo, 1.0),
+            ),
+        )
+        .corner_radii(Corners {
+            top_left: radio,
+            top_right: radio,
+            bottom_right: cero,
+            bottom_left: cero,
+        }),
+    );
+    window.paint_quad(
+        fill(
+            Bounds::new(
+                point(px(cx - grosor * 0.5), px(cy)),
+                size(px(grosor), px(mitad)),
+            ),
+            linear_gradient(
+                180.0,
+                linear_color_stop(brillo, 0.0),
+                linear_color_stop(transparente, 1.0),
+            ),
+        )
+        .corner_radii(Corners {
+            top_left: cero,
+            top_right: cero,
+            bottom_right: radio,
+            bottom_left: radio,
+        }),
+    );
+
+    // Barra horizontal con la misma caída.
+    window.paint_quad(
+        fill(
+            Bounds::new(
+                point(px(cx - largo * 0.5), px(cy - grosor * 0.5)),
+                size(px(mitad), px(grosor)),
+            ),
+            linear_gradient(
+                90.0,
+                linear_color_stop(transparente, 0.0),
+                linear_color_stop(brillo, 1.0),
+            ),
+        )
+        .corner_radii(Corners {
+            top_left: radio,
+            top_right: cero,
+            bottom_right: cero,
+            bottom_left: radio,
+        }),
+    );
+    window.paint_quad(
+        fill(
+            Bounds::new(
+                point(px(cx), px(cy - grosor * 0.5)),
+                size(px(mitad), px(grosor)),
+            ),
+            linear_gradient(
+                90.0,
+                linear_color_stop(brillo, 0.0),
+                linear_color_stop(transparente, 1.0),
+            ),
+        )
+        .corner_radii(Corners {
+            top_left: cero,
+            top_right: radio,
+            bottom_right: radio,
+            bottom_left: cero,
+        }),
+    );
+
+    // Núcleo brillante.
+    let centro = Bounds::new(
+        point(px(cx - nucleo * 0.5), px(cy - nucleo * 0.5)),
+        size(px(nucleo), px(nucleo)),
+    );
+    window.paint_quad(
+        fill(
+            centro,
+            Hsla {
+                a: CRUZ_ALFA_NUCLEO * cercania,
+                ..base
+            },
+        )
+        .corner_radii(px(nucleo * 0.5)),
+    );
+}
+
+/// Opacidad del carrete: base en pausa y sube con la intensidad de la pista
+/// mientras suena (misma fórmula que Kael).
+fn opacidad_carrete(intensidad: f32) -> f32 {
+    OPACIDAD_CARRETE_BASE
+        + (1.0 - OPACIDAD_CARRETE_BASE) * intensidad.clamp(0.0, 1.0)
+}
+
+/// Factor `0..=1` del latido: al reproducir sube hasta 1; al pausar vuelve
+/// desde el estado sonando (1) hasta el reposo (0).
+fn factor_latido(reproduciendo: bool, progreso: f32) -> f32 {
+    let progreso = progreso.clamp(0.0, 1.0);
+    if reproduciendo {
+        progreso
+    } else {
+        1.0 - progreso
+    }
+}
+
+/// Carrete giratorio de la casetera.
+pub(crate) fn render_carrete_gpui(
+    progreso: f32,
+    duracion: Duration,
+    reproduciendo: bool,
+    intensidad: f32,
+    acento: Hsla,
+    tenue: Hsla,
+    tamano: f32,
+    id: &'static str,
+) -> AnyElement {
+    let vueltas = progreso.clamp(0.0, 1.0) * duracion.as_secs_f32() * GIRO_VUELTAS_POR_SEGUNDO;
+    let angulo = DIRECCION_GIRO * vueltas.fract() * std::f32::consts::TAU;
+    let opacidad_activa = opacidad_carrete(intensidad);
+    let latido = || {
+        Animation::new(Duration::from_millis(MS_LATIDO_CARRETE)).with_easing(ease_out_quint())
+    };
+
+    // Anillo exterior: borde de un tamaño fijo que engrosa hacia dentro.
+    let anillo = div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .flex_shrink_0()
+                .size(px(tamano * LADO_ANILLO_CARRETE))
+                .rounded_full()
+                .with_animation(
+                    (id, reproduciendo as usize + 2),
+                    latido(),
+                    move |el, progreso| {
+                        let factor = factor_latido(reproduciendo, progreso);
+                        let color = mezclar_hsla(tenue, acento, factor);
+                        let grosor = GROSOR_ANILLO_PAUSA
+                            + (GROSOR_ANILLO_SONANDO - GROSOR_ANILLO_PAUSA) * factor;
+                        el.border(px(grosor)).border_color(color)
+                    },
+                ),
+        );
+
+    // Punteado interior (tres puntos): el color acompaña al latido.
+    let punteado = svg()
+        .path(RUTA_PUNTEADO)
+        .size(px(tamano))
+        .with_transformation(Transformation::rotate(radians(angulo)))
+        .with_animation(
+            (id, reproduciendo as usize + 4),
+            latido(),
+            move |el, progreso| {
+                let factor = factor_latido(reproduciendo, progreso);
+                let color = mezclar_hsla(tenue, acento, factor);
+                el.text_color(color)
+            },
+        );
+
+    // Punto central: crece/decrece con el mismo tiempo y easing.
+    let punto = div()
+        .flex_shrink_0()
+        .rounded_full()
+        .with_animation(
+            (id, reproduciendo as usize),
+            latido(),
+            move |el, progreso| {
+                let factor = factor_latido(reproduciendo, progreso);
+                let color = mezclar_hsla(tenue, acento, factor);
+                let lado = tamano * CENTRO_CARRETE * (1.0 + CRECIMIENTO_CARRETE * factor);
+                el.size(px(lado)).bg(color)
+            },
+        );
+
+    // Opacidad compartida sobre el conjunto (como `.opacity(opacidad)` de
+    // Kael): sigue la intensidad de la canción y se funde al pausar.
+    div()
+        .relative()
+        .size(px(tamano))
+        .flex_shrink_0()
+        .child(anillo)
+        .child(punteado)
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(punto),
+        )
+        .with_animation(
+            (id, reproduciendo as usize + 6),
+            latido(),
+            move |el, progreso| {
+                let factor = factor_latido(reproduciendo, progreso);
+                let opacidad = OPACIDAD_CARRETE_BASE
+                    + (opacidad_activa - OPACIDAD_CARRETE_BASE) * factor;
+                el.opacity(opacidad)
+            },
+        )
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_parallax_separa_las_capas_y_usa_la_cercania() {
+        let inclinacion = InclinacionGpui {
+            x: 1.0,
+            y: -1.0,
+            cercania: 1.0,
+        };
+        let (frente_x, frente_y) = parallax(1.0, inclinacion);
+        assert!((frente_x + MAX_PARALLAX).abs() < 1e-4);
+        assert!((frente_y - MAX_PARALLAX).abs() < 1e-4);
+        let (atras_x, atras_y) = parallax(0.15, inclinacion);
+        assert!(atras_x > 0.0 && atras_y < 0.0);
+        let (sin_cercania_x, sin_cercania_y) = parallax(
+            1.0,
+            InclinacionGpui {
+                cercania: 0.0,
+                ..inclinacion
+            },
+        );
+        assert_eq!((sin_cercania_x, sin_cercania_y), (0.0, 0.0));
+    }
+
+    #[test]
+    fn el_objetivo_usa_la_zona_fantasma() {
+        let rect = Bounds::new(point(px(100.0), px(100.0)), size(px(200.0), px(100.0)));
+        let centro = inclinacion_desde_puntero(rect, point(px(200.0), px(150.0)));
+        assert_eq!((centro.x, centro.y, centro.cercania), (0.0, 0.0, 1.0));
+        let arriba = inclinacion_desde_puntero(rect, point(px(200.0), px(90.0)));
+        assert_eq!(arriba.y, -1.0);
+        assert!((arriba.cercania - 0.5).abs() < 1e-4);
+        let lejos = inclinacion_desde_puntero(rect, point(px(50.0), px(150.0)));
+        assert_eq!(lejos.x, -1.0);
+        assert_eq!(lejos.cercania, 0.0);
+    }
+
+    #[test]
+    fn el_latido_del_carrete_va_y_vuelve() {
+        assert_eq!(factor_latido(true, 0.0), 0.0);
+        assert_eq!(factor_latido(true, 1.0), 1.0);
+        assert_eq!(factor_latido(false, 0.0), 1.0);
+        assert_eq!(factor_latido(false, 1.0), 0.0);
+        assert_eq!(factor_latido(true, -1.0), 0.0);
+        assert_eq!(factor_latido(false, 2.0), 0.0);
+        assert!((opacidad_carrete(0.0) - OPACIDAD_CARRETE_BASE).abs() < 1e-6);
+        assert!((opacidad_carrete(1.0) - 1.0).abs() < 1e-6);
+        assert!(opacidad_carrete(0.5) > OPACIDAD_CARRETE_BASE);
+        assert!((opacidad_carrete(2.0) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn el_anillo_crece_desde_el_hub() {
+        let vacio = anillo_gpui(0.0, 0.0, 1.0, 0.0);
+        assert_eq!(vacio.d_out, vacio.d_hub);
+        let lleno = anillo_gpui(0.0, 0.0, 1.0, 1.0);
+        assert!((lleno.d_out - RADIO_LLENADO_MAX * 2.0).abs() < 1e-4);
+        assert!((lleno.d_hub - RADIO_HUB * 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn la_caja_mantiene_el_origen_y_aplica_sesgo_y_escala() {
+        let ancho = 890.0;
+        let alto = 564.0;
+        let caja = CajaGpui::nueva(
+            ancho,
+            alto,
+            InclinacionGpui {
+                x: 1.0,
+                y: 0.0,
+                cercania: 1.0,
+            },
+        );
+        let (ox, oy) = (ancho * 0.5, alto * 0.65);
+        let (cx, cy) = caja.punto(ox, oy);
+        assert!((cx - (ox - MAX_DESPLAZAMIENTO)).abs() < 1e-3);
+        assert!((cy - oy).abs() < 1e-3);
+        let (dx, dy) = caja.punto(ox + 100.0, oy);
+        assert!(dy < cy, "con el puntero a la derecha el lado derecho sube");
+        assert!(((dx - cx) - 100.0 * caja.escala).abs() < 1.0);
+    }
+}
+
+/// Panel de la casetera: casete detrás del vidrio y contenido delantero.
+pub(crate) fn render_panel_casetera(
+    ancho: f32,
+    alto: f32,
+    borde: Hsla,
+    panel_alt: Hsla,
+    casete: AnyElement,
+    contenido: AnyElement,
+) -> gpui::Div {
+    div()
+        .relative()
+        .rounded(px(RADIO_CASETERA))
+        .w(px(ancho))
+        .h(px(alto))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(casete),
+        )
+        .child(
+            div()
+                .relative()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(RADIO_CASETERA))
+                .bg(Hsla {
+                    a: f32::from(ALFA_VIDRIO_CASETERA) / 255.0,
+                    ..panel_alt
+                })
+                .border_1()
+                .border_t_4()
+                .border_color(borde)
+                .child(contenido),
+        )
+}
+

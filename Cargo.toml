@@ -1,0 +1,110 @@
+[package]
+name = "Retroly"
+version = "0.3.3"
+edition = "2024"
+description = "Reproductor de musica minimalista con estetica retro-futurista"
+authors = ["Yizjak <retroly@yizjak.com>"]
+license = "AGPL-3.0-only"
+publish = false
+
+[dependencies]
+anyhow = "1.0.104"
+dirs = "7.0.0"
+# `default-features = false` evita `windows-manifest`: incrustaría su propio
+# `.res` (solo manifiesto) y el linker de Windows rechaza dos entradas de
+# recursos (LNK1241). Retroly aporta manifiesto + icono en un único `.res`
+# desde `build.rs`; el resto de features nativas se activan a mano.
+gpui = { version = "0.3.0", default-features = false, features = ["font-kit", "x11"] }
+gpui_platform = { version = "0.3.0", default-features = false, features = ["x11"] }
+gpui-base = "1.0.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+lofty = "0.25.5"
+# Observador de cambios en las carpetas de música. La UI no interpreta sus
+# eventos: solo despiertan al escaneo incremental.
+notify = "8.2.2"
+# Paleta Material 3 derivada de la carátula. Se usan las sub-crates en lugar
+# del facade `mcu-material-color`: el facade depende de `ratatui` y
+# `crossterm` sin ser opcionales y engorda el árbol de compilación.
+mcu-dynamiccolor = "0.2"
+mcu-hct = "0.2"
+mcu-quantize = "0.2"
+mcu-scheme = "0.2"
+mcu-score = "0.2"
+rodio = { version = "0.23.0", default-features = false, features = ["playback", "flac", "mp3", "wav", "mp4"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# Verificación SHA-256 de la actualización descargada contra `SHA256SUMS.txt`.
+sha2 = "0.10"
+# Idioma del sistema para el ajuste `Auto`. Ya estaba en el árbol como
+# dependencia transitiva; solo se declara para consultarlo directamente.
+sys-locale = "0.3"
+thiserror = "2.0.21"
+# Mueve los archivos a la papelera del sistema cuando está disponible; si el
+# volumen no la ofrece, la app lo avisa antes de borrar definitivamente.
+# `coinit_apartmentthreaded` (feature por defecto) choca con el hilo de la UI,
+# que ya inicializa COM en modo multihilo: se usa MTA explícitamente.
+trash = { version = "5", default-features = false, features = ["coinit_multithreaded", "freedesktop", "jiff"] }
+# Cliente HTTP bloqueante para LRCLib. Las features por defecto ya traen
+# `rustls` (proveedor `ring`, sin `aws-lc`) y `gzip`; solo se añade `json`.
+ureq = { version = "3.5", features = ["json"] }
+walkdir = "2.5.0"
+
+# GPUI es lento en debug; compilamos dependencias con optimizaciones.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# Solo se usa para obtener el HWND y tematizar la ventana y la barra de título
+# nativa en Windows.
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+# Botones de transporte bajo la miniatura de la barra de tareas
+# (`ITaskbarList3`) y controles multimedia del sistema (`SystemMediaTransportControls`).
+# Solo se habilitan los módulos que necesitan `utils::barra_tareas` y
+# `utils::controles_media`.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_WinRT",
+    "Win32_UI_Controls",
+    "Win32_UI_Shell",
+    # `COMDLG_FILTERSPEC` y `IFileDialog::SetFileTypes`: filtro `*.m3u8` de los
+    # selectores modales de importar/exportar (no añade paquetes nuevos).
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+    # Metadatos, carátula y línea de tiempo del panel multimedia.
+    "Media",
+    "Storage",
+    "Storage_Streams",
+    # `GetDriveTypeW` y `DRIVE_REMOTE` para marcar las unidades de red
+    # mapeadas como «requiere sondeo» (mismo paquete `windows`; no añade
+    # dependencias nuevas).
+    "Win32_Storage_FileSystem",
+    "Win32_System_WindowsProgramming",
+    # Asociación de tipos de archivo (registro) y detección de paquete MSIX.
+    # `Win32_Security` es requisito de `RegCreateKeyExW` (parámetro
+    # `SECURITY_ATTRIBUTES`).
+    "Win32_System_Registry",
+    "Win32_Security",
+    "Win32_Storage_Packaging_Appx",
+] }
+
+# Controles multimedia del sistema en Linux (MPRIS).
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+x11rb = { version = "0.13", features = ["xinput"] }
+raw-window-handle = "0.6"
+
+# `build.rs` compila los recursos PE del `.exe` (icono de la aplicación). Usa
+# el `rc.exe` del Windows SDK, que ya se necesita para enlazar con MSVC.
+[build-dependencies]
+winresource = "0.1.34"
+
+# Los crates van vendoreados mientras upstream no permita desactivar
+# `windows-manifest`: activarlo duplicaría el `.res` de `build.rs` (LNK1241).
+[patch.crates-io]
+gpui_platform = { path = "vendor/gpui_platform" }
+gpui-base = { path = "vendor/gpui-base" }

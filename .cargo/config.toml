@@ -1,0 +1,19 @@
+# El paquete MSIX de la Store debe ser autocontenido: Windows no incluye
+# `VCRUNTIME140.dll` (runtime de VC++) de serie. Enlazar el CRT estáticamente
+# elimina esa dependencia y deja el `.exe` con solo DLL del sistema.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# `cl.exe` guarda la línea de comandos en «debug records» dentro de `%TMP%`
+# cuando `cc-rs` pasa `/Z7`. Si el temporal del usuario no es utilizable (por
+# ejemplo, Defender vigilando `%TEMP%`), `cl` aborta con `D8050: no se puede
+# ejecutar 'c1.dll'` y fallan todas las dependencias con código C (`ring`,
+# `vswhom-sys`...). `target/` es escribible y no lo bloquea el antivirus, y
+# cargo ya lo ha creado antes de ejecutar los build scripts. `force` lo hace
+# valer aunque `TMP`/`TEMP` ya estén definidos en el entorno de Windows.
+[env]
+TMP = { value = "target", relative = true, force = true }
+TEMP = { value = "target", relative = true, force = true }

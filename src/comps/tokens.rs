@@ -1,0 +1,157 @@
+//! Tokens de color, tipografía y medidas para los componentes GPUI.
+//!
+//! Los valores salen de [`crate::tema`]; aquí solo se traducen a `Hsla` de
+//! GPUI y a constantes de estilo. No se fija ningún color propio.
+
+use gpui::{BoxShadow, Hsla, Point, SharedString, px, rgba};
+
+#[allow(unused_imports)]
+pub use crate::ui::tema::color;
+#[allow(unused_imports)]
+pub use crate::tema::{
+    ALTO_BARRA_TITULO, ALTO_BOTON_TEXTO_COMPACTO, AUMENTO_BOTON_PLAY,
+    DESPLAZAMIENTO_SOMBRA_BOTON, FAMILIA_FUENTE, FAMILIA_UI, LADO_BOTON_ICONO,
+    LADO_BOTON_ICONO_GRANDE, LADO_BOTON_ICONO_PEQUENO, LADO_ICONO, LADO_ICONO_GRANDE,
+    LADO_ICONO_PEQUENO, LADO_ICONO_VENTANA, MARGEN_ICONO,
+    PADDING_BARRA_TITULO, PADDING_BOTON_TEXTO_COMPACTO, RECORTE_BOTON, RECORTE_BOTON_GRANDE,
+    RECORTE_MODAL, SEPARACION_ICONO_TEXTO,
+};
+#[allow(unused_imports)]
+pub use crate::tema::{
+    ajustar_a_dispositivo, medidas_marco_en_escala, medidas_pixeladas_en_escala,
+};
+
+pub fn fondo() -> Hsla {
+    color(crate::tema::fondo())
+}
+
+pub fn panel() -> Hsla {
+    color(crate::tema::panel())
+}
+
+pub fn panel_alt() -> Hsla {
+    color(crate::tema::panel_alt())
+}
+
+pub fn texto() -> Hsla {
+    color(crate::tema::texto())
+}
+
+pub fn texto_tenue() -> Hsla {
+    color(crate::tema::texto_tenue())
+}
+
+pub fn acento() -> Hsla {
+    color(crate::tema::acento())
+}
+
+pub fn borde() -> Hsla {
+    color(crate::tema::borde())
+}
+
+pub fn peligro() -> Hsla {
+    color(crate::tema::peligro())
+}
+
+/// Rojo de los botones destructivos: el mismo del cerrar de ventana.
+pub fn rojo_peligro() -> Hsla {
+    color(crate::tema::ROJO_CERRAR_VENTANA)
+}
+
+/// Contenido blanco sobre [`rojo_peligro`].
+pub fn sobre_rojo_peligro() -> Hsla {
+    color(crate::tema::ICONO_CERRAR_HOVER)
+}
+
+pub fn sobre_acento() -> Hsla {
+    color(crate::tema::sobre_acento())
+}
+
+/// Color opaco con alfa explícito (`0..=255`).
+pub fn con_alfa(hex: u32, alfa: u8) -> Hsla {
+    rgba((hex << 8) | u32::from(alfa)).into()
+}
+
+/// Mezcla RGB de dos colores `Hsla`. Interpolar H/S/L directamente atraviesa
+/// tonos raros entre colores opuestos.
+pub fn mezclar_hsla(desde: Hsla, hacia: Hsla, t: f32) -> Hsla {
+    let a = desde.to_rgb();
+    let b = hacia.to_rgb();
+    let t = t.clamp(0.0, 1.0);
+    let mezclar = |x: f32, y: f32| x + (y - x) * t;
+    Hsla::from(gpui::Rgba {
+        r: mezclar(a.r, b.r),
+        g: mezclar(a.g, b.g),
+        b: mezclar(a.b, b.b),
+        a: mezclar(a.a, b.a),
+    })
+}
+
+/// Panel del tema traslúcido con el alfa indicado.
+pub fn panel_traslucido(alfa: u8) -> Hsla {
+    con_alfa(crate::tema::panel(), alfa)
+}
+
+pub fn familia_ui() -> SharedString {
+    FAMILIA_UI.into()
+}
+
+pub fn familia_titulo() -> SharedString {
+    FAMILIA_FUENTE.into()
+}
+
+/// Duración del fundido del scroll y de las sombras.
+pub const MS_SCROLL_SUAVE: u64 = 180;
+/// Duración de la entrada y salida de menús y desplegables.
+pub const MS_ANIMACION_MENU: u64 = 140;
+/// Margen para desmontar un menú al terminar su cierre.
+pub const MS_MARGEN_CIERRE_MENU: u64 = 20;
+/// Desplazamiento vertical de la entrada/salida de menús y desplegables.
+pub const DESPLAZAMIENTO_MENU: f32 = 4.0;
+
+/// Sombra común de menús contextuales, desplegables y menús de opciones.
+pub fn sombra_menu() -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: con_alfa(0x000000, 0x55),
+        offset: Point::new(px(0.0), px(8.0)),
+        blur_radius: px(20.0),
+        spread_radius: px(0.0),
+        inset: false,
+    }]
+}
+
+/// Resplandor de la portada del álbum en curso (rejilla y detalle). Mantiene
+/// el mismo alcance que antes pero concentra más intensidad junto al borde.
+pub fn sombra_resplandor_album(acento: Hsla, intensidad: f32) -> Vec<BoxShadow> {
+    let intensidad = intensidad.clamp(0.0, 1.0);
+    vec![
+        BoxShadow {
+            color: Hsla {
+                a: 0.65 * intensidad,
+                ..acento
+            },
+            offset: Point::new(px(0.0), px(0.0)),
+            blur_radius: px(4.0),
+            spread_radius: px(0.0),
+            inset: false,
+        },
+        BoxShadow {
+            color: Hsla {
+                a: 0.32 * intensidad,
+                ..acento
+            },
+            offset: Point::new(px(0.0), px(0.0)),
+            blur_radius: px(8.0),
+            spread_radius: px(1.0),
+            inset: false,
+        },
+    ]
+}
+/// Fundido de las sombras de scroll y de los degradados.
+pub const MS_DEGRADADO: u64 = 220;
+/// Alto de la sombra superior e inferior de cualquier scroll.
+pub const ALTO_DEGRADADO_SCROLL: f32 = 40.0;
+/// Píxeles que avanza el scroll por cada línea de la rueda.
+pub const PASO_RUEDA: f32 = 40.0;
+/// Margen para considerar que ya se llegó al final.
+pub const TOLERANCIA_FIN_SCROLL: f32 = 1.5;

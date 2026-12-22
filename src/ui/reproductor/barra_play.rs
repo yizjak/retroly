@@ -1,0 +1,1328 @@
+//! Barra del reproductor completa, popup de volumen y porcentaje editable
+//! (4.34–4.36).
+
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui::prelude::*;
+use gpui::{
+    AnimationExt as _, AnyElement, ClickEvent, Context, Entity, FocusHandle, Hsla, IntoElement,
+    ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div, px,
+};
+use gpui_base::input::{Input, InputBase, InputEvent, InputState};
+
+use crate::comps::campo::{enfocar_al_final, nuevo_estado};
+use crate::comps::controles::{BotonPixelado, TooltipAnclado};
+use crate::comps::deslizador::{
+    Deslizador as CarrilDeslizador, delta_progreso_rueda, lineas_rueda, pasos_rueda_acumulados,
+    rueda_discreta, volumen_al_paso,
+};
+use crate::comps::interaccion::Marquesina;
+use crate::ui::caratulas::portada;
+use crate::ui::indicador::indicador_reproduccion;
+use crate::ui::menus::OrigenCancionGpui;
+use crate::ui::raiz::Raiz;
+use crate::ui::tema::color;
+use crate::idioma::{Clave, artista_visible, texto as cadena};
+use crate::paleta_album::PaletaAlbum;
+use crate::recursos::{
+    RUTA_ICONO_ANTERIOR, RUTA_ICONO_FLECHA_ABAJO, RUTA_ICONO_INFO, RUTA_ICONO_MENU,
+    RUTA_ICONO_MEZCLAR, RUTA_ICONO_MINI, RUTA_ICONO_MUTE, RUTA_ICONO_PAUSA, RUTA_ICONO_PLAY,
+    RUTA_ICONO_QUITAR, RUTA_ICONO_REPETIR, RUTA_ICONO_SIGUIENTE, RUTA_ICONO_VOLUMEN,
+};
+use crate::tema::{
+    ALFA_VIDRIO, LADO_BOTON_ICONO_PEQUENO, borde, panel, panel_alt, texto as texto_color,
+    texto_tenue,
+};
+
+/// Aire del panel de información de la barra.
+const AIRE_PANEL_INFO: f32 = 5.0;
+const LADO_PORTADA_BARRA: f32 = 40.0;
+const SEPARACION_PORTADA_TEXTO: f32 = 10.0;
+/// Alto de la fila de seek: el de sus botones, sin relleno vertical propio
+/// (el aire bajo ella lo pone el transporte).
+const ALTO_SEEK: f32 = LADO_BOTON_ICONO_PEQUENO;
+/// Aire entre la fila de seek y el transporte (como Kael).
+const ESPACIO_SOBRE_SEEK: f32 = 5.0;
+const MS_SEEK: u64 = 200;
+const MS_VOLUMEN_POPUP: u64 = 180;
+
+/// Ancho de texto disponible en la zona izquierda de la barra antes de chocar
+/// con el transporte central (descontando portada y aire del panel).
+pub(crate) fn ancho_textos_barra(ancho_zona: f32) -> f32 {
+    (ancho_zona - (LADO_PORTADA_BARRA + SEPARACION_PORTADA_TEXTO + 2.0 * AIRE_PANEL_INFO))
+        .max(0.0)
+}
+
+/// Edición manual del porcentaje de volumen (doble clic).
+pub(crate) struct EdicionVolumenGpui {
+    pub input: Entity<InputState>,
+    pub en_pantalla: bool,
+    pub generacion: u64,
+    pub _sub: gpui::Subscription,
+}
+
+/// Valida el texto del porcentaje al salir de la edición: solo dígitos, con
+/// el resultado acotado a `0..=100`; vacío o con otro carácter no se aplica.
+pub(crate) fn porcentaje_desde_texto(texto: &str) -> Option<i32> {
+    let limpio = texto.trim();
+    if limpio.is_empty() || !limpio.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    limpio.parse::<i32>().ok().map(|valor| valor.clamp(0, 100))
+}
+
+/// Ancho mínimo reservado a cada tiempo (como `tiempos::ancho_tiempo` de Kael).
+const ANCHO_TIEMPO_MINIMO: f32 = 26.0;
+const ANCHO_CARACTER_TIEMPO: f32 = 7.0;
+
+/// Hueco estable para los dos tiempos; crece solo si el formato pasa a horas.
+pub(crate) fn ancho_tiempo(transcurrido: &str, total: &str) -> f32 {
+    (transcurrido.chars().count().max(total.chars().count()) as f32 * ANCHO_CARACTER_TIEMPO)
+        .max(ANCHO_TIEMPO_MINIMO)
+}
+
+/// Exige doble clic para abrir la edición del porcentaje.
+fn doble_clic(evento: &ClickEvent) -> bool {
+    match evento {
+        ClickEvent::Mouse(mouse) => mouse.down.click_count >= 2,
+        _ => false,
+    }
+}
+
+/// Envuelve un elemento con burbuja de tooltip propia.
+pub(crate) fn con_tooltip_gpui(
+    id: SharedString,
+    etiqueta: impl Into<SharedString>,
+    elemento: impl IntoElement,
+) -> impl IntoElement {
+    let etiqueta: SharedString = etiqueta.into();
+    div()
+        .id(id)
+        .tooltip_anclado(etiqueta.clone())
+        .aria_label(etiqueta)
+        .child(elemento)
+}
+
+/// Campo de texto compacto para editar el porcentaje de volumen.
+pub(crate) fn campo_porcentaje_gpui(
+    id: &'static str,
+    input: &Entity<InputState>,
+    ancho: Option<f32>,
+    texto_c: Hsla,
+    fondo: Hsla,
+    acento: Hsla,
+    cx: &mut gpui::App,
+) -> AnyElement {
+    crate::comps::campo::fijar_seleccion_input(input, acento, cx);
+    let mut campo = InputBase::new(id)
+        .flex()
+        .items_center()
+        .h(px(20.0))
+        .px(px(2.0))
+        .rounded(px(2.0))
+        .border_1()
+        .border_color(acento)
+        .bg(fondo)
+        .text_size(px(12.0))
+        .text_color(texto_c)
+        .font_family(crate::comps::tokens::familia_ui());
+    campo = match ancho {
+        Some(ancho) => campo.w(px(ancho)),
+        None => campo.w_full(),
+    };
+    campo.child(Input::new(input)).into_any_element()
+}
+
+/// Texto del porcentaje o su campo editable superpuesto.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn porcentaje_editable_gpui(
+    id: &'static str,
+    porcentaje: i32,
+    en_pantalla: bool,
+    editando: Option<&EdicionVolumenGpui>,
+    foco: &FocusHandle,
+    texto_c: Hsla,
+    acento: Hsla,
+    sobre_acento: Hsla,
+    debil: gpui::WeakEntity<Raiz>,
+    window: &Window,
+    cx: &mut gpui::App,
+) -> AnyElement {
+    if let Some(edicion) = editando {
+        return div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w_full()
+            .child(campo_porcentaje_gpui(
+                "gpui_porcentaje_edicion",
+                &edicion.input,
+                None,
+                texto_c,
+                color(panel_alt()),
+                acento,
+                cx,
+            ))
+            .into_any_element();
+    }
+
+    let enfocado = crate::comps::foco::anillo_visible(Some(foco), window);
+    let debil_doble = debil;
+    let foco_campo = foco.clone();
+    let mut el = div()
+        .id(id)
+        .relative()
+        .track_focus(&foco_campo)
+        .cursor_text()
+        .text_size(px(12.0))
+        .text_color(texto_c)
+        .on_click(move |evento: &ClickEvent, window, cx| {
+            if doble_clic(evento) {
+                debil_doble
+                    .update(cx, |this, cx| {
+                        this.abrir_edicion_volumen(en_pantalla, window, cx);
+                    })
+                    .ok();
+            }
+        })
+        .child(format!("{porcentaje}%"));
+    if enfocado {
+        el = el.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
+    }
+    let _ = sobre_acento;
+    el.into_any_element()
+}
+
+impl Raiz {
+    /// Paleta de los controles de reproducción según los ajustes de color.
+    pub(crate) fn paleta_reproduccion(&mut self, cx: &mut Context<Self>) -> PaletaAlbum {
+        if !self.ajustes.usa_colores_reproduccion() {
+            return self.paleta_interfaz(cx);
+        }
+        let caratula = self.cola.actual().and_then(|pista| pista.caratula.clone());
+        if caratula.is_some() {
+            self.paleta_pantalla(caratula.as_ref(), cx)
+        } else {
+            PaletaAlbum::del_tema()
+        }
+    }
+
+    /// Paleta completa de la carátula de una pista (inmersiva/barra/mini).
+    pub(crate) fn paleta_pantalla(
+        &mut self,
+        caratula: Option<&PathBuf>,
+        cx: &mut Context<Self>,
+    ) -> PaletaAlbum {
+        if let Some(ruta) = caratula {
+            if let Some(paleta) = self.paleta_caratula(ruta, cx) {
+                self.ultima_paleta_pantalla = Some(paleta);
+                return paleta;
+            }
+            if self.paletas_pendientes.contains(ruta) {
+                if let Some(anterior) = self.ultima_paleta_pantalla {
+                    return anterior;
+                }
+            }
+        }
+        PaletaAlbum::del_tema()
+    }
+
+    pub(crate) fn cambiar_tiempo_gpui(&mut self, delta_segundos: f32, cx: &mut Context<Self>) {
+        let Some(total) = self.cola.actual().map(|pista| pista.duracion) else {
+            return;
+        };
+        let actual = self.posicion.as_secs_f32();
+        let destino = (actual + delta_segundos).clamp(0.0, total.as_secs_f32());
+        let destino = Duration::from_secs_f32(destino.max(0.0));
+        self.ultimo_seek = Some(std::time::Instant::now());
+        match &self.motor {
+            Some(motor) => {
+                let _ = motor.buscar(destino);
+                self.posicion = destino;
+            }
+            None => {
+                self.posicion = destino;
+                self.pendiente_reanudar = Some(destino);
+            }
+        }
+        self.instante_posicion = std::time::Instant::now();
+        self.controles_media.actualizar_posicion(self.posicion);
+        self.guardar_sesion_actual();
+        cx.notify();
+    }
+
+    pub(crate) fn ajustar_volumen_gpui(
+        &mut self,
+        delta: f32,
+        guardar: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.fijar_volumen(self.volumen + delta, cx);
+        if guardar {
+            self.guardar_volumen(cx);
+        }
+    }
+
+    /// Silencia el volumen (a 0 %) si había sonido; a 0 % no hace nada.
+    pub(crate) fn silenciar_volumen_gpui(&mut self, cx: &mut Context<Self>) {
+        if self.volumen > 0.0 {
+            self.fijar_volumen_gpui(0.0, cx);
+            self.guardar_volumen_gpui(cx);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn alternar_silencio_gpui(&mut self, cx: &mut Context<Self>) {
+        if self.volumen > 0.0 {
+            self.volumen_previo = self.volumen;
+            self.fijar_volumen(0.0, cx);
+        } else {
+            self.fijar_volumen(self.volumen_previo.max(0.05), cx);
+        }
+        self.guardar_volumen(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn alternar_repetir_gpui(&mut self, cx: &mut Context<Self>) {
+        if self.cola_temporal {
+            return;
+        }
+        self.repetir_actual = !self.repetir_actual;
+        self.guardar_sesion_actual();
+        cx.notify();
+    }
+
+    /// Abre la edición del porcentaje (barra o inmersiva) con un campo real.
+    pub(crate) fn abrir_edicion_volumen(
+        &mut self,
+        en_pantalla: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.volumen_editando.is_some() {
+            return;
+        }
+        self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
+        let generacion = self.volumen_popup_generacion;
+        let porcentaje = (self.volumen * 100.0).round() as i32;
+        let texto = porcentaje.to_string();
+        let input = nuevo_estado(window, cx, texto.clone(), "");
+        if !en_pantalla {
+            input.update(cx, |estado, cx| {
+                estado.set_text_align(gpui::TextAlign::Center, cx);
+            });
+        }
+        let sub = cx.subscribe(&input, move |this, _input, evento: &InputEvent, cx| match evento {
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                if this
+                    .volumen_editando
+                    .as_ref()
+                    .is_some_and(|ed| ed.generacion == generacion)
+                {
+                    this.confirmar_edicion_volumen(cx);
+                }
+            }
+            _ => {}
+        });
+        enfocar_al_final(&input, &texto, window, cx);
+        self.volumen_editando = Some(EdicionVolumenGpui {
+            input,
+            en_pantalla,
+            generacion,
+            _sub: sub,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn confirmar_edicion_volumen(&mut self, cx: &mut Context<Self>) {
+        let Some(edicion) = self.volumen_editando.take() else {
+            return;
+        };
+        let texto = edicion.input.read(cx).value().to_string();
+        if let Some(valor) = porcentaje_desde_texto(&texto) {
+            self.fijar_volumen(valor as f32 / 100.0, cx);
+            self.guardar_volumen(cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn cancelar_edicion_volumen(&mut self, cx: &mut Context<Self>) {
+        self.volumen_editando = None;
+        cx.notify();
+    }
+
+    /// Teclas que consumen la edición del porcentaje. El resto viaja al campo
+    /// real (`InputState`) para caret, selección, flechas y borrado.
+    pub(crate) fn manejar_tecla_volumen(
+        &mut self,
+        clave: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.volumen_editando.is_none() {
+            return false;
+        }
+        match clave {
+            "enter" => {
+                self.confirmar_edicion_volumen(cx);
+                window.focus(&self.foco_raiz, cx);
+                true
+            }
+            "escape" => {
+                self.cancelar_edicion_volumen(cx);
+                window.focus(&self.foco_raiz, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn programar_cierre_volumen(&mut self, cx: &mut Context<Self>) {
+        self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
+        let generacion = self.volumen_popup_generacion;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(MS_VOLUMEN_POPUP))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.volumen_popup_generacion == generacion
+                    && !this.hover_bocina
+                    && !this.hover_panel_volumen
+                    && !this.arrastrando_volumen
+                    && this.volumen_editando.is_none()
+                    && !this.volumen_popup_teclado
+                {
+                    this.volumen_popup_abierto = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(crate) fn abrir_popup_volumen(&mut self, cx: &mut Context<Self>) {
+        self.hover_bocina = true;
+        if !self.volumen_popup_abierto {
+            self.volumen_popup_abierto = true;
+            cx.notify();
+        }
+        self.hover_panel_volumen = false;
+        self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
+    }
+
+    pub(crate) fn cerrar_popup_volumen_si_lejos(&mut self, cx: &mut Context<Self>) {
+        self.hover_bocina = false;
+        if self.volumen_popup_abierto
+            && self.volumen_editando.is_none()
+            && !self.volumen_popup_teclado
+        {
+            self.programar_cierre_volumen(cx);
+        }
+    }
+
+    pub(crate) fn quitar_cola_gpui(&mut self, cx: &mut Context<Self>) {
+        if self.cola_temporal {
+            self.terminar_cola_temporal_gpui(cx);
+            self.cerrar_pantalla_gpui(cx);
+            cx.notify();
+        } else {
+            self.detener_todo_gpui(cx);
+        }
+    }
+
+    /// Detiene la reproducción y deja la app como al arrancar.
+    pub(crate) fn detener_todo_gpui(&mut self, cx: &mut Context<Self>) {
+        self.salir_cola_temporal_gpui();
+        if let Some(motor) = &self.motor {
+            motor.detener();
+        }
+        self.cola = crate::play::cola::Cola::default();
+        self.origen_cola = crate::sesion::OrigenCola::Ninguno;
+        self.reproduciendo = false;
+        self.posicion = Duration::ZERO;
+        self.instante_posicion = std::time::Instant::now();
+        self.pendiente_reanudar = None;
+        self.info_pista_modal = None;
+        self.modal_elegir_letra = None;
+        self.letras_estado = Default::default();
+        self.restauracion_pendiente = None;
+        self.cola_temporal = false;
+        self.sesion_temporal = None;
+        self.guardar_sesion_actual();
+        self.sincronizar_sistemas_gpui();
+        self.cerrar_pantalla_gpui(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn render_barra_reproductor(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let debil = cx.entity().downgrade();
+        let paleta = self.paleta_reproduccion(cx);
+        let actual = self.cola.actual().cloned();
+        let hay_pista = actual.is_some();
+        let total = actual.as_ref().map(|p| p.duracion).unwrap_or_default();
+        let tiempo_actual = crate::utils::formatear::duracion(self.posicion);
+        let tiempo_total = crate::utils::formatear::duracion(total);
+        let ancho_hueco_tiempo = ancho_tiempo(&tiempo_actual, &tiempo_total);
+        let puede_siguiente = self.puede_siguiente();
+        let puede_anterior = self.puede_anterior();
+        let porcentaje_volumen = (self.volumen * 100.0).round() as i32;
+        let silenciado = self.volumen <= 0.0;
+        let fraccion_progreso = self.fraccion_progreso();
+        let reproduciendo = self.reproduciendo;
+        let repetir_actual = self.repetir_actual;
+        let en_coleccion = actual
+            .as_ref()
+            .is_some_and(|pista| self.pista_por_ruta_ref(&pista.ruta).is_some());
+        let acento = color(paleta.acento);
+        let sobre_acento = color(paleta.sobre_acento);
+        let panel_alt_c = color(paleta.panel_alt);
+        let hover_info_c = color(paleta.hover());
+        let borde_c = color(borde());
+        let texto_c = color(texto_color());
+        let tenue_c = color(texto_tenue());
+        if actual.is_none() && self.hover_info_barra {
+            self.hover_info_barra = false;
+        }
+        let hover_info = self.hover_info_barra;
+
+        let icono_play = if reproduciendo {
+            RUTA_ICONO_PAUSA
+        } else if !hay_pista && !self.canciones.is_empty() {
+            RUTA_ICONO_MEZCLAR
+        } else {
+            RUTA_ICONO_PLAY
+        };
+        let etiqueta_play = if reproduciendo {
+            cadena(Clave::ComunPausa)
+        } else {
+            cadena(Clave::ComunReproducir)
+        };
+
+        // --- Zona izquierda: portada + título/artista ---
+        let ancho_textos = ancho_textos_barra(self.ancho_info_barra.get());
+        let zona_izquierda = {
+            let celda_ancho = Rc::clone(&self.ancho_info_barra);
+            let medidor = canvas(
+                move |bounds, window, _| {
+                    let ancho = f32::from(bounds.size.width);
+                    if (ancho - celda_ancho.get()).abs() > 0.5 {
+                        celda_ancho.set(ancho);
+                        window.request_animation_frame();
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full();
+            let pista = actual.clone();
+            let contenido = match &pista {
+                Some(pista) => {
+                    let color_titulo = if hover_info { acento } else { texto_c };
+                    let color_artista = if hover_info { acento } else { tenue_c };
+                    let titulo = Marquesina::nueva(pista.titulo.clone(), color_titulo)
+                        .tamano(13.0)
+                        .hasta(ancho_textos)
+                        .activar(hover_info);
+                    let artista = Marquesina::nueva(
+                        artista_visible(&pista.artista).to_string(),
+                        color_artista,
+                    )
+                    .tamano(11.0)
+                    .hasta(ancho_textos)
+                    .activar(hover_info);
+                    let debil_clic = debil.clone();
+                    let debil_hover = debil.clone();
+                    div()
+                        .id("gpui-barra-info")
+                        .relative()
+                        .flex()
+                        .min_w(px(0.0))
+                        .max_w_full()
+                        .overflow_hidden()
+                        .items_center()
+                        .gap(px(SEPARACION_PORTADA_TEXTO))
+                        .px(px(AIRE_PANEL_INFO))
+                        .py(px(AIRE_PANEL_INFO))
+                        .rounded(px(6.0))
+                        .when(hover_info, |el| el.bg(hover_info_c))
+                        .on_hover(move |hovered, _window, cx| {
+                            debil_hover
+                                .update(cx, |this, cx| {
+                                    if this.hover_info_barra != *hovered {
+                                        this.hover_info_barra = *hovered;
+                                        cx.notify();
+                                    }
+                                })
+                                .ok();
+                        })
+                        .on_click(move |_, window, cx| {
+                            debil_clic
+                                .update(cx, |this, cx| this.abrir_pantalla_gpui(window, cx))
+                                .ok();
+                        })
+                        .child(portada(pista.caratula.as_ref(), LADO_PORTADA_BARRA, panel_alt_c))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .child(titulo)
+                                .child(artista),
+                        )
+                        .into_any_element()
+                }
+                None => div()
+                    .flex()
+                    .items_center()
+                    .px(px(AIRE_PANEL_INFO))
+                    .py(px(AIRE_PANEL_INFO))
+                    .text_size(px(13.0))
+                    .text_color(tenue_c)
+                    .child(cadena(Clave::ComunSinReproduccion))
+                    .into_any_element(),
+            };
+            div()
+                .relative()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .child(contenido)
+                .child(medidor)
+        };
+
+        // --- Transporte ---
+        let debil_play = debil.clone();
+        let debil_siguiente = debil.clone();
+        let debil_anterior = debil.clone();
+        let boton_anterior = BotonPixelado::nuevo(
+            "gpui-anterior",
+            RUTA_ICONO_ANTERIOR,
+            false,
+            move |_, _, cx| {
+                debil_anterior
+                    .update(cx, |this, cx| this.anterior_gpui(cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::SistemaAnterior))
+        .foco(self.foco_anterior_barra.clone())
+        .grande()
+        .atenuar_deshabilitado()
+        .deshabilitado(!puede_anterior);
+        let boton_play = BotonPixelado::nuevo(
+            "gpui-play",
+            icono_play,
+            true,
+            move |_, _, cx| {
+                debil_play
+                    .update(cx, |this, cx| this.alternar_reproduccion(cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(etiqueta_play)
+        .foco(self.foco_play_barra.clone())
+        .grande()
+        .ampliar(crate::tema::AUMENTO_BOTON_PLAY);
+        let boton_siguiente = BotonPixelado::nuevo(
+            "gpui-siguiente",
+            RUTA_ICONO_SIGUIENTE,
+            false,
+            move |_, _, cx| {
+                debil_siguiente
+                    .update(cx, |this, cx| this.siguiente_gpui(cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::SistemaSiguiente))
+        .foco(self.foco_siguiente_barra.clone())
+        .grande()
+        .atenuar_deshabilitado()
+        .deshabilitado(!puede_siguiente);
+        let transporte = div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .flex_shrink_0()
+            .child(boton_anterior)
+            .child(boton_play)
+            .child(boton_siguiente);
+
+        // --- Grupo derecho ---
+        let debil_pulso = debil.clone();
+        let pulso = if hay_pista {
+            div()
+                .flex()
+                .items_center()
+                .child(indicador_reproduccion(reproduciendo, acento))
+                .into_any_element()
+        } else {
+            let _ = debil_pulso;
+            div().into_any_element()
+        };
+
+        let boton_menu = if hay_pista && en_coleccion {
+            let pista = actual.clone().unwrap_or_else(|| unreachable!());
+            let debil_menu = debil.clone();
+            let ruta_menu = pista.ruta.clone();
+            let titulo_menu = pista.titulo.clone();
+            let bounds_menu = Rc::clone(&self.bounds_menu_pista_barra);
+            let bounds_menu_pintura = Rc::clone(&self.bounds_menu_pista_barra);
+            let ancla = div()
+                .relative()
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .child(gpui::canvas(
+                            move |bounds, _, _| bounds_menu_pintura.set(bounds),
+                            |_, _, _, _| {},
+                        )),
+                )
+                .child(
+                    BotonPixelado::nuevo(
+                        "gpui-menu-pista",
+                        RUTA_ICONO_MENU,
+                        false,
+                        move |evento, _window, cx| {
+                            let _ = evento;
+                            let rect = bounds_menu.get();
+                            // El menú del reproductor se ancla arriba y a la
+                            // derecha de los tres puntos; el render resta su
+                            // alto real para dejarlo justo encima del botón.
+                            let posicion = gpui::Point::new(
+                                px(f32::from(rect.origin.x + rect.size.width)),
+                                px(f32::from(rect.origin.y)),
+                            );
+                            debil_menu
+                                .update(cx, |this, cx| {
+                                    this.abrir_menu_cancion(
+                                        ruta_menu.clone(),
+                                        titulo_menu.clone(),
+                                        OrigenCancionGpui::Reproductor,
+                                        None,
+                                        None,
+                                        None,
+                                        posicion,
+                                        cx,
+                                    );
+                                    if let Some(menu) = this.menu_cancion.as_mut() {
+                                        menu.anclar_arriba = true;
+                                    }
+                                })
+                                .ok();
+                        },
+                    )
+                    .paleta(paleta)
+                    .etiqueta(cadena(Clave::ComunOpciones))
+                    .foco(self.foco_menu_pista_barra.clone()),
+                );
+            con_tooltip_gpui(
+                SharedString::from("tip-menu-pista"),
+                cadena(Clave::ComunOpciones),
+                ancla,
+            )
+            .into_any_element()
+        } else {
+            div().into_any_element()
+        };
+
+        // Volumen: bocina + popup vertical.
+        let debil_bocina = debil.clone();
+        let debil_bocina_hover = debil.clone();
+        let debil_hover_fuera = debil.clone();
+        let debil_rueda = debil.clone();
+        let debil_soltar = debil.clone();
+        let bounds_volumen = Rc::clone(&self.bounds_volumen);
+        let porcentaje_widget = porcentaje_editable_gpui(
+            "gpui-porcentaje-barra",
+            porcentaje_volumen,
+            false,
+            self.volumen_editando
+                .as_ref()
+                .filter(|ed| !ed.en_pantalla),
+            &self.foco_porcentaje_volumen,
+            texto_c,
+            acento,
+            sobre_acento,
+            debil.clone(),
+            window,
+            cx,
+        );
+        let bocina = BotonPixelado::nuevo(
+            "gpui-bocina-barra",
+            if silenciado {
+                RUTA_ICONO_MUTE
+            } else {
+                RUTA_ICONO_VOLUMEN
+            },
+            false,
+            move |_, _, cx| {
+                debil_bocina
+                    .update(cx, |this, cx| this.alternar_silencio_gpui(cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::CarrilVolumen))
+        .foco(self.foco_bocina_barra.clone())
+        .icono_acento();
+        let carril_volumen = CarrilDeslizador::nuevo(
+            "gpui-volumen-barra",
+            self.volumen,
+            bounds_volumen,
+            {
+                let debil = debil.clone();
+                move |fraccion, _window, cx| {
+                    debil
+                        .update(cx, |this, cx| this.fijar_volumen_gpui(fraccion, cx))
+                        .ok();
+                }
+            },
+        )
+        .vertical(crate::comps::deslizador::LARGO_CARRIL_VERTICAL)
+        .foco(self.foco_volumen_carril_barra.clone())
+        .relleno(acento)
+        .carril_paleta(color(paleta.panel_alt))
+        .resalte_foco(color(paleta.hover()))
+        .etiqueta(cadena(Clave::CarrilVolumen));
+        let debil_iniciar = debil.clone();
+        let carril_volumen = carril_volumen
+            .al_iniciar(move |_window, cx| {
+                debil_iniciar
+                    .update(cx, |this, cx| {
+                        this.arrastrando_volumen = true;
+                        this.volumen_popup_generacion =
+                            this.volumen_popup_generacion.wrapping_add(1);
+                        cx.notify();
+                    })
+                    .ok();
+            })
+            .al_soltar(move |window, cx| {
+                let posicion = window.mouse_position();
+                debil_soltar
+                    .update(cx, |this, cx| {
+                        this.arrastrando_volumen = false;
+                        this.guardar_volumen_gpui(cx);
+                        if this.volumen_popup_abierto {
+                            let popup = this.bounds_popup_volumen.get();
+                            let bocina = this.bounds_bocina_barra.get();
+                            let dentro_popup = popup.size.width > px(0.0)
+                                && popup.size.height > px(0.0)
+                                && popup.contains(&posicion);
+                            let dentro_bocina = bocina.size.width > px(0.0)
+                                && bocina.size.height > px(0.0)
+                                && bocina.contains(&posicion);
+                            if dentro_popup || dentro_bocina {
+                                this.hover_panel_volumen = dentro_popup;
+                                this.hover_bocina = dentro_bocina;
+                                this.volumen_popup_generacion =
+                                    this.volumen_popup_generacion.wrapping_add(1);
+                            } else if this.volumen_editando.is_none()
+                                && !this.volumen_popup_teclado
+                            {
+                                this.hover_panel_volumen = false;
+                                this.hover_bocina = false;
+                                this.programar_cierre_volumen(cx);
+                            }
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+            })
+            .al_rueda(move |evento, _window, cx| {
+                debil_rueda
+                    .update(cx, |this, cx| this.rueda_volumen_gpui(evento, cx))
+                    .ok();
+                cx.stop_propagation();
+            });
+        let bounds_popup_pintura = Rc::clone(&self.bounds_popup_volumen);
+        let popup_volumen = if self.volumen_popup_abierto {
+            div()
+                .id("gpui-popup-volumen")
+                .occlude()
+                .absolute()
+                .bottom(px(crate::comps::tokens::LADO_BOTON_ICONO))
+                .right(px(-6.0))
+                .w(px(48.0))
+                .py(px(8.0))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(6.0))
+                .rounded(px(6.0))
+                .bg(color(panel()))
+                .border_1()
+                .border_color(borde_c)
+                .child(
+                    canvas(
+                        move |bounds, _, _| bounds_popup_pintura.set(bounds),
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+                .on_hover(move |hovered, _window, cx| {
+                    debil_hover_fuera
+                        .update(cx, |this, cx| {
+                            this.hover_panel_volumen = *hovered;
+                            if *hovered {
+                                this.volumen_popup_generacion =
+                                    this.volumen_popup_generacion.wrapping_add(1);
+                            } else if this.volumen_popup_abierto
+                                && !this.arrastrando_volumen
+                                && this.volumen_editando.is_none()
+                            {
+                                this.programar_cierre_volumen(cx);
+                            }
+                        })
+                        .ok();
+                })
+                .child(porcentaje_widget)
+                .child(carril_volumen)
+                .into_any_element()
+        } else {
+            div().into_any_element()
+        };
+        let bounds_bocina_pintura = Rc::clone(&self.bounds_bocina_barra);
+        let bloque_volumen = div()
+            .relative()
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .id("gpui-bocina-zona")
+                    .relative()
+                    .child(
+                        canvas(
+                            move |bounds, _, _| bounds_bocina_pintura.set(bounds),
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                    .on_hover(move |hovered, _window, cx| {
+                        debil_bocina_hover
+                            .update(cx, |this, cx| {
+                                if *hovered {
+                                    this.abrir_popup_volumen(cx);
+                                } else {
+                                    this.cerrar_popup_volumen_si_lejos(cx);
+                                }
+                            })
+                            .ok();
+                    })
+                    .child(bocina),
+            )
+            .child(popup_volumen);
+
+        // Botón mini.
+        let debil_mini = debil.clone();
+        let boton_mini = BotonPixelado::nuevo(
+            "gpui-mini-barra",
+            RUTA_ICONO_MINI,
+            false,
+            move |_, window, cx| {
+                debil_mini
+                    .update(cx, |this, cx| this.abrir_mini_gpui(window, cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::MiniAbrir))
+        .foco(self.foco_mini_barra.clone());
+        let boton_mini = con_tooltip_gpui(
+            SharedString::from("tip-mini-barra"),
+            cadena(Clave::MiniAbrir),
+            boton_mini,
+        );
+
+        let zona_derecha = div()
+            .flex_1()
+            .min_w(px(0.0))
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(4.0))
+            .child(pulso)
+            .child(boton_menu)
+            .child(bloque_volumen)
+            .child(boton_mini);
+
+        // --- Fila de seek: siempre visible con pista, encima del transporte ---
+        // La altura se anima de 0 a su alto real: al aparecer la primera pista o
+        // cerrar la cola el contenido superior se desplaza suave y la fila se
+        // revela desde detrás del transporte (misma animación que Kael).
+        let foco_seek = self.foco_seek_barra.clone();
+        let foco_repetir = self.foco_repetir_barra.clone();
+        let foco_cerrar = self.foco_cerrar_cola.clone();
+        let foco_info = self.foco_boton_info_barra.clone();
+        let foco_inmersiva = self.foco_abrir_inmersiva.clone();
+
+        let objetivo_seek = if hay_pista { 1.0 } else { 0.0 };
+        if (self.seek_hacia - objetivo_seek).abs() > f32::EPSILON {
+            self.seek_desde = self.factor_seek.get();
+            self.seek_hacia = objetivo_seek;
+            self.generacion_seek = self.generacion_seek.wrapping_add(1);
+        }
+        let seek_desde = self.seek_desde;
+        let seek_hacia = self.seek_hacia;
+        let generacion_seek = self.generacion_seek;
+        let factor_seek = Rc::clone(&self.factor_seek);
+
+        let fila_seek_contenido: AnyElement = if hay_pista {
+            let debil_cerrar = debil.clone();
+            let debil_info = debil.clone();
+            let debil_repetir = debil.clone();
+            let debil_abrir = debil.clone();
+            let debil_progreso = debil.clone();
+            let debil_rueda_progreso = debil.clone();
+            let bounds_progreso = Rc::clone(&self.bounds_progreso);
+            let deslizador_progreso = CarrilDeslizador::nuevo(
+                "gpui-progreso",
+                fraccion_progreso,
+                bounds_progreso,
+                move |fraccion, _window, cx| {
+                    debil_progreso
+                        .update(cx, |this, cx| this.buscar_fraccion_gpui(fraccion, cx))
+                        .ok();
+                },
+            )
+            .foco(foco_seek.clone())
+            .relleno(acento)
+            .carril_paleta(color(paleta.panel_alt))
+            .resalte_foco(color(paleta.hover()))
+            .etiqueta(cadena(Clave::CarrilProgreso))
+            .al_rueda(move |evento, _window, cx| {
+                debil_rueda_progreso
+                    .update(cx, |this, cx| this.rueda_progreso_gpui(evento, cx))
+                    .ok();
+                cx.stop_propagation();
+            });
+            let boton_cerrar = BotonPixelado::nuevo(
+                "gpui-cerrar-cola",
+                RUTA_ICONO_QUITAR,
+                false,
+                move |_, _, cx| {
+                    debil_cerrar
+                        .update(cx, |this, cx| this.quitar_cola_gpui(cx))
+                        .ok();
+                },
+            )
+            .pequeno()
+            .paleta(paleta)
+            .etiqueta(cadena(Clave::ComunQuitarCola))
+            .foco(foco_cerrar);
+            let boton_cerrar = con_tooltip_gpui(
+                SharedString::from("tip-cerrar-cola-barra"),
+                cadena(Clave::ComunQuitarCola),
+                boton_cerrar,
+            )
+            .into_any_element();
+            let boton_info = BotonPixelado::nuevo(
+                "gpui-info-barra",
+                RUTA_ICONO_INFO,
+                false,
+                move |_, _, cx| {
+                    debil_info
+                        .update(cx, |this, cx| this.abrir_info_pista(cx))
+                        .ok();
+                },
+            )
+            .pequeno()
+            .paleta(paleta)
+            .etiqueta(cadena(Clave::InfoTitulo))
+            .foco(foco_info);
+            let boton_info = con_tooltip_gpui(
+                SharedString::from("tip-info-barra"),
+                cadena(Clave::InfoTitulo),
+                boton_info,
+            )
+            .into_any_element();
+            let boton_repetir = BotonPixelado::nuevo(
+                "gpui-repetir-barra",
+                RUTA_ICONO_REPETIR,
+                repetir_actual,
+                move |_, _, cx| {
+                    debil_repetir
+                        .update(cx, |this, cx| this.alternar_repetir_gpui(cx))
+                        .ok();
+                },
+            )
+            .pequeno()
+            .paleta(paleta)
+            .etiqueta(cadena(Clave::ComunRepetir))
+            .foco(foco_repetir);
+            let boton_repetir = con_tooltip_gpui(
+                SharedString::from("tip-repetir-barra"),
+                cadena(Clave::ComunRepetir),
+                boton_repetir,
+            )
+            .into_any_element();
+            let boton_inmersiva = BotonPixelado::nuevo(
+                "gpui-abrir-inmersiva",
+                RUTA_ICONO_FLECHA_ABAJO,
+                false,
+                move |_, window, cx| {
+                    debil_abrir
+                        .update(cx, |this, cx| this.abrir_pantalla_gpui(window, cx))
+                        .ok();
+                },
+            )
+            .pequeno()
+            .giro(0.5)
+            .paleta(paleta)
+            .etiqueta(cadena(Clave::VistaMaximizar))
+            .foco(foco_inmersiva);
+            let boton_inmersiva = con_tooltip_gpui(
+                SharedString::from("tip-maximizar-barra"),
+                cadena(Clave::VistaMaximizar),
+                boton_inmersiva,
+            )
+            .into_any_element();
+            let fila = div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .w_full()
+                .h(px(ALTO_SEEK))
+                .child(boton_cerrar)
+                .child(boton_info)
+                .child(
+                    div()
+                        .w(px(ancho_hueco_tiempo))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_end()
+                        .text_size(px(12.0))
+                        .text_color(tenue_c)
+                        .child(tiempo_actual),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(deslizador_progreso),
+                )
+                .child(
+                    div()
+                        .w(px(ancho_hueco_tiempo))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_start()
+                        .text_size(px(12.0))
+                        .text_color(tenue_c)
+                        .child(tiempo_total),
+                )
+                .child(boton_repetir)
+                .child(boton_inmersiva);
+            fila.into_any_element()
+        } else {
+            div().into_any_element()
+        };
+        let fila_seek = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .w_full()
+            .overflow_hidden()
+            .child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(ALTO_SEEK))
+                    .child(fila_seek_contenido),
+            )
+            .with_animation(
+                SharedString::from(format!("barra_seek_{generacion_seek}")),
+                gpui::Animation::new(Duration::from_millis(MS_SEEK))
+                    .with_easing(gpui::ease_out_quint()),
+                move |el, progreso| {
+                    let factor = seek_desde + (seek_hacia - seek_desde) * progreso;
+                    factor_seek.set(factor);
+                    el.h(px((ALTO_SEEK + ESPACIO_SOBRE_SEEK) * factor))
+                        .opacity(factor)
+                },
+            )
+            .into_any_element();
+
+        let _ = (sobre_acento, debil_pulso);
+        let fondo_barra = if cfg!(windows) && self.ajustes.efecto_mica {
+            crate::comps::tokens::panel_traslucido(ALFA_VIDRIO)
+        } else {
+            color(panel())
+        };
+        let debil_salida = debil.clone();
+        let foco_reproductor = self.foco_area_reproductor.clone();
+        div()
+            .id("gpui-barra-reproductor")
+            .track_focus(&foco_reproductor)
+            .relative()
+            .flex()
+            .flex_col()
+            .w_full()
+            .px(px(16.0))
+            .bg(fondo_barra)
+            .on_hover(move |hovered, _window, cx| {
+                if !*hovered {
+                    debil_salida
+                        .update(cx, |this, cx| {
+                            this.cerrar_popup_volumen_si_lejos(cx);
+                            if this.volumen_popup_abierto
+                                && !this.hover_panel_volumen
+                                && this.volumen_editando.is_none()
+                            {
+                                this.programar_cierre_volumen(cx);
+                            }
+                        })
+                        .ok();
+                }
+            })
+            .child(fila_seek)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .w_full()
+                    .py(px(10.0))
+                    .child(zona_izquierda)
+                    .child(transporte)
+                    .child(zona_derecha),
+            )
+            .into_any_element()
+    }
+}
+
+impl Raiz {
+    pub(crate) fn anterior_gpui(&mut self, cx: &mut Context<Self>) {
+        self.anterior(cx);
+    }
+
+    pub(crate) fn siguiente_gpui(&mut self, cx: &mut Context<Self>) {
+        self.siguiente(cx);
+    }
+
+    pub(crate) fn buscar_fraccion_gpui(&mut self, fraccion: f32, cx: &mut Context<Self>) {
+        self.buscar_fraccion(fraccion, cx);
+    }
+
+    pub(crate) fn fijar_volumen_gpui(&mut self, fraccion: f32, cx: &mut Context<Self>) {
+        self.fijar_volumen(fraccion, cx);
+    }
+
+    pub(crate) fn guardar_volumen_gpui(&mut self, cx: &mut Context<Self>) {
+        self.guardar_volumen(cx);
+    }
+
+    /// Rueda o trackpad sobre el carril de progreso: arriba adelanta y abajo
+    /// retrocede; el gesto fraccionario avanza proporcionalmente.
+    pub(crate) fn rueda_progreso_gpui(
+        &mut self,
+        evento: &ScrollEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let lineas = lineas_rueda(evento);
+        if lineas == 0.0 {
+            return;
+        }
+        let delta = delta_progreso_rueda(lineas, rueda_discreta(&evento.delta));
+        self.cambiar_tiempo_gpui(delta, cx);
+    }
+
+    /// Rueda o trackpad sobre el carril de volumen: arriba sube y abajo baja.
+    pub(crate) fn rueda_volumen_gpui(
+        &mut self,
+        evento: &ScrollEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let lineas = lineas_rueda(evento);
+        if lineas == 0.0 {
+            return;
+        }
+        let delta = delta_volumen_rueda(
+            &mut self.acumulador_rueda_volumen,
+            lineas,
+            rueda_discreta(&evento.delta),
+        );
+        if delta == 0.0 {
+            return;
+        }
+        let nuevo = volumen_al_paso(self.volumen + delta);
+        self.fijar_volumen_gpui(nuevo, cx);
+        self.guardar_volumen_gpui(cx);
+    }
+}
+
+/// Cambio de volumen por rueda o trackpad: cada muesca de rueda mueve 5 % y
+/// el trackpad sigue siendo proporcional en pasos de 1 %.
+fn delta_volumen_rueda(acumulador: &mut f32, lineas: f32, discreta: bool) -> f32 {
+    if discreta {
+        *acumulador = 0.0;
+        lineas.signum() * 0.05
+    } else {
+        pasos_rueda_acumulados(acumulador, lineas) * 0.01
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::{
+        ancho_textos_barra, ancho_tiempo, delta_volumen_rueda, porcentaje_desde_texto,
+    };
+
+    #[test]
+    fn la_rueda_discreta_de_volumen_mueve_cinco_por_ciento() {
+        let mut acumulador = 0.0;
+        assert!((delta_volumen_rueda(&mut acumulador, 1.0, true) - 0.05).abs() < 1e-6);
+        assert!((delta_volumen_rueda(&mut acumulador, -1.0, true) + 0.05).abs() < 1e-6);
+        // El trackpad mantiene pasos finos de 1 %.
+        assert!((delta_volumen_rueda(&mut acumulador, 1.0, false) - 0.01).abs() < 1e-6);
+        assert_eq!(delta_volumen_rueda(&mut acumulador, 0.4, false), 0.0);
+        assert!((delta_volumen_rueda(&mut acumulador, 0.6, false) - 0.01).abs() < 1e-6);
+    }
+
+    #[test]
+    fn el_hueco_de_los_tiempos_es_estable_y_crece_con_horas() {
+        assert_eq!(ancho_tiempo("2:32", "6:07"), 28.0);
+        assert_eq!(ancho_tiempo("0:01", "0:02"), 28.0);
+        assert_eq!(ancho_tiempo("9:59", "1:02:03"), 49.0);
+    }
+
+    #[test]
+    fn los_textos_de_la_barra_solo_avanzan_si_chocan_con_el_transporte() {
+        assert_eq!(ancho_textos_barra(400.0), 340.0);
+        assert_eq!(ancho_textos_barra(50.0), 0.0);
+    }
+
+    #[test]
+    fn el_porcentaje_editable_valida_al_salir() {
+        assert_eq!(porcentaje_desde_texto("42"), Some(42));
+        assert_eq!(porcentaje_desde_texto(" 7 "), Some(7));
+        assert_eq!(porcentaje_desde_texto("150"), Some(100));
+        assert_eq!(porcentaje_desde_texto(""), None);
+        assert_eq!(porcentaje_desde_texto("abc"), None);
+        assert_eq!(porcentaje_desde_texto("-5"), None);
+    }
+}

@@ -1,0 +1,134 @@
+name: Release
+
+# Publica un release al empujar un tag vX.Y.Z (debe coincidir con Cargo.toml):
+#   retroly.msi           instalador Windows (WiX, por usuario, sin firmar)
+#   retroly_portable.exe  ejecutable portable x64 (sin firmar)
+#   retroly.appimage      Linux x86_64 (linuxdeploy + appimagetool)
+#   SHA256SUMS.txt        hashes SHA-256 de los tres anteriores
+# El actualizador de la app lee el release "latest" y verifica con SHA256SUMS.txt.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Comprobar tag y versión
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::El tag $GITHUB_REF_NAME no coincide con Cargo.toml (v$version)."
+            exit 1
+          fi
+
+      - name: Toolchain de Rust
+        run: |
+          rustup show
+          cargo --version
+          rustc --version
+
+      - name: Compilar release
+        run: cargo build --release
+
+      - name: Instalar WiX v5
+        run: dotnet tool install --global wix --version 5.*
+
+      - name: Generar MSI
+        shell: pwsh
+        run: ./scripts/instalador.ps1 -Version "$env:VERSION"
+
+      - name: Preparar assets
+        shell: pwsh
+        run: |
+          Copy-Item -LiteralPath target/release/Retroly.exe -Destination target/release/retroly_portable.exe -Force
+
+      - name: Subir artefactos Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            target/release/retroly.msi
+            target/release/retroly_portable.exe
+          if-no-files-found: error
+
+  linux:
+    # Ubuntu 22.04 = glibc 2.35: el AppImage corre en Ubuntu 22.04/24.04, Debian 12…
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Comprobar tag y versión
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::El tag $GITHUB_REF_NAME no coincide con Cargo.toml (v$version)."
+            exit 1
+          fi
+
+      - name: Dependencias del sistema
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config patchelf file \
+            libfontconfig1-dev libfreetype-dev libasound2-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev
+
+      - name: Toolchain de Rust
+        run: |
+          rustup show
+          cargo --version
+          rustc --version
+
+      - name: Generar AppImage
+        run: bash scripts/linux.sh linux appimage
+
+      - name: Subir artefacto Linux
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: target/release/retroly.appimage
+          if-no-files-found: error
+
+  release:
+    needs: [windows, linux]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Generar SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd assets
+          ls -l
+          sha256sum retroly.msi retroly_portable.exe retroly.appimage > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            assets/retroly.msi \
+            assets/retroly_portable.exe \
+            assets/retroly.appimage \
+            assets/SHA256SUMS.txt \
+            --title "Retroly $GITHUB_REF_NAME" \
+            --generate-notes \
+            --latest

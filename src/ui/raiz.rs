@@ -1,0 +1,6134 @@
+//! Raíz del shell GPUI: estado, reproducción y maquetación base.
+//!
+//! Las vistas por área viven en módulos hermanos (`sidebar`, `barra_titulo`,
+//! `ordenar`, `vistas`) y comparten este estado.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui::prelude::*;
+use gpui::{
+    AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, Hsla, IntoElement,
+    KeyDownEvent, KeyUpEvent, MouseButton, Pixels, Point, Render, SharedString, Styled,
+    Subscription, UniformListScrollHandle, Window, div, point, px,
+};
+use gpui_base::input::{InputEvent, InputState};
+
+use crate::ajustes::{
+    Ajustes, CategoriaColeccion, IdiomaPreferido, OrdenAlbumes, OrdenArtistas,
+    OrdenCanciones, OrdenFavoritos, PestanaLetras, TemaAplicacion,
+};
+use crate::coleccion::escaner;
+use crate::coleccion::favoritos::Favoritos;
+use crate::coleccion::indice;
+use crate::coleccion::listas::Listas;
+use crate::coleccion::models::{Album, Coleccion, HuellaArchivo, Pista};
+use crate::comps::deslizador::volumen_al_paso;
+use crate::ui::acciones::DialogoEliminarGpui;
+use crate::ui::caratulas::CacheCaratulas;
+use crate::ui::reproductor::pantalla_completa::{EstadoPantallaGpui, TransicionFondoGpui};
+use crate::ui::reproductor::letras::{ElegirLetraGpui, EstadoLetrasGpui};
+use crate::ui::reproductor::barra_play::EdicionVolumenGpui;
+use crate::letras::cache::Pines;
+use crate::letras::modelo::ResultadoBusqueda;
+use crate::ui::menus::{
+    MenuAlbumGpui, MenuCancionGpui, OrigenCancionGpui,
+};
+use crate::ui::seleccion::{CursorListaGpui, SeleccionGpui, ZonaLista};
+use crate::ui::tema::color;
+use crate::idioma::{Clave, texto, texto_con};
+use crate::utils::formatear::{duracion_escaneo, plural};
+use crate::paleta_album::{PaletaAlbum, PaletasCaratula};
+use crate::play::cola::Cola;
+use crate::play::motor::MotorAudio;
+use crate::recursos::{RUTA_ICONO_PAUSA, RUTA_ICONO_PLAY};
+use crate::sesion::{OrigenCola, Sesion};
+use crate::tema::{
+    FAMILIA_UI, borde, fondo, panel, texto as texto_color, texto_tenue,
+};
+
+/// Transición de vuelo de la carátula de la rejilla al detalle del álbum (4.8).
+#[derive(Debug, Clone)]
+pub(super) struct TransicionCaratulaGpui {
+    pub album: usize,
+    pub generacion: u64,
+    pub origen: Bounds<Pixels>,
+    pub destino: Option<Bounds<Pixels>>,
+}
+
+/// Fases del pestañeo de la rejilla de álbumes al cambiar el número de columnas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FaseFundidoRejillaAlbumes {
+    Estable,
+    Saliendo,
+    Entrando,
+}
+
+/// Estado del fundido de la rejilla de álbumes (opción C): apaga el contenido,
+/// cambia las columnas en invisible y lo enciende con el layout nuevo.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct FundidoRejillaAlbumes {
+    fase: FaseFundidoRejillaAlbumes,
+    columnas_pintadas: usize,
+    columnas_destino: usize,
+    opacidad: f32,
+    progreso: f32,
+    opacidad_inicio: f32,
+}
+
+fn suavizar_fundido(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl FundidoRejillaAlbumes {
+    fn nueva() -> Self {
+        Self {
+            fase: FaseFundidoRejillaAlbumes::Estable,
+            columnas_pintadas: 0,
+            columnas_destino: 0,
+            opacidad: 1.0,
+            progreso: 0.0,
+            opacidad_inicio: 1.0,
+        }
+    }
+
+    fn columnas_pintadas(&self) -> usize {
+        self.columnas_pintadas
+    }
+
+    fn activa(&self) -> bool {
+        self.fase != FaseFundidoRejillaAlbumes::Estable
+    }
+
+    fn interactiva(&self) -> bool {
+        self.fase == FaseFundidoRejillaAlbumes::Estable
+    }
+
+    /// Ajusta el estado a las columnas deseadas. Devuelve `true` cuando arranca
+    /// o reinicia un fundido y hay que lanzar el bucle de frames.
+    fn sincronizar(&mut self, deseadas: usize, reduce_motion: bool) -> bool {
+        let deseadas = deseadas.max(1);
+        if self.columnas_pintadas == 0 {
+            self.columnas_pintadas = deseadas;
+            self.columnas_destino = deseadas;
+            self.fase = FaseFundidoRejillaAlbumes::Estable;
+            self.opacidad = 1.0;
+            self.progreso = 0.0;
+            self.opacidad_inicio = 1.0;
+            return false;
+        }
+        if reduce_motion {
+            self.saltar_al_final_con(deseadas);
+            return false;
+        }
+        match self.fase {
+            FaseFundidoRejillaAlbumes::Estable => {
+                if deseadas != self.columnas_pintadas {
+                    self.columnas_destino = deseadas;
+                    self.iniciar_salida();
+                    return true;
+                }
+            }
+            FaseFundidoRejillaAlbumes::Saliendo => {
+                self.columnas_destino = deseadas;
+            }
+            FaseFundidoRejillaAlbumes::Entrando => {
+                if deseadas != self.columnas_pintadas {
+                    if self.opacidad <= 0.01 {
+                        self.columnas_pintadas = deseadas;
+                        self.columnas_destino = deseadas;
+                    } else {
+                        self.columnas_destino = deseadas;
+                        self.iniciar_salida();
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn iniciar_salida(&mut self) {
+        self.fase = FaseFundidoRejillaAlbumes::Saliendo;
+        self.progreso = 0.0;
+        self.opacidad_inicio = self.opacidad;
+    }
+
+    fn saltar_al_final_con(&mut self, deseadas: usize) {
+        self.columnas_pintadas = deseadas;
+        self.columnas_destino = deseadas;
+        self.fase = FaseFundidoRejillaAlbumes::Estable;
+        self.opacidad = 1.0;
+        self.progreso = 0.0;
+        self.opacidad_inicio = 1.0;
+    }
+
+    fn saltar_al_final(&mut self) {
+        self.saltar_al_final_con(self.columnas_destino.max(1));
+    }
+
+    /// Avanza el fundido `dt` segundos. Devuelve `true` mientras siga activo.
+    fn avanzar(&mut self, dt: f32) -> bool {
+        match self.fase {
+            FaseFundidoRejillaAlbumes::Estable => false,
+            FaseFundidoRejillaAlbumes::Saliendo => {
+                let duracion =
+                    (crate::tema::MS_FUNDIDO_REJILLA_SALIDA as f32 / 1000.0).max(0.001);
+                self.progreso = (self.progreso + dt.max(0.0) / duracion).min(1.0);
+                self.opacidad =
+                    self.opacidad_inicio * (1.0 - suavizar_fundido(self.progreso));
+                if self.progreso >= 1.0 {
+                    self.columnas_pintadas = self.columnas_destino;
+                    self.opacidad = 0.0;
+                    self.fase = FaseFundidoRejillaAlbumes::Entrando;
+                    self.progreso = 0.0;
+                    self.opacidad_inicio = 0.0;
+                }
+                true
+            }
+            FaseFundidoRejillaAlbumes::Entrando => {
+                let duracion =
+                    (crate::tema::MS_FUNDIDO_REJILLA_ENTRADA as f32 / 1000.0).max(0.001);
+                self.progreso = (self.progreso + dt.max(0.0) / duracion).min(1.0);
+                self.opacidad = suavizar_fundido(self.progreso);
+                if self.progreso >= 1.0 {
+                    self.opacidad = 1.0;
+                    self.fase = FaseFundidoRejillaAlbumes::Estable;
+                    self.progreso = 0.0;
+                    self.opacidad_inicio = 1.0;
+                    return false;
+                }
+                true
+            }
+        }
+    }
+}
+
+/// Tipo de asa de arrastre de filas (cola o lista propia).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TipoArrastreFila {
+    Cola,
+    Lista,
+}
+
+/// Estado del arrastre vivo de una fila.
+#[derive(Debug, Clone)]
+pub(super) struct ArrastreFilaEstado {
+    pub tipo: TipoArrastreFila,
+    pub indice: usize,
+}
+
+/// Payload de `on_drag` para las asas de filas (cola y listas).
+#[derive(Debug, Clone)]
+pub(super) struct ArrastreFilaGpui {
+    pub tipo: TipoArrastreFila,
+    pub indice: usize,
+}
+
+const MS_RELOJ_SONANDO: u64 = 33;
+const MS_RELOJ_PAUSA: u64 = 250;
+const MS_GUARDADO: u64 = 400;
+/// Margen tras un seek para que el reloj no pise el arrastre del usuario.
+const MS_GRACIA_SEEK: u64 = 400;
+/// Tope de extrapolación entre dos lecturas del reloj (como Kael).
+const MS_EXTRAPOLACION_POSICION: u64 = 500;
+
+/// Vista activa del shell GPUI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum VistaGpui {
+    Principal,
+    Album(usize),
+    Artista(String),
+    Lista(u64),
+}
+
+/// Regiones de la ventana que recorre `Tab` en el shell GPUI, en el mismo
+/// orden que las `tab_index` de Kael: sidebar, contenido, barra y reproductor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SeccionFocoGpui {
+    Sidebar,
+    Contenido,
+    BarraTitulo,
+    Reproductor,
+}
+
+impl SeccionFocoGpui {
+    pub(super) const TODAS: [Self; 4] = [
+        Self::Sidebar,
+        Self::Contenido,
+        Self::BarraTitulo,
+        Self::Reproductor,
+    ];
+}
+
+/// Estado del escaneo inicial de la colección.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EstadoCarga {
+    Escaneando,
+    Listo,
+    Vacio,
+}
+
+/// Intervalo entre actualizaciones de la colección parcial del escaneo en vivo.
+const MS_LOTE_ESCANEO: u64 = 150;
+
+enum EventoEscaneo {
+    Pista(Pista),
+    Fin(Box<escaner::ResultadoEscaneo>),
+}
+
+/// Categorías del sidebar en su orden visual.
+pub(super) const CATEGORIAS_SIDEBAR: [CategoriaColeccion; 6] = [
+    CategoriaColeccion::Albumes,
+    CategoriaColeccion::Canciones,
+    CategoriaColeccion::Artistas,
+    CategoriaColeccion::Favoritos,
+    CategoriaColeccion::Listas,
+    CategoriaColeccion::ColaActual,
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ClaveVisibles {
+    coleccion: u64,
+    favoritos: u64,
+    busqueda: String,
+    orden: u8,
+    invertir: bool,
+}
+
+struct EntradaVisibles<T> {
+    clave: ClaveVisibles,
+    valor: Rc<T>,
+}
+
+#[derive(Default)]
+pub(super) struct CacheVisiblesGpui {
+    albumes: Option<EntradaVisibles<Vec<usize>>>,
+    artistas: Option<EntradaVisibles<Vec<(String, usize)>>>,
+    canciones: Option<EntradaVisibles<Vec<Pista>>>,
+    favoritos: Option<EntradaVisibles<Vec<Pista>>>,
+    favoritos_todos: Option<EntradaVisibles<Vec<Pista>>>,
+}
+
+pub struct Raiz {
+    pub(super) ajustes: Ajustes,
+    /// Rutas de `argv` pendientes de abrir cuando termine la carga del índice.
+    pub(super) rutas_iniciales_pendientes: Vec<PathBuf>,
+    pub(super) coleccion: Arc<Coleccion>,
+    pub(super) huellas: Arc<BTreeMap<PathBuf, HuellaArchivo>>,
+    pub(super) canciones: Rc<Vec<Pista>>,
+    pub(super) estado: EstadoCarga,
+    pub(super) favoritos: Favoritos,
+    pub(super) listas: Listas,
+
+    pub(super) categoria: CategoriaColeccion,
+    pub(super) vista: VistaGpui,
+    pub(super) busqueda: String,
+    pub(super) placeholder_busqueda: &'static str,
+    pub(super) buscador_abierto: bool,
+    pub(super) buscador_cerrando: bool,
+    pub(super) generacion_buscador: u64,
+    pub(super) clic_en_buscador: bool,
+    pub(super) foco_raiz: FocusHandle,
+    /// Contenedor de cada sección para la navegación por áreas (`Tab`).
+    pub(super) foco_area_sidebar: FocusHandle,
+    pub(super) foco_area_contenido: FocusHandle,
+    pub(super) foco_area_barra: FocusHandle,
+    pub(super) foco_area_reproductor: FocusHandle,
+    /// Focos estables de los botones de acción de la cabecera del contenido
+    /// (álbum, artista, lista, canciones, favoritos y listas).
+    pub(super) focos_accion_contenido: [FocusHandle; 4],
+    /// Foco pendiente en la primera acción al entrar en una vista.
+    pub(super) foco_accion_contenido_pendiente: Option<usize>,
+    pub(super) ultima_accion_contenido: usize,
+    pub(super) input_busqueda: Entity<InputState>,
+    _suscripcion_busqueda: Subscription,
+    pub(super) barra_lateral_contraida: bool,
+    pub(super) ancho_lateral: f32,
+    pub(super) opacidad_textos_lateral: f32,
+    /// Fila del sidebar bajo el puntero (para teñir texto y recuento con el acento).
+    pub(super) sidebar_hover: Option<&'static str>,
+    pub(super) generacion_lateral: u64,
+    pub(super) orden_abierto: bool,
+    pub(super) orden_cerrando: bool,
+    pub(super) generacion_orden: u64,
+    pub(super) indice_foco_orden: Option<usize>,
+    pub(super) bounds_orden: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) clic_en_orden: bool,
+    pub(super) salida_atras: bool,
+    pub(super) generacion_salida_atras: u64,
+    pub(super) foco_boton_atras: FocusHandle,
+    pub(super) foco_boton_buscar: FocusHandle,
+    pub(super) foco_boton_ordenar: FocusHandle,
+    pub(super) foco_bucle_barra: FocusHandle,
+    //NoRevisadoLinux: botones propios de ventana solo en Windows; en Linux
+    //quedan fuera de la lista de foco de la barra.
+    pub(super) foco_minimizar_barra: FocusHandle,
+    pub(super) foco_maximizar_barra: FocusHandle,
+    pub(super) foco_cerrar_barra: FocusHandle,
+    pub(super) foco_sidebar_alternar: FocusHandle,
+    pub(super) foco_sidebar_actualizar: FocusHandle,
+    pub(super) foco_sidebar_atajos: FocusHandle,
+    pub(super) foco_sidebar_ajustes: FocusHandle,
+    pub(super) focos_categoria: [FocusHandle; 6],
+    pub(super) paletas_album: HashMap<PathBuf, Option<PaletasCaratula>>,
+    pub(super) paletas_pendientes: HashSet<PathBuf>,
+    pub(super) cache_caratulas: Entity<CacheCaratulas>,
+    caratulas_fijadas: Vec<PathBuf>,
+    pub(super) ultima_paleta_interfaz: Option<PaletaAlbum>,
+    cache_visibles: RefCell<CacheVisiblesGpui>,
+    revision_coleccion: u64,
+    ajustes_sucios: bool,
+    guardado_programado: bool,
+
+    pub(super) motor: Option<MotorAudio>,
+    pub(super) cola: Cola,
+    pub(super) origen_cola: OrigenCola,
+    pub(super) bucle: bool,
+    pub(super) repetir_actual: bool,
+    pub(super) reproduciendo: bool,
+    pub(super) posicion: Duration,
+    /// Instante de la última lectura del motor que fijó `posicion`.
+    pub(super) instante_posicion: Instant,
+    pub(super) pendiente_reanudar: Option<Duration>,
+    pub(super) volumen: f32,
+
+    pub(super) restauracion_pendiente: Option<Sesion>,
+    pub(super) sesion_guardada: Sesion,
+
+    pub(super) bounds_progreso: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_volumen: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_popup_volumen: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) ultimo_seek: Option<Instant>,
+    pub(super) handle_canciones: UniformListScrollHandle,
+    pub(super) handle_favoritos: UniformListScrollHandle,
+    pub(super) handle_albumes: UniformListScrollHandle,
+    pub(super) handle_artistas: UniformListScrollHandle,
+    pub(super) handle_detalle: UniformListScrollHandle,
+    pub(super) handle_cola: UniformListScrollHandle,
+    pub(super) aviso: Option<SharedString>,
+    pub(super) aviso_error: bool,
+    pub(super) aviso_generacion: u64,
+
+    pub(super) scroll_unificado: gpui::ScrollHandle,
+    pub(super) alto_titulo_detalle: f32,
+    pub(super) bounds_detalle: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) transicion_caratula: Option<TransicionCaratulaGpui>,
+    pub(super) generacion_transicion_caratula: u64,
+    pub(super) album_tarjeta_hover: Option<usize>,
+    pub(super) resplandor_album: f32,
+    pub(super) resplandor_reproduciendo: bool,
+    pub(super) generacion_resplandor: u64,
+    pub(super) fundido_rejilla_albumes: FundidoRejillaAlbumes,
+    pub(super) generacion_fundido_rejilla_albumes: u64,
+
+    pub(super) modo_teclado: bool,
+    pub(super) cursor_lista: Option<CursorListaGpui>,
+    pub(super) seleccion_lista: Option<SeleccionGpui>,
+    pub(super) bounds_fila_cursor: Rc<Cell<Option<(ZonaLista, usize, Point<Pixels>)>>>,
+    pub(super) bounds_cursor_lista: Rc<Cell<Bounds<Pixels>>>,
+
+    pub(super) menu_cancion: Option<MenuCancionGpui>,
+    pub(super) menu_album: Option<MenuAlbumGpui>,
+    pub(super) generacion_menu_cancion: u64,
+    pub(super) generacion_menu_album: u64,
+    pub(super) generacion_submenu_menu: u64,
+    pub(super) scroll_menu: gpui::ScrollHandle,
+    pub(super) scroll_submenu_listas: gpui::ScrollHandle,
+    pub(super) scroll_submenu_cola: gpui::ScrollHandle,
+    pub(super) bounds_opciones_album: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_opciones_lista: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) dialogo_eliminar: Option<DialogoEliminarGpui>,
+    pub(super) generacion_confirmacion: u64,
+    pub(super) eligiendo_archivo: bool,
+    pub(super) eligiendo_carpeta: bool,
+
+    pub(super) menu_lista: Option<crate::ui::menus::MenuListaGpui>,
+    pub(super) generacion_menu_lista: u64,
+    pub(super) formulario_lista: Option<crate::ui::formulario::FormularioListaGpui>,
+    pub(super) editor_metadatos: Option<crate::ui::edicion::EditorGpui>,
+    pub(super) fusion: Option<crate::ui::edicion::FusionGpui>,
+    pub(super) fusion_guardando: bool,
+    pub(super) atajos_modal: Option<crate::ui::modales::ModalSimpleGpui>,
+    pub(super) info_pista_modal: Option<crate::ui::modales::ModalSimpleGpui>,
+    pub(super) ajustes_modal: Option<crate::ui::ajustes_modal::EstadoAjustesGpui>,
+    pub(super) actualizacion: crate::ui::actualizacion::EstadoActualizacionGpui,
+    pub(super) bienvenida_abierta: bool,
+    pub(super) bienvenida_carpetas: Vec<PathBuf>,
+    pub(super) bienvenida_tema: TemaAplicacion,
+    pub(super) bienvenida_idioma: IdiomaPreferido,
+    pub(super) foco_bienvenida_panel: FocusHandle,
+    pub(super) focos_bienvenida_tema: [FocusHandle; 3],
+    pub(super) foco_bienvenida_idioma: FocusHandle,
+    pub(super) focos_bienvenida_idioma_opcion: [FocusHandle; 4],
+    pub(super) bounds_bienvenida_idioma: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bienvenida_desplegable_abierto: bool,
+    pub(super) bienvenida_desplegable_resaltado: usize,
+    pub(super) bienvenida_desplegable_cerrando: bool,
+    pub(super) bienvenida_desplegable_generacion: u64,
+    pub(super) foco_bienvenida_agregar: FocusHandle,
+    pub(super) foco_bienvenida_defecto: FocusHandle,
+    pub(super) foco_bienvenida_salir: FocusHandle,
+    pub(super) foco_bienvenida_aceptar: FocusHandle,
+    pub(super) cinta_iso: crate::ui::ajustes_modal::FaseCintaIsoGpui,
+    pub(super) generacion_cinta_iso: u64,
+
+    pub(super) arrastre_fila: Option<ArrastreFilaEstado>,
+    pub(super) bounds_lista_arrastre: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) indice_fantasma_arrastre: Rc<Cell<usize>>,
+    pub(super) fantasma_fila: Rc<
+        RefCell<Option<gpui::WeakEntity<crate::ui::categorias::vistas::FantasmaFilaGpui>>>,
+    >,
+
+    // Reproductor, barra, volumen, inmersiva, letras y mini (4.34–4.41).
+    pub(super) ventana_principal: gpui::AnyWindowHandle,
+    pub(super) ventana_visible: bool,
+    pub(super) hover_info_barra: bool,
+    pub(super) volumen_popup_abierto: bool,
+    pub(super) volumen_popup_teclado: bool,
+    pub(super) bounds_bocina_barra: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) arrastrando_volumen: bool,
+    pub(super) hover_bocina: bool,
+    pub(super) hover_panel_volumen: bool,
+    pub(super) volumen_popup_generacion: u64,
+    pub(super) volumen_editando: Option<EdicionVolumenGpui>,
+    pub(super) volumen_previo: f32,
+    pub(super) seek_desde: f32,
+    pub(super) seek_hacia: f32,
+    pub(super) generacion_seek: u64,
+    pub(super) factor_seek: Rc<Cell<f32>>,
+    pub(super) foco_boton_info_barra: FocusHandle,
+    pub(super) foco_cerrar_cola: FocusHandle,
+    pub(super) foco_seek_barra: FocusHandle,
+    pub(super) foco_repetir_barra: FocusHandle,
+    pub(super) foco_abrir_inmersiva: FocusHandle,
+    pub(super) foco_menu_pista_barra: FocusHandle,
+    pub(super) foco_bocina_barra: FocusHandle,
+    pub(super) foco_volumen_carril_barra: FocusHandle,
+    pub(super) foco_porcentaje_volumen: FocusHandle,
+    pub(super) foco_mini_barra: FocusHandle,
+    pub(super) foco_anterior_barra: FocusHandle,
+    pub(super) foco_play_barra: FocusHandle,
+    pub(super) foco_siguiente_barra: FocusHandle,
+    pub(super) bounds_menu_pista_barra: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_progreso_inmersiva: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_volumen_inmersiva: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) ancho_info_barra: Rc<Cell<f32>>,
+    pub(super) acumulador_rueda_volumen: f32,
+
+    pub(super) estado_pantalla: EstadoPantallaGpui,
+    pub(super) progreso_pantalla: f32,
+    pub(super) generacion_pantalla: u64,
+    pub(super) inicio_pantalla: Option<Instant>,
+    pub(super) pantalla_frame_activo: bool,
+    pub(super) pantalla_inicio_diferido: bool,
+    pub(super) vista_casete_suelto: bool,
+    pub(super) inclinacion_x: f32,
+    pub(super) inclinacion_y: f32,
+    pub(super) inclinacion_cercania: f32,
+    pub(super) objetivo_inclinacion_x: f32,
+    pub(super) objetivo_inclinacion_y: f32,
+    pub(super) objetivo_inclinacion_cercania: f32,
+    pub(super) inclinacion_salida: Option<(f32, f32, f32)>,
+    pub(super) inclinacion_salida_inicio: Option<Instant>,
+    pub(super) inclinacion_ultimo_frame: Option<Instant>,
+    pub(super) inclinacion_animando: bool,
+    pub(super) sacudida_inicio: Option<Instant>,
+    pub(super) sacudida_direccion: f32,
+    pub(super) sacudida_frame_activo: bool,
+    pub(super) foco_pantalla: FocusHandle,
+    pub(super) foco_cerrar_pantalla: FocusHandle,
+    pub(super) foco_info_pantalla: FocusHandle,
+    pub(super) foco_letras_pantalla: FocusHandle,
+    pub(super) foco_menu_pantalla: FocusHandle,
+    pub(super) foco_minimizar_pantalla: FocusHandle,
+    pub(super) foco_bajar_pantalla: FocusHandle,
+    pub(super) foco_casetera: FocusHandle,
+    pub(super) foco_etiqueta_casete: FocusHandle,
+    pub(super) foco_mini_pantalla: FocusHandle,
+    pub(super) foco_anterior_pantalla: FocusHandle,
+    pub(super) foco_play_pantalla: FocusHandle,
+    pub(super) foco_siguiente_pantalla: FocusHandle,
+    pub(super) foco_repetir_pantalla: FocusHandle,
+    pub(super) foco_seek_pantalla: FocusHandle,
+    pub(super) foco_bocina_pantalla: FocusHandle,
+    pub(super) foco_volumen_pantalla: FocusHandle,
+    pub(super) foco_porcentaje_pantalla: FocusHandle,
+    pub(super) ultima_paleta_pantalla: Option<PaletaAlbum>,
+    pub(super) transicion_fondo: Option<TransicionFondoGpui>,
+    pub(super) fondo_pantalla: Option<gpui::Hsla>,
+    pub(super) generacion_fondo_pantalla: u64,
+    pub(super) resplandor_casetera: Rc<Cell<f32>>,
+    pub(super) resplandor_ultimo_frame: Rc<Cell<Option<Instant>>>,
+    /// Última intensidad de audio de los carretes: al pausar guía el fundido
+    /// de opacidad desde ese valor hasta la base.
+    pub(super) ultima_intensidad_carretes: f32,
+    /// Velo de hover de la carátula de la casetera (estado explícito, como Kael).
+    pub(super) hover_portada_casetera: bool,
+    pub(super) opacidad_velo_casetera: f32,
+    pub(super) generacion_velo_casetera: u64,
+    /// Placas `medio1`/`medio2` y cinta del casete ya teñidas y rasterizadas.
+    pub(super) placas_casete_tinte: Option<(
+        u32,
+        Arc<gpui::RenderImage>,
+        Arc<gpui::RenderImage>,
+        Arc<gpui::RenderImage>,
+    )>,
+    pub(super) placas_casete_preparando: Option<u32>,
+
+    pub(super) letras_visibles: bool,
+    pub(super) pestana_letras: PestanaLetras,
+    pub(super) letras_estado: EstadoLetrasGpui,
+    pub(super) letras_generacion: u64,
+    pub(super) letras_memoria: HashMap<String, Vec<ResultadoBusqueda>>,
+    pub(super) pines_letras: Pines,
+    pub(super) letra_archivo_cache: Option<(PathBuf, Option<SharedString>)>,
+    pub(super) scroll_letra_archivo: gpui::ScrollHandle,
+    pub(super) scroll_letra_sinc: gpui::ScrollHandle,
+    pub(super) letras_pausa_seguir: bool,
+    pub(super) letras_pausa_hasta: Option<Instant>,
+    pub(super) letras_offset_auto: Point<Pixels>,
+    pub(super) letras_offset_esperado: Option<Point<Pixels>>,
+    pub(super) letras_cursor: Option<usize>,
+    pub(super) modal_elegir_letra: Option<ElegirLetraGpui>,
+    pub(super) foco_tab_archivo: FocusHandle,
+    pub(super) foco_tab_sinc: FocusHandle,
+    pub(super) foco_buscar_letras: FocusHandle,
+    pub(super) foco_subir_letras: FocusHandle,
+    pub(super) foco_letras_scroll: FocusHandle,
+    pub(super) letras_pista: Option<PathBuf>,
+    pub(super) letras_animando: bool,
+    pub(super) letras_medidas: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    pub(super) letras_indice_activo: Option<usize>,
+    pub(super) letras_intentos_centrado: u8,
+    pub(super) letras_frame_previo: Option<Instant>,
+
+    pub(super) mini_handle: Option<gpui::AnyWindowHandle>,
+    pub(super) mini_entity: Option<Entity<crate::ui::reproductor::mini::MiniGpui>>,
+    pub(super) cola_temporal: bool,
+    pub(super) sesion_temporal: Option<Sesion>,
+
+    // Integración de escritorio (4.46).
+    pub(super) receptor_archivos: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
+    pub(super) observador_carpetas: Option<crate::utils::observador::ObservadorCarpetas>,
+    pub(super) generacion_observador: u64,
+    pub(super) ultima_comprobacion: Option<Instant>,
+    pub(super) escaneo_segundo_plano: bool,
+    pub(super) generacion_escaneo_gpui: u64,
+    pub(super) escaneando: bool,
+    pub(super) comprobacion_pendiente: bool,
+    pub(super) barra_tareas: crate::utils::barra_tareas::BarraTareas,
+    pub(super) controles_media: crate::utils::controles_media::ControlesMedia,
+    pub(super) receptor_barra:
+        Option<std::sync::mpsc::Receiver<crate::utils::barra_tareas::EventoBarra>>,
+    pub(super) receptor_media:
+        Option<std::sync::mpsc::Receiver<crate::utils::controles_media::EventoMedia>>,
+    pub(super) emisor_barra:
+        Option<std::sync::mpsc::Sender<crate::utils::barra_tareas::EventoBarra>>,
+    pub(super) emisor_media:
+        Option<std::sync::mpsc::Sender<crate::utils::controles_media::EventoMedia>>,
+    pub(super) hwnd_intento_barra: Option<isize>,
+    pub(super) hwnd_intento_media: Option<isize>,
+    pub(super) firma_sistemas: u64,
+    pub(super) sistemas_sincronizados: bool,
+    pub(super) _obs_ventana: Option<Subscription>,
+}
+
+impl Raiz {
+    pub fn nueva(
+        ajustes: Ajustes,
+        receptor_archivos: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
+        rutas: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let ventana_visible = rutas.is_empty();
+        let volumen = volumen_al_paso(ajustes.volumen);
+        let sesion = Sesion::cargar();
+        let bucle = sesion.bucle;
+        let repetir_actual = sesion.repetir_actual;
+        let restauracion_pendiente = if sesion.vacia() {
+            None
+        } else {
+            Some(sesion.clone())
+        };
+        let barra_lateral_contraida = ajustes.barra_lateral_contraida;
+        let ancho_lateral = if barra_lateral_contraida {
+            crate::tema::ANCHO_LATERAL_CONTRAIDO
+        } else {
+            crate::tema::ANCHO_LATERAL
+        };
+        let opacidad_textos_lateral = if barra_lateral_contraida { 0.0 } else { 1.0 };
+        let categoria = ajustes.categoria_inicial;
+        let favoritos = Favoritos::cargar();
+        let listas = Listas::cargar();
+        let bienvenida_abierta = ajustes.carpetas().is_empty();
+        let bienvenida_tema = ajustes.tema;
+        let bienvenida_idioma = ajustes.idioma;
+        let vista_casete_suelto = ajustes.casete_clasico;
+
+        let foco_raiz = cx.focus_handle();
+        let foco_area_sidebar = cx.focus_handle();
+        let foco_area_contenido = cx.focus_handle();
+        let foco_area_barra = cx.focus_handle();
+        let foco_area_reproductor = cx.focus_handle();
+        let foco_tab = || cx.focus_handle().tab_stop(true);
+        let focos_accion_contenido = std::array::from_fn(|_| foco_tab());
+        let foco_boton_atras = foco_tab();
+        let foco_boton_buscar = foco_tab();
+        let foco_boton_ordenar = foco_tab();
+        let foco_bucle_barra = foco_tab();
+        //NoRevisadoLinux: los botones de ventana son de Windows.
+        let foco_minimizar_barra = foco_tab();
+        let foco_maximizar_barra = foco_tab();
+        let foco_cerrar_barra = foco_tab();
+        let foco_sidebar_alternar = foco_tab();
+        let foco_sidebar_actualizar = foco_tab();
+        let foco_sidebar_atajos = foco_tab();
+        let foco_sidebar_ajustes = foco_tab();
+        let focos_categoria = std::array::from_fn(|_| foco_tab());
+        let ventana_principal = window.window_handle();
+        let foco_boton_info_barra = foco_tab();
+        let foco_cerrar_cola = foco_tab();
+        let foco_seek_barra = foco_tab();
+        let foco_repetir_barra = foco_tab();
+        let foco_abrir_inmersiva = foco_tab();
+        let foco_menu_pista_barra = foco_tab();
+        let foco_bocina_barra = foco_tab();
+        let foco_volumen_carril_barra = foco_tab();
+        let foco_porcentaje_volumen = foco_tab();
+        let foco_mini_barra = foco_tab();
+        let foco_anterior_barra = foco_tab();
+        let foco_play_barra = foco_tab();
+        let foco_siguiente_barra = foco_tab();
+        let foco_pantalla = cx.focus_handle();
+        let foco_cerrar_pantalla = foco_tab();
+        let foco_info_pantalla = foco_tab();
+        let foco_letras_pantalla = foco_tab();
+        let foco_menu_pantalla = foco_tab();
+        let foco_minimizar_pantalla = foco_tab();
+        let foco_bajar_pantalla = foco_tab();
+        let foco_casetera = foco_tab();
+        let foco_etiqueta_casete = foco_tab();
+        let foco_mini_pantalla = foco_tab();
+        let foco_anterior_pantalla = foco_tab();
+        let foco_play_pantalla = foco_tab();
+        let foco_siguiente_pantalla = foco_tab();
+        let foco_repetir_pantalla = foco_tab();
+        let foco_seek_pantalla = foco_tab();
+        let foco_bocina_pantalla = foco_tab();
+        let foco_volumen_pantalla = foco_tab();
+        let foco_porcentaje_pantalla = foco_tab();
+        let foco_tab_archivo = foco_tab();
+        let foco_tab_sinc = foco_tab();
+        let foco_buscar_letras = foco_tab();
+        let foco_subir_letras = foco_tab();
+        let foco_letras_scroll = foco_tab();
+        let foco_bienvenida_panel = cx.focus_handle();
+        let focos_bienvenida_tema = std::array::from_fn(|_| foco_tab());
+        let foco_bienvenida_idioma = foco_tab();
+        let focos_bienvenida_idioma_opcion = std::array::from_fn(|_| foco_tab());
+        let foco_bienvenida_agregar = foco_tab();
+        let foco_bienvenida_defecto = foco_tab();
+        let foco_bienvenida_salir = foco_tab();
+        let foco_bienvenida_aceptar = foco_tab();
+        let letras_visibles = ajustes.letras_visibles;
+        let pestana_letras = ajustes.pestana_letras;
+        let pines_letras = Pines::cargar();
+        let (emisor_barra, receptor_barra) = std::sync::mpsc::channel();
+        let (emisor_media, receptor_media) = std::sync::mpsc::channel();
+        let input_busqueda = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(texto(Clave::BuscarAqui))
+                .validate(|valor, _| valor.chars().count() <= 40)
+        });
+        let suscripcion_busqueda = cx.subscribe(
+            &input_busqueda,
+            |this, input, evento: &InputEvent, cx| match evento {
+                InputEvent::Change => {
+                    let valor = input.read(cx).value().to_string();
+                    if this.busqueda != valor {
+                        this.busqueda = valor;
+                        if !this.busqueda.trim().is_empty() {
+                            this.seleccion_lista = None;
+                        }
+                        cx.notify();
+                    }
+                }
+                InputEvent::Blur => {
+                    if this.busqueda.trim().is_empty() && this.buscador_abierto {
+                        this.iniciar_cierre_buscador(cx);
+                    }
+                }
+                _ => {}
+            },
+        );
+
+        let cache_caratulas = CacheCaratulas::nueva(cx);
+        let mut raiz = Self {
+            ajustes,
+            rutas_iniciales_pendientes: rutas,
+            coleccion: Arc::new(Coleccion::default()),
+            huellas: Arc::new(BTreeMap::new()),
+            canciones: Rc::new(Vec::new()),
+            estado: EstadoCarga::Escaneando,
+            favoritos,
+            listas,
+            categoria,
+            vista: VistaGpui::Principal,
+            busqueda: String::new(),
+            buscador_abierto: false,
+            buscador_cerrando: false,
+            generacion_buscador: 0,
+            clic_en_buscador: false,
+            placeholder_busqueda: texto(Clave::BuscarAqui),
+            foco_raiz,
+            foco_area_sidebar,
+            foco_area_contenido,
+            foco_area_barra,
+            foco_area_reproductor,
+            focos_accion_contenido,
+            foco_accion_contenido_pendiente: None,
+            ultima_accion_contenido: 0,
+            input_busqueda,
+            _suscripcion_busqueda: suscripcion_busqueda,
+            barra_lateral_contraida,
+            ancho_lateral,
+            opacidad_textos_lateral,
+            sidebar_hover: None,
+            generacion_lateral: 0,
+            orden_abierto: false,
+            orden_cerrando: false,
+            generacion_orden: 0,
+            indice_foco_orden: None,
+            bounds_orden: Rc::new(Cell::new(Bounds::default())),
+            clic_en_orden: false,
+            salida_atras: false,
+            generacion_salida_atras: 0,
+            foco_boton_atras,
+            foco_boton_buscar,
+            foco_boton_ordenar,
+            foco_bucle_barra,
+            //NoRevisadoLinux: botones propios de ventana solo en Windows.
+            foco_minimizar_barra,
+            foco_maximizar_barra,
+            foco_cerrar_barra,
+            foco_sidebar_alternar,
+            foco_sidebar_actualizar,
+            foco_sidebar_atajos,
+            foco_sidebar_ajustes,
+            focos_categoria,
+            paletas_album: HashMap::new(),
+            paletas_pendientes: HashSet::new(),
+            cache_caratulas,
+            caratulas_fijadas: Vec::new(),
+            ultima_paleta_interfaz: None,
+            cache_visibles: RefCell::new(CacheVisiblesGpui::default()),
+            revision_coleccion: 0,
+            ajustes_sucios: false,
+            guardado_programado: false,
+            motor: None,
+            cola: Cola::default(),
+            origen_cola: OrigenCola::Ninguno,
+            bucle,
+            repetir_actual,
+            reproduciendo: false,
+            posicion: Duration::ZERO,
+            instante_posicion: Instant::now(),
+            pendiente_reanudar: None,
+            volumen,
+            restauracion_pendiente,
+            sesion_guardada: sesion,
+            bounds_progreso: Rc::new(Cell::new(Bounds::default())),
+            bounds_volumen: Rc::new(Cell::new(Bounds::default())),
+            bounds_popup_volumen: Rc::new(Cell::new(Bounds::default())),
+            ultimo_seek: None,
+            handle_canciones: UniformListScrollHandle::new(),
+            handle_favoritos: UniformListScrollHandle::new(),
+            handle_albumes: UniformListScrollHandle::new(),
+            handle_artistas: UniformListScrollHandle::new(),
+            handle_detalle: UniformListScrollHandle::new(),
+            handle_cola: UniformListScrollHandle::new(),
+            aviso: None,
+            aviso_error: false,
+            aviso_generacion: 0,
+            scroll_unificado: gpui::ScrollHandle::new(),
+            alto_titulo_detalle: 32.5,
+            bounds_detalle: Rc::new(Cell::new(Bounds::default())),
+            transicion_caratula: None,
+            generacion_transicion_caratula: 0,
+            album_tarjeta_hover: None,
+            resplandor_album: 0.0,
+            resplandor_reproduciendo: false,
+            generacion_resplandor: 0,
+            fundido_rejilla_albumes: FundidoRejillaAlbumes::nueva(),
+            generacion_fundido_rejilla_albumes: 0,
+            modo_teclado: false,
+            cursor_lista: None,
+            seleccion_lista: None,
+            bounds_fila_cursor: Rc::new(Cell::new(None)),
+            bounds_cursor_lista: Rc::new(Cell::new(Bounds::default())),
+            menu_cancion: None,
+            menu_album: None,
+            generacion_menu_cancion: 0,
+            generacion_menu_album: 0,
+            generacion_submenu_menu: 0,
+            scroll_menu: gpui::ScrollHandle::new(),
+            scroll_submenu_listas: gpui::ScrollHandle::new(),
+            scroll_submenu_cola: gpui::ScrollHandle::new(),
+            bounds_opciones_album: Rc::new(Cell::new(Bounds::default())),
+            bounds_opciones_lista: Rc::new(Cell::new(Bounds::default())),
+            dialogo_eliminar: None,
+            generacion_confirmacion: 0,
+            eligiendo_archivo: false,
+            eligiendo_carpeta: false,
+            menu_lista: None,
+            generacion_menu_lista: 0,
+            formulario_lista: None,
+            editor_metadatos: None,
+            fusion: None,
+            fusion_guardando: false,
+            atajos_modal: None,
+            info_pista_modal: None,
+            ajustes_modal: None,
+            actualizacion: crate::ui::actualizacion::EstadoActualizacionGpui::nueva(),
+            bienvenida_abierta,
+            bienvenida_carpetas: Vec::new(),
+            bienvenida_tema,
+            bienvenida_idioma,
+            foco_bienvenida_panel,
+            focos_bienvenida_tema,
+            foco_bienvenida_idioma,
+            focos_bienvenida_idioma_opcion,
+            bounds_bienvenida_idioma: Rc::new(Cell::new(Bounds::default())),
+            bienvenida_desplegable_abierto: false,
+            bienvenida_desplegable_resaltado: 0,
+            bienvenida_desplegable_cerrando: false,
+            bienvenida_desplegable_generacion: 0,
+            foco_bienvenida_agregar,
+            foco_bienvenida_defecto,
+            foco_bienvenida_salir,
+            foco_bienvenida_aceptar,
+            cinta_iso: crate::ui::ajustes_modal::FaseCintaIsoGpui::Visible,
+            generacion_cinta_iso: 0,
+            arrastre_fila: None,
+            bounds_lista_arrastre: Rc::new(Cell::new(Bounds::default())),
+            indice_fantasma_arrastre: Rc::new(Cell::new(0)),
+            fantasma_fila: Rc::new(RefCell::new(None)),
+            ventana_principal,
+            ventana_visible,
+            hover_info_barra: false,
+            volumen_popup_abierto: false,
+            volumen_popup_teclado: false,
+            bounds_bocina_barra: Rc::new(Cell::new(Bounds::default())),
+            arrastrando_volumen: false,
+            hover_bocina: false,
+            hover_panel_volumen: false,
+            volumen_popup_generacion: 0,
+            volumen_editando: None,
+            volumen_previo: if volumen > 0.0 { volumen } else { 0.5 },
+            seek_desde: 0.0,
+            seek_hacia: 0.0,
+            generacion_seek: 0,
+            factor_seek: Rc::new(Cell::new(0.0)),
+            foco_boton_info_barra,
+            foco_cerrar_cola,
+            foco_seek_barra,
+            foco_repetir_barra,
+            foco_abrir_inmersiva,
+            foco_menu_pista_barra,
+            foco_bocina_barra,
+            foco_volumen_carril_barra,
+            foco_porcentaje_volumen,
+            foco_mini_barra,
+            foco_anterior_barra,
+            foco_play_barra,
+            foco_siguiente_barra,
+            bounds_menu_pista_barra: Rc::new(Cell::new(Bounds::default())),
+            bounds_progreso_inmersiva: Rc::new(Cell::new(Bounds::default())),
+            bounds_volumen_inmersiva: Rc::new(Cell::new(Bounds::default())),
+            ancho_info_barra: Rc::new(Cell::new(0.0)),
+            acumulador_rueda_volumen: 0.0,
+            estado_pantalla: EstadoPantallaGpui::Cerrada,
+            progreso_pantalla: 0.0,
+            generacion_pantalla: 0,
+            inicio_pantalla: None,
+            pantalla_frame_activo: false,
+            pantalla_inicio_diferido: false,
+            vista_casete_suelto,
+            inclinacion_x: 0.0,
+            inclinacion_y: 0.0,
+            inclinacion_cercania: 0.0,
+            objetivo_inclinacion_x: 0.0,
+            objetivo_inclinacion_y: 0.0,
+            objetivo_inclinacion_cercania: 0.0,
+            inclinacion_salida: None,
+            inclinacion_salida_inicio: None,
+            inclinacion_ultimo_frame: None,
+            inclinacion_animando: false,
+            sacudida_inicio: None,
+            sacudida_direccion: 1.0,
+            sacudida_frame_activo: false,
+            foco_pantalla,
+            foco_cerrar_pantalla,
+            foco_info_pantalla,
+            foco_letras_pantalla,
+            foco_menu_pantalla,
+            foco_minimizar_pantalla,
+            foco_bajar_pantalla,
+            foco_casetera,
+            foco_etiqueta_casete,
+            foco_mini_pantalla,
+            foco_anterior_pantalla,
+            foco_play_pantalla,
+            foco_siguiente_pantalla,
+            foco_repetir_pantalla,
+            foco_seek_pantalla,
+            foco_bocina_pantalla,
+            foco_volumen_pantalla,
+            foco_porcentaje_pantalla,
+            ultima_paleta_pantalla: None,
+            transicion_fondo: None,
+            fondo_pantalla: None,
+            generacion_fondo_pantalla: 0,
+            resplandor_casetera: Rc::new(Cell::new(0.0)),
+            resplandor_ultimo_frame: Rc::new(Cell::new(None)),
+            ultima_intensidad_carretes: 0.0,
+            hover_portada_casetera: false,
+            opacidad_velo_casetera: 0.0,
+            generacion_velo_casetera: 0,
+            placas_casete_tinte: None,
+            placas_casete_preparando: None,
+            letras_visibles,
+            pestana_letras,
+            letras_estado: EstadoLetrasGpui::default(),
+            letras_generacion: 0,
+            letras_memoria: HashMap::new(),
+            pines_letras,
+            letra_archivo_cache: None,
+            scroll_letra_archivo: gpui::ScrollHandle::new(),
+            scroll_letra_sinc: gpui::ScrollHandle::new(),
+            letras_pausa_seguir: false,
+            letras_pausa_hasta: None,
+            letras_offset_auto: Point::default(),
+            letras_offset_esperado: None,
+            letras_cursor: None,
+            modal_elegir_letra: None,
+            foco_tab_archivo,
+            foco_tab_sinc,
+            foco_buscar_letras,
+            foco_subir_letras,
+            foco_letras_scroll,
+            letras_pista: None,
+            letras_animando: false,
+            letras_medidas: Rc::new(RefCell::new(Vec::new())),
+            letras_indice_activo: None,
+            letras_intentos_centrado: 0,
+            letras_frame_previo: None,
+            mini_handle: None,
+            mini_entity: None,
+            cola_temporal: false,
+            sesion_temporal: None,
+            receptor_archivos,
+            observador_carpetas: None,
+            generacion_observador: 0,
+            ultima_comprobacion: None,
+            escaneo_segundo_plano: false,
+            generacion_escaneo_gpui: 0,
+            escaneando: false,
+            comprobacion_pendiente: false,
+            barra_tareas: crate::utils::barra_tareas::BarraTareas::vacia(),
+            controles_media: crate::utils::controles_media::ControlesMedia::vacia(),
+            receptor_barra: Some(receptor_barra),
+            receptor_media: Some(receptor_media),
+            emisor_barra: Some(emisor_barra),
+            emisor_media: Some(emisor_media),
+            hwnd_intento_barra: None,
+            hwnd_intento_media: None,
+            firma_sistemas: 0,
+            sistemas_sincronizados: false,
+            _obs_ventana: None,
+        };
+        raiz.ajustes.volumen = volumen;
+        if !raiz.bienvenida_abierta {
+            raiz.iniciar_carga(cx);
+            raiz.reiniciar_observador_gpui(cx);
+        }
+        raiz.iniciar_reloj(cx);
+        raiz.iniciar_sondeo_archivos(cx);
+        raiz.iniciar_actualizacion(cx);
+        raiz._obs_ventana = Some(cx.observe_window_bounds(
+            window,
+            |this, window, cx| this.registrar_tamano_ventana_gpui(window, cx),
+        ));
+        if raiz.bienvenida_abierta {
+            let foco = raiz.focos_bienvenida_tema[0].clone();
+            window.focus(&foco, cx);
+        } else {
+            window.focus(&raiz.foco_raiz, cx);
+        }
+        raiz
+    }
+
+    pub(super) fn iniciar_carga(&mut self, cx: &mut Context<Self>) {
+        self.cache_caratulas
+            .update(cx, |cache, cx| cache.limpiar(cx));
+        let carpetas = self.ajustes.carpetas();
+        if carpetas.is_empty() {
+            self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
+            self.escaneando = false;
+            self.comprobacion_pendiente = false;
+            self.escaneo_segundo_plano = false;
+            self.estado = EstadoCarga::Vacio;
+            let pendientes = std::mem::take(&mut self.rutas_iniciales_pendientes);
+            if !pendientes.is_empty() {
+                self.abrir_archivos_gpui(pendientes, cx);
+            }
+            cx.notify();
+            return;
+        }
+
+        self.estado = EstadoCarga::Escaneando;
+        self.escaneando = true;
+        self.comprobacion_pendiente = false;
+        self.escaneo_segundo_plano = false;
+        self.ultima_comprobacion = Some(Instant::now());
+        self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
+        let generacion = self.generacion_escaneo_gpui;
+        let detectar = self.ajustes.detectar_cambios;
+
+        cx.spawn(async move |this, cx| {
+            let guardada = cx
+                .background_spawn({
+                    let carpetas = carpetas.clone();
+                    async move { indice::cargar(&carpetas) }
+                })
+                .await;
+
+            let mut previa = Arc::new(Coleccion::default());
+            let mut huellas_previas = Arc::new(BTreeMap::new());
+            let mut habia_indice = false;
+
+            if let Some((coleccion, huellas)) = guardada {
+                // Un índice con la colección vacía equivale a no tener índice:
+                // el primer escaneo que traiga música se hace en vivo.
+                let vacia = coleccion.albums.is_empty();
+                let coleccion = Arc::new(coleccion);
+                let huellas = Arc::new(huellas);
+                habia_indice = !vacia;
+                previa = Arc::clone(&coleccion);
+                huellas_previas = Arc::clone(&huellas);
+
+                let _ = this.update(cx, |this, cx| {
+                    if this.generacion_escaneo_gpui != generacion {
+                        return;
+                    }
+                    this.huellas = huellas;
+                    this.reemplazar_coleccion(coleccion, cx);
+                    // Con índice la colección ya está en pantalla: el escaneo
+                    // incremental que siga es silencioso.
+                    if !this.coleccion.albums.is_empty() {
+                        this.estado = EstadoCarga::Listo;
+                    }
+                    cx.notify();
+                });
+            }
+
+            // Las rutas de `argv` esperan al índice: con la colección (o su
+            // ausencia) ya resuelta, un archivo indexado se reproduce como
+            // local y solo los externos crean cola temporal.
+            let _ = this.update(cx, |this, cx| {
+                if this.generacion_escaneo_gpui != generacion {
+                    return;
+                }
+                let pendientes = std::mem::take(&mut this.rutas_iniciales_pendientes);
+                if !pendientes.is_empty() {
+                    this.abrir_archivos_gpui(pendientes, cx);
+                }
+            });
+
+            if !habia_indice {
+                // Primer escaneo (colección vacía): progreso en vivo por lotes.
+                let inicio_escaneo = Instant::now();
+                let (tx, rx) = std::sync::mpsc::channel::<EventoEscaneo>();
+                let tx_pistas = tx.clone();
+                let carpetas_tarea = carpetas.clone();
+                let previa_tarea = Arc::clone(&previa);
+                let huellas_tarea = Arc::clone(&huellas_previas);
+                let _tarea = cx.background_spawn(async move {
+                    let resultado = escaner::escanear_incremental_con_progreso(
+                        &carpetas_tarea,
+                        &previa_tarea,
+                        &huellas_tarea,
+                        |pista| {
+                            let _ = tx_pistas.send(EventoEscaneo::Pista(pista.clone()));
+                        },
+                    );
+                    let _ = tx.send(EventoEscaneo::Fin(Box::new(resultado)));
+                });
+                let mut acumuladas: Vec<Pista> = Vec::new();
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(MS_LOTE_ESCANEO))
+                        .await;
+                    let mut llegaron = false;
+                    let mut fin: Option<escaner::ResultadoEscaneo> = None;
+                    let mut desconectado = false;
+                    loop {
+                        match rx.try_recv() {
+                            Ok(EventoEscaneo::Pista(pista)) => {
+                                acumuladas.push(pista);
+                                llegaron = true;
+                            }
+                            Ok(EventoEscaneo::Fin(resultado)) => fin = Some(*resultado),
+                            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                desconectado = true;
+                                break;
+                            }
+                        }
+                    }
+                    if let Some(resultado) = fin {
+                        let aviso_terminado = (!resultado.abortado).then(|| {
+                            texto_con(
+                                Clave::AvisoEscaneoTerminado,
+                                &[("{tiempo}", &duracion_escaneo(inicio_escaneo.elapsed()))],
+                            )
+                        });
+                        let _ = this.update(cx, |this, cx| {
+                            if this.generacion_escaneo_gpui != generacion {
+                                return;
+                            }
+                            if !resultado.abortado {
+                                if resultado.cambios > 0 {
+                                    this.huellas = Arc::new(resultado.huellas);
+                                    this.reemplazar_coleccion(
+                                        Arc::new(resultado.coleccion),
+                                        cx,
+                                    );
+                                    this.reconciliar_cola(cx);
+                                    this.guardar_indice(cx);
+                                }
+                            }
+                            this.estado = if this.coleccion.albums.is_empty() {
+                                EstadoCarga::Vacio
+                            } else {
+                                EstadoCarga::Listo
+                            };
+                            this.terminar_escaneo_gpui(cx);
+                            if let Some(aviso) = aviso_terminado {
+                                this.mostrar_aviso(aviso, false, cx);
+                            }
+                        });
+                        break;
+                    }
+                    if llegaron {
+                        let coleccion = escaner::agrupar_progresivo(acumuladas.clone());
+                        let canciones = acumuladas.clone();
+                        let _ = this.update(cx, move |this, cx| {
+                            if this.generacion_escaneo_gpui != generacion {
+                                return;
+                            }
+                            this.actualizar_coleccion_progresiva(
+                                Arc::new(coleccion),
+                                Rc::new(canciones),
+                                cx,
+                            );
+                        });
+                    }
+                    if desconectado {
+                        let _ = this.update(cx, |this, cx| {
+                            if this.generacion_escaneo_gpui != generacion {
+                                return;
+                            }
+                            this.estado = if this.coleccion.albums.is_empty() {
+                                EstadoCarga::Vacio
+                            } else {
+                                EstadoCarga::Listo
+                            };
+                            this.terminar_escaneo_gpui(cx);
+                        });
+                        break;
+                    }
+                }
+                drop(_tarea);
+                return;
+            }
+
+            if !detectar {
+                let _ = this.update(cx, |this, cx| {
+                    if this.generacion_escaneo_gpui != generacion {
+                        return;
+                    }
+                    this.estado = if this.coleccion.albums.is_empty() {
+                        EstadoCarga::Vacio
+                    } else {
+                        EstadoCarga::Listo
+                    };
+                    this.terminar_escaneo_gpui(cx);
+                });
+                return;
+            }
+
+            let resultado = cx
+                .background_spawn(async move {
+                    escaner::escanear_incremental(&carpetas, &previa, &huellas_previas)
+                })
+                .await;
+
+            let _ = this.update(cx, |this, cx| {
+                if this.generacion_escaneo_gpui != generacion {
+                    return;
+                }
+                if resultado.abortado {
+                    this.estado = if this.coleccion.albums.is_empty() {
+                        EstadoCarga::Vacio
+                    } else {
+                        EstadoCarga::Listo
+                    };
+                } else {
+                    if resultado.cambios > 0 {
+                        this.huellas = Arc::new(resultado.huellas);
+                        this.reemplazar_coleccion(Arc::new(resultado.coleccion), cx);
+                        this.reconciliar_cola(cx);
+                        this.guardar_indice(cx);
+                    }
+                    this.estado = if this.coleccion.albums.is_empty() {
+                        EstadoCarga::Vacio
+                    } else {
+                        EstadoCarga::Listo
+                    };
+                }
+                this.terminar_escaneo_gpui(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Texto del indicador de carga con el recuento parcial del escaneo.
+    pub(super) fn texto_escaneo(&self) -> String {
+        let albumes = plural(
+            self.coleccion.albums.len(),
+            Clave::TituloAlbumSingular,
+            Clave::TituloAlbumPlural,
+        );
+        let pistas = plural(
+            self.coleccion.total_pistas,
+            Clave::PistaSingular,
+            Clave::PistaPlural,
+        );
+        texto_con(
+            Clave::ComunEscaneandoProgreso,
+            &[("{albumes}", &albumes), ("{pistas}", &pistas)],
+        )
+    }
+
+    /// Categorías disponibles en el sidebar mientras dura el escaneo en vivo.
+    pub(super) fn categoria_visible(&self, categoria: CategoriaColeccion) -> bool {
+        self.estado != EstadoCarga::Escaneando
+            || matches!(
+                categoria,
+                CategoriaColeccion::Albumes
+                    | CategoriaColeccion::Canciones
+                    | CategoriaColeccion::Listas
+                    | CategoriaColeccion::ColaActual
+            )
+    }
+
+    /// Sustituye la colección parcial durante el escaneo en vivo sin reordenar
+    /// ni tocar la cola o la sesión.
+    fn actualizar_coleccion_progresiva(
+        &mut self,
+        coleccion: Arc<Coleccion>,
+        canciones: Rc<Vec<Pista>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.revision_coleccion = self.revision_coleccion.wrapping_add(1);
+        self.coleccion = coleccion;
+        self.canciones = canciones;
+        self.retener_seleccion_valida();
+        cx.notify();
+    }
+
+    fn guardar_indice(&self, cx: &mut Context<Self>) {
+        let carpetas = self.ajustes.carpetas();
+        let coleccion = Arc::clone(&self.coleccion);
+        let huellas = Arc::clone(&self.huellas);
+
+        cx.spawn(async move |_this, cx| {
+            cx.background_spawn(async move {
+                let _ = indice::guardar(&carpetas, &coleccion, &huellas);
+            })
+            .await;
+        })
+        .detach();
+    }
+
+    pub(super) fn reemplazar_coleccion(&mut self, coleccion: Arc<Coleccion>, cx: &mut Context<Self>) {
+        self.revision_coleccion = self.revision_coleccion.wrapping_add(1);
+        let vista_previa = self.vista.clone();
+        let album_previo = match &vista_previa {
+            VistaGpui::Album(indice) => self.coleccion.albums.get(*indice).map(|album| {
+                (
+                    album.titulo.clone(),
+                    album.artista.clone(),
+                    album.pistas.first().map(|pista| pista.ruta.clone()),
+                )
+            }),
+            _ => None,
+        };
+        self.canciones = Rc::new(ordenar_canciones(&coleccion, &self.ajustes));
+        self.coleccion = coleccion;
+
+        // Conserva la vista abierta si su identidad sigue existiendo; si el
+        // álbum o artista desapareció, vuelve a principal sin pánico.
+        match vista_previa {
+            VistaGpui::Principal => {}
+            VistaGpui::Album(_) => {
+                let nueva = album_previo.and_then(|(titulo, artista, ruta_clave)| {
+                    self.coleccion
+                        .albums
+                        .iter()
+                        .position(|album| {
+                            album.titulo == titulo && album.artista == artista
+                        })
+                        .or_else(|| {
+                            let ruta_clave = ruta_clave?;
+                            self.coleccion.albums.iter().position(|album| {
+                                album
+                                    .pistas
+                                    .iter()
+                                    .any(|pista| pista.ruta == ruta_clave)
+                            })
+                        })
+                });
+                if let Some(indice) = nueva {
+                    self.vista = VistaGpui::Album(indice);
+                } else {
+                    self.volver_principal_tras_reindexar(cx);
+                }
+            }
+            VistaGpui::Artista(artista) => {
+                let sigue = self
+                    .coleccion
+                    .artistas
+                    .iter()
+                    .any(|(nombre, _)| *nombre == artista);
+                if !sigue {
+                    self.volver_principal_tras_reindexar(cx);
+                }
+            }
+            VistaGpui::Lista(id) => {
+                if self.listas.obtener(id).is_none() {
+                    self.volver_principal_tras_reindexar(cx);
+                }
+            }
+        }
+        self.restaurar_cola(cx);
+        self.retener_seleccion_valida();
+    }
+
+    fn volver_principal_tras_reindexar(&mut self, cx: &mut Context<Self>) {
+        self.vista = VistaGpui::Principal;
+        self.salida_atras = false;
+        self.seleccion_lista = None;
+        self.transicion_caratula = None;
+        self.foco_accion_contenido_pendiente = None;
+        self.ultima_accion_contenido = 0;
+        cx.notify();
+    }
+
+    pub(super) fn pistas_planas(&self) -> Vec<Pista> {
+        self.coleccion
+            .albums
+            .iter()
+            .flat_map(|album| album.pistas.iter().cloned())
+            .collect()
+    }
+
+    pub(super) fn guardar_indice_gpui(&self, cx: &mut Context<Self>) {
+        self.guardar_indice(cx);
+    }
+
+    /// Detiene el audio conservando la cola (pista actual en pausa e inicio).
+    pub(super) fn detener_audio_conservando_cola(&mut self, cx: &mut Context<Self>) {
+        if let Some(motor) = &self.motor {
+            motor.detener();
+        }
+        self.reproduciendo = false;
+        self.posicion = Duration::ZERO;
+        self.instante_posicion = Instant::now();
+        self.pendiente_reanudar = None;
+        self.sincronizar_resplandor(cx);
+        self.sincronizar_sistemas_gpui();
+        cx.notify();
+    }
+
+    pub(super) fn restaurar_cola(&mut self, cx: &mut Context<Self>) {
+        // Mientras hay una cola temporal, la restauración normal no debe pisar
+        // la reproducción del archivo recién abierto.
+        if self.cola_temporal {
+            return;
+        }
+        let Some(restauracion) = self.restauracion_pendiente.clone() else {
+            return;
+        };
+        if self.cola.actual().is_some() {
+            self.restauracion_pendiente = None;
+            return;
+        }
+
+        if !restauracion.cola.is_empty() {
+            let mut pistas = Vec::with_capacity(restauracion.cola.len());
+            let mut indice_actual = None;
+
+            {
+                let mut por_ruta: HashMap<&Path, &Pista> = HashMap::new();
+                for album in &self.coleccion.albums {
+                    for pista in &album.pistas {
+                        por_ruta.insert(pista.ruta.as_path(), pista);
+                    }
+                }
+
+                for (original, ruta) in restauracion.cola.iter().enumerate() {
+                    let Some(pista) = por_ruta.get(ruta.as_path()) else {
+                        continue;
+                    };
+                    if original == restauracion.indice {
+                        indice_actual = Some(pistas.len());
+                    }
+                    pistas.push((*pista).clone());
+                }
+            }
+
+            if !pistas.is_empty() {
+                let indice = indice_actual
+                    .or_else(|| {
+                        restauracion
+                            .pista
+                            .as_ref()
+                            .and_then(|ruta| pistas.iter().position(|pista| &pista.ruta == ruta))
+                    })
+                    .unwrap_or_else(|| restauracion.indice.min(pistas.len() - 1));
+
+                self.origen_cola = restauracion.origen.clone();
+                self.cola = Cola::nueva(pistas);
+                self.cola.ir_a(indice);
+                self.restaurar_pista(indice, cx);
+                return;
+            }
+        }
+
+        let Some(ruta) = restauracion.pista.as_ref() else {
+            self.restauracion_pendiente = None;
+            return;
+        };
+
+        let encontrada = self
+            .coleccion
+            .albums
+            .iter()
+            .enumerate()
+            .find_map(|(album, datos)| {
+                datos
+                    .pistas
+                    .iter()
+                    .position(|pista| &pista.ruta == ruta)
+                    .map(|indice| (album, indice))
+            });
+
+        let Some((album, pista)) = encontrada else {
+            return;
+        };
+
+        self.origen_cola = self.coleccion.albums[album]
+            .pistas
+            .first()
+            .map(|pista| OrigenCola::Album(pista.ruta.clone()))
+            .unwrap_or(OrigenCola::Ninguno);
+        self.cola = Cola::nueva(self.coleccion.albums[album].pistas.clone());
+        self.cola.ir_a(pista);
+        self.restaurar_pista(pista, cx);
+    }
+
+    fn restaurar_pista(&mut self, _indice: usize, cx: &mut Context<Self>) {
+        self.restauracion_pendiente = None;
+        self.reproduciendo = false;
+        self.posicion = Duration::ZERO;
+        self.instante_posicion = Instant::now();
+        self.pendiente_reanudar = None;
+        self.mantener_caratula_actual(cx);
+        self.guardar_sesion_actual();
+        cx.notify();
+    }
+
+    pub(super) fn reconciliar_cola(&mut self, cx: &mut Context<Self>) {
+        if self.cola.pistas().is_empty() {
+            return;
+        }
+
+        let (era_actual, continuar_con_siguiente) = if self.cola_temporal {
+            // En la cola temporal las pistas externas no están en la colección:
+            // sobreviven mientras su archivo siga existiendo.
+            let continuar =
+                super::acciones::siguiente_que_sobrevive(&self.cola, |pista| pista.ruta.exists());
+            let era_actual = self.cola.reconciliar(|_| None, |pista| pista.ruta.exists());
+            (era_actual, continuar)
+        } else {
+            let mut por_ruta: HashMap<&Path, &Pista> =
+                HashMap::with_capacity(self.coleccion.total_pistas);
+            for album in &self.coleccion.albums {
+                for pista in &album.pistas {
+                    por_ruta.insert(pista.ruta.as_path(), pista);
+                }
+            }
+            let continuar = super::acciones::siguiente_que_sobrevive(&self.cola, |pista| {
+                por_ruta.contains_key(pista.ruta.as_path())
+            });
+            let era_actual = self.cola.reconciliar(
+                |pista| match por_ruta.get(pista.ruta.as_path()) {
+                    Some(actual) if **actual != *pista => Some((*actual).clone()),
+                    _ => None,
+                },
+                |pista| por_ruta.contains_key(pista.ruta.as_path()),
+            );
+            (era_actual, continuar)
+        };
+
+        if era_actual {
+            if continuar_con_siguiente && self.cola.actual().is_some() {
+                self.reproducir_cola_actual(cx);
+            } else {
+                self.detener_audio_conservando_cola(cx);
+            }
+        }
+        if self.cola.pistas().is_empty() {
+            self.restauracion_pendiente = None;
+        }
+        self.guardar_sesion_actual();
+        self.sincronizar_sistemas_gpui();
+    }
+
+    pub(super) fn guardar_sesion_actual(&mut self) {
+        // La cola temporal no se persiste: la sesión anterior se conserva
+        // intacta en `sesion_guardada`.
+        if self.cola_temporal {
+            return;
+        }
+        // Mientras la sesión guardada no se ha resuelto, la cola visible está
+        // vacía: cerrar la app no debe sobrescribir con ese vacío lo que aún
+        // hay en disco.
+        if self.restauracion_pendiente.is_some() && self.cola.actual().is_none() {
+            return;
+        }
+        let sesion = Sesion {
+            cola: self.cola.pistas().iter().map(|p| p.ruta.clone()).collect(),
+            indice: self.cola.indice_actual().unwrap_or(0),
+            pista: self.cola.actual().map(|p| p.ruta.clone()),
+            bucle: self.bucle,
+            repetir_actual: self.repetir_actual,
+            origen: self.origen_cola.clone(),
+        };
+        if sesion == self.sesion_guardada {
+            return;
+        }
+        self.sesion_guardada = sesion;
+        if let Err(error) = self.sesion_guardada.guardar() {
+            crate::utils::diagnostico::anotar(&format!("sesion: {error:#}"));
+        }
+    }
+
+    /// Marca los ajustes como pendientes y agenda un guardado agrupado.
+    pub(super) fn persistir_ajustes(&mut self, cx: &mut Context<Self>) {
+        self.ajustes_sucios = true;
+        if self.guardado_programado {
+            return;
+        }
+        self.guardado_programado = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(MS_GUARDADO))
+                .await;
+            this.update(cx, |this, _cx| {
+                this.guardado_programado = false;
+                this.volcar_ajustes_gpui();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn volcar_ajustes_ahora(&mut self) {
+        self.ajustes_sucios = true;
+        self.volcar_ajustes_gpui();
+    }
+
+    fn volcar_ajustes_gpui(&mut self) {
+        if !self.ajustes_sucios {
+            return;
+        }
+        self.ajustes_sucios = false;
+        if let Err(error) = crate::ajustes::guardar(&self.ajustes) {
+            crate::utils::diagnostico::anotar(&format!("ajustes: {error:#}"));
+        }
+    }
+
+    pub(super) fn salir_gpui(&mut self, cx: &mut Context<Self>) {
+        self.volcar_ajustes_ahora();
+        cx.quit();
+    }
+
+    fn iniciar_reloj(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let (sonando, visible) = this
+                    .read_with(cx, |this, _cx| {
+                        // Con la mini abierta la principal está oculta pero el
+                        // reloj debe seguir avanzando (posición, fin de pista y
+                        // controles del sistema).
+                        (
+                            this.reproduciendo,
+                            this.ventana_visible || this.mini_handle.is_some(),
+                        )
+                    })
+                    .unwrap_or((false, true));
+                let periodo = periodo_reloj(sonando, visible);
+                cx.background_executor()
+                    .timer(Duration::from_millis(periodo))
+                    .await;
+
+                let vivo = this
+                    .update(cx, |this, cx| {
+                        let visible = this.ventana_visible || this.mini_handle.is_some();
+                        if !this.reproduciendo || !visible {
+                            return;
+                        }
+                        let Some((posicion, vacia)) = this
+                            .motor
+                            .as_ref()
+                            .map(|motor| (motor.posicion(), motor.esta_vacia()))
+                        else {
+                            return;
+                        };
+
+                        let en_gracia = this.ultimo_seek.is_some_and(|instante| {
+                            instante.elapsed() < Duration::from_millis(MS_GRACIA_SEEK)
+                        });
+                        if en_gracia {
+                            this.instante_posicion = Instant::now();
+                            cx.notify();
+                            return;
+                        }
+
+                        if vacia {
+                            match decidir_final_pista(
+                                this.repetir_actual,
+                                this.bucle,
+                                this.cola.hay_siguiente(),
+                                this.cola.pistas().len() > 1,
+                            ) {
+                                FinalPista::Repetir => this.reproducir_cola_actual(cx),
+                                FinalPista::Avanzar => this.siguiente(cx),
+                                FinalPista::Detener => {
+                                    if this.cola_temporal {
+                                        this.terminar_cola_temporal_gpui(cx);
+                                    } else {
+                                        this.reproduciendo = false;
+                                        this.posicion = this
+                                            .cola
+                                            .actual()
+                                            .map(|pista| pista.duracion)
+                                            .unwrap_or_default();
+                                        this.instante_posicion = Instant::now();
+                                        this.sincronizar_sistemas_gpui();
+                                        cx.notify();
+                                    }
+                                }
+                            }
+                            return;
+                        }
+
+                        this.posicion = posicion;
+                        this.instante_posicion = Instant::now();
+                        this.controles_media.actualizar_posicion(posicion);
+                        cx.notify();
+                    })
+                    .is_ok();
+
+                if !vivo {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn reproducir_en_cola(&mut self, indice: usize, cx: &mut Context<Self>) {
+        self.cola.ir_a(indice);
+        self.reproducir_cola_actual(cx);
+    }
+
+    /// Fija y precarga las carátulas de la pista en curso (mini y grande) para
+    /// que abrir la vista inmersiva no las vuelva a decodificar.
+    fn mantener_caratula_actual(&mut self, cx: &mut Context<Self>) {
+        let (nuevas, grande) = match self.cola.actual() {
+            Some(pista) => {
+                let mut rutas = Vec::new();
+                if let Some(ruta) = &pista.caratula {
+                    rutas.push(ruta.clone());
+                }
+                if let Some(ruta) = &pista.caratula_grande {
+                    if !rutas.contains(ruta) {
+                        rutas.push(ruta.clone());
+                    }
+                }
+                (rutas, pista.caratula_grande.clone())
+            }
+            None => (Vec::new(), None),
+        };
+        let anteriores: Vec<PathBuf> = self
+            .caratulas_fijadas
+            .iter()
+            .filter(|ruta| !nuevas.contains(ruta))
+            .cloned()
+            .collect();
+        self.caratulas_fijadas = nuevas.clone();
+        let cache = self.cache_caratulas.clone();
+        cache.update(cx, |cache, cx| {
+            for ruta in &anteriores {
+                cache.desfijar(ruta);
+            }
+            for ruta in &nuevas {
+                cache.fijar(ruta);
+            }
+            if let Some(ruta) = &grande {
+                cache.precargar(ruta, cx);
+            }
+        });
+    }
+
+    pub(super) fn reproducir_cola_actual(&mut self, cx: &mut Context<Self>) {
+        let Some(ruta) = self.cola.actual().map(|p| p.ruta.clone()) else {
+            self.mantener_caratula_actual(cx);
+            return;
+        };
+        self.mantener_caratula_actual(cx);
+        self.restauracion_pendiente = None;
+
+        if self.motor.is_none() {
+            match MotorAudio::nuevo() {
+                Ok(motor) => self.motor = Some(motor),
+                Err(_) => {
+                    self.aviso = Some(texto(Clave::AvisoAudioError).into());
+                    cx.notify();
+                    return;
+                }
+            }
+        }
+
+        let Some(motor) = self.motor.as_ref() else {
+            return;
+        };
+        motor.fijar_volumen(self.volumen);
+        if motor.reproducir(&ruta).is_err() {
+            self.aviso = Some(texto(Clave::AvisoAudioError).into());
+            cx.notify();
+            return;
+        }
+
+        self.aviso = None;
+        self.reproduciendo = true;
+        self.posicion = Duration::ZERO;
+        self.instante_posicion = Instant::now();
+        self.pendiente_reanudar = None;
+        self.ultimo_seek = None;
+        self.guardar_sesion_actual();
+        // Publica el estado de inmediato aunque la principal esté oculta (mini):
+        // el panel multimedia necesita saber cuándo puede ofrecer Reproducir.
+        self.sincronizar_sistemas_gpui();
+        self.reiniciar_letras_pista(cx);
+        cx.notify();
+    }
+
+    fn reanudar_posicion(&mut self, posicion: Duration) {
+        let Some(total) = self.cola.actual().map(|pista| pista.duracion) else {
+            return;
+        };
+        if total.is_zero() {
+            return;
+        }
+        let destino = posicion.min(total);
+        if let Some(motor) = &self.motor {
+            if motor.buscar(destino).is_ok() {
+                self.posicion = destino;
+                self.instante_posicion = Instant::now();
+                self.controles_media.actualizar_posicion(destino);
+            }
+        }
+    }
+
+    pub(super) fn alternar_reproduccion(&mut self, cx: &mut Context<Self>) {
+        if self.cola.actual().is_none() {
+            let pistas = (*self.canciones).clone();
+            if pistas.is_empty() {
+                return;
+            }
+            self.origen_cola = OrigenCola::Canciones;
+            self.cola = Cola::aleatoria(pistas);
+            self.reproducir_cola_actual(cx);
+            cx.notify();
+            return;
+        }
+
+        let vacia = self
+            .motor
+            .as_ref()
+            .map(|motor| motor.esta_vacia())
+            .unwrap_or(true);
+
+        if vacia {
+            let reanudar = self.pendiente_reanudar.take();
+            self.reproducir_cola_actual(cx);
+            if let Some(posicion) = reanudar {
+                self.reanudar_posicion(posicion);
+            }
+            cx.notify();
+            return;
+        }
+
+        if let Some(motor) = &self.motor {
+            motor.alternar();
+            self.reproduciendo = !motor.esta_pausado();
+        }
+        self.sincronizar_sistemas_gpui();
+        cx.notify();
+    }
+
+    pub(super) fn puede_siguiente(&self) -> bool {
+        self.cola.actual().is_some()
+            && self.cola.pistas().len() > 1
+            && (self.bucle || self.cola.hay_siguiente())
+    }
+
+    pub(super) fn puede_anterior(&self) -> bool {
+        self.cola.actual().is_some()
+            && self.cola.pistas().len() > 1
+            && (self.bucle || self.cola.hay_anterior())
+    }
+
+    pub(super) fn siguiente(&mut self, cx: &mut Context<Self>) {
+        if !self.puede_siguiente() {
+            return;
+        }
+        if self.cola.siguiente().is_none() {
+            return;
+        }
+        self.sacudir_casete_gpui(-1.0, cx);
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn anterior(&mut self, cx: &mut Context<Self>) {
+        if !self.puede_anterior() {
+            return;
+        }
+        if self.cola.anterior().is_none() {
+            return;
+        }
+        self.sacudir_casete_gpui(1.0, cx);
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn buscar_fraccion(&mut self, fraccion: f32, cx: &mut Context<Self>) {
+        let fraccion = fraccion.clamp(0.0, 1.0);
+        self.ultimo_seek = Some(Instant::now());
+        let Some(total) = self.cola.actual().map(|pista| pista.duracion) else {
+            return;
+        };
+        if total.is_zero() {
+            return;
+        }
+        let destino = total.mul_f32(fraccion);
+        match &self.motor {
+            Some(motor) => {
+                let _ = motor.buscar(destino);
+                self.posicion = destino;
+            }
+            None => {
+                self.posicion = destino;
+                self.pendiente_reanudar = Some(destino);
+            }
+        }
+        self.instante_posicion = Instant::now();
+        self.controles_media.actualizar_posicion(self.posicion);
+        cx.notify();
+    }
+
+    pub(super) fn fijar_volumen(&mut self, fraccion: f32, cx: &mut Context<Self>) {
+        let volumen = volumen_al_paso(fraccion);
+        if (self.volumen - volumen).abs() < f32::EPSILON {
+            return;
+        }
+        self.volumen = volumen;
+        self.ajustes.volumen = volumen;
+        if let Some(motor) = &self.motor {
+            motor.fijar_volumen(volumen);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn guardar_volumen(&mut self, cx: &mut Context<Self>) {
+        self.persistir_ajustes(cx);
+    }
+
+    pub(super) fn alternar_bucle(&mut self, cx: &mut Context<Self>) {
+        if self.cola_temporal {
+            return;
+        }
+        self.bucle = !self.bucle;
+        self.guardar_sesion_actual();
+        cx.notify();
+    }
+
+    pub(super) fn fraccion_progreso(&self) -> f32 {
+        let total = self.cola.actual().map(|p| p.duracion).unwrap_or_default();
+        if total.is_zero() {
+            0.0
+        } else {
+            (self.posicion.as_secs_f32() / total.as_secs_f32()).clamp(0.0, 1.0)
+        }
+    }
+
+    /// Segundos transcurridos desde la última lectura del reloj, para que las
+    /// ruedas giren de forma continua entre ticks (como `App::desfase_reloj`).
+    pub(super) fn desfase_reloj_gpui(&self) -> f32 {
+        if self
+            .ultimo_seek
+            .is_some_and(|instante| instante.elapsed() < Duration::from_millis(MS_GRACIA_SEEK))
+        {
+            return 0.0;
+        }
+        let transcurrido = self.instante_posicion.elapsed();
+        if transcurrido <= Duration::from_millis(MS_EXTRAPOLACION_POSICION) {
+            transcurrido.as_secs_f32()
+        } else {
+            0.0
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Datos visibles según búsqueda y orden
+    // -----------------------------------------------------------------
+
+    pub(super) fn busqueda_activa(&self) -> bool {
+        !self.busqueda.trim().is_empty()
+    }
+
+    pub(super) fn pagina_con_paleta_adaptada(&self) -> bool {
+        if !self.ajustes.usa_colores_album() {
+            return false;
+        }
+        match &self.vista {
+            VistaGpui::Album(_) => true,
+            VistaGpui::Lista(id) => self
+                .listas
+                .obtener(*id)
+                .is_some_and(|lista| lista.caratula_ruta().is_some()),
+            _ => false,
+        }
+    }
+
+    pub(super) fn paleta_interfaz(&mut self, cx: &mut Context<Self>) -> PaletaAlbum {
+        if self.pagina_con_paleta_adaptada() {
+            let caratula = match &self.vista {
+                VistaGpui::Album(indice) => self
+                    .coleccion
+                    .albums
+                    .get(*indice)
+                    .and_then(|album| album.caratula.clone()),
+                VistaGpui::Lista(id) => self
+                    .listas
+                    .obtener(*id)
+                    .and_then(|lista| lista.caratula_ruta()),
+                _ => None,
+            };
+            return caratula
+                .as_ref()
+                .and_then(|ruta| self.paleta_caratula(ruta, cx))
+                .unwrap_or_else(PaletaAlbum::del_tema);
+        }
+
+        if self.ajustes.usa_colores_interfaz() {
+            let ruta = self.cola.actual().and_then(|pista| pista.caratula.clone());
+            if let Some(ruta) = ruta {
+                if let Some(paleta) = self.paleta_caratula(&ruta, cx) {
+                    let con_superficies = PaletaAlbum::del_tema_con_superficies(
+                        paleta.panel,
+                        paleta.panel_alt,
+                        paleta.acento,
+                        paleta.sobre_acento,
+                        paleta.borde,
+                    );
+                    self.ultima_paleta_interfaz = Some(con_superficies);
+                    return con_superficies;
+                }
+                if self.paletas_pendientes.contains(&ruta) {
+                    if let Some(anterior) = self.ultima_paleta_interfaz {
+                        return anterior;
+                    }
+                }
+            }
+            self.ultima_paleta_interfaz = None;
+        }
+
+        PaletaAlbum::del_tema()
+    }
+
+    /// Paleta de los modales: con la vista inmersiva abierta siguen la paleta
+    /// de la pista en curso (la misma que la inmersiva); si no, la de la
+    /// interfaz.
+    pub(super) fn paleta_modal(&mut self, cx: &mut Context<Self>) -> PaletaAlbum {
+        if self.estado_pantalla == EstadoPantallaGpui::Cerrada {
+            return self.paleta_interfaz(cx);
+        }
+        let mut paleta = if self.ajustes.usa_colores_reproduccion() {
+            let caratula = self.cola.actual().and_then(|pista| {
+                pista
+                    .caratula
+                    .clone()
+                    .or_else(|| pista.caratula_grande.clone())
+            });
+            if caratula.is_some() {
+                self.paleta_pantalla(caratula.as_ref(), cx)
+            } else {
+                PaletaAlbum::del_tema()
+            }
+        } else {
+            PaletaAlbum::del_tema()
+        };
+        if !self.ajustes.usa_fondos_color() {
+            paleta.fondo = crate::tema::fondo();
+        }
+        paleta
+    }
+
+    pub(super) fn paleta_caratula(&mut self, ruta: &PathBuf, cx: &mut Context<Self>) -> Option<PaletaAlbum> {
+        if let Some(paletas) = self.paletas_album.get(ruta).copied() {
+            return paletas.map(|paletas| paletas.segun_tema());
+        }
+        self.solicitar_paleta(ruta.clone(), cx);
+        None
+    }
+
+    fn solicitar_paleta(&mut self, ruta: PathBuf, cx: &mut Context<Self>) {
+        if self.paletas_album.contains_key(&ruta) || !self.paletas_pendientes.insert(ruta.clone())
+        {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let tarea = ruta.clone();
+            let paleta = cx
+                .background_spawn(async move { PaletasCaratula::desde_imagen(&tarea) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.paletas_pendientes.remove(&ruta);
+                this.paletas_album.insert(ruta, paleta);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn clave_visibles(&self, orden: u8, invertir: bool, consulta: String) -> ClaveVisibles {
+        ClaveVisibles {
+            coleccion: self.revision_coleccion,
+            favoritos: self.favoritos.version(),
+            busqueda: consulta,
+            orden,
+            invertir,
+        }
+    }
+
+    pub(super) fn indices_visibles(&self) -> Rc<Vec<usize>> {
+        let orden = match self.ajustes.orden_albumes {
+            OrdenAlbumes::Pistas => 0,
+            OrdenAlbumes::Nombre => 1,
+            OrdenAlbumes::Anio => 2,
+            OrdenAlbumes::Agregado => 3,
+        };
+        let consulta = self.busqueda.trim().to_lowercase();
+        if self.estado == EstadoCarga::Escaneando {
+            return Rc::new(
+                self.coleccion
+                    .albums
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, album)| {
+                        if consulta.is_empty() {
+                            return true;
+                        }
+                        album.titulo.to_lowercase().contains(&consulta)
+                            || album.artista.to_lowercase().contains(&consulta)
+                            || album
+                                .pistas
+                                .iter()
+                                .any(|p| p.titulo.to_lowercase().contains(&consulta))
+                    })
+                    .map(|(i, _)| i)
+                    .collect(),
+            );
+        }
+        let clave = self.clave_visibles(orden, self.ajustes.invertir_albumes, consulta.clone());
+        if let Some(valor) = self
+            .cache_visibles
+            .borrow()
+            .albumes
+            .as_ref()
+            .filter(|entrada| entrada.clave == clave)
+            .map(|entrada| Rc::clone(&entrada.valor))
+        {
+            return valor;
+        }
+
+        let mut indices: Vec<usize> = self
+            .coleccion
+            .albums
+            .iter()
+            .enumerate()
+            .filter(|(_, album)| {
+                if consulta.is_empty() {
+                    return true;
+                }
+                album.titulo.to_lowercase().contains(&consulta)
+                    || album.artista.to_lowercase().contains(&consulta)
+                    || album
+                        .pistas
+                        .iter()
+                        .any(|p| p.titulo.to_lowercase().contains(&consulta))
+            })
+            .map(|(i, _)| i)
+            .collect();
+
+        let invertir = self.ajustes.invertir_albumes;
+        indices.sort_by(|&a, &b| {
+            let album_a = &self.coleccion.albums[a];
+            let album_b = &self.coleccion.albums[b];
+            let orden = match self.ajustes.orden_albumes {
+                OrdenAlbumes::Pistas => album_b
+                    .pistas
+                    .len()
+                    .cmp(&album_a.pistas.len())
+                    .then_with(|| {
+                        album_a
+                            .titulo
+                            .to_lowercase()
+                            .cmp(&album_b.titulo.to_lowercase())
+                    }),
+                OrdenAlbumes::Nombre => album_a
+                    .titulo
+                    .to_lowercase()
+                    .cmp(&album_b.titulo.to_lowercase())
+                    .then_with(|| {
+                        album_a
+                            .artista
+                            .to_lowercase()
+                            .cmp(&album_b.artista.to_lowercase())
+                    }),
+                OrdenAlbumes::Anio => album_b
+                    .anio
+                    .unwrap_or(0)
+                    .cmp(&album_a.anio.unwrap_or(0))
+                    .then_with(|| {
+                        album_a
+                            .titulo
+                            .to_lowercase()
+                            .cmp(&album_b.titulo.to_lowercase())
+                    }),
+                OrdenAlbumes::Agregado => album_b
+                    .agregado
+                    .cmp(&album_a.agregado)
+                    .then_with(|| {
+                        album_a
+                            .titulo
+                            .to_lowercase()
+                            .cmp(&album_b.titulo.to_lowercase())
+                    }),
+            };
+            if invertir { orden.reverse() } else { orden }
+        });
+        let resultado = Rc::new(indices);
+        self.cache_visibles.borrow_mut().albumes = Some(EntradaVisibles {
+            clave,
+            valor: Rc::clone(&resultado),
+        });
+        resultado
+    }
+
+    pub(super) fn artistas_visibles(&self) -> Rc<Vec<(String, usize)>> {
+        let orden = match self.ajustes.orden_artistas {
+            OrdenArtistas::Nombre => 0,
+            OrdenArtistas::Pistas => 1,
+            OrdenArtistas::Albumes => 2,
+            OrdenArtistas::Agregado => 3,
+        };
+        let consulta = self.busqueda.trim().to_lowercase();
+        let clave = self.clave_visibles(orden, self.ajustes.invertir_artistas, consulta.clone());
+        if let Some(valor) = self
+            .cache_visibles
+            .borrow()
+            .artistas
+            .as_ref()
+            .filter(|entrada| entrada.clave == clave)
+            .map(|entrada| Rc::clone(&entrada.valor))
+        {
+            return valor;
+        }
+
+        let mut por_artista: HashMap<&str, (usize, u64)> = HashMap::new();
+        for album in &self.coleccion.albums {
+            let entrada = por_artista.entry(album.artista.as_str()).or_insert((0, 0));
+            entrada.0 += album.pistas.len();
+            entrada.1 = entrada.1.max(album.agregado);
+        }
+        let mut artistas: Vec<(String, usize, usize, u64)> = self
+            .coleccion
+            .artistas
+            .iter()
+            .filter(|(nombre, _)| {
+                consulta.is_empty() || nombre.to_lowercase().contains(&consulta)
+            })
+            .map(|(nombre, albumes)| {
+                let (pistas, agregado) = por_artista
+                    .get(nombre.as_str())
+                    .copied()
+                    .unwrap_or((0, 0));
+                (nombre.clone(), *albumes, pistas, agregado)
+            })
+            .collect();
+
+        let invertir = self.ajustes.invertir_artistas;
+        artistas.sort_by(
+            |(nombre_a, albumes_a, pistas_a, agregado_a),
+             (nombre_b, albumes_b, pistas_b, agregado_b)| {
+                let por_nombre = |a: &str, b: &str| {
+                    let a_desc = a == escaner::ARTISTA_DESCONOCIDO;
+                    let b_desc = b == escaner::ARTISTA_DESCONOCIDO;
+                    a_desc
+                        .cmp(&b_desc)
+                        .then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
+                };
+                let orden = match self.ajustes.orden_artistas {
+                    OrdenArtistas::Nombre => por_nombre(nombre_a, nombre_b),
+                    OrdenArtistas::Pistas => pistas_b
+                        .cmp(pistas_a)
+                        .then_with(|| por_nombre(nombre_a, nombre_b)),
+                    OrdenArtistas::Albumes => albumes_b
+                        .cmp(albumes_a)
+                        .then_with(|| por_nombre(nombre_a, nombre_b)),
+                    OrdenArtistas::Agregado => agregado_b
+                        .cmp(agregado_a)
+                        .then_with(|| por_nombre(nombre_a, nombre_b)),
+                };
+                if invertir { orden.reverse() } else { orden }
+            },
+        );
+        let resultado = Rc::new(
+            artistas
+                .into_iter()
+                .map(|(nombre, albumes, _, _)| (nombre, albumes))
+                .collect(),
+        );
+        self.cache_visibles.borrow_mut().artistas = Some(EntradaVisibles {
+            clave,
+            valor: Rc::clone(&resultado),
+        });
+        resultado
+    }
+
+    pub(super) fn pista_por_ruta_ref(&self, ruta: &Path) -> Option<&Pista> {
+        self.coleccion
+            .albums
+            .iter()
+            .flat_map(|album| album.pistas.iter())
+            .find(|pista| pista.ruta == ruta)
+    }
+
+    pub(super) fn es_favorito(&self, ruta: &Path) -> bool {
+        self.favoritos.contiene(ruta)
+    }
+
+    pub(super) fn favoritos_visibles(&self) -> Rc<Vec<Pista>> {
+        self.favoritos_ordenados(true)
+    }
+
+    /// Favoritos ordenados; con `aplicar_busqueda` a `false` es la lista
+    /// completa para exportar (no los resultados visibles).
+    pub(super) fn favoritos_ordenados(&self, aplicar_busqueda: bool) -> Rc<Vec<Pista>> {
+        let orden = match self.ajustes.orden_favoritos {
+            OrdenFavoritos::Anadido => 0,
+            OrdenFavoritos::Duracion => 1,
+            OrdenFavoritos::Artista => 2,
+            OrdenFavoritos::Album => 3,
+        };
+        let consulta = if aplicar_busqueda {
+            self.busqueda.trim().to_lowercase()
+        } else {
+            String::new()
+        };
+        let clave = self.clave_visibles(orden, self.ajustes.invertir_favoritos, consulta.clone());
+        let cacheado = {
+            let cache = self.cache_visibles.borrow();
+            let entrada = if aplicar_busqueda {
+                cache.favoritos.as_ref()
+            } else {
+                cache.favoritos_todos.as_ref()
+            };
+            entrada
+                .filter(|entrada| entrada.clave == clave)
+                .map(|entrada| Rc::clone(&entrada.valor))
+        };
+        if let Some(valor) = cacheado {
+            return valor;
+        }
+
+        let mut por_ruta: HashMap<&Path, &Pista> = HashMap::new();
+        for album in &self.coleccion.albums {
+            for pista in &album.pistas {
+                por_ruta.insert(pista.ruta.as_path(), pista);
+            }
+        }
+        let mut entradas: Vec<(usize, &Pista)> = self
+            .favoritos
+            .rutas()
+            .iter()
+            .enumerate()
+            .filter_map(|(indice, ruta)| {
+                por_ruta
+                    .get(ruta.as_path())
+                    .map(|pista| (indice, *pista))
+            })
+            .filter(|(_, pista)| {
+                consulta.is_empty()
+                    || pista.titulo.to_lowercase().contains(&consulta)
+                    || pista.artista.to_lowercase().contains(&consulta)
+                    || pista.album.to_lowercase().contains(&consulta)
+            })
+            .collect();
+
+        let invertir = self.ajustes.invertir_favoritos;
+        entradas.sort_by(|(indice_a, a), (indice_b, b)| {
+            let por_titulo = |a: &Pista, b: &Pista| {
+                a.titulo
+                    .to_lowercase()
+                    .cmp(&b.titulo.to_lowercase())
+                    .then_with(|| a.ruta.cmp(&b.ruta))
+            };
+            let orden = match self.ajustes.orden_favoritos {
+                OrdenFavoritos::Anadido => indice_b.cmp(indice_a).then_with(|| por_titulo(a, b)),
+                OrdenFavoritos::Duracion => b.duracion
+                    .cmp(&a.duracion)
+                    .then_with(|| por_titulo(a, b)),
+                OrdenFavoritos::Artista => a
+                    .artista
+                    .to_lowercase()
+                    .cmp(&b.artista.to_lowercase())
+                    .then_with(|| a.album.to_lowercase().cmp(&b.album.to_lowercase()))
+                    .then_with(|| a.numero.cmp(&b.numero))
+                    .then_with(|| por_titulo(a, b)),
+                OrdenFavoritos::Album => a
+                    .album
+                    .to_lowercase()
+                    .cmp(&b.album.to_lowercase())
+                    .then_with(|| a.numero.cmp(&b.numero))
+                    .then_with(|| por_titulo(a, b)),
+            };
+            if invertir { orden.reverse() } else { orden }
+        });
+        let resultado = Rc::new(
+            entradas
+                .into_iter()
+                .map(|(_, pista)| pista.clone())
+                .collect::<Vec<_>>(),
+        );
+        let mut cache = self.cache_visibles.borrow_mut();
+        let entrada = EntradaVisibles {
+            clave,
+            valor: Rc::clone(&resultado),
+        };
+        if aplicar_busqueda {
+            cache.favoritos = Some(entrada);
+        } else {
+            cache.favoritos_todos = Some(entrada);
+        }
+        drop(cache);
+        resultado
+    }
+
+    pub(super) fn canciones_visibles(&self) -> Rc<Vec<Pista>> {
+        let escaneando = self.estado == EstadoCarga::Escaneando;
+        let orden = if escaneando {
+            0
+        } else {
+            match self.ajustes.orden_canciones {
+                OrdenCanciones::Nombre => 0,
+                OrdenCanciones::Artista => 1,
+                OrdenCanciones::Album => 2,
+                OrdenCanciones::Duracion => 3,
+                OrdenCanciones::Agregado => 4,
+            }
+        };
+        let consulta = self.busqueda.trim().to_lowercase();
+        let invertir = !escaneando && self.ajustes.invertir_canciones;
+        let clave = self.clave_visibles(orden, invertir, consulta.clone());
+        if let Some(valor) = self
+            .cache_visibles
+            .borrow()
+            .canciones
+            .as_ref()
+            .filter(|entrada| entrada.clave == clave)
+            .map(|entrada| Rc::clone(&entrada.valor))
+        {
+            return valor;
+        }
+
+        let mut pistas: Vec<&Pista> = if escaneando {
+            self.canciones.iter().collect()
+        } else {
+            self.coleccion
+                .albums
+                .iter()
+                .flat_map(|album| album.pistas.iter())
+                .collect()
+        };
+        pistas.retain(|pista| {
+            consulta.is_empty()
+                || pista.titulo.to_lowercase().contains(&consulta)
+                || pista.artista.to_lowercase().contains(&consulta)
+                || pista.album.to_lowercase().contains(&consulta)
+        });
+
+        if escaneando {
+            let resultado = Rc::new(pistas.into_iter().cloned().collect::<Vec<_>>());
+            self.cache_visibles.borrow_mut().canciones = Some(EntradaVisibles {
+                clave,
+                valor: Rc::clone(&resultado),
+            });
+            return resultado;
+        }
+        pistas.sort_by(|a, b| {
+            let por_titulo = |a: &Pista, b: &Pista| {
+                a.titulo
+                    .to_lowercase()
+                    .cmp(&b.titulo.to_lowercase())
+                    .then_with(|| a.ruta.cmp(&b.ruta))
+            };
+            let orden = match self.ajustes.orden_canciones {
+                OrdenCanciones::Nombre => por_titulo(a, b).then_with(|| {
+                    a.artista.to_lowercase().cmp(&b.artista.to_lowercase())
+                }),
+                OrdenCanciones::Artista => a
+                    .artista
+                    .to_lowercase()
+                    .cmp(&b.artista.to_lowercase())
+                    .then_with(|| a.album.to_lowercase().cmp(&b.album.to_lowercase()))
+                    .then_with(|| a.numero.cmp(&b.numero))
+                    .then_with(|| por_titulo(a, b)),
+                OrdenCanciones::Album => a
+                    .album
+                    .to_lowercase()
+                    .cmp(&b.album.to_lowercase())
+                    .then_with(|| a.numero.cmp(&b.numero))
+                    .then_with(|| por_titulo(a, b))
+                    .then_with(|| {
+                        a.artista.to_lowercase().cmp(&b.artista.to_lowercase())
+                    }),
+                OrdenCanciones::Duracion => {
+                    b.duracion.cmp(&a.duracion).then_with(|| por_titulo(a, b))
+                }
+                OrdenCanciones::Agregado => {
+                    b.agregado.cmp(&a.agregado).then_with(|| por_titulo(a, b))
+                }
+            };
+            if invertir { orden.reverse() } else { orden }
+        });
+        let resultado = Rc::new(
+            pistas
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
+        self.cache_visibles.borrow_mut().canciones = Some(EntradaVisibles {
+            clave,
+            valor: Rc::clone(&resultado),
+        });
+        resultado
+    }
+
+    pub(super) fn canciones_de_artista(&self, artista: &str) -> Vec<Pista> {
+        let consulta = self.busqueda.trim().to_lowercase();
+        let mut pistas: Vec<&Pista> = self
+            .coleccion
+            .albums
+            .iter()
+            .filter(|album| album.artista == artista)
+            .flat_map(|album| album.pistas.iter())
+            .filter(|pista| {
+                consulta.is_empty()
+                    || pista.titulo.to_lowercase().contains(&consulta)
+                    || pista.artista.to_lowercase().contains(&consulta)
+                    || pista.album.to_lowercase().contains(&consulta)
+            })
+            .collect();
+        pistas.sort_by(|a, b| {
+            a.album
+                .to_lowercase()
+                .cmp(&b.album.to_lowercase())
+                .then_with(|| a.numero.cmp(&b.numero))
+                .then_with(|| a.titulo.to_lowercase().cmp(&b.titulo.to_lowercase()))
+                .then_with(|| a.ruta.cmp(&b.ruta))
+        });
+        pistas.into_iter().cloned().collect()
+    }
+
+    pub(super) fn indices_pistas_album(&self, album: &Album) -> Vec<usize> {
+        let consulta = self.busqueda.trim().to_lowercase();
+        if consulta.is_empty()
+            || album.titulo.to_lowercase().contains(&consulta)
+            || album.artista.to_lowercase().contains(&consulta)
+        {
+            (0..album.pistas.len()).collect()
+        } else {
+            album
+                .pistas
+                .iter()
+                .enumerate()
+                .filter(|(_, pista)| pista.titulo.to_lowercase().contains(&consulta))
+                .map(|(indice, _)| indice)
+                .collect()
+        }
+    }
+
+    pub(super) fn titulo_categoria_actual(
+        &self,
+    ) -> Option<(usize, &'static str, &'static str)> {
+        if self.vista != VistaGpui::Principal {
+            return None;
+        }
+        Some(match self.categoria {
+            CategoriaColeccion::Albumes => (
+                self.indices_visibles().len(),
+                texto(Clave::TituloAlbumSingular),
+                texto(Clave::TituloAlbumPlural),
+            ),
+            CategoriaColeccion::Canciones => (
+                self.canciones_visibles().len(),
+                texto(Clave::TituloCancionSingular),
+                texto(Clave::TituloCancionPlural),
+            ),
+            CategoriaColeccion::Artistas => (
+                self.artistas_visibles().len(),
+                texto(Clave::TituloArtistaSingular),
+                texto(Clave::TituloArtistaPlural),
+            ),
+            CategoriaColeccion::Favoritos => (
+                self.favoritos_visibles().len(),
+                texto(Clave::TituloFavoritoSingular),
+                texto(Clave::TituloFavoritoPlural),
+            ),
+            CategoriaColeccion::Listas => (
+                self.listas.listas.len(),
+                texto(Clave::TituloListaSingular),
+                texto(Clave::TituloListaPlural),
+            ),
+            CategoriaColeccion::ColaActual => (
+                self.cola.pistas().len(),
+                texto(Clave::TituloColaSingular),
+                texto(Clave::TituloColaPlural),
+            ),
+        })
+    }
+
+    pub(super) fn permite_busqueda(&self) -> bool {
+        // Igual que `main`: solo las categorías que filtran (vía
+        // `permite_ordenar`) y los detalles de álbum, artista y lista. La cola
+        // y la vista principal de Listas no muestran buscador.
+        self.permite_ordenar()
+            || matches!(
+                self.vista,
+                VistaGpui::Album(_) | VistaGpui::Artista(_) | VistaGpui::Lista(_)
+            )
+    }
+
+    pub(super) fn permite_ordenar(&self) -> bool {
+        self.estado != EstadoCarga::Escaneando
+            && self.vista == VistaGpui::Principal
+            && !matches!(
+                self.categoria,
+                CategoriaColeccion::Listas | CategoriaColeccion::ColaActual
+            )
+    }
+
+    /// Vistas cuyo contenido viaja por debajo de la barra translúcida.
+    ///
+    /// Las categorías con cabecera fija (Canciones, Favoritos y Listas) y sus
+    /// acciones dejan la barra transparente; el resto pinta en la barra el
+    /// degradado opaco→`ALFA_BARRA_TITULO` (mismo criterio que Kael).
+    pub(super) fn vista_sin_cabecera(&self) -> bool {
+        match &self.vista {
+            VistaGpui::Album(_) | VistaGpui::Lista(_) | VistaGpui::Artista(_) => true,
+            VistaGpui::Principal => matches!(
+                self.categoria,
+                CategoriaColeccion::Albumes
+                    | CategoriaColeccion::Artistas
+                    | CategoriaColeccion::ColaActual
+            ),
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Navegación y acciones de vista
+    // -----------------------------------------------------------------
+
+    pub(super) fn fijar_categoria(
+        &mut self,
+        categoria: CategoriaColeccion,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.categoria_visible(categoria) {
+            return;
+        }
+        self.categoria = categoria;
+        self.vista = VistaGpui::Principal;
+        self.ocultar_buscador_si_vacio(cx);
+        self.salida_atras = false;
+        self.seleccion_lista = None;
+        self.cursor_lista = None;
+        self.transicion_caratula = None;
+        self.foco_accion_contenido_pendiente = None;
+        self.ultima_accion_contenido = 0;
+        self.cerrar_ordenar_sin_foco(cx);
+        self.cerrar_menu_cancion_sin_animacion(cx);
+        self.cerrar_menu_album_sin_animacion(cx);
+        self.cerrar_menu_lista_sin_animacion(cx);
+        cx.notify();
+    }
+
+    pub(super) fn abrir_album_animado(
+        &mut self,
+        indice: usize,
+        origen: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.abrir_album_interno(indice, Some(origen), cx);
+    }
+
+    pub(super) fn abrir_album_sin_transicion(&mut self, indice: usize, cx: &mut Context<Self>) {
+        self.abrir_album_interno(indice, None, cx);
+    }
+
+    fn abrir_album_interno(
+        &mut self,
+        indice: usize,
+        origen: Option<Bounds<Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
+        if indice >= self.coleccion.albums.len() {
+            return;
+        }
+        self.vista = VistaGpui::Album(indice);
+        self.ocultar_buscador_si_vacio(cx);
+        self.salida_atras = false;
+        self.album_tarjeta_hover = None;
+        self.seleccion_lista = None;
+        self.cerrar_ordenar_sin_foco(cx);
+        self.cerrar_menu_cancion_sin_animacion(cx);
+        self.cerrar_menu_album_sin_animacion(cx);
+        self.cerrar_menu_lista_sin_animacion(cx);
+        self.arrastre_fila = None;
+        self.scroll_unificado
+            .set_offset(gpui::point(px(0.0), px(0.0)));
+        self.handle_detalle
+            .0
+            .borrow()
+            .base_handle
+            .set_offset(gpui::point(px(0.0), px(0.0)));
+        self.generacion_transicion_caratula =
+            self.generacion_transicion_caratula.wrapping_add(1);
+        self.transicion_caratula = origen
+            .filter(|rect| rect.size.width > px(0.0) && rect.size.height > px(0.0))
+            .map(|origen| TransicionCaratulaGpui {
+                album: indice,
+                generacion: self.generacion_transicion_caratula,
+                origen,
+                destino: None,
+            });
+        self.preparar_entrada_acciones();
+        if self.modo_teclado && self.foco_accion_contenido_pendiente.is_none() {
+            self.cursor_lista = Some(CursorListaGpui {
+                zona: ZonaLista::PistasAlbum,
+                indice: 0,
+            });
+        } else if !self.modo_teclado {
+            self.cursor_lista = None;
+        }
+        if self.transicion_caratula.is_some() {
+            let generacion = self.generacion_transicion_caratula;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(340))
+                    .await;
+                this.update(cx, |this, cx| {
+                    if this.generacion_transicion_caratula == generacion
+                        && matches!(this.vista, VistaGpui::Album(actual) if actual == indice)
+                        && this.transicion_caratula.is_some()
+                    {
+                        this.transicion_caratula = None;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    pub(super) fn abrir_artista(&mut self, artista: String, cx: &mut Context<Self>) {
+        self.vista = VistaGpui::Artista(artista);
+        self.ocultar_buscador_si_vacio(cx);
+        self.salida_atras = false;
+        self.seleccion_lista = None;
+        self.transicion_caratula = None;
+        self.cerrar_ordenar_sin_foco(cx);
+        self.cerrar_menu_cancion_sin_animacion(cx);
+        self.cerrar_menu_album_sin_animacion(cx);
+        self.cerrar_menu_lista_sin_animacion(cx);
+        self.arrastre_fila = None;
+        self.scroll_unificado
+            .set_offset(gpui::point(px(0.0), px(0.0)));
+        self.handle_detalle
+            .0
+            .borrow()
+            .base_handle
+            .set_offset(gpui::point(px(0.0), px(0.0)));
+        self.preparar_entrada_acciones();
+        if self.modo_teclado && self.foco_accion_contenido_pendiente.is_none() {
+            self.cursor_lista = Some(CursorListaGpui {
+                zona: ZonaLista::ArtistaCanciones,
+                indice: 0,
+            });
+        } else if !self.modo_teclado {
+            self.cursor_lista = None;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn retroceder_vista(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.orden_abierto {
+            self.orden_abierto = false;
+            self.orden_cerrando = false;
+            self.indice_foco_orden = None;
+            cx.notify();
+            return true;
+        }
+        let (zona_vuelta, indice_vuelta) = match &self.vista {
+            VistaGpui::Principal => return false,
+            VistaGpui::Album(indice) => (
+                Some(ZonaLista::Albumes),
+                self.indices_visibles().iter().position(|otro| otro == indice),
+            ),
+            VistaGpui::Artista(artista) => (
+                Some(ZonaLista::Artistas),
+                self.artistas_visibles()
+                    .iter()
+                    .position(|(nombre, _)| nombre == artista),
+            ),
+            VistaGpui::Lista(id) => (
+                Some(ZonaLista::Listas),
+                self.listas.listas.iter().position(|lista| lista.id == *id),
+            ),
+        };
+        let en_accion = self
+            .focos_accion_contenido
+            .iter()
+            .any(|foco| foco.is_focused(window));
+        self.vista = VistaGpui::Principal;
+        self.salida_atras = true;
+        self.generacion_salida_atras = self.generacion_salida_atras.wrapping_add(1);
+        let generacion = self.generacion_salida_atras;
+        self.transicion_caratula = None;
+        self.seleccion_lista = None;
+        self.cursor_lista = None;
+        self.foco_accion_contenido_pendiente = None;
+        self.ultima_accion_contenido = 0;
+        if self.modo_teclado || en_accion {
+            let foco = self.foco_area_contenido.clone();
+            window.focus(&foco, cx);
+        }
+        if self.modo_teclado
+            && let (Some(zona), Some(indice)) = (zona_vuelta, indice_vuelta)
+        {
+            self.cursor_lista = Some(CursorListaGpui { zona, indice });
+        }
+        self.arrastre_fila = None;
+        self.fantasma_fila.borrow_mut().take();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(
+                    crate::ui::barra_titulo::MS_ABRIR_ATRAS + 40,
+                ))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.generacion_salida_atras == generacion && this.salida_atras {
+                    this.salida_atras = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+        true
+    }
+
+    /// Botón «atrás» del ratón: cierra la capa de letras/inmersiva o vuelve de
+    /// un detalle, sin robar el foco al teclado.
+    pub(super) fn retroceder_con_raton_gpui(&mut self, cx: &mut Context<Self>) {
+        if self.bienvenida_abierta
+            || self.dialogo_eliminar.is_some()
+            || self.actualizacion.modal_actualizado.is_some()
+            || self.modal_elegir_letra.is_some()
+            || self.atajos_modal.is_some()
+            || self.info_pista_modal.is_some()
+            || self.ajustes_modal.is_some()
+            || self.formulario_lista.is_some()
+            || self.editor_metadatos.is_some()
+            || self.fusion.is_some()
+            || self.menu_cancion.is_some()
+            || self.menu_album.is_some()
+            || self.menu_lista.is_some()
+            || self.orden_abierto
+        {
+            return;
+        }
+
+        if self.estado_pantalla != EstadoPantallaGpui::Cerrada {
+            if self.letras_visibles {
+                self.alternar_letras(cx);
+            } else {
+                self.cerrar_pantalla_gpui(cx);
+            }
+            return;
+        }
+
+        if matches!(self.vista, VistaGpui::Principal) {
+            return;
+        }
+        self.vista = VistaGpui::Principal;
+        self.salida_atras = true;
+        self.generacion_salida_atras = self.generacion_salida_atras.wrapping_add(1);
+        let generacion = self.generacion_salida_atras;
+        self.transicion_caratula = None;
+        self.seleccion_lista = None;
+        self.cursor_lista = None;
+        self.foco_accion_contenido_pendiente = None;
+        self.ultima_accion_contenido = 0;
+        self.arrastre_fila = None;
+        self.fantasma_fila.borrow_mut().take();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(
+                    crate::ui::barra_titulo::MS_ABRIR_ATRAS + 40,
+                ))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.generacion_salida_atras == generacion && this.salida_atras {
+                    this.salida_atras = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Registra el rectángulo destino de la carátula del detalle para animar
+    /// el vuelo desde la rejilla (4.8).
+    pub(super) fn registrar_destino_caratula(
+        &mut self,
+        album: usize,
+        destino: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(transicion) = self.transicion_caratula.as_mut() else {
+            return;
+        };
+        if transicion.album != album || transicion.destino == Some(destino) {
+            return;
+        }
+        transicion.destino = Some(destino);
+        cx.notify();
+    }
+
+    /// Funde el resplandor de la tarjeta del álbum en curso al cambiar el
+    /// estado de reproducción. El valor vive en `Raiz` para no reiniciarse al
+    /// remontarse filas de la grid virtualizada.
+    pub(super) fn sincronizar_resplandor(&mut self, cx: &mut Context<Self>) {
+        if self.resplandor_reproduciendo == self.reproduciendo {
+            return;
+        }
+        self.resplandor_reproduciendo = self.reproduciendo;
+        let desde = self.resplandor_album;
+        let hasta = if self.reproduciendo { 1.0 } else { 0.0 };
+        self.generacion_resplandor = self.generacion_resplandor.wrapping_add(1);
+        let generacion = self.generacion_resplandor;
+        let duracion = (crate::tema::MS_RESPLANDOR as f32 / 1000.0).max(0.001);
+        cx.spawn(async move |this, cx| {
+            let inicio = Instant::now();
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let avance = (inicio.elapsed().as_secs_f32() / duracion).clamp(0.0, 1.0);
+                let suave = avance * avance * (3.0 - 2.0 * avance);
+                let valor = desde + (hasta - desde) * suave;
+                let seguir = this
+                    .update(cx, |this, cx| {
+                        if this.generacion_resplandor != generacion {
+                            return false;
+                        }
+                        this.resplandor_album = valor;
+                        cx.notify();
+                        avance < 1.0
+                    })
+                    .unwrap_or(false);
+                if !seguir {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Sincroniza el pestañeo de la rejilla de álbumes con las columnas que
+    /// caben ahora. Devuelve `(columnas a pintar, opacidad, interactiva)`.
+    pub(super) fn preparar_fundido_rejilla_albumes(
+        &mut self,
+        columnas_deseadas: usize,
+        cx: &mut Context<Self>,
+    ) -> (usize, f32, bool) {
+        let iniciar = self
+            .fundido_rejilla_albumes
+            .sincronizar(columnas_deseadas, cx.reduce_motion());
+        if iniciar {
+            self.generacion_fundido_rejilla_albumes = self
+                .generacion_fundido_rejilla_albumes
+                .wrapping_add(1);
+            let generacion = self.generacion_fundido_rejilla_albumes;
+            cx.spawn(async move |this, cx| {
+                let mut anterior = Instant::now();
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(16))
+                        .await;
+                    let ahora = Instant::now();
+                    let dt = ahora
+                        .duration_since(anterior)
+                        .as_secs_f32()
+                        .clamp(0.0, 0.1);
+                    anterior = ahora;
+                    let seguir = this
+                        .update(cx, |this, cx| {
+                            if this.generacion_fundido_rejilla_albumes != generacion {
+                                return false;
+                            }
+                            if cx.reduce_motion() {
+                                this.fundido_rejilla_albumes.saltar_al_final();
+                            } else {
+                                this.fundido_rejilla_albumes.avanzar(dt);
+                            }
+                            cx.notify();
+                            this.fundido_rejilla_albumes.activa()
+                        })
+                        .unwrap_or(false);
+                    if !seguir {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        (
+            self.fundido_rejilla_albumes.columnas_pintadas(),
+            self.fundido_rejilla_albumes.opacidad,
+            self.fundido_rejilla_albumes.interactiva(),
+        )
+    }
+
+    /// Cancela el pestañeo al salir de la rejilla de álbumes para que al
+    /// volver no se reproduzca un fundido por un resize ocurrido fuera.
+    pub(super) fn olvidar_fundido_rejilla_albumes(&mut self) {
+        if self.fundido_rejilla_albumes.activa() {
+            self.generacion_fundido_rejilla_albumes = self
+                .generacion_fundido_rejilla_albumes
+                .wrapping_add(1);
+        }
+        self.fundido_rejilla_albumes = FundidoRejillaAlbumes::nueva();
+    }
+
+    pub(super) fn alternar_buscador(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.permite_busqueda() {
+            return;
+        }
+        if self.buscador_abierto {
+            self.iniciar_cierre_buscador(cx);
+            window.focus(&self.foco_boton_buscar, cx);
+            return;
+        }
+        crate::comps::controles::ocultar_tooltips(window, cx);
+        // Abrir el buscador recoge de inmediato el cuadro de orden si estaba
+        // abierto: las dos capas no pueden quedar montadas a la vez.
+        self.cerrar_ordenar_sin_foco(cx);
+        self.clic_en_orden = false;
+        self.buscador_abierto = true;
+        self.buscador_cerrando = false;
+        self.generacion_buscador = self.generacion_buscador.wrapping_add(1);
+        self.clic_en_buscador = false;
+        crate::comps::campo::enfocar_al_final(
+            &self.input_busqueda,
+            &self.busqueda,
+            window,
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub(super) fn ocultar_buscador_si_vacio(&mut self, cx: &mut Context<Self>) {
+        if self.buscador_abierto && self.busqueda.trim().is_empty() {
+            self.iniciar_cierre_buscador(cx);
+        }
+    }
+
+    pub(super) fn iniciar_cierre_buscador(&mut self, cx: &mut Context<Self>) {
+        if !self.buscador_abierto {
+            return;
+        }
+        self.buscador_abierto = false;
+        self.buscador_cerrando = true;
+        self.clic_en_buscador = false;
+        self.generacion_buscador = self.generacion_buscador.wrapping_add(1);
+        let generacion = self.generacion_buscador;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(
+                    crate::ui::barra_titulo::MS_ABRIR_BUSCADOR + 40,
+                ))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.generacion_buscador == generacion && this.buscador_cerrando {
+                    this.buscador_cerrando = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn cerrar_buscador(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.busqueda.clear();
+        self.input_busqueda.update(cx, |estado, cx| {
+            estado.set_value("", window, cx);
+        });
+        if self.buscador_abierto {
+            self.iniciar_cierre_buscador(cx);
+        }
+        window.focus(&self.foco_boton_buscar, cx);
+        cx.notify();
+    }
+
+    pub(super) fn alternar_barra_lateral(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.barra_lateral_contraida = !self.barra_lateral_contraida;
+        self.ajustes.barra_lateral_contraida = self.barra_lateral_contraida;
+        self.persistir_ajustes(cx);
+        if !self.barra_lateral_contraida {
+            self.opacidad_textos_lateral = 0.0;
+        }
+        self.generacion_lateral = self.generacion_lateral.wrapping_add(1);
+        let desde = self.ancho_lateral;
+        let hasta = if self.barra_lateral_contraida {
+            crate::tema::ANCHO_LATERAL_CONTRAIDO
+        } else {
+            crate::tema::ANCHO_LATERAL
+        };
+        let generacion = self.generacion_lateral;
+        if cx.reduce_motion() {
+            self.ancho_lateral = hasta;
+            self.opacidad_textos_lateral = if self.barra_lateral_contraida { 0.0 } else { 1.0 };
+            cx.notify();
+            return;
+        }
+        self.animar_lateral(desde, hasta, generacion, Instant::now(), window, cx);
+        cx.notify();
+    }
+
+    fn animar_lateral(
+        &mut self,
+        desde: f32,
+        hasta: f32,
+        generacion: u64,
+        inicio: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let duracion = crate::tema::MS_LATERAL as f32 / 1000.0;
+        cx.on_next_frame(window, move |this, window, cx| {
+            if this.generacion_lateral != generacion {
+                return;
+            }
+            if cx.reduce_motion() {
+                this.ancho_lateral = hasta;
+                cx.notify();
+                if !this.barra_lateral_contraida {
+                    this.opacidad_textos_lateral = 1.0;
+                }
+                return;
+            }
+            let avance = (inicio.elapsed().as_secs_f32() / duracion).clamp(0.0, 1.0);
+            let suave = avance * avance * (3.0 - 2.0 * avance);
+            this.ancho_lateral = (desde + (hasta - desde) * suave).round();
+            cx.notify();
+            if avance < 1.0 {
+                this.animar_lateral(desde, hasta, generacion, inicio, window, cx);
+            } else if !this.barra_lateral_contraida {
+                this.fundir_textos_lateral(generacion, Instant::now(), window, cx);
+            }
+        });
+    }
+
+    fn fundir_textos_lateral(
+        &mut self,
+        generacion: u64,
+        inicio: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let duracion = crate::tema::MS_TEXTO_LATERAL as f32 / 1000.0;
+        cx.on_next_frame(window, move |this, window, cx| {
+            if this.generacion_lateral != generacion {
+                return;
+            }
+            if cx.reduce_motion() {
+                this.opacidad_textos_lateral = 1.0;
+                cx.notify();
+                return;
+            }
+            let avance = (inicio.elapsed().as_secs_f32() / duracion).clamp(0.0, 1.0);
+            this.opacidad_textos_lateral = avance;
+            cx.notify();
+            if avance < 1.0 {
+                this.fundir_textos_lateral(generacion, inicio, window, cx);
+            }
+        });
+    }
+
+    pub(super) fn reproducir_canciones(&mut self, cx: &mut Context<Self>) {
+        self.salir_cola_temporal_gpui();
+        let pistas = self.canciones_visibles();
+        if pistas.is_empty() {
+            return;
+        }
+        self.origen_cola = if self.busqueda_activa() {
+            OrigenCola::Busqueda
+        } else {
+            OrigenCola::Canciones
+        };
+        self.cola = Cola::nueva((*pistas).clone());
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn reproducir_canciones_aleatorio(&mut self, cx: &mut Context<Self>) {
+        self.salir_cola_temporal_gpui();
+        let pistas = self.canciones_visibles();
+        if pistas.is_empty() {
+            return;
+        }
+        self.origen_cola = if self.busqueda_activa() {
+            OrigenCola::Busqueda
+        } else {
+            OrigenCola::Canciones
+        };
+        self.cola = Cola::aleatoria((*pistas).clone());
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn reproducir_cancion(
+        &mut self,
+        indice: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.salir_cola_temporal_gpui();
+        let pistas = self.canciones_visibles();
+        if indice >= pistas.len() {
+            return;
+        }
+        self.origen_cola = if self.busqueda_activa() {
+            OrigenCola::Busqueda
+        } else {
+            OrigenCola::Canciones
+        };
+        self.cola = Cola::nueva((*pistas).clone());
+        self.cola.ir_a(indice);
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn reproducir_favoritos(&mut self, cx: &mut Context<Self>) {
+        self.salir_cola_temporal_gpui();
+        let pistas = self.favoritos_visibles();
+        if pistas.is_empty() {
+            return;
+        }
+        self.origen_cola = if self.busqueda_activa() {
+            OrigenCola::Busqueda
+        } else {
+            OrigenCola::Favoritos
+        };
+        self.cola = Cola::nueva((*pistas).clone());
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn reproducir_favoritos_aleatorio(&mut self, cx: &mut Context<Self>) {
+        self.salir_cola_temporal_gpui();
+        let pistas = self.favoritos_visibles();
+        if pistas.is_empty() {
+            return;
+        }
+        self.origen_cola = if self.busqueda_activa() {
+            OrigenCola::Busqueda
+        } else {
+            OrigenCola::Favoritos
+        };
+        self.cola = Cola::aleatoria((*pistas).clone());
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn reproducir_favorito(&mut self, indice: usize, cx: &mut Context<Self>) {
+        self.salir_cola_temporal_gpui();
+        let pistas = self.favoritos_visibles();
+        if indice >= pistas.len() {
+            return;
+        }
+        self.origen_cola = if self.busqueda_activa() {
+            OrigenCola::Busqueda
+        } else {
+            OrigenCola::Favoritos
+        };
+        self.cola = Cola::nueva((*pistas).clone());
+        self.cola.ir_a(indice);
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn reproducir_pista(
+        &mut self,
+        album_indice: usize,
+        pista_indice: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.salir_cola_temporal_gpui();
+        let Some(album) = self.coleccion.albums.get(album_indice).cloned() else {
+            return;
+        };
+        let Some(primera) = album.pistas.first().map(|p| p.ruta.clone()) else {
+            return;
+        };
+        self.origen_cola = OrigenCola::Album(primera);
+        self.cola = Cola::nueva(album.pistas);
+        self.cola.ir_a(pista_indice);
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn reproducir_album_aleatorio(
+        &mut self,
+        album_indice: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.salir_cola_temporal_gpui();
+        let Some(album) = self.coleccion.albums.get(album_indice).cloned() else {
+            return;
+        };
+        let Some(primera) = album.pistas.first().map(|p| p.ruta.clone()) else {
+            return;
+        };
+        self.origen_cola = OrigenCola::Album(primera);
+        self.cola = Cola::aleatoria(album.pistas);
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn reproducir_artista(
+        &mut self,
+        artista: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.salir_cola_temporal_gpui();
+        let pistas = self.canciones_de_artista(artista);
+        if pistas.is_empty() {
+            return;
+        }
+        self.origen_cola = if self.busqueda_activa() {
+            OrigenCola::Busqueda
+        } else {
+            OrigenCola::Artista(artista.to_string())
+        };
+        self.cola = Cola::nueva(pistas);
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn reproducir_artista_aleatorio(
+        &mut self,
+        artista: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.salir_cola_temporal_gpui();
+        let pistas = self.canciones_de_artista(artista);
+        if pistas.is_empty() {
+            return;
+        }
+        self.origen_cola = if self.busqueda_activa() {
+            OrigenCola::Busqueda
+        } else {
+            OrigenCola::Artista(artista.to_string())
+        };
+        self.cola = Cola::aleatoria(pistas);
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn reproducir_cancion_artista(
+        &mut self,
+        artista: &str,
+        indice: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.salir_cola_temporal_gpui();
+        let pistas = self.canciones_de_artista(artista);
+        if indice >= pistas.len() {
+            return;
+        }
+        self.origen_cola = if self.busqueda_activa() {
+            OrigenCola::Busqueda
+        } else {
+            OrigenCola::Artista(artista.to_string())
+        };
+        self.cola = Cola::nueva(pistas);
+        self.cola.ir_a(indice);
+        self.reproducir_cola_actual(cx);
+    }
+
+    pub(super) fn sonando_desde(&self, origen: OrigenCola) -> bool {
+        self.reproduciendo && self.origen_cola == origen
+    }
+
+    /// `true` si la cola actual sigue viniendo de `origen`, aunque esté en
+    /// pausa: el botón de la vista debe reanudar esa cola, no recrearla desde
+    /// la primera pista (como `alternar_fuente` de Kael).
+    pub(super) fn es_misma_cola(&self, origen: &OrigenCola) -> bool {
+        self.cola.actual().is_some() && self.origen_cola == *origen
+    }
+
+    pub(super) fn etiqueta_reproducir(
+        &self,
+        sonando: bool,
+        etiqueta_normal: &'static str,
+    ) -> (&'static str, &'static str, &'static str) {
+        let pausa = texto(Clave::ComunPausa);
+        let reservada = if etiqueta_normal.chars().count() >= pausa.chars().count() {
+            etiqueta_normal
+        } else {
+            pausa
+        };
+        if sonando {
+            (pausa, RUTA_ICONO_PAUSA, reservada)
+        } else {
+            (etiqueta_normal, RUTA_ICONO_PLAY, reservada)
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Teclado: áreas (Kael) y atajos globales
+    // -----------------------------------------------------------------
+
+    /// Acción de `Tab`: reutiliza el manejador de teclado con el evento
+    /// sintético para respetar modales, menús, orden y buscador.
+    pub(super) fn accion_area_siguiente(
+        &mut self,
+        _: &crate::comps::foco::AreaSiguiente,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let evento = crate::comps::foco::evento_tab(false);
+        self.manejar_tecla(&evento, window, cx);
+    }
+
+    pub(super) fn accion_area_anterior(
+        &mut self,
+        _: &crate::comps::foco::AreaAnterior,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let evento = crate::comps::foco::evento_tab(true);
+        self.manejar_tecla(&evento, window, cx);
+    }
+
+    /// Sección que contiene el foco actual, si alguna.
+    fn seccion_de_foco(&self, window: &Window, cx: &App) -> Option<SeccionFocoGpui> {
+        if self.foco_area_sidebar.contains_focused(window, cx) {
+            Some(SeccionFocoGpui::Sidebar)
+        } else if self.foco_area_contenido.contains_focused(window, cx) {
+            Some(SeccionFocoGpui::Contenido)
+        } else if self.foco_area_barra.contains_focused(window, cx) {
+            Some(SeccionFocoGpui::BarraTitulo)
+        } else if self.foco_area_reproductor.contains_focused(window, cx) {
+            Some(SeccionFocoGpui::Reproductor)
+        } else {
+            None
+        }
+    }
+
+    /// Controles enfocables visibles de una sección, en orden de recorrido.
+    fn handles_seccion(&self, seccion: SeccionFocoGpui, cx: &App) -> Vec<FocusHandle> {
+        match seccion {
+            SeccionFocoGpui::Sidebar => {
+                let mut handles = Vec::with_capacity(9);
+                handles.push(self.foco_sidebar_alternar.clone());
+                for (posicion, categoria) in CATEGORIAS_SIDEBAR.iter().enumerate() {
+                    if self.categoria_visible(*categoria) {
+                        handles.push(self.focos_categoria[posicion].clone());
+                    }
+                }
+                if self.actualizacion.fase.lista()
+                    && crate::utils::actualizacion::soportada()
+                {
+                    handles.push(self.foco_sidebar_actualizar.clone());
+                }
+                handles.push(self.foco_sidebar_atajos.clone());
+                handles.push(self.foco_sidebar_ajustes.clone());
+                handles
+            }
+            SeccionFocoGpui::Contenido => vec![self.foco_area_contenido.clone()],
+            SeccionFocoGpui::BarraTitulo => {
+                let mut handles = Vec::new();
+                if !matches!(self.vista, VistaGpui::Principal) || self.salida_atras {
+                    handles.push(self.foco_boton_atras.clone());
+                }
+                if self.permite_busqueda() {
+                    if self.buscador_abierto && !self.buscador_cerrando {
+                        handles.push(self.input_busqueda.read(cx).focus_handle(cx));
+                    } else {
+                        handles.push(self.foco_boton_buscar.clone());
+                    }
+                }
+                if self.permite_ordenar() {
+                    handles.push(self.foco_boton_ordenar.clone());
+                }
+                if matches!(self.vista, VistaGpui::Principal)
+                    && self.categoria == CategoriaColeccion::ColaActual
+                {
+                    handles.push(self.foco_bucle_barra.clone());
+                }
+                if !cfg!(target_os = "linux") {
+                    //NoRevisadoLinux: en Linux los controles de ventana son del
+                    //gestor y no existen en la barra.
+                    handles.push(self.foco_minimizar_barra.clone());
+                    handles.push(self.foco_maximizar_barra.clone());
+                    handles.push(self.foco_cerrar_barra.clone());
+                }
+                handles
+            }
+            SeccionFocoGpui::Reproductor => {
+                let actual = self.cola.actual();
+                let hay_pista = actual.is_some();
+                let mut handles = Vec::new();
+                if hay_pista {
+                    handles.push(self.foco_cerrar_cola.clone());
+                    handles.push(self.foco_boton_info_barra.clone());
+                    handles.push(self.foco_seek_barra.clone());
+                    handles.push(self.foco_repetir_barra.clone());
+                    handles.push(self.foco_abrir_inmersiva.clone());
+                }
+                handles.push(self.foco_anterior_barra.clone());
+                handles.push(self.foco_play_barra.clone());
+                handles.push(self.foco_siguiente_barra.clone());
+                // Los transportes deshabilitados no son paradas visibles.
+                if !self.puede_anterior() {
+                    handles.retain(|foco| foco != &self.foco_anterior_barra);
+                }
+                if !self.puede_siguiente() {
+                    handles.retain(|foco| foco != &self.foco_siguiente_barra);
+                }
+                if hay_pista
+                    && actual
+                        .as_ref()
+                        .is_some_and(|pista| self.pista_por_ruta_ref(&pista.ruta).is_some())
+                {
+                    handles.push(self.foco_menu_pista_barra.clone());
+                }
+                handles.push(self.foco_bocina_barra.clone());
+                if self.volumen_popup_abierto {
+                    handles.push(self.foco_volumen_carril_barra.clone());
+                }
+                handles.push(self.foco_mini_barra.clone());
+                handles
+            }
+        }
+    }
+
+    /// Número de botones de acción de la cabecera del contenido visibles ahora.
+    ///
+    /// El orden de los handles (`focos_accion_contenido[0..n]`) coincide con
+    /// el orden en que las vistas montan los botones.
+    fn cantidad_acciones_contenido(&self) -> usize {
+        match &self.vista {
+            VistaGpui::Album(indice) => {
+                let Some(album) = self.coleccion.albums.get(*indice) else {
+                    return 0;
+                };
+                if self.busqueda_activa() {
+                    1
+                } else if album.pistas.len() > 2 {
+                    3
+                } else {
+                    2
+                }
+            }
+            VistaGpui::Artista(artista) => {
+                if self.busqueda_activa() {
+                    1
+                } else if self.canciones_de_artista(artista).is_empty() {
+                    0
+                } else {
+                    2
+                }
+            }
+            VistaGpui::Lista(id) => {
+                let Some(lista) = self.listas.obtener(*id) else {
+                    return 0;
+                };
+                if self.busqueda_activa() {
+                    1
+                } else if !lista
+                    .pistas
+                    .iter()
+                    .any(|ruta| self.pista_por_ruta_ref(ruta).is_some())
+                {
+                    1
+                } else {
+                    3
+                }
+            }
+            VistaGpui::Principal => match self.categoria {
+                CategoriaColeccion::Canciones => {
+                    if self.busqueda_activa() {
+                        1
+                    } else if self.canciones_visibles().is_empty() {
+                        0
+                    } else {
+                        2
+                    }
+                }
+                CategoriaColeccion::Favoritos => {
+                    if self.busqueda_activa() {
+                        1
+                    } else if self.favoritos_visibles().is_empty() {
+                        if self.favoritos.esta_vacio() { 1 } else { 0 }
+                    } else {
+                        4
+                    }
+                }
+                CategoriaColeccion::Listas => 2,
+                _ => 0,
+            },
+        }
+    }
+
+    /// Prepara la entrada en una vista con acciones: deja pendiente enfocar
+    /// el primer botón de la cabecera antes que la lista de pistas.
+    fn preparar_entrada_acciones(&mut self) -> bool {
+        self.ultima_accion_contenido = 0;
+        self.foco_accion_contenido_pendiente = None;
+        if self.modo_teclado && self.cantidad_acciones_contenido() > 0 {
+            self.foco_accion_contenido_pendiente = Some(0);
+            self.cursor_lista = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Enfoca directamente un botón de acción del contenido.
+    fn enfocar_accion_contenido(
+        &mut self,
+        indice: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if indice >= self.cantidad_acciones_contenido() {
+            return false;
+        }
+        let foco = self.focos_accion_contenido[indice].clone();
+        window.focus(&foco, cx);
+        self.ultima_accion_contenido = indice;
+        self.cursor_lista = None;
+        self.foco_accion_contenido_pendiente = None;
+        cx.notify();
+        true
+    }
+
+    /// Aplica el foco inicial de acciones pendiente y corrige un foco de
+    /// acción que haya quedado fuera de la vista actual.
+    fn aplicar_foco_acciones_contenido(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(indice) = self.foco_accion_contenido_pendiente.take() {
+            if self.modo_teclado && indice < self.cantidad_acciones_contenido() {
+                let foco = self.focos_accion_contenido[indice].clone();
+                self.ultima_accion_contenido = indice;
+                window.focus(&foco, cx);
+            }
+        }
+        if !self.modo_teclado {
+            return;
+        }
+        let cantidad = self.cantidad_acciones_contenido();
+        if let Some(indice) = self
+            .focos_accion_contenido
+            .iter()
+            .position(|foco| foco.is_focused(window))
+        {
+            if indice >= cantidad {
+                if cantidad > 0 {
+                    let foco = self.focos_accion_contenido[0].clone();
+                    self.ultima_accion_contenido = 0;
+                    self.cursor_lista = None;
+                    window.focus(&foco, cx);
+                } else {
+                    let foco = self.foco_area_contenido.clone();
+                    window.focus(&foco, cx);
+                }
+            }
+        }
+    }
+
+    /// Flechas desde los botones de acción del contenido o de vuelta desde la
+    /// primera fila de la lista. Devuelve `true` si consumió la tecla.
+    fn mover_foco_contenido(
+        &mut self,
+        clave: &str,
+        _extremo_total: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let cantidad = self.cantidad_acciones_contenido();
+        if cantidad == 0 {
+            return false;
+        }
+        let Some(actual) = self
+            .focos_accion_contenido
+            .iter()
+            .take(cantidad)
+            .position(|foco| foco.is_focused(window))
+        else {
+            if matches!(clave, "up" | "pageup") {
+                let Some((zona, total, columnas)) = self.contexto_cursor(window) else {
+                    return false;
+                };
+                if total > 0
+                    && self.cursor_lista.as_ref().is_some_and(|cursor| {
+                        cursor.zona == zona && cursor.indice < columnas.max(1)
+                    })
+                {
+                    let destino = self.ultima_accion_contenido.min(cantidad - 1);
+                    return self.enfocar_accion_contenido(destino, window, cx);
+                }
+            }
+            return false;
+        };
+
+        // La barra de acciones es horizontal: izquierda/derecha la recorren,
+        // abajo entra en la lista y arriba no sale de ella.
+        if let Some(nuevo) = mover_indice_accion(actual, cantidad, clave) {
+            if nuevo != actual {
+                let _ = self.enfocar_accion_contenido(nuevo, window, cx);
+            } else {
+                self.ultima_accion_contenido = actual;
+            }
+            return true;
+        }
+        if !matches!(clave, "down" | "pagedown") {
+            return false;
+        }
+        let Some((zona, total, columnas)) = self.contexto_cursor(window) else {
+            return true;
+        };
+        if total == 0 {
+            return true;
+        }
+        self.ultima_accion_contenido = actual;
+        let foco = self.foco_area_contenido.clone();
+        window.focus(&foco, cx);
+        self.cursor_lista = Some(CursorListaGpui { zona, indice: 0 });
+        self.desplazar_cursor(zona, 0, columnas);
+        self.foco_accion_contenido_pendiente = None;
+        cx.notify();
+        true
+    }
+
+    /// `Tab`/`Shift+Tab`: entra por el primer control de la sección siguiente
+    /// o anterior; en contenido deja el cursor en su primera fila.
+    fn alternar_area(&mut self, atras: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let actual = self
+            .seccion_de_foco(window, cx)
+            .and_then(|seccion| SeccionFocoGpui::TODAS.iter().position(|s| *s == seccion));
+        let indice = alternar_indice_seccion(actual, atras);
+        self.ir_a_seccion(SeccionFocoGpui::TODAS[indice], window, cx);
+    }
+
+    /// Lleva el foco al primer control de la vista de contenido actual.
+    pub(super) fn enfocar_primer_elemento_contenido(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ir_a_seccion(SeccionFocoGpui::Contenido, window, cx);
+    }
+
+    fn ir_a_seccion(
+        &mut self,
+        seccion: SeccionFocoGpui,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if seccion != SeccionFocoGpui::Contenido {
+            self.foco_accion_contenido_pendiente = None;
+        }
+        if seccion == SeccionFocoGpui::Contenido {
+            if self.cantidad_acciones_contenido() > 0 {
+                let foco = self.focos_accion_contenido[0].clone();
+                self.ultima_accion_contenido = 0;
+                self.cursor_lista = None;
+                self.foco_accion_contenido_pendiente = None;
+                window.focus(&foco, cx);
+                cx.notify();
+                return;
+            }
+            let foco = self.foco_area_contenido.clone();
+            window.focus(&foco, cx);
+            if let Some((zona, total, columnas)) = self.contexto_cursor(window) {
+                if total > 0 {
+                    self.cursor_lista = Some(CursorListaGpui { zona, indice: 0 });
+                    self.desplazar_cursor(zona, 0, columnas);
+                }
+            }
+            cx.notify();
+            return;
+        }
+        let handles = self.handles_seccion(seccion, cx);
+        if let Some(primero) = handles.first() {
+            window.focus(primero, cx);
+            cx.notify();
+        }
+    }
+
+    /// Flechas dentro de la sección activa: recorren sus controles en ciclo.
+    fn mover_foco_seccion(
+        &mut self,
+        atras: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(seccion) = self.seccion_de_foco(window, cx) else {
+            return false;
+        };
+        if seccion == SeccionFocoGpui::Contenido {
+            return false;
+        }
+        let handles = self.handles_seccion(seccion, cx);
+        if handles.is_empty() {
+            return false;
+        }
+        let actual = handles.iter().position(|foco| foco.is_focused(window));
+        let nuevo = mover_indice_seccion(actual, handles.len(), atras);
+        window.focus(&handles[nuevo], cx);
+        cx.notify();
+        true
+    }
+
+    /// `↑`/`↓` en el porcentaje de volumen editable (barra o inmersiva) en modo
+    /// teclado: confirma el valor y pasa al control anterior/siguiente.
+    fn mover_foco_desde_volumen_edicion(
+        &mut self,
+        atras: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(en_pantalla) = self.volumen_editando.as_ref().map(|ed| ed.en_pantalla) else {
+            return false;
+        };
+        self.confirmar_edicion_volumen(cx);
+        let (focos, indice) = if en_pantalla {
+            let focos = self.focos_pantalla();
+            let indice = focos
+                .iter()
+                .position(|foco| foco == &self.foco_porcentaje_pantalla);
+            (focos, indice)
+        } else {
+            let mut focos = self.handles_seccion(SeccionFocoGpui::Reproductor, cx);
+            if let Some(i) = focos
+                .iter()
+                .position(|foco| foco == &self.foco_volumen_carril_barra)
+            {
+                focos.insert(i, self.foco_porcentaje_volumen.clone());
+            } else if let Some(i) = focos
+                .iter()
+                .position(|foco| foco == &self.foco_bocina_barra)
+            {
+                focos.insert(i + 1, self.foco_porcentaje_volumen.clone());
+            }
+            let indice = focos
+                .iter()
+                .position(|foco| foco == &self.foco_porcentaje_volumen);
+            (focos, indice)
+        };
+        let Some(actual) = indice else {
+            return false;
+        };
+        if focos.is_empty() {
+            return false;
+        }
+        let total = focos.len();
+        let nuevo = if atras {
+            (actual + total - 1) % total
+        } else {
+            (actual + 1) % total
+        };
+        window.focus(&focos[nuevo], cx);
+        cx.notify();
+        true
+    }
+
+    /// `true` si el foco está en un campo de texto editable (buscador,
+    /// porcentaje de volumen, editores, formulario, fusión o búsqueda de
+    /// letras): ahí `Tab` pasa al siguiente control sin encender el modo.
+    fn en_campo_texto(&self, window: &Window, cx: &App) -> bool {
+        let enfocado = |input: &Entity<InputState>| {
+            input.read(cx).focus_handle(cx).is_focused(window)
+        };
+        enfocado(&self.input_busqueda)
+            || self
+                .volumen_editando
+                .as_ref()
+                .is_some_and(|edicion| enfocado(&edicion.input))
+            || self
+                .formulario_lista
+                .as_ref()
+                .is_some_and(|form| enfocado(&form.input))
+            || self.fusion.as_ref().is_some_and(|fusion| enfocado(&fusion.input))
+            || self
+                .modal_elegir_letra
+                .as_ref()
+                .is_some_and(|modal| enfocado(&modal.input))
+            || self.editor_metadatos.as_ref().is_some_and(|editor| match editor {
+                crate::ui::edicion::EditorGpui::Pista(pista) => {
+                    pista.campos.iter().any(|campo| enfocado(campo))
+                }
+                crate::ui::edicion::EditorGpui::Album(album) => {
+                    album.campos.iter().any(|campo| enfocado(campo))
+                }
+            })
+    }
+
+    /// Cualquier clic o rueda del ratón apaga el modo teclado sin aviso.
+    pub(super) fn apagar_modo_teclado_por_raton(&mut self, cx: &mut Context<Self>) {
+        crate::comps::foco::marcar_raton();
+        self.foco_accion_contenido_pendiente = None;
+        if self.modo_teclado {
+            self.modo_teclado = false;
+            self.cursor_lista = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn manejar_tecla(
+        &mut self,
+        evento: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let clave = evento.keystroke.key.as_str();
+        let mods = evento.keystroke.modifiers;
+        let sin_mods = !mods.control && !mods.shift && !mods.alt && !mods.platform;
+        crate::comps::controles::ocultar_tooltips(window, cx);
+
+        // Primer `Tab` puro en la app: enciende el modo teclado, muestra el
+        // aviso y pinta el cursor. En campos de texto solo salta al siguiente
+        // control; las combinaciones (`Ctrl+Tab`, `Alt+Tab`...) no cuentan.
+        if debe_activar_modo_teclado(clave, mods, self.modo_teclado, self.en_campo_texto(window, cx)) {
+            self.activar_modo_teclado_gpui(cx);
+        }
+
+        if self.bienvenida_abierta {
+            self.manejar_tecla_bienvenida(clave, mods, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+
+        // Modal «Actualizado»: único botón; Esc/Enter/Espacio lo cierran y
+        // consume el resto de teclas mientras está abierto.
+        if self.actualizacion.modal_actualizado.is_some() {
+            if matches!(clave, "escape" | "enter" | "space") && sin_mods {
+                self.cerrar_modal_actualizado(cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+
+        // El resto de teclas no encienden el modo teclado: `Tab` lo hace y
+        // cualquier clic o rueda lo apaga (como Kael).
+
+        // `F1` abre o cierra Atajos solo en la app principal, sin otro modal
+        // encima y fuera de la vista inmersiva (como Kael).
+        if clave == "f1" && sin_mods {
+            if self.atajos_modal.is_some() {
+                let foco_previo = self
+                    .atajos_modal
+                    .as_ref()
+                    .and_then(|modal| modal.foco_previo.clone());
+                self.cerrar_atajos(cx);
+                let destino = foco_previo.as_ref().unwrap_or(&self.foco_raiz);
+                window.focus(destino, cx);
+            } else if self.estado_pantalla == EstadoPantallaGpui::Cerrada
+                && self.ajustes_modal.is_none()
+                && self.info_pista_modal.is_none()
+                && self.dialogo_eliminar.is_none()
+                && self.formulario_lista.is_none()
+                && self.editor_metadatos.is_none()
+                && self.fusion.is_none()
+                && self.modal_elegir_letra.is_none()
+                && !self.bienvenida_abierta
+                && self.menu_cancion.is_none()
+                && self.menu_album.is_none()
+                && self.menu_lista.is_none()
+                && !self.orden_abierto
+            {
+                self.abrir_atajos(cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+
+        // La confirmación es modal: Esc cancela, Tab alterna y Enter/Espacio
+        // activan el botón enfocado (el foco inicial está en Cancelar).
+        if let Some(dialogo) = self.dialogo_eliminar.as_ref() {
+            let focos = [
+                dialogo.foco_cancelar.clone(),
+                dialogo.foco_confirmar.clone(),
+                dialogo.foco_cerrar.clone(),
+            ];
+            if clave == "escape" && sin_mods {
+                self.cancelar_confirmacion(cx);
+                window.focus(&self.foco_raiz, cx);
+            } else if clave == "tab" && !mods.control && !mods.alt && !mods.platform {
+                let total = focos.len();
+                let siguiente = match focos.iter().position(|foco| foco.is_focused(window)) {
+                    Some(indice) if mods.shift => (indice + total - 1) % total,
+                    Some(indice) => (indice + 1) % total,
+                    None => 0,
+                };
+                window.focus(&focos[siguiente], cx);
+            } else if matches!(clave, "up" | "down" | "left" | "right") && sin_mods {
+                let atras = matches!(clave, "up" | "left");
+                if let Some(foco) =
+                    crate::comps::foco::foco_circular(&focos, window, atras)
+                {
+                    window.focus(&foco, cx);
+                    cx.notify();
+                }
+            } else if (clave == "enter" || clave == "space") && sin_mods {
+                if focos[1].is_focused(window) {
+                    self.confirmar_confirmacion(cx);
+                    window.focus(&self.foco_raiz, cx);
+                } else if focos[0].is_focused(window) || focos[2].is_focused(window) {
+                    self.cancelar_confirmacion(cx);
+                    window.focus(&self.foco_raiz, cx);
+                }
+            }
+            cx.stop_propagation();
+            return;
+        }
+
+        if self.modal_elegir_letra.is_some() {
+            if self.manejar_tecla_elegir_letra(clave, mods, window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+
+        // Modales: cada uno consume el teclado mientras está abierto.
+        if self.atajos_modal.is_some() || self.info_pista_modal.is_some() {
+            let es_atajos = self.atajos_modal.is_some();
+            if clave == "escape" && sin_mods {
+                let foco_previo = if es_atajos {
+                    self.atajos_modal.as_ref().and_then(|m| m.foco_previo.clone())
+                } else {
+                    self.info_pista_modal.as_ref().and_then(|m| m.foco_previo.clone())
+                };
+                if es_atajos {
+                    self.cerrar_atajos(cx);
+                } else {
+                    self.cerrar_info_pista(cx);
+                }
+                let destino = foco_previo.as_ref().unwrap_or(&self.foco_raiz);
+                window.focus(destino, cx);
+            } else {
+                let modal = if es_atajos {
+                    self.atajos_modal.as_mut()
+                } else {
+                    self.info_pista_modal.as_mut()
+                };
+                let mut cerrar_por_tecla = false;
+                if let Some(modal) = modal {
+                    let foco_panel = modal.foco_panel.clone();
+                    let foco_cerrar = modal.foco_cerrar.clone();
+                    if clave == "tab"
+                        && !mods.control
+                        && !mods.alt
+                        && !mods.platform
+                    {
+                        let destino = if foco_panel.is_focused(window) {
+                            foco_cerrar
+                        } else {
+                            foco_panel
+                        };
+                        window.focus(&destino, cx);
+                    } else if (clave == "enter" || clave == "space")
+                        && sin_mods
+                        && foco_cerrar.is_focused(window)
+                    {
+                        cerrar_por_tecla = true;
+                    } else if matches!(clave, "up" | "down" | "left" | "right") && sin_mods {
+                        // El único control tabulable es la X; desde el panel
+                        // las flechas entran por ella, como en Kael.
+                        if foco_panel.is_focused(window) {
+                            window.focus(&foco_cerrar, cx);
+                            cx.notify();
+                        }
+                    } else if matches!(
+                        clave,
+                        "pageup" | "pagedown" | "home" | "end"
+                    ) && sin_mods
+                    {
+                        let offset = modal.scroll.offset();
+                        let maximo = f32::from(modal.scroll.max_offset().y).max(0.0);
+                        let actual = f32::from(offset.y);
+                        let nuevo = match clave {
+                            "pageup" => actual + 200.0,
+                            "pagedown" => actual - 200.0,
+                            "home" => 0.0,
+                            "end" => -maximo,
+                            _ => actual,
+                        };
+                        modal.scroll.set_offset(gpui::point(
+                            offset.x,
+                            gpui::px(nuevo.clamp(-maximo, 0.0)),
+                        ));
+                        window.refresh();
+                    }
+                }
+                if cerrar_por_tecla {
+                    let foco_previo = if es_atajos {
+                        self.atajos_modal.as_ref().and_then(|m| m.foco_previo.clone())
+                    } else {
+                        self.info_pista_modal
+                            .as_ref()
+                            .and_then(|m| m.foco_previo.clone())
+                    };
+                    if es_atajos {
+                        self.cerrar_atajos(cx);
+                    } else {
+                        self.cerrar_info_pista(cx);
+                    }
+                    let destino = foco_previo.as_ref().unwrap_or(&self.foco_raiz);
+                    window.focus(destino, cx);
+                }
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if self.ajustes_modal.is_some() {
+            self.manejar_tecla_ajustes(clave, mods, window, cx);
+            if clave == "escape"
+                && self
+                    .ajustes_modal
+                    .as_ref()
+                    .is_none_or(|modal| modal.cerrando)
+            {
+                window.focus(&self.foco_raiz, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if self.formulario_lista.is_some() {
+            if self.manejar_tecla_formulario_lista(clave, mods, window, cx) {
+                if clave == "escape" {
+                    window.focus(&self.foco_raiz, cx);
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if self.editor_metadatos.is_some() {
+            if self.manejar_tecla_editor(clave, mods, window, cx) {
+                if clave == "escape"
+                    && self
+                        .editor_metadatos
+                        .as_ref()
+                        .is_none_or(|editor| editor.cerrando())
+                {
+                    window.focus(&self.foco_raiz, cx);
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if self.fusion.is_some() {
+            if self.manejar_tecla_fusion(clave, mods, window, cx) {
+                if clave == "escape" && self.fusion.is_none() {
+                    window.focus(&self.foco_raiz, cx);
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
+
+        // Los menús flotantes consumen todas las teclas mientras están abiertos.
+        if self.menu_cancion.is_some() {
+            self.manejar_tecla_menu_cancion(clave, mods, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.menu_album.is_some() {
+            self.manejar_tecla_menu_album(clave, mods, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.menu_lista.is_some() {
+            self.manejar_tecla_menu_lista(clave, mods, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+
+        // `Ctrl+F`/`Ctrl+O` están activos también con el buscador enfocado o
+        // el cuadro de orden abierto (se cierran/turnan para que el elemento
+        // desplegado siempre quede visible y reciba el teclado).
+        if mods.control && !mods.shift && !mods.alt && !mods.platform {
+            if clave == "f" && self.estado_pantalla == EstadoPantallaGpui::Cerrada {
+                if self.orden_abierto || self.orden_cerrando {
+                    self.cerrar_ordenar_sin_foco(cx);
+                }
+                self.alternar_buscador(window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if clave == "o" && self.estado_pantalla == EstadoPantallaGpui::Cerrada {
+                self.alternar_ordenar(window, cx);
+                cx.stop_propagation();
+                return;
+            }
+        }
+
+        let en_buscador = self
+            .input_busqueda
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window);
+
+        if self.orden_abierto {
+            match clave {
+                "escape" => {
+                    self.cerrar_ordenar(cx);
+                    window.focus(&self.foco_boton_ordenar, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "up" if sin_mods => {
+                    self.mover_foco_orden(-1, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "down" if sin_mods => {
+                    self.mover_foco_orden(1, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "tab" if !mods.control && !mods.alt && !mods.platform => {
+                    self.mover_foco_orden(if mods.shift { -1 } else { 1 }, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "enter" | "space" if !mods.control && !mods.alt && !mods.platform => {
+                    self.activar_foco_orden(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => {}
+            }
+            cx.stop_propagation();
+            return;
+        }
+
+        if en_buscador {
+            if clave == "escape" {
+                self.cerrar_buscador(window, cx);
+                cx.stop_propagation();
+            } else if clave == "tab" && !mods.control && !mods.alt && !mods.platform {
+                // En el campo de búsqueda `Tab` salta de área sin encender el
+                // modo teclado; al llegar a un botón, el siguiente `Tab` lo
+                // enciende.
+                self.alternar_area(mods.shift, window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+            } else if matches!(clave, "up" | "down") && sin_mods && self.modo_teclado {
+                // En un campo de una línea, ↑/↓ salen al control anterior o
+                // siguiente de la barra de título cuando el modo teclado está
+                // activo; ←/→ siguen moviendo el caret.
+                let handles = self.handles_seccion(SeccionFocoGpui::BarraTitulo, cx);
+                if let Some(foco) =
+                    crate::comps::foco::foco_circular(&handles, window, clave == "up")
+                {
+                    window.focus(&foco, cx);
+                    cx.notify();
+                }
+                window.prevent_default();
+                cx.stop_propagation();
+            }
+            return;
+        }
+
+        if self.volumen_editando.is_some() {
+            if self.modo_teclado
+                && sin_mods
+                && matches!(clave, "up" | "down")
+                && self.mover_foco_desde_volumen_edicion(clave == "up", window, cx)
+            {
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+            if self.manejar_tecla_volumen(clave, window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+
+        if self.estado_pantalla != EstadoPantallaGpui::Cerrada
+            && self.manejar_tecla_pantalla(clave, mods, window, cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
+        // Atajos globales de la vista inmersiva y de controles.
+        if clave == "enter"
+            && mods.control
+            && !mods.shift
+            && !mods.alt
+            && !mods.platform
+        {
+            // `Ctrl+Enter` alterna la vista inmersiva sin encender por sí solo
+            // el modo teclado; si ya estaba activo, el foco entra por el primer
+            // elemento de la vista de destino.
+            let modo_teclado = self.modo_teclado;
+            if matches!(
+                self.estado_pantalla,
+                EstadoPantallaGpui::Abriendo | EstadoPantallaGpui::Abierta
+            ) {
+                self.cerrar_pantalla_gpui(cx);
+            } else {
+                self.abrir_pantalla_gpui(window, cx);
+                if modo_teclado
+                    && let Some(foco) = self.focos_pantalla().first()
+                {
+                    window.focus(foco, cx);
+                    cx.notify();
+                }
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "f"
+            && mods.control
+            && !mods.shift
+            && !mods.alt
+            && !mods.platform
+        {
+            self.alternar_buscador(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "o"
+            && mods.control
+            && !mods.shift
+            && !mods.alt
+            && !mods.platform
+        {
+            self.alternar_ordenar(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "escape"
+            && sin_mods
+            && self.volumen_popup_abierto
+            && self.estado_pantalla == EstadoPantallaGpui::Cerrada
+        {
+            self.volumen_popup_abierto = false;
+            self.volumen_popup_teclado = false;
+            self.hover_panel_volumen = false;
+            self.hover_bocina = false;
+            let foco = self.foco_bocina_barra.clone();
+            window.focus(&foco, cx);
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "enter" && sin_mods && self.foco_bocina_barra.is_focused(window) {
+            if self.volumen_popup_abierto {
+                self.volumen_popup_abierto = false;
+                self.volumen_popup_teclado = false;
+                self.hover_panel_volumen = false;
+            } else {
+                self.abrir_popup_volumen(cx);
+                self.volumen_popup_teclado = true;
+                let foco = self.foco_volumen_carril_barra.clone();
+                window.focus(&foco, cx);
+            }
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "enter" && sin_mods && self.foco_porcentaje_volumen.is_focused(window) {
+            self.abrir_edicion_volumen(false, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "left"
+            && mods.shift
+            && !mods.control
+            && !mods.alt
+            && !mods.platform
+        {
+            self.anterior_gpui(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "right"
+            && mods.shift
+            && !mods.control
+            && !mods.alt
+            && !mods.platform
+        {
+            self.siguiente_gpui(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "left"
+            && mods.control
+            && !mods.shift
+            && !mods.alt
+            && !mods.platform
+        {
+            self.cambiar_tiempo_gpui(-10.0, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "right"
+            && mods.control
+            && !mods.shift
+            && !mods.alt
+            && !mods.platform
+        {
+            self.cambiar_tiempo_gpui(10.0, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "up"
+            && mods.control
+            && !mods.shift
+            && !mods.alt
+            && !mods.platform
+        {
+            self.ajustar_volumen_gpui(0.10, true, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "down"
+            && mods.control
+            && !mods.shift
+            && !mods.alt
+            && !mods.platform
+        {
+            self.ajustar_volumen_gpui(-0.10, true, cx);
+            cx.stop_propagation();
+            return;
+        }
+
+        if clave == "escape" {
+            if self.buscador_abierto {
+                self.cerrar_buscador(window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if self.seleccion_lista.is_some() {
+                self.seleccion_lista = None;
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            if self.cursor_lista.is_some() || self.modo_teclado {
+                self.cursor_lista = None;
+                self.foco_accion_contenido_pendiente = None;
+                if self.modo_teclado {
+                    self.modo_teclado = false;
+                    crate::comps::foco::marcar_raton();
+                }
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+        }
+
+        if clave == "f2" && sin_mods {
+            self.abrir_ajustes(cx);
+            cx.stop_propagation();
+            return;
+        }
+
+        // `Retroceso` vuelve de una subvista al listado que la abrió.
+        if clave == "backspace" && sin_mods && self.retroceder_vista(window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+
+        // `Tab`/`Shift+Tab` saltan de sección en sección (sidebar, contenido,
+        // barra de título y reproductor) entrando por su primer control; dentro
+        // de cada sección las flechas recorren sus controles.
+        if clave == "tab" && !mods.control && !mods.alt && !mods.platform {
+            self.alternar_area(mods.shift, window, cx);
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
+
+        // `Menú`, `Shift+F10` y `Shift+Enter` abren el menú de la fila del
+        // cursor o el del grupo si hay selección múltiple.
+        let menu_f10 = clave == "f10"
+            && mods.shift
+            && !mods.control
+            && !mods.alt
+            && !mods.platform;
+        let menu_enter = clave == "enter"
+            && mods.shift
+            && !mods.control
+            && !mods.alt
+            && !mods.platform;
+        if (clave == "menu" || clave == "contextmenu" || menu_f10 || menu_enter)
+            && !mods.control
+            && !mods.alt
+            && !mods.platform
+        {
+            self.activar_modo_teclado_gpui(cx);
+            if self.abrir_menu_en_cursor(window, cx) {
+                cx.stop_propagation();
+            }
+            return;
+        }
+
+        // Flechas y navegación de la lista o cuadrícula con cursor de teclado.
+        let es_flecha = matches!(
+            clave,
+            "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
+        );
+        if es_flecha {
+            let extremo_total = mods.control
+                && !mods.shift
+                && !mods.alt
+                && !mods.platform
+                && matches!(clave, "home" | "end");
+            if (sin_mods || extremo_total) && !self.modo_teclado {
+                // Sin modo teclado las flechas no navegan listas ni mueven el
+                // foco: solo las usa el teclado dentro de controles propios.
+                cx.stop_propagation();
+                return;
+            }
+            if sin_mods || extremo_total {
+                match self.seccion_de_foco(window, cx) {
+                    Some(SeccionFocoGpui::Contenido) | None => {
+                        if self.mover_foco_contenido(
+                            clave,
+                            extremo_total,
+                            window,
+                            cx,
+                        ) {
+                            cx.stop_propagation();
+                        } else if self.mover_cursor_lista(
+                            clave,
+                            extremo_total,
+                            window,
+                            cx,
+                        ) {
+                            cx.stop_propagation();
+                        }
+                    }
+                    Some(_) => {
+                        if sin_mods && matches!(clave, "up" | "down" | "left" | "right") {
+                            let atras = matches!(clave, "up" | "left");
+                            self.mover_foco_seccion(atras, window, cx);
+                        }
+                        cx.stop_propagation();
+                    }
+                }
+                return;
+            }
+        }
+
+        // La activación del cursor de la lista pertenece solo a la vista
+        // principal: en la inmersiva el `Enter` debe llegar al control enfocado
+        // (y GPUI sintetiza su clic al soltar).
+        // Los botones de acción de la cabecera son paradas propias: al
+        // enfocar uno, `Enter` debe llegarle para que GPUI sintetice su clic.
+        let en_accion = {
+            let cantidad = self.cantidad_acciones_contenido();
+            self.focos_accion_contenido
+                .iter()
+                .take(cantidad)
+                .any(|foco| foco.is_focused(window))
+        };
+        if clave == "enter"
+            && sin_mods
+            && self.estado_pantalla == EstadoPantallaGpui::Cerrada
+            && !en_accion
+        {
+            if self.foco_bucle_barra.is_focused(window)
+                && self.categoria == CategoriaColeccion::ColaActual
+            {
+                self.alternar_bucle(cx);
+                cx.stop_propagation();
+                return;
+            }
+            match self.seccion_de_foco(window, cx) {
+                Some(SeccionFocoGpui::Contenido) => {
+                    self.activar_cursor_actual(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                // En sidebar, barra y reproductor el control enfocado recibe
+                // el `Enter` y GPUI sintetiza su clic al soltar.
+                Some(_) => {}
+                None => {
+                    if self.modo_teclado && self.activar_cursor_actual(window, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                }
+            }
+        }
+
+        if clave == "space" && sin_mods {
+            self.alternar_reproduccion(cx);
+            cx.stop_propagation();
+            return;
+        }
+    }
+
+    /// Mueve el cursor de la lista/cuadrícula visible con una flecha o salto.
+    fn mover_cursor_lista(
+        &mut self,
+        clave: &str,
+        extremo_total: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((zona, total, columnas)) = self.contexto_cursor(window) else {
+            return false;
+        };
+        if total == 0 {
+            return false;
+        }
+        let actual = self.cursor_de(zona);
+        if actual.is_none() {
+            // Primer acercamiento al listado: el cursor aparece en la primera
+            // fila en vez de saltar dos posiciones.
+            self.cursor_lista = Some(CursorListaGpui { zona, indice: 0 });
+            self.desplazar_cursor(zona, 0, columnas);
+            if matches!(zona, ZonaLista::PistasAlbum | ZonaLista::ArtistaCanciones) {
+                let debil = cx.entity().downgrade();
+                window.on_next_frame(move |_window, cx| {
+                    debil
+                        .update(cx, |_this, cx| cx.notify())
+                        .ok();
+                });
+            }
+            cx.notify();
+            return true;
+        }
+        let Some(nuevo) = crate::ui::seleccion::mover_cursor(
+            clave,
+            actual,
+            total,
+            columnas,
+            extremo_total,
+        ) else {
+            return false;
+        };
+        if Some(nuevo) == actual {
+            return false;
+        }
+        self.cursor_lista = Some(CursorListaGpui { zona, indice: nuevo });
+        if actual.map_or(true, |indice| indice / columnas.max(1) != nuevo / columnas.max(1)) {
+            self.desplazar_cursor(zona, nuevo, columnas);
+            if matches!(zona, ZonaLista::PistasAlbum | ZonaLista::ArtistaCanciones) {
+                let debil = cx.entity().downgrade();
+                window.on_next_frame(move |_window, cx| {
+                    debil
+                        .update(cx, |_this, cx| cx.notify())
+                        .ok();
+                });
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    fn desplazar_cursor(&self, zona: ZonaLista, indice: usize, columnas: usize) {
+        use gpui::ScrollStrategy;
+        match zona {
+            ZonaLista::Albumes => {
+                self.handle_albumes
+                    .scroll_to_item(indice / columnas.max(1), ScrollStrategy::Center);
+            }
+            ZonaLista::Artistas | ZonaLista::Listas => {
+                self.handle_artistas
+                    .scroll_to_item(indice / columnas.max(1), ScrollStrategy::Center);
+            }
+            ZonaLista::Canciones => {
+                self.handle_canciones.scroll_to_item(indice, ScrollStrategy::Top);
+            }
+            ZonaLista::Favoritos => {
+                self.handle_favoritos.scroll_to_item(indice, ScrollStrategy::Top);
+            }
+            ZonaLista::Cola => {
+                self.handle_cola.scroll_to_item(indice, ScrollStrategy::Top);
+            }
+            ZonaLista::Lista => {
+                self.handle_detalle.scroll_to_item(indice, ScrollStrategy::Top);
+            }
+            ZonaLista::PistasAlbum | ZonaLista::ArtistaCanciones => {
+                self.scroll_unificado.scroll_to_item(indice + 1);
+            }
+        }
+    }
+
+    fn ruta_en_cursor(&self, zona: ZonaLista, indice: usize) -> Option<PathBuf> {
+        match zona {
+            ZonaLista::Canciones => self
+                .canciones_visibles()
+                .get(indice)
+                .map(|pista| pista.ruta.clone()),
+            ZonaLista::Favoritos => self
+                .favoritos_visibles()
+                .get(indice)
+                .map(|pista| pista.ruta.clone()),
+            ZonaLista::PistasAlbum => {
+                let VistaGpui::Album(indice_album) = &self.vista else {
+                    return None;
+                };
+                let album = self.coleccion.albums.get(*indice_album)?;
+                let pista = *self.indices_pistas_album(album).get(indice)?;
+                album.pistas.get(pista).map(|pista| pista.ruta.clone())
+            }
+            ZonaLista::ArtistaCanciones => {
+                let VistaGpui::Artista(artista) = &self.vista else {
+                    return None;
+                };
+                self.canciones_de_artista(artista)
+                    .get(indice)
+                    .map(|pista| pista.ruta.clone())
+            }
+            ZonaLista::Lista => {
+                let VistaGpui::Lista(id) = &self.vista else {
+                    return None;
+                };
+                self.pistas_lista_con_indices(*id)
+                    .get(indice)
+                    .map(|(_, pista)| pista.ruta.clone())
+            }
+            ZonaLista::Cola => self
+                .cola
+                .pistas()
+                .get(indice)
+                .map(|pista| pista.ruta.clone()),
+            ZonaLista::Albumes | ZonaLista::Artistas | ZonaLista::Listas => None,
+        }
+    }
+
+    /// Clic o `Enter` sobre una fila de pista (como Kael): si ya es la pista
+    /// en curso abre la vista inmersiva; si no, la reproduce.
+    pub(super) fn activar_pista_o_abrir(
+        &mut self,
+        ruta: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        reproducir: impl FnOnce(&mut Self, &mut Context<Self>),
+    ) {
+        if self.cola.actual().is_some_and(|pista| pista.ruta == ruta) {
+            self.abrir_pantalla_gpui(window, cx);
+        } else {
+            reproducir(self, cx);
+        }
+    }
+
+    fn activar_cursor_actual(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(cursor) = self.cursor_lista.clone() else {
+            return false;
+        };
+        if let Some(ambito) = self.ambito_seleccion_actual() {
+            if self.hay_seleccion(&ambito) {
+                if let Some(ruta) = self.ruta_en_cursor(cursor.zona, cursor.indice) {
+                    self.alternar_seleccion(&ambito, &ruta, cx);
+                    return true;
+                }
+            }
+        }
+        match cursor.zona {
+            ZonaLista::Albumes => {
+                let Some(indice) = self.indices_visibles().get(cursor.indice).copied() else {
+                    return false;
+                };
+                self.abrir_album_sin_transicion(indice, cx);
+                true
+            }
+            ZonaLista::Artistas => {
+                let Some((nombre, _)) = self
+                    .artistas_visibles()
+                    .get(cursor.indice)
+                    .cloned()
+                else {
+                    return false;
+                };
+                self.abrir_artista(nombre, cx);
+                true
+            }
+            ZonaLista::Listas => {
+                let Some(id) = self.listas.listas.get(cursor.indice).map(|l| l.id) else {
+                    return false;
+                };
+                self.vista = VistaGpui::Lista(id);
+                self.ocultar_buscador_si_vacio(cx);
+                self.salida_atras = false;
+                self.seleccion_lista = None;
+                self.scroll_unificado
+                    .set_offset(Point::new(px(0.0), px(0.0)));
+                self.preparar_entrada_acciones();
+                if self.modo_teclado && self.foco_accion_contenido_pendiente.is_none() {
+                    self.cursor_lista = Some(CursorListaGpui {
+                        zona: ZonaLista::Lista,
+                        indice: 0,
+                    });
+                } else if !self.modo_teclado {
+                    self.cursor_lista = None;
+                }
+                cx.notify();
+                true
+            }
+            ZonaLista::PistasAlbum => {
+                let Some(ruta) = self.ruta_en_cursor(cursor.zona, cursor.indice) else {
+                    return false;
+                };
+                let VistaGpui::Album(indice_album) = &self.vista else {
+                    return false;
+                };
+                let indice_album = *indice_album;
+                let Some(album) = self.coleccion.albums.get(indice_album) else {
+                    return false;
+                };
+                let Some(indice_pista) =
+                    self.indices_pistas_album(album).get(cursor.indice).copied()
+                else {
+                    return false;
+                };
+                self.activar_pista_o_abrir(&ruta, window, cx, |this, cx| {
+                    this.reproducir_pista_album(indice_album, indice_pista, cx)
+                });
+                true
+            }
+            ZonaLista::ArtistaCanciones => {
+                let Some(ruta) = self.ruta_en_cursor(cursor.zona, cursor.indice) else {
+                    return false;
+                };
+                let VistaGpui::Artista(artista) = &self.vista else {
+                    return false;
+                };
+                let artista = artista.clone();
+                self.activar_pista_o_abrir(&ruta, window, cx, |this, cx| {
+                    this.reproducir_cancion_artista(&artista, cursor.indice, cx)
+                });
+                true
+            }
+            ZonaLista::Canciones => {
+                let Some(ruta) = self.ruta_en_cursor(cursor.zona, cursor.indice) else {
+                    return false;
+                };
+                self.activar_pista_o_abrir(&ruta, window, cx, |this, cx| {
+                    this.reproducir_cancion(cursor.indice, cx)
+                });
+                true
+            }
+            ZonaLista::Favoritos => {
+                let Some(ruta) = self.ruta_en_cursor(cursor.zona, cursor.indice) else {
+                    return false;
+                };
+                self.activar_pista_o_abrir(&ruta, window, cx, |this, cx| {
+                    this.reproducir_favorito(cursor.indice, cx)
+                });
+                true
+            }
+            ZonaLista::Lista => {
+                let Some(ruta) = self.ruta_en_cursor(cursor.zona, cursor.indice) else {
+                    return false;
+                };
+                let VistaGpui::Lista(id) = &self.vista else {
+                    return false;
+                };
+                let id = *id;
+                self.activar_pista_o_abrir(&ruta, window, cx, |this, cx| {
+                    this.reproducir_pista_lista(id, cursor.indice, cx)
+                });
+                true
+            }
+            ZonaLista::Cola => {
+                let Some(ruta) = self.ruta_en_cursor(cursor.zona, cursor.indice) else {
+                    return false;
+                };
+                self.activar_pista_o_abrir(&ruta, window, cx, |this, cx| {
+                    this.reproducir_en_cola(cursor.indice, cx)
+                });
+                true
+            }
+        }
+    }
+
+    fn abrir_menu_en_cursor(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let Some((zona, total, _)) = self.contexto_cursor(window) else {
+            return false;
+        };
+        if total == 0 {
+            return false;
+        }
+        let indice = match self.cursor_de(zona) {
+            Some(indice) => indice,
+            None => {
+                self.cursor_lista = Some(CursorListaGpui { zona, indice: 0 });
+                0
+            }
+        };
+        if indice >= total {
+            return false;
+        }
+        let posicion = self
+            .bounds_fila_cursor
+            .get()
+            .filter(|(zona_fila, indice_fila, _)| *zona_fila == zona && *indice_fila == indice)
+            .map(|(_, _, origen)| origen)
+            .unwrap_or_else(|| self.bounds_cursor_lista.get().origin);
+        if let Some(ambito) = self.ambito_seleccion_actual() {
+            if self.hay_seleccion(&ambito) && !self.busqueda_activa() {
+                self.abrir_menu_seleccion(posicion, cx);
+                return true;
+            }
+        }
+        if matches!(zona, ZonaLista::Albumes | ZonaLista::Artistas | ZonaLista::Listas) {
+            return false;
+        }
+        let Some(ruta) = self.ruta_en_cursor(zona, indice) else {
+            return false;
+        };
+        let Some(pista) = self.pista_por_ruta_ref(&ruta).cloned() else {
+            return false;
+        };
+        match zona {
+            ZonaLista::PistasAlbum | ZonaLista::ArtistaCanciones | ZonaLista::Canciones => {
+                self.abrir_menu_cancion(
+                    pista.ruta,
+                    pista.titulo,
+                    OrigenCancionGpui::General,
+                    None,
+                    None,
+                    None,
+                    posicion,
+                    cx,
+                );
+            }
+            ZonaLista::Favoritos => {
+                self.abrir_menu_cancion(
+                    pista.ruta,
+                    pista.titulo,
+                    OrigenCancionGpui::Favoritos,
+                    None,
+                    None,
+                    None,
+                    posicion,
+                    cx,
+                );
+            }
+            ZonaLista::Cola => {
+                self.abrir_menu_cancion(
+                    pista.ruta,
+                    pista.titulo,
+                    OrigenCancionGpui::Cola,
+                    Some(indice),
+                    None,
+                    None,
+                    posicion,
+                    cx,
+                );
+            }
+            ZonaLista::Lista => {
+                let VistaGpui::Lista(id) = &self.vista else {
+                    return false;
+                };
+                let id = *id;
+                self.abrir_menu_cancion(
+                    pista.ruta,
+                    pista.titulo,
+                    OrigenCancionGpui::Lista,
+                    None,
+                    Some(id),
+                    Some(indice),
+                    posicion,
+                    cx,
+                );
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Reordena la cola o la lista visible siguiendo el puntero durante el
+    /// arrastre de un asa (4.16). La fila arrastrada deja su hueco y el índice
+    /// vivo se actualiza en cada paso.
+    pub(super) fn mover_arrastre_fila(
+        &mut self,
+        arrastre: ArrastreFilaGpui,
+        posicion: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let bounds = self.bounds_lista_arrastre.get();
+        if bounds.size.height <= px(0.0) {
+            return;
+        }
+        if self.arrastre_fila.is_none() {
+            self.arrastre_fila = Some(ArrastreFilaEstado {
+                tipo: arrastre.tipo,
+                indice: arrastre.indice,
+            });
+        }
+        let total = match arrastre.tipo {
+            TipoArrastreFila::Cola => self.cola.pistas().len(),
+            TipoArrastreFila::Lista => match &self.vista {
+                VistaGpui::Lista(id) => self.pistas_lista_con_indices(*id).len(),
+                _ => 0,
+            },
+        };
+        if total < 2 {
+            return;
+        }
+        let actual = self
+            .arrastre_fila
+            .as_ref()
+            .filter(|estado| estado.tipo == arrastre.tipo)
+            .map(|estado| estado.indice)
+            .unwrap_or(arrastre.indice)
+            .min(total - 1);
+        let offset_y = match arrastre.tipo {
+            TipoArrastreFila::Cola => f32::from(
+                self.handle_cola.0.borrow().base_handle.offset().y,
+            ),
+            TipoArrastreFila::Lista => {
+                if self.busqueda_activa() {
+                    return;
+                }
+                0.0
+            }
+        };
+        let y = f32::from(posicion.y - bounds.top());
+        let destino = crate::ui::seleccion::indice_destino_arrastre(
+            y,
+            offset_y,
+            52.0,
+            total,
+        );
+        if destino == actual {
+            self.indice_fantasma_arrastre.set(actual);
+            self.arrastre_fila = Some(ArrastreFilaEstado {
+                tipo: arrastre.tipo,
+                indice: actual,
+            });
+            cx.notify();
+            return;
+        }
+        match arrastre.tipo {
+            TipoArrastreFila::Cola => {
+                self.reordenar_cola_gpui(actual, destino, cx);
+            }
+            TipoArrastreFila::Lista => {
+                let id = match &self.vista {
+                    VistaGpui::Lista(id) => Some(*id),
+                    _ => None,
+                };
+                if let Some(id) = id {
+                    let entradas = self.pistas_lista_con_indices(id);
+                    if let (Some((desde, _)), Some((hacia, _))) =
+                        (entradas.get(actual), entradas.get(destino))
+                    {
+                        let desde = *desde;
+                        let hacia = *hacia;
+                        self.reordenar_lista_gpui(id, desde, hacia, cx);
+                    }
+                }
+            }
+        }
+        self.arrastre_fila = Some(ArrastreFilaEstado {
+            tipo: arrastre.tipo,
+            indice: destino,
+        });
+        self.indice_fantasma_arrastre.set(destino);
+        if let Some(fantasma) = self.fantasma_fila.borrow().clone() {
+            fantasma.update(cx, |_this, cx| cx.notify()).ok();
+        }
+        cx.notify();
+    }
+
+    /// Reproduce una pista visible del detalle de una lista.
+    pub(super) fn reproducir_pista_lista(
+        &mut self,
+        id: u64,
+        indice: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.salir_cola_temporal_gpui();
+        let pistas = self.pistas_lista_visibles(id);
+        if indice >= pistas.len() {
+            return;
+        }
+        self.origen_cola = if self.busqueda_activa() {
+            OrigenCola::Busqueda
+        } else {
+            OrigenCola::Lista(id)
+        };
+        self.cola = Cola::nueva(pistas);
+        self.cola.ir_a(indice);
+        self.reproducir_cola_actual(cx);
+    }
+
+    /// `Ctrl+Tab` se aplica al soltar las teclas (api_ui §5.11).
+    pub(super) fn manejar_tecla_soltar(&mut self, evento: &KeyUpEvent, cx: &mut Context<Self>) {
+        let clave = evento.keystroke.key.as_str();
+        let mods = evento.keystroke.modifiers;
+        // `Espacio` es solo play/pausa (también con el ratón): se corta su
+        // KeyUp para que el control enfocado no sintetice además su clic.
+        if clave == "space" && !mods.modified() {
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "tab"
+            && mods.control
+            && !mods.shift
+            && !mods.alt
+            && !mods.platform
+        {
+            if self.dialogo_eliminar.is_some()
+                || self.actualizacion.modal_actualizado.is_some()
+                || self.menu_cancion.is_some()
+                || self.menu_album.is_some()
+                || self.menu_lista.is_some()
+                || self.modal_elegir_letra.is_some()
+                || self.ajustes_modal.is_some()
+                || self.atajos_modal.is_some()
+                || self.info_pista_modal.is_some()
+                || self.formulario_lista.is_some()
+                || self.editor_metadatos.is_some()
+                || self.fusion.is_some()
+                || self.estado_pantalla != EstadoPantallaGpui::Cerrada
+                || self.orden_abierto
+            {
+                return;
+            }
+            self.categoria = self.categoria.siguiente();
+            self.vista = VistaGpui::Principal;
+            self.salida_atras = false;
+            self.seleccion_lista = None;
+            self.cursor_lista = None;
+            self.foco_accion_contenido_pendiente = None;
+            self.ultima_accion_contenido = 0;
+            self.transicion_caratula = None;
+            self.arrastre_fila = None;
+            self.fantasma_fila.borrow_mut().take();
+            self.cerrar_ordenar_sin_foco(cx);
+            cx.notify();
+            cx.stop_propagation();
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Layout
+    // -----------------------------------------------------------------
+
+
+    fn vista(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let debil = cx.entity().downgrade();
+        let debil_raiz = debil.clone();
+        let contenido = self.render_vista(window, cx);
+        let paleta = self.paleta_interfaz(cx);
+        let usa_mica = cfg!(windows) && self.ajustes.efecto_mica;
+        let fondo_cuerpo = if usa_mica {
+            crate::comps::tokens::panel_traslucido(crate::tema::ALFA_VIDRIO)
+        } else {
+            color(panel())
+        };
+        let borde_tarjeta = if self.pagina_con_paleta_adaptada() {
+            color(paleta.borde)
+        } else {
+            color(borde())
+        };
+        let radio = crate::tema::ajustar_a_dispositivo(
+            crate::tema::RADIO_TARJETA,
+            window.scale_factor(),
+        );
+
+        let sidebar = self.render_sidebar(window, cx);
+        let barra = self.render_barra_titulo(paleta, window, cx);
+        let foco_contenido = self.foco_area_contenido.clone();
+        let foco_barra = self.foco_area_barra.clone();
+        let contenido_enfocado = crate::comps::foco::modo_teclado()
+            && self.foco_area_contenido.contains_focused(window, cx);
+
+        let cuerpo = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_h(px(0.0))
+            .w_full()
+            .bg(fondo_cuerpo)
+            .child(sidebar)
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .min_h(px(0.0))
+                    .bg(color(fondo()))
+                    .rounded_tl(px(radio))
+                    .rounded_bl(px(radio))
+                    .overflow_hidden()
+                    .border_l_1()
+                    .border_b_1()
+                    .border_color(borde_tarjeta)
+                    .child(
+                        div()
+                            .id("area_contenido")
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .min_h(px(0.0))
+                            .track_focus(&foco_contenido)
+                            .child(contenido),
+                    )
+                    .child(
+                        div()
+                            .id("area_barra_titulo")
+                            .track_focus(&foco_barra)
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .child(barra),
+                    )
+                    // GPUI 0.3 solo recorta con máscaras rectangulares: las
+                    // esquinas izquierdas se rematan en una capa superior con
+                    // el fondo del cuerpo opaco para que ningún hijo (sombras,
+                    // filas en hover, cabeceras) pinte sobre la silueta
+                    // redondeada. Con Mica el cuerpo es translúcido: la máscara
+                    // opaca se notaría como un cuadrado, así que se omite y las
+                    // vistas evitan fondos opacos propios en la cuña.
+                    .when(!usa_mica, |el| {
+                        el.child(mascara_esquinas_tarjeta(radio, color(panel())))
+                    })
+                    // Reborde del contenido con el teclado dentro: repasa el
+                    // borde que ya tiene (izquierda y abajo) sin mover nada y
+                    // siguiendo la curva de las esquinas izquierdas.
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded_tl(px(radio))
+                            .rounded_bl(px(radio))
+                            .border_l_2()
+                            .border_b_2()
+                            .border_color(color(paleta.acento))
+                            .when(!contenido_enfocado, |el| el.opacity(0.0)),
+                    ),
+            );
+
+        let debil_raton_raiz = cx.entity().downgrade();
+        let guarda_raiz = crate::comps::foco::guarda_raton(move |_window, cx| {
+            debil_raton_raiz
+                .update(cx, |this, cx| this.apagar_modo_teclado_por_raton(cx))
+                .ok();
+        });
+        let mut raiz = div()
+            .id("raiz-gpui")
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .track_focus(&self.foco_raiz)
+            .on_action(cx.listener(Self::accion_area_siguiente))
+            .on_action(cx.listener(Self::accion_area_anterior))
+            // Con Mica Alt el fondo de la ventana debe quedar transparente en
+            // la raíz: el vidrio se pinta en el cuerpo (sidebar y barra) y el
+            // renderer limpia con alfa 0, así se ve el material de Windows.
+            .when(!usa_mica, |el| el.bg(color(fondo())))
+            .text_color(color(texto_color()))
+            .font_family(FAMILIA_UI)
+            .child(guarda_raiz)
+            .child(cuerpo)
+            .child(self.render_barra_reproductor(window, cx));
+
+        raiz = raiz.capture_key_down(move |evento, window, cx| {
+            debil_raiz
+                .update(cx, |this, cx| this.manejar_tecla(evento, window, cx))
+                .ok();
+        });
+        let debil_soltar = debil.clone();
+        raiz = raiz.capture_key_up(move |evento, _window, cx| {
+            debil_soltar
+                .update(cx, |this, cx| this.manejar_tecla_soltar(evento, cx))
+                .ok();
+        });
+        let debil_clic = debil.clone();
+        raiz = raiz.on_mouse_down(MouseButton::Left, move |evento, window, cx| {
+            let salia_teclado = crate::comps::foco::modo_teclado();
+            crate::comps::foco::marcar_raton();
+            crate::comps::controles::ocultar_tooltips(window, cx);
+            let posicion = evento.position;
+            debil_clic
+                .update(cx, |this, cx| {
+                    let dentro_buscador = this.clic_en_buscador;
+                    let dentro_orden = this.clic_en_orden;
+                    let popup = this.bounds_popup_volumen.get();
+                    let bocina = this.bounds_bocina_barra.get();
+                    let dentro_popup = popup.size.width > px(0.0)
+                        && popup.size.height > px(0.0)
+                        && popup.contains(&posicion);
+                    let dentro_volumen = dentro_popup
+                        || (bocina.size.width > px(0.0)
+                            && bocina.size.height > px(0.0)
+                            && bocina.contains(&posicion));
+                    this.clic_en_buscador = false;
+                    this.clic_en_orden = false;
+                    this.arrastrando_volumen = dentro_popup;
+                    let salir_modo = this.modo_teclado || salia_teclado;
+                    this.modo_teclado = false;
+                    if salir_modo {
+                        cx.notify();
+                    }
+                    if this.volumen_popup_abierto && !dentro_volumen {
+                        this.volumen_popup_abierto = false;
+                        this.volumen_popup_teclado = false;
+                        this.arrastrando_volumen = false;
+                        this.hover_panel_volumen = false;
+                        this.hover_bocina = false;
+                        this.volumen_popup_generacion =
+                            this.volumen_popup_generacion.wrapping_add(1);
+                        if this.foco_volumen_carril_barra.is_focused(window)
+                            || this.foco_porcentaje_volumen.is_focused(window)
+                        {
+                            window.focus(&this.foco_bocina_barra, cx);
+                        }
+                        cx.notify();
+                    }
+                    if this.dialogo_eliminar.is_some()
+                        || this.actualizacion.modal_actualizado.is_some()
+                        || this.menu_cancion.is_some()
+                        || this.menu_album.is_some()
+                        || this.menu_lista.is_some()
+                        || this.formulario_lista.is_some()
+                        || this.editor_metadatos.is_some()
+                        || this.fusion.is_some()
+                        || this.atajos_modal.is_some()
+                        || this.info_pista_modal.is_some()
+                        || this.ajustes_modal.is_some()
+                        || this.bienvenida_abierta
+                    {
+                        return;
+                    }
+                    let mut cambio = false;
+                    if !dentro_buscador {
+                        let foco_input = this.input_busqueda.read(cx).focus_handle(cx);
+                        if foco_input.is_focused(window) {
+                            window.focus(&this.foco_raiz, cx);
+                        }
+                    }
+                    if this.orden_abierto && !dentro_orden {
+                        this.cerrar_ordenar(cx);
+                        cambio = true;
+                    }
+                    if this.buscador_abierto
+                        && !dentro_buscador
+                        && this.busqueda.trim().is_empty()
+                    {
+                        this.iniciar_cierre_buscador(cx);
+                        cambio = true;
+                    }
+                    if cambio {
+                        cx.notify();
+                    }
+                })
+                .ok();
+        });
+        let debil_der = debil.clone();
+        raiz = raiz.on_mouse_down(MouseButton::Right, move |_, window, cx| {
+            crate::comps::foco::marcar_raton();
+            crate::comps::controles::ocultar_tooltips(window, cx);
+            debil_der
+                .update(cx, |this, cx| {
+                    if this.modo_teclado {
+                        this.modo_teclado = false;
+                        cx.notify();
+                    }
+                })
+                .ok();
+        });
+        let debil_medio = debil.clone();
+        raiz = raiz.on_mouse_down(MouseButton::Middle, move |_, window, cx| {
+            crate::comps::foco::marcar_raton();
+            crate::comps::controles::ocultar_tooltips(window, cx);
+            debil_medio
+                .update(cx, |this, cx| {
+                    if this.modo_teclado {
+                        this.modo_teclado = false;
+                        cx.notify();
+                    }
+                })
+                .ok();
+        });
+        let debil_atras = debil.clone();
+        raiz = raiz.on_mouse_down(
+            MouseButton::Navigate(gpui::NavigationDirection::Back),
+            move |_, window, cx| {
+                crate::comps::foco::marcar_raton();
+                crate::comps::controles::ocultar_tooltips(window, cx);
+                debil_atras
+                    .update(cx, |this, cx| this.retroceder_con_raton_gpui(cx))
+                    .ok();
+                cx.stop_propagation();
+            },
+        );
+        let debil_soltar_raton = debil.clone();
+        raiz = raiz.on_mouse_up(MouseButton::Left, move |evento, _window, cx| {
+            let posicion = evento.position;
+            debil_soltar_raton
+                .update(cx, |this, cx| {
+                    this.arrastre_fila.take();
+                    this.fantasma_fila.borrow_mut().take();
+                    if this.arrastrando_volumen {
+                        this.arrastrando_volumen = false;
+                        let popup = this.bounds_popup_volumen.get();
+                        let bocina = this.bounds_bocina_barra.get();
+                        let dentro = popup.contains(&posicion) || bocina.contains(&posicion);
+                        if this.volumen_popup_abierto
+                            && !dentro
+                            && this.volumen_editando.is_none()
+                            && !this.volumen_popup_teclado
+                        {
+                            this.programar_cierre_volumen(cx);
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+        });
+        let debil_arrastre = debil.clone();
+        raiz = raiz.on_drag_move::<ArrastreFilaGpui>(move |evento, _window, cx| {
+            let arrastre = evento.drag(cx).clone();
+            let posicion = evento.event.position;
+            debil_arrastre
+                .update(cx, |this, cx| {
+                    this.mover_arrastre_fila(arrastre, posicion, cx)
+                })
+                .ok();
+        });
+
+        if let Some(pantalla) = self.render_pantalla_completa(window, cx) {
+            raiz = raiz.child(pantalla);
+        }
+        if let Some(popup) = self.render_popup_ordenar(window, cx) {
+            raiz = raiz.child(popup);
+        }
+        if let Some(menu) = self.render_menu_cancion(window, cx) {
+            raiz = raiz.child(menu);
+        }
+        if let Some(menu) = self.render_menu_album(window, cx) {
+            raiz = raiz.child(menu);
+        }
+        if let Some(menu) = self.render_menu_lista(window, cx) {
+            raiz = raiz.child(menu);
+        }
+        if self
+            .dialogo_eliminar
+            .as_ref()
+            .is_some_and(|dialogo| dialogo.foco_inicial_pendiente)
+        {
+            if let Some(dialogo) = self.dialogo_eliminar.as_mut() {
+                let foco = dialogo.foco_cancelar.clone();
+                window.focus(&foco, cx);
+                dialogo.foco_inicial_pendiente = false;
+            }
+        }
+        if let Some(dialogo) = self.dialogo_eliminar.clone() {
+            let paleta = self.paleta_modal(cx);
+            let scroll_confirmacion = window
+                .use_keyed_state(
+                    SharedString::from(format!("confirmacion_scroll_{}", dialogo.generacion)),
+                    cx,
+                    |_, _| gpui::ScrollHandle::new(),
+                )
+                .read(cx)
+                .clone();
+            let debil_cancelar = debil.clone();
+            let debil_confirmar = debil.clone();
+            let debil_cerrar = debil.clone();
+            let al_cancelar = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+                debil_cancelar
+                    .update(cx, |this, cx| this.cancelar_confirmacion(cx))
+                    .ok();
+            };
+            let al_confirmar = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+                debil_confirmar
+                    .update(cx, |this, cx| this.confirmar_confirmacion(cx))
+                    .ok();
+            };
+            let al_cerrar = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+                debil_cerrar
+                    .update(cx, |this, cx| this.cancelar_confirmacion(cx))
+                    .ok();
+            };
+            let cancelar = crate::comps::overlays::boton_cancelar(
+                "confirmar_cancelar",
+                dialogo.cancelar.clone(),
+                Some(dialogo.foco_cancelar.clone()),
+                al_cancelar,
+            );
+            let confirmar = crate::comps::overlays::boton_primario(
+                "confirmar_aceptar",
+                dialogo.confirmar.clone(),
+                dialogo.destructivo,
+                &paleta,
+                Some(dialogo.foco_confirmar.clone()),
+                al_confirmar,
+            );
+            let cerrar = crate::comps::overlays::boton_cerrar_modal(
+                "confirmar_cerrar",
+                texto(Clave::ComunCerrar),
+                &paleta,
+                Some(dialogo.foco_cerrar.clone()),
+                al_cerrar,
+            );
+            let color_titulo = color(if dialogo.destructivo {
+                crate::tema::peligro()
+            } else {
+                paleta.acento
+            });
+            let mut mensaje = div()
+                .px(px(20.0))
+                .pb(px(18.0))
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .text_size(px(13.0))
+                .text_color(color(texto_tenue()))
+                .child(dialogo.descripcion.clone());
+            if let Some(extra) = dialogo.extra.clone() {
+                mensaje = mensaje.child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(color(texto_tenue()))
+                        .child(extra),
+                );
+            }
+            let panel = crate::comps::overlays::panel_modal_con_acento(color_titulo)
+                .w(px(430.0))
+                .max_h(crate::comps::overlays::alto_modal(window, 680.0))
+                .child(crate::comps::overlays::cabecera_modal(
+                    crate::comps::overlays::titulo_modal(
+                        dialogo.titulo.clone(),
+                        color_titulo,
+                    ),
+                    cerrar,
+                ))
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .w_full()
+                        .child(
+                            div()
+                                .id(SharedString::from(format!(
+                                    "confirmacion_scroll_{}",
+                                    dialogo.generacion
+                                )))
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .overflow_y_scroll()
+                                .track_scroll(&scroll_confirmacion)
+                                .child(mensaje),
+                        )
+                        .child(crate::comps::scroll::sombras_scroll_dinamicas_inset(
+                            scroll_confirmacion.clone(),
+                            color(panel()),
+                            crate::tema::RECORTE_MODAL,
+                        ))
+                        .child(crate::comps::scroll::RuedaSuave::nueva(
+                            SharedString::from(format!(
+                                "confirmacion_rueda_{}",
+                                dialogo.generacion
+                            )),
+                            scroll_confirmacion.clone(),
+                        ))
+                        .child(crate::comps::scroll::BarraScroll::vertical_con_acento(
+                            SharedString::from(format!(
+                                "confirmacion_barra_{}",
+                                dialogo.generacion
+                            )),
+                            scroll_confirmacion,
+                            color_titulo,
+                        )),
+                )
+                .child(
+                    crate::comps::overlays::acciones_modal()
+                        .child(cancelar)
+                        .child(confirmar),
+                );
+            raiz = raiz.child(crate::comps::overlays::modal_animado(
+                SharedString::from(format!("gpui-confirmacion_{}", dialogo.generacion)),
+                dialogo.cerrando,
+                panel,
+                window,
+                cx,
+            ));
+        }
+        if let Some(form) = self.render_formulario_lista(window, cx) {
+            raiz = raiz.child(form);
+        }
+        if let Some(editor) = self.render_editor_metadatos(window, cx) {
+            raiz = raiz.child(editor);
+        }
+        if let Some(fusion) = self.render_fusion(window, cx) {
+            raiz = raiz.child(fusion);
+        }
+        if let Some(atajos) = self.render_atajos(window, cx) {
+            raiz = raiz.child(atajos);
+        }
+        if let Some(info) = self.render_info_pista(window, cx) {
+            raiz = raiz.child(info);
+        }
+        if let Some(ajustes) = self.render_ajustes(window, cx) {
+            raiz = raiz.child(ajustes);
+        }
+        if let Some(actualizado) = self.render_modal_actualizado(window, cx) {
+            raiz = raiz.child(actualizado);
+        }
+        if let Some(elegir) = self.render_modal_elegir_letra(window, cx) {
+            raiz = raiz.child(elegir);
+        }
+        for aviso in self.render_avisos_gpui(paleta, debil.clone()) {
+            raiz = raiz.child(aviso);
+        }
+        raiz.into_any_element()
+    }
+}
+
+impl Render for Raiz {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Si un control apagó el modo teclado con `marcar_raton` (rueda,
+        // sliders, botones), la ventana lo refleja en este frame.
+        if self.modo_teclado && !crate::comps::foco::modo_teclado() {
+            self.modo_teclado = false;
+            self.cursor_lista = None;
+        }
+        crate::comps::foco::fijar_modo(self.modo_teclado);
+        self.aplicar_foco_acciones_contenido(window, cx);
+        // Sin modo teclado el ratón sigue a la vista aunque se pulse `Espacio`
+        // (o se escriba): GPUI no debe ocultar el puntero por teclear.
+        cx.set_cursor_hide_mode(crate::comps::foco::modo_cursor_teclado(self.modo_teclado));
+        let bloqueo_rueda = self.bienvenida_abierta
+            || self.dialogo_eliminar.is_some()
+            || self.actualizacion.modal_actualizado.is_some()
+            || self.modal_elegir_letra.is_some()
+            || self.atajos_modal.is_some()
+            || self.info_pista_modal.is_some()
+            || self.ajustes_modal.is_some()
+            || self.formulario_lista.is_some()
+            || self.editor_metadatos.is_some()
+            || self.fusion.is_some()
+            || self.menu_cancion.is_some()
+            || self.menu_album.is_some()
+            || self.menu_lista.is_some()
+            || self.orden_abierto;
+        let excluida = if self.volumen_popup_abierto {
+            let rail = self.bounds_volumen.get();
+            let popup = self.bounds_popup_volumen.get();
+            let rail_valido = rail.size.width > px(0.0) && rail.size.height > px(0.0);
+            let popup_valido = popup.size.width > px(0.0) && popup.size.height > px(0.0);
+            if popup_valido {
+                Some(popup)
+            } else if rail_valido {
+                Some(rail)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        crate::comps::scroll::fijar_rueda_excluida(excluida);
+        crate::comps::scroll::fijar_bloqueo_rueda(bloqueo_rueda);
+        self.ventana_visible = window.is_visible();
+        if self.bienvenida_abierta {
+            let barra =
+                self.render_barra_titulo(crate::paleta_album::PaletaAlbum::del_tema(), window, cx);
+            let contenido = self.render_bienvenida(window, cx);
+            let mut raiz = div()
+                .relative()
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(color(fondo()))
+                .text_color(color(texto_color()))
+                .font_family(FAMILIA_UI)
+                .child(barra)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(contenido),
+                );
+            if let Some(overlay) =
+                self.render_desplegable_idioma_overlay(true, cx.entity().downgrade(), window)
+            {
+                raiz = raiz.child(overlay);
+            }
+            return gpui::image_cache(self.cache_caratulas.clone())
+                .size_full()
+                .child(raiz)
+                .into_any_element();
+        }
+        let hwnd = if window.is_visible() && self.mini_handle.is_none() {
+            crate::utils::ventana::identificador_nativo(window)
+        } else {
+            None
+        };
+        self.asegurar_sistemas_gpui(hwnd, true, cx);
+        let contenido = self.vista(window, cx);
+        gpui::image_cache(self.cache_caratulas.clone())
+            .size_full()
+            .child(contenido)
+            .into_any_element()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FinalPista {
+    Repetir,
+    Avanzar,
+    Detener,
+}
+
+/// Periodo del reloj de reproducción: ~30 fps solo si suena y la ventana se ve.
+fn periodo_reloj(sonando: bool, visible: bool) -> u64 {
+    if sonando && visible {
+        MS_RELOJ_SONANDO
+    } else {
+        MS_RELOJ_PAUSA
+    }
+}
+
+fn decidir_final_pista(
+    repetir_actual: bool,
+    bucle: bool,
+    hay_siguiente: bool,
+    varias_pistas: bool,
+) -> FinalPista {
+    if repetir_actual {
+        FinalPista::Repetir
+    } else if varias_pistas && (hay_siguiente || bucle) {
+        FinalPista::Avanzar
+    } else {
+        FinalPista::Detener
+    }
+}
+
+/// Índice de la sección siguiente/anterior con ciclo. Sin sección activa,
+/// `Tab` empieza por el sidebar y `Shift+Tab` por el reproductor (como Kael).
+fn alternar_indice_seccion(actual: Option<usize>, atras: bool) -> usize {
+    let total = SeccionFocoGpui::TODAS.len();
+    let base = actual.unwrap_or(if atras { 0 } else { total - 1 });
+    if atras {
+        (base + total - 1) % total
+    } else {
+        (base + 1) % total
+    }
+}
+
+/// `Tab` puro enciende el modo teclado: no cuentan las combinaciones con
+/// `Ctrl`/`Alt`/Windows, ni dentro de un campo de texto, ni si ya está activo.
+fn debe_activar_modo_teclado(
+    clave: &str,
+    mods: gpui::Modifiers,
+    ya_activo: bool,
+    en_campo_texto: bool,
+) -> bool {
+    clave == "tab"
+        && !mods.control
+        && !mods.alt
+        && !mods.platform
+        && !ya_activo
+        && !en_campo_texto
+}
+
+/// Índice siguiente/anterior dentro de una sección con ciclo.
+fn mover_indice_seccion(actual: Option<usize>, total: usize, atras: bool) -> usize {
+    if total == 0 {
+        return 0;
+    }
+    match actual {
+        Some(indice) if atras => (indice + total - 1) % total,
+        Some(indice) => (indice + 1) % total,
+        None if atras => total - 1,
+        None => 0,
+    }
+}
+
+/// Movimiento horizontal dentro de la barra de acciones de la cabecera del
+/// contenido. `None` si la tecla no pertenece a la barra (p. ej. `down`).
+fn mover_indice_accion(actual: usize, cantidad: usize, clave: &str) -> Option<usize> {
+    if cantidad == 0 {
+        return None;
+    }
+    let actual = actual.min(cantidad - 1);
+    match clave {
+        "left" => Some(actual.saturating_sub(1)),
+        "right" => Some((actual + 1).min(cantidad - 1)),
+        "up" | "pageup" => Some(actual),
+        "home" => Some(0),
+        "end" => Some(cantidad - 1),
+        _ => None,
+    }
+}
+
+fn ordenar_canciones(coleccion: &Coleccion, ajustes: &Ajustes) -> Vec<Pista> {
+    let mut pistas: Vec<&Pista> = coleccion
+        .albums
+        .iter()
+        .flat_map(|album| album.pistas.iter())
+        .collect();
+
+    let invertir = ajustes.invertir_canciones;
+    pistas.sort_by(|a, b| {
+        let por_titulo = |a: &Pista, b: &Pista| {
+            a.titulo
+                .to_lowercase()
+                .cmp(&b.titulo.to_lowercase())
+                .then_with(|| a.ruta.cmp(&b.ruta))
+        };
+        let orden = match ajustes.orden_canciones {
+            OrdenCanciones::Nombre => por_titulo(a, b)
+                .then_with(|| a.artista.to_lowercase().cmp(&b.artista.to_lowercase())),
+            OrdenCanciones::Artista => a
+                .artista
+                .to_lowercase()
+                .cmp(&b.artista.to_lowercase())
+                .then_with(|| a.album.to_lowercase().cmp(&b.album.to_lowercase()))
+                .then_with(|| a.numero.cmp(&b.numero))
+                .then_with(|| por_titulo(a, b)),
+            OrdenCanciones::Album => a
+                .album
+                .to_lowercase()
+                .cmp(&b.album.to_lowercase())
+                .then_with(|| a.numero.cmp(&b.numero))
+                .then_with(|| por_titulo(a, b))
+                .then_with(|| a.artista.to_lowercase().cmp(&b.artista.to_lowercase())),
+            OrdenCanciones::Duracion => b.duracion.cmp(&a.duracion).then_with(|| por_titulo(a, b)),
+            OrdenCanciones::Agregado => b.agregado.cmp(&a.agregado).then_with(|| por_titulo(a, b)),
+        };
+        if invertir { orden.reverse() } else { orden }
+    });
+    pistas.into_iter().cloned().collect()
+}
+
+/// Remata las esquinas izquierdas de la tarjeta con el fondo del cuerpo.
+///
+/// Cada cuña es el cuadrado de la esquina menos el cuarto de círculo del
+/// radio; se pinta encima del contenido para que las sombras, filas o
+/// cabeceras no dejen esquinas rectas al cambiar de vista.
+fn mascara_esquinas_tarjeta(radio: f32, fondo: Hsla) -> AnyElement {
+    gpui::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let ox = bounds.origin.x;
+            let oy = bounds.origin.y;
+            let oy_b = bounds.origin.y + bounds.size.height;
+            let r = px(radio);
+            let k = px(radio * 0.552_284_75);
+            // Superior izquierda: (0,0) → (r,0) → arco → (0,r).
+            let mut sup = gpui::PathBuilder::fill();
+            sup.move_to(point(ox, oy));
+            sup.line_to(point(ox + r, oy));
+            sup.cubic_bezier_to(
+                point(ox, oy + r),
+                point(ox + r - k, oy),
+                point(ox, oy + r - k),
+            );
+            sup.line_to(point(ox, oy));
+            // Inferior izquierda: (0,abajo) → (r,abajo) → arco → (0,abajo-r).
+            let mut inf = gpui::PathBuilder::fill();
+            inf.move_to(point(ox, oy_b));
+            inf.line_to(point(ox + r, oy_b));
+            inf.cubic_bezier_to(
+                point(ox, oy_b - r),
+                point(ox + r - k, oy_b),
+                point(ox, oy_b - r + k),
+            );
+            inf.line_to(point(ox, oy_b));
+            if let Ok(path) = sup.build() {
+                window.paint_path(path, fondo);
+            }
+            if let Ok(path) = inf.build() {
+                window.paint_path(path, fondo);
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+    .into_any_element()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_reloj_no_pide_frames_en_pausa_ni_oculta() {
+        assert_eq!(periodo_reloj(true, true), MS_RELOJ_SONANDO);
+        assert_eq!(periodo_reloj(true, false), MS_RELOJ_PAUSA);
+        assert_eq!(periodo_reloj(false, true), MS_RELOJ_PAUSA);
+        assert_eq!(periodo_reloj(false, false), MS_RELOJ_PAUSA);
+    }
+
+    #[test]
+    fn el_fundido_de_albumes_cambia_columnas_solo_en_opacidad_cero() {
+        let salida = crate::tema::MS_FUNDIDO_REJILLA_SALIDA as f32 / 1000.0;
+        let entrada = crate::tema::MS_FUNDIDO_REJILLA_ENTRADA as f32 / 1000.0;
+        let mut fundido = FundidoRejillaAlbumes::nueva();
+        assert!(!fundido.sincronizar(3, false));
+        assert_eq!(fundido.columnas_pintadas(), 3);
+        assert!(fundido.interactiva());
+        assert_eq!(fundido.opacidad, 1.0);
+
+        assert!(fundido.sincronizar(4, false));
+        assert!(!fundido.interactiva());
+        assert_eq!(fundido.columnas_pintadas(), 3);
+        assert!(fundido.avanzar(salida * 0.5));
+        assert_eq!(fundido.columnas_pintadas(), 3);
+        assert!(fundido.opacidad > 0.0 && fundido.opacidad < 1.0);
+        assert!(fundido.avanzar(salida * 0.5));
+        assert_eq!(fundido.columnas_pintadas(), 4);
+        assert_eq!(fundido.opacidad, 0.0);
+        assert_eq!(fundido.fase, FaseFundidoRejillaAlbumes::Entrando);
+
+        assert!(fundido.avanzar(entrada * 0.5));
+        assert!(fundido.opacidad > 0.0 && fundido.opacidad < 1.0);
+        assert!(!fundido.avanzar(entrada * 0.5));
+        assert_eq!(fundido.opacidad, 1.0);
+        assert!(fundido.interactiva());
+    }
+
+    #[test]
+    fn el_fundido_de_albumes_coalesce_resize_rapido() {
+        let salida = crate::tema::MS_FUNDIDO_REJILLA_SALIDA as f32 / 1000.0;
+        let mut fundido = FundidoRejillaAlbumes::nueva();
+        assert!(!fundido.sincronizar(3, false));
+        assert!(fundido.sincronizar(4, false));
+        assert!(fundido.avanzar(salida * 0.25));
+        assert!(!fundido.sincronizar(5, false));
+        assert_eq!(fundido.columnas_pintadas(), 3);
+        assert!(fundido.avanzar(salida));
+        assert_eq!(fundido.columnas_pintadas(), 5);
+        assert_eq!(fundido.fase, FaseFundidoRejillaAlbumes::Entrando);
+    }
+
+    #[test]
+    fn el_fundido_de_albumes_reinicia_salida_si_cambia_al_entrar() {
+        let salida = crate::tema::MS_FUNDIDO_REJILLA_SALIDA as f32 / 1000.0;
+        let entrada = crate::tema::MS_FUNDIDO_REJILLA_ENTRADA as f32 / 1000.0;
+        let mut fundido = FundidoRejillaAlbumes::nueva();
+        assert!(!fundido.sincronizar(3, false));
+        assert!(fundido.sincronizar(4, false));
+        assert!(fundido.avanzar(salida));
+        assert!(fundido.avanzar(entrada * 0.5));
+        let opacidad_media = fundido.opacidad;
+        assert!(opacidad_media > 0.0);
+        assert!(fundido.sincronizar(5, false));
+        assert_eq!(fundido.fase, FaseFundidoRejillaAlbumes::Saliendo);
+        assert_eq!(fundido.columnas_pintadas(), 4);
+        assert_eq!(fundido.opacidad, opacidad_media);
+        assert!(fundido.avanzar(salida));
+        assert_eq!(fundido.columnas_pintadas(), 5);
+        assert_eq!(fundido.opacidad, 0.0);
+    }
+
+    #[test]
+    fn el_fundido_de_albumes_respeta_movimiento_reducido() {
+        let mut fundido = FundidoRejillaAlbumes::nueva();
+        assert!(!fundido.sincronizar(3, false));
+        assert!(!fundido.sincronizar(4, true));
+        assert_eq!(fundido.columnas_pintadas(), 4);
+        assert_eq!(fundido.opacidad, 1.0);
+        assert!(fundido.interactiva());
+    }
+
+    #[test]
+    fn decide_el_final_de_la_pista() {
+        assert_eq!(
+            decidir_final_pista(true, false, false, false),
+            FinalPista::Repetir
+        );
+        assert_eq!(
+            decidir_final_pista(false, true, false, true),
+            FinalPista::Avanzar
+        );
+        assert_eq!(
+            decidir_final_pista(false, false, false, true),
+            FinalPista::Detener
+        );
+        assert_eq!(
+            decidir_final_pista(false, true, false, false),
+            FinalPista::Detener
+        );
+    }
+
+    #[test]
+    fn el_primer_tab_puro_activa_el_modo_teclado() {
+        use gpui::Modifiers;
+        let base = Modifiers::default();
+        assert!(debe_activar_modo_teclado("tab", base, false, false));
+        let shift = Modifiers {
+            shift: true,
+            ..Default::default()
+        };
+        assert!(debe_activar_modo_teclado("tab", shift, false, false));
+        for mods in [
+            Modifiers {
+                control: true,
+                ..Default::default()
+            },
+            Modifiers {
+                alt: true,
+                ..Default::default()
+            },
+            Modifiers {
+                platform: true,
+                ..Default::default()
+            },
+        ] {
+            assert!(!debe_activar_modo_teclado("tab", mods, false, false));
+        }
+        assert!(!debe_activar_modo_teclado("tab", base, false, true));
+        assert!(!debe_activar_modo_teclado("tab", base, true, false));
+        assert!(!debe_activar_modo_teclado("enter", base, false, false));
+    }
+
+    #[test]
+    fn tab_recorre_las_secciones_y_las_flechas_su_seccion() {
+        // Sin foco, adelante entra por el sidebar y atrás por el reproductor.
+        assert_eq!(alternar_indice_seccion(None, false), 0);
+        assert_eq!(alternar_indice_seccion(None, true), 3);
+        assert_eq!(alternar_indice_seccion(Some(0), false), 1);
+        assert_eq!(alternar_indice_seccion(Some(0), true), 3);
+        assert_eq!(alternar_indice_seccion(Some(3), false), 0);
+
+        // Dentro de una sección se recorre en ciclo.
+        assert_eq!(mover_indice_seccion(None, 4, false), 0);
+        assert_eq!(mover_indice_seccion(None, 4, true), 3);
+        assert_eq!(mover_indice_seccion(Some(3), 4, false), 0);
+        assert_eq!(mover_indice_seccion(Some(0), 4, true), 3);
+        assert_eq!(mover_indice_seccion(Some(0), 0, false), 0);
+    }
+
+    #[test]
+    fn las_acciones_del_contenido_se_recorren_en_horizontal() {
+        assert_eq!(mover_indice_accion(0, 3, "left"), Some(0));
+        assert_eq!(mover_indice_accion(0, 3, "right"), Some(1));
+        assert_eq!(mover_indice_accion(1, 3, "right"), Some(2));
+        assert_eq!(mover_indice_accion(2, 3, "right"), Some(2));
+        assert_eq!(mover_indice_accion(2, 3, "left"), Some(1));
+        assert_eq!(mover_indice_accion(1, 4, "home"), Some(0));
+        assert_eq!(mover_indice_accion(1, 4, "end"), Some(3));
+        assert_eq!(mover_indice_accion(1, 4, "up"), Some(1));
+        assert_eq!(mover_indice_accion(1, 4, "down"), None);
+        assert_eq!(mover_indice_accion(0, 0, "right"), None);
+    }
+}

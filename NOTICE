@@ -1,0 +1,31 @@
+Retroly
+Copyright (C) 2026 Yizjak <retroly@yizjak.com>
+
+Este programa es software libre: puedes redistribuirlo y/o modificarlo bajo
+los términos de la GNU Affero General Public License, versión 3
+(`AGPL-3.0-only`), publicada por la Free Software Foundation. El texto
+completo está en `LICENSE`.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3
+(`AGPL-3.0-only`), as published by the Free Software Foundation. See `LICENSE`
+for the full text.
+
+Este programa se distribuye con la esperanza de que sea útil, pero SIN NINGUNA
+GARANTÍA; ni siquiera la garantía implícita de COMERCIABILIDAD o IDONEIDAD
+PARA UN PROPÓSITO PARTICULAR. Consulta la AGPLv3 para más detalles.
+
+Licencia comercial
+------------------
+
+Si no puedes cumplir con la AGPLv3 (por ejemplo, para integrar Retroly en un
+producto o servicio privativo), hay una licencia comercial disponible.
+Contacto:
+
+    Yizjak <retroly@yizjak.com>
+
+Avisos de terceros
+------------------
+
+Las dependencias de terceros conservan sus propias licencias. Sus textos,
+titulares y atribuciones están en `LICENCIA_TERCEROS.md`.

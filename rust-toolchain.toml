@@ -1,0 +1,12 @@
+[toolchain]
+# `stable` sin triple: rustup resuelve el host de la máquina en la que se
+# compila. Antes estaba fijado a `stable-x86_64-pc-windows-msvc`, lo que
+# rompía la compilación en Linux (y cualquier host que no fuese Windows MSVC).
+#
+# En Windows se sigue usando MSVC (el `windows-gnu` no tiene `dlltool`); si el
+# rustup de esa máquina quedó instalado como GNU, forzarlo con:
+#   rustup default stable-x86_64-pc-windows-msvc
+#
+# GPUI 0.3 exige rustc >= 1.97.1, así que el `cargo`/`rustc` del sistema
+# (Ubuntu 1.93) no sirve: hay que compilar con el toolchain de rustup.
+channel = "stable"

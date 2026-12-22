@@ -1,0 +1,779 @@
+﻿<#
+.SYNOPSIS
+    Sube la versión, empaqueta/firma Retroly en Windows, sincroniza con WSL y
+    quita archivos nulos desde un único script.
+
+.DESCRIPTION
+    Punto único para versionar, preparar una entrega de Retroly, sincronizar
+    con WSL y quitar archivos nulos:
+
+      * Subir versión: actualiza `Cargo.toml`, `Cargo.lock` y el manifiesto
+        MSIX (`A.B.C.D`). Sin valor pregunta a qué versión pasar; Enter
+        incrementa el tercer componente (0.2.9 -> 0.3.0; 0.9.9 -> 1.0.0) y el
+        cuarto se pone a 0. Muestra la versión actual y la nueva y pide
+        confirmación antes de escribir.
+      * Release local: compila con `cargo build --release` y, si se elige,
+        firma `target\release\Retroly.exe` con un certificado autofirmado
+        confiado solo en este equipo.
+      * MSIX para la Microsoft Store: compila con `cargo build --release`,
+        prepara un directorio autocontenido y lo empaqueta con `winapp` en
+        `target\release\`. El paquete sin firmar es el que se sube al Partner
+        Center (Microsoft lo firma al publicar); el firmado usa
+        `privado\devcert.pfx` y sirve para probarlo en local.
+      * Sincronizar con WSL: copia el árbol de trabajo al sistema de archivos
+        de WSL (ext4), excluye `target/`, `datos/`, `cache/` y `privado/` y ejecuta
+        `scripts/linux.sh` dentro de WSL con la acción pedida.
+      * Quitar archivos nulos: elimina el archivo `nul` que crean las
+        redirecciones `2>nul` en shells que no interpretan el dispositivo nulo
+        de Windows; muestra su contenido si no está vacío y lo borra con la
+        ruta extendida `\\?\`.
+
+    Sin parámetros pregunta qué hacer (subir versión, release local, MSIX,
+    sincronizar con WSL o quitar archivos nulos) y, en local/msix, cómo
+    firmarlo.
+
+.PARAMETER Modo
+    `local` para el ejecutable, `msix` para el paquete de la Store, `version`
+    para subir la versión, `wsl` para sincronizar con WSL o `nul` para quitar
+    archivos nulos.
+
+.PARAMETER Firma
+    `firmar` o `sinfirmar`. Si se omite, se pregunta (solo local/msix).
+
+.PARAMETER Version
+    Versión destino de la subida (`x.y.z` o `x.y.z.w`; de dos a cuatro
+    componentes) o, en `msix`, versión del paquete (`x.y.z.0`). Se completa
+    con ceros si faltan componentes. En la subida, si se omite se pregunta;
+    en `msix`, por defecto, la del manifiesto.
+
+.PARAMETER Arch
+    Arquitectura del MSIX. Por defecto `x64`.
+
+.PARAMETER Sujeto
+    Sujeto del certificado autofirmado que se usa para el release local.
+
+.PARAMETER ModoWsl
+    Acción dentro de WSL con `-Modo wsl`: `release` (por defecto, compila
+    release), `debug`, `check` o `ninguno` (solo sincronizar).
+
+.PARAMETER Distro
+    Distribución de WSL donde sincronizar. Por defecto `Ubuntu`.
+
+.PARAMETER Destino
+    Carpeta destino dentro de WSL. Por defecto `~/dev/Retroly`.
+
+.PARAMETER SinBorrar
+    No pasa `--delete` a rsync: conserva en WSL los archivos que ya no existen
+    en Windows.
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo msix -Firma sinfirmar
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo version -Version 0.3.0
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo wsl
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo wsl -ModoWsl check
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo nul
+
+.NOTES
+    Para el MSIX hace falta `winget install Microsoft.WinAppCli`.
+
+    Para sincronizar con WSL hace falta WSL 2 con Ubuntu y `rsync` instalado:
+      wsl -d Ubuntu -- sudo apt install -y rsync
+
+    Este archivo debe guardarse en UTF-8 CON BOM: Windows PowerShell 5.1 lee los
+    .ps1 sin BOM como ANSI y los acentos se corrompen hasta romper el parseo.
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('local', 'msix', 'version', 'wsl', 'nul')][string]$Modo,
+    [ValidateSet('firmar', 'sinfirmar')][string]$Firma,
+    [string]$Version = '',
+    [ValidateSet('x64', 'arm64', 'x86')][string]$Arch = 'x64',
+    [string]$Sujeto = 'CN=Retroly (autofirmado, solo este equipo)',
+    [ValidateSet('release', 'debug', 'check', 'ninguno')]
+    [string]$ModoWsl = 'release',
+    [string]$Distro = 'Ubuntu',
+    [string]$Destino = '~/dev/Retroly',
+    [switch]$SinBorrar
+)
+
+$ErrorActionPreference = 'Stop'
+
+$utf8SinBom = New-Object System.Text.UTF8Encoding($false)
+
+$raiz = Split-Path -Parent $PSScriptRoot
+$release = Join-Path $raiz 'target\release'
+$exe = Join-Path $release 'Retroly.exe'
+$manifiesto = Join-Path $raiz 'msix\Package.appxmanifest'
+$certificadoMsix = Join-Path $raiz 'privado\devcert.pfx'
+
+function Preguntar-Opcion {
+    param(
+        [Parameter(Mandatory = $true)][string]$Titulo,
+        [Parameter(Mandatory = $true)][string[]]$Opciones
+    )
+
+    while ($true) {
+        Write-Host ''
+        Write-Host $Titulo
+        for ($i = 0; $i -lt $Opciones.Count; $i++) {
+            Write-Host ("  {0}) {1}" -f ($i + 1), $Opciones[$i])
+        }
+
+        $respuesta = ([string](Read-Host 'Elige una opción')).Trim()
+        $numero = 0
+        if ([int]::TryParse($respuesta, [ref]$numero) -and
+            $numero -ge 1 -and $numero -le $Opciones.Count) {
+            return $numero - 1
+        }
+
+        Write-Host 'Opción no válida.' -ForegroundColor Yellow
+    }
+}
+
+function Compilar-Release {
+    Write-Host ''
+    Write-Host '=== cargo build --release ===' -ForegroundColor Cyan
+    Push-Location $raiz
+    try {
+        cargo build --release
+        if ($LASTEXITCODE -ne 0) {
+            throw '`cargo build --release` falló.'
+        }
+    } finally {
+        Pop-Location
+    }
+
+    if (-not (Test-Path -LiteralPath $exe)) {
+        throw "No se generó '$exe'."
+    }
+}
+
+function Normalizar-Version {
+    param([Parameter(Mandatory = $true)][string]$Valor)
+
+    $partes = $Valor.Trim().Split('.')
+    if ($partes.Count -lt 1 -or $partes.Count -gt 4) {
+        throw "Versión no válida: '$Valor'. Usa x.y.z.0 (de uno a cuatro números)."
+    }
+
+    $numeros = @()
+    foreach ($parte in $partes) {
+        $numero = 0
+        if (-not [int]::TryParse($parte, [ref]$numero) -or
+            $numero -lt 0 -or $numero -gt 65535) {
+            throw "Versión no válida: '$Valor'. Cada número debe estar entre 0 y 65535."
+        }
+        $numeros += $numero
+    }
+
+    while ($numeros.Count -lt 4) { $numeros += 0 }
+    return ($numeros -join '.')
+}
+
+function Leer-Texto {
+    param([Parameter(Mandatory = $true)][string]$Ruta)
+
+    if (-not (Test-Path -LiteralPath $Ruta)) {
+        throw "No se encontró el archivo: $Ruta"
+    }
+    return [System.IO.File]::ReadAllText($Ruta)
+}
+
+function Escribir-Texto {
+    param(
+        [Parameter(Mandatory = $true)][string]$Ruta,
+        [Parameter(Mandatory = $true)][string]$Texto
+    )
+    [System.IO.File]::WriteAllText($Ruta, $Texto, $utf8SinBom)
+}
+
+function Subir-Version {
+    param([string]$VersionDestino = '')
+
+    $rutaCargo = Join-Path $raiz 'Cargo.toml'
+    $rutaLock = Join-Path $raiz 'Cargo.lock'
+    $rutaManifiesto = Join-Path $raiz 'msix\Package.appxmanifest'
+
+    # Versión semver de Cargo: A.B.C
+    $textoCargo = Leer-Texto $rutaCargo
+    $coincidenciaCargo = [regex]::Match($textoCargo, '(?m)^version\s*=\s*"(\d+)\.(\d+)\.(\d+)"')
+    if (-not $coincidenciaCargo.Success) {
+        throw 'No se pudo leer la versión de Cargo.toml.'
+    }
+
+    $actual = @(
+        [int]$coincidenciaCargo.Groups[1].Value,
+        [int]$coincidenciaCargo.Groups[2].Value,
+        [int]$coincidenciaCargo.Groups[3].Value,
+        0
+    )
+
+    # La cuarta componente solo vive en el manifiesto MSIX.
+    $textoManifiesto = Leer-Texto $rutaManifiesto
+    $coincidenciaManifiesto = [regex]::Match($textoManifiesto, '<Identity\b[\s\S]*?\bVersion="(\d+)\.(\d+)\.(\d+)\.(\d+)"')
+    if ($coincidenciaManifiesto.Success) {
+        $manifiesto = @(
+            [int]$coincidenciaManifiesto.Groups[1].Value,
+            [int]$coincidenciaManifiesto.Groups[2].Value,
+            [int]$coincidenciaManifiesto.Groups[3].Value,
+            [int]$coincidenciaManifiesto.Groups[4].Value
+        )
+        if (($manifiesto[0..2] -join '.') -ne ($actual[0..2] -join '.')) {
+            Write-Warning ('El manifiesto MSIX ({0}) y Cargo.toml ({1}) no coinciden en los tres primeros componentes.' -f ($manifiesto -join '.'), ($actual[0..2] -join '.'))
+        }
+        else {
+            $actual[3] = $manifiesto[3]
+        }
+    }
+    else {
+        Write-Warning 'No se pudo leer la versión del manifiesto MSIX; se usará 0 como último componente.'
+    }
+
+    # Sin argumento se pregunta la versión; Enter deja la subida por defecto.
+    $entrada = $VersionDestino.Trim()
+    if ($entrada -eq '') {
+        $pregunta = '  ¿A qué versión quieres pasar? (versión actual {0}; Enter para subir versión o escribe la nueva)' -f ($actual -join '.')
+        $entrada = (Read-Host $pregunta).Trim()
+    }
+
+    if ($entrada -ne '') {
+        $limpia = $entrada
+        if ($limpia.StartsWith('v') -or $limpia.StartsWith('V')) {
+            $limpia = $limpia.Substring(1)
+        }
+        if ($limpia -notmatch '^\d+(\.\d+){1,3}$') {
+            Write-Host ("Versión no válida: '{0}'. Usa de dos a cuatro números separados por puntos, por ejemplo 0.3.0." -f $entrada)
+            exit 1
+        }
+        $nueva = @($limpia.Split('.') | ForEach-Object { [int]$_ })
+        while ($nueva.Count -lt 4) {
+            $nueva += 0
+        }
+        foreach ($componente in $nueva) {
+            if ($componente -lt 0 -or $componente -gt 65535) {
+                Write-Host ("Componente fuera de rango (0-65535): {0}" -f $componente)
+                exit 1
+            }
+        }
+    }
+    else {
+        $a = $actual[0]
+        $b = $actual[1]
+        $c = $actual[2] + 1
+        if ($c -gt 9) {
+            $c = 0
+            $b++
+            if ($b -gt 9) {
+                $b = 0
+                $a++
+            }
+        }
+        $nueva = @($a, $b, $c, 0)
+    }
+
+    $semverNueva = $nueva[0..2] -join '.'
+    $completaNueva = $nueva -join '.'
+
+    if (($nueva -join '.') -eq ($actual -join '.')) {
+        Write-Host ('Ya está en la versión {0}; no hay nada que cambiar.' -f $completaNueva)
+        return
+    }
+
+    Write-Host ''
+    Write-Host ('  Versión actual: {0}' -f ($actual -join '.'))
+    Write-Host ('  Versión nueva:  {0}' -f $completaNueva)
+    Write-Host ''
+    Write-Host '  Se modificarán:'
+    Write-Host ('    Cargo.toml                  version = "{0}"' -f $semverNueva)
+    Write-Host ('    Cargo.lock                  Retroly {0}' -f $semverNueva)
+    Write-Host ('    msix\Package.appxmanifest   Version="{0}"' -f $completaNueva)
+    Write-Host ''
+
+    $respuesta = Read-Host '  ¿Aplicar los cambios? [s/N]'
+    if ($respuesta -notmatch '^(s|si|sí|y|yes)$') {
+        Write-Host 'Cancelado: no se modificó ningún archivo.'
+        return
+    }
+
+    # Cada archivo, en su formato. Solo la primera coincidencia de cada patrón.
+    $regexCargo = [regex]::new('(?m)^(version\s*=\s*")[^"]+(")')
+    $regexManifiesto = [regex]::new('(<Identity\b[\s\S]*?\bVersion=")[^"]+(")')
+    $regexLock = [regex]::new('(?m)(name = "Retroly"\r?\nversion = ")[^"]+(")')
+
+    # `${1}` y `${2}` evitan que `$1` se pegue a un dígito de la versión
+    # (por ejemplo, que `$1` + `0.2.1` se lea como el grupo `$10`).
+    $sustitucionSemver = '${1}' + $semverNueva + '${2}'
+    $sustitucionCompleta = '${1}' + $completaNueva + '${2}'
+
+    $cargoNuevo = $regexCargo.Replace($textoCargo, $sustitucionSemver, 1)
+    $manifiestoNuevo = $regexManifiesto.Replace($textoManifiesto, $sustitucionCompleta, 1)
+
+    $lockNuevo = $null
+    if (Test-Path -LiteralPath $rutaLock) {
+        $textoLock = Leer-Texto $rutaLock
+        $lockNuevo = $regexLock.Replace($textoLock, $sustitucionSemver, 1)
+        if ($lockNuevo -eq $textoLock) {
+            throw 'No se pudo actualizar la versión del paquete Retroly en Cargo.lock.'
+        }
+    }
+    else {
+        Write-Warning 'No existe Cargo.lock; se omitió (cargo lo regenerará).'
+    }
+
+    if ($cargoNuevo -eq $textoCargo) {
+        throw 'No se pudo actualizar la versión de Cargo.toml.'
+    }
+    if ($manifiestoNuevo -eq $textoManifiesto) {
+        throw 'No se pudo actualizar la versión del manifiesto MSIX.'
+    }
+
+    Escribir-Texto $rutaCargo $cargoNuevo
+    Escribir-Texto $rutaManifiesto $manifiestoNuevo
+    if ($null -ne $lockNuevo) {
+        Escribir-Texto $rutaLock $lockNuevo
+    }
+
+    Write-Host ''
+    Write-Host ('Hecho: versión {0} aplicada.' -f $completaNueva)
+}
+
+# Comillas simples de bash; una comilla interna se cierra, se escapa y se
+# reabre ('\'').
+function Convertir-RutaBash([string]$Ruta) {
+    return "'" + ($Ruta -replace "'", "'\''") + "'"
+}
+
+# ~ no se expande dentro de comillas simples, así que se deja $HOME fuera.
+function Convertir-DestinoBash([string]$Ruta) {
+    if ($Ruta -eq '~') {
+        return '"$HOME"'
+    }
+    if ($Ruta.StartsWith('~/') -or $Ruta.StartsWith('~\')) {
+        return '"$HOME"/' + (Convertir-RutaBash $Ruta.Substring(2))
+    }
+    return Convertir-RutaBash $Ruta
+}
+
+# Sincroniza el árbol de trabajo al sistema de archivos de WSL (ext4) y,
+# según la acción, compila/ejecuta con scripts/linux.sh dentro de WSL.
+function Sincronizar-Wsl {
+    param(
+        [Parameter(Mandatory = $true)][string]$Distro,
+        [Parameter(Mandatory = $true)][string]$Destino,
+        [ValidateSet('release', 'debug', 'check', 'ninguno')]
+        [string]$ModoWsl = 'release',
+        [switch]$SinBorrar
+    )
+
+    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
+        throw 'No se encontró wsl.exe. Instala WSL 2 con: wsl --install -d Ubuntu'
+    }
+
+    # `wsl -l -q` puede devolver UTF-16 con bytes nulos: se limpian antes de comparar.
+    $salida = (& wsl.exe -l -q 2>$null) -join "`n"
+    $distros = $salida -replace "`0", '' -split "`r?`n" |
+        ForEach-Object { $_.Trim() } |
+        Where-Object { $_ }
+    if ($distros -notcontains $Distro) {
+        throw ("No existe la distribución '{0}'. Disponibles: {1}." -f $Distro, ($distros -join ', '))
+    }
+
+    & wsl.exe -d $Distro -- bash -lc 'command -v rsync >/dev/null 2>&1'
+    if ($LASTEXITCODE -ne 0) {
+        throw ("Falta rsync en '{0}'. Instálalo con: wsl -d {0} -- sudo apt install -y rsync" -f $Distro)
+    }
+
+    # wsl.exe se come las barras invertidas al pasar argumentos: se usa la ruta con
+    # barras normales, que wslpath también entiende.
+    $rutaWindows = $raiz -replace '\\', '/'
+    $salida = (& wsl.exe -d $Distro -- wslpath -a $rutaWindows | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($salida)) {
+        throw ("No se pudo convertir '{0}' a una ruta de WSL." -f $raiz)
+    }
+    $origenWsl = $salida
+
+    $destinoBash = Convertir-DestinoBash $Destino
+    $origenBash = Convertir-RutaBash $origenWsl
+
+    $opcionesRsync = '--exclude target/ --exclude datos/ --exclude cache/ --exclude privado/'
+    if (-not $SinBorrar) {
+        $opcionesRsync = '--delete ' + $opcionesRsync
+    }
+
+    $partes = @(
+        "mkdir -p $destinoBash"
+        "rsync -a $opcionesRsync $origenBash/ $destinoBash/"
+        # Los editores de Windows pueden guardar .sh con CRLF; bash lo rechaza.
+        "find $destinoBash/scripts -name '*.sh' -exec sed -i 's/\r`$//' {} +"
+    )
+
+    switch ($ModoWsl) {
+        'release' { $partes += "cd $destinoBash && bash scripts/linux.sh wsl compilar" }
+        'debug' { $partes += "cd $destinoBash && bash scripts/linux.sh wsl compilar --debug" }
+        'check' { $partes += "cd $destinoBash && bash scripts/linux.sh wsl check" }
+        'ninguno' { }
+    }
+
+    Write-Host ''
+    Write-Host ('Sincronizando {0}' -f $raiz)
+    Write-Host ('           -> {0}:{1}' -f $Distro, $Destino)
+    if ($ModoWsl -ne 'ninguno') {
+        Write-Host ('Compilando:   {0}' -f $ModoWsl)
+    }
+    Write-Host ''
+
+    & wsl.exe -d $Distro -- bash -lc ($partes -join ' && ')
+    $estado = $LASTEXITCODE
+    if ($estado -ne 0) {
+        Write-Host ''
+        Write-Host ('Falló el comando en WSL (código {0}).' -f $estado) -ForegroundColor Red
+        exit $estado
+    }
+
+    if ($ModoWsl -eq 'release' -or $ModoWsl -eq 'debug') {
+        Write-Host ''
+        Write-Host ('Binario en WSL: {0}/target/{1}/Retroly' -f $Destino, $ModoWsl)
+        Write-Host ('Ejecutar:       wsl -d {0} -- bash -lc ''cd {1} && bash scripts/linux.sh wsl run''' -f $Distro, $Destino)
+    }
+}
+
+# Quita el archivo `nul` que crean las redirecciones `2>nul` en shells que no
+# interpretan el dispositivo nulo de Windows; es un nombre reservado y se borra
+# con la ruta extendida `\\?\`.
+function Quitar-ArchivosNulos {
+    $ruta = '\\?\' + (Join-Path $raiz 'nul')
+
+    if (-not [System.IO.File]::Exists($ruta)) {
+        Write-Output "No hay archivo 'nul' que borrar."
+        return
+    }
+
+    $bytes = [System.IO.File]::ReadAllBytes($ruta)
+    if ($bytes.Length -gt 0) {
+        Write-Output ("Contenido ({0} bytes):" -f $bytes.Length)
+        Write-Output ([System.Text.Encoding]::UTF8.GetString($bytes))
+    }
+
+    [System.IO.File]::Delete($ruta)
+    Write-Output "Eliminado."
+}
+
+function Obtener-CertificadoLocal {
+    Get-ChildItem Cert:\CurrentUser\My |
+        Where-Object { $_.Subject -eq $Sujeto } |
+        Sort-Object NotAfter -Descending |
+        Select-Object -First 1
+}
+
+# Firma Authenticode del .exe: crea (o reutiliza) un certificado autofirmado,
+# lo marca como de confianza en ESTE equipo y firma el binario. No acredita la
+# aplicación ante SmartScreen en otros equipos.
+function Firmar-Ejecutable {
+    param([Parameter(Mandatory = $true)][string]$Ruta)
+
+    $certificado = Obtener-CertificadoLocal
+    if (-not $certificado) {
+        $certificado = New-SelfSignedCertificate `
+            -Type CodeSigningCert `
+            -Subject $Sujeto `
+            -FriendlyName 'Retroly (autofirmado, solo este equipo)' `
+            -KeyExportPolicy Exportable `
+            -NotAfter (Get-Date).AddYears(10) `
+            -CertStoreLocation Cert:\CurrentUser\My
+
+        Write-Host "Certificado creado: $($certificado.Thumbprint)"
+    }
+
+    $cer = Join-Path ([System.IO.Path]::GetTempPath()) 'Retroly-autofirmado.cer'
+    Export-Certificate -Cert $certificado -FilePath $cer -Force | Out-Null
+
+    foreach ($almacen in 'Root', 'TrustedPublisher') {
+        $yaEsta = Get-ChildItem "Cert:\CurrentUser\$almacen" |
+            Where-Object { $_.Thumbprint -eq $certificado.Thumbprint }
+
+        if ($yaEsta) {
+            continue
+        }
+
+        Write-Host "Añadiendo el certificado a $almacen..."
+        Import-Certificate -FilePath $cer -CertStoreLocation "Cert:\CurrentUser\$almacen" -ErrorAction Stop | Out-Null
+    }
+
+    Remove-Item -LiteralPath $cer -Force -ErrorAction SilentlyContinue
+
+    $parametros = @{
+        FilePath      = $Ruta
+        Certificate   = $certificado
+        HashAlgorithm = 'SHA256'
+        TimestampServer = 'http://timestamp.digicert.com'
+    }
+
+    Write-Host "Firmando $Ruta ..."
+    try {
+        $firma = Set-AuthenticodeSignature @parametros
+    } catch {
+        Write-Warning "El servidor de sellado no respondió ($($_.Exception.Message)); se firma sin sello."
+        $parametros.Remove('TimestampServer')
+        $firma = Set-AuthenticodeSignature @parametros
+    }
+
+    if ($firma.Status -ne 'Valid') {
+        throw "Firma no válida: $($firma.Status) — $($firma.StatusMessage)"
+    }
+
+    Write-Host 'Firma válida.'
+    Write-Host "  Firmante: $($firma.SignerCertificate.Subject)"
+    Write-Host "  Huella:   $($firma.SignerCertificate.Thumbprint)"
+}
+
+# `winapp` crea el PRI con la plantilla por defecto de `makepri`, que incluye
+# <packaging><autoResourcePackage qualifier="Scale"/>...</packaging>. Eso divide
+# los recursos en resources.scale-125.pri, resources.scale-150.pri, etc. En un
+# MSIX único (no un paquete de recursos) el taskbar resuelve el icono a través de
+# esos PRI parciales, que no contienen las variantes targetsize _altform-unplated
+# ni _altform-lightunplated: cae al icono plated y pinta el BackgroundColor del
+# manifiesto detrás (un cuadrado negro). El menú Inicio y las demás superficies
+# sí encuentran las variantes en resources.pri, por eso allí se ven bien.
+#
+# Se genera un único resources.pri sin autoResourcePackage y se empaqueta con
+# `--skip-pri` para que `winapp` no lo sustituya. Ver api_ui §1.17.
+function Buscar-Makepri {
+    $candidatos = @()
+    foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+        if (-not $base) { continue }
+        $kits = Join-Path $base 'Windows Kits\10\bin'
+        if (Test-Path -LiteralPath $kits) {
+            $candidatos += Get-ChildItem -LiteralPath $kits -Recurse -Filter 'makepri.exe' -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match '\\x64\\' }
+        }
+    }
+
+    $makepri = $candidatos | Sort-Object FullName -Descending | Select-Object -First 1
+    if (-not $makepri) {
+        throw 'No se encontró makepri.exe (Windows SDK). Instala el SDK y vuelve a intentarlo.'
+    }
+
+    return $makepri.FullName
+}
+
+function Generar-Pri {
+    param([Parameter(Mandatory = $true)][string]$Contenido)
+
+    $makepri = Buscar-Makepri
+    $config = Join-Path $Contenido 'priconfig.xml'
+    $resfiles = Join-Path $Contenido 'pri.resfiles'
+    $pri = Join-Path $Contenido 'resources.pri'
+
+    # Solo los PNG: son los únicos recursos que resuelve el shell (iconos, tiles
+    # y logos). El resto del contenido no necesita índice de recursos.
+    $rutas = Get-ChildItem -LiteralPath $Contenido -Recurse -Filter '*.png' |
+        ForEach-Object { $_.FullName.Substring($Contenido.Length + 1) }
+    [System.IO.File]::WriteAllLines($resfiles, $rutas)
+
+    # Sin <packaging>: un único resources.pri con todos los candidatos (escala,
+    # targetsize y alternate form) en vez de PRI separados por escala.
+    $xml = @'
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<resources targetOsVersion="10.0.0" majorVersion="1">
+  <index root="\" startIndexAt=".\pri.resfiles">
+    <default>
+      <qualifier name="Language" value="en-US" />
+      <qualifier name="scale" value="100" />
+      <qualifier name="Contrast" value="standard" />
+      <qualifier name="HomeRegion" value="001" />
+      <qualifier name="TargetSize" value="256" />
+      <qualifier name="LayoutDirection" value="LTR" />
+      <qualifier name="Theme" value="dark" />
+      <qualifier name="AlternateForm" value="" />
+      <qualifier name="DXFeatureLevel" value="DX9" />
+      <qualifier name="Configuration" value="" />
+      <qualifier name="DeviceFamily" value="Universal" />
+      <qualifier name="Custom" value="" />
+    </default>
+    <indexer-config type="folder" foldernameAsQualifier="true" filenameAsQualifier="true" qualifierDelimiter="." />
+    <indexer-config type="resw" convertDotsToSlashes="true" initialPath="" />
+    <indexer-config type="resjson" initialPath="" />
+    <indexer-config type="PRI" />
+    <indexer-config type="resfiles" qualifierDelimiter="." />
+  </index>
+</resources>
+'@
+    [System.IO.File]::WriteAllText($config, $xml, (New-Object System.Text.UTF8Encoding($false)))
+
+    & $makepri new /pr $Contenido /cf $config /of $pri /o
+    if ($LASTEXITCODE -ne 0) {
+        throw '`makepri new` falló.'
+    }
+
+    # Los archivos de trabajo no forman parte del paquete.
+    Remove-Item -LiteralPath $config, $resfiles -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $Contenido -Filter '*.pri' |
+        Where-Object { $_.Name -ne 'resources.pri' } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+}
+
+function Empaquetar-Msix {
+    if (-not (Get-Command winapp -ErrorAction SilentlyContinue)) {
+        throw 'No se encontró `winapp`. Instálalo con: winget install Microsoft.WinAppCli'
+    }
+    if (-not (Test-Path -LiteralPath $manifiesto)) {
+        throw "No existe '$manifiesto'."
+    }
+
+    # Identidad tal como quedará en el paquete. Debe coincidir con el Partner Center.
+    [xml]$doc = Get-Content -LiteralPath $manifiesto -Raw -Encoding UTF8
+    $nombre = $doc.Package.Identity.Name
+    $editor = $doc.Package.Identity.Publisher
+    $mostrado = $doc.Package.Properties.PublisherDisplayName
+    $versionPaquete = Normalizar-Version $(if ($Version) { $Version } else { $doc.Package.Identity.Version })
+
+    Write-Host ''
+    Write-Host 'Identidad del manifiesto:'
+    Write-Host "  Identity Name:        $nombre"
+    Write-Host "  Identity Publisher:   $editor"
+    Write-Host "  PublisherDisplayName: $mostrado"
+    Write-Host "  Identity Version:     $versionPaquete"
+    Write-Host 'Comprueba que coinciden con el Partner Center antes de subir el paquete.'
+
+    # `winapp pack` recibe un directorio autocontenido: se prepara uno temporal
+    # dentro de `target\release` y se borra al terminar.
+    $contenido = Join-Path $release 'msix_contenido'
+    if (Test-Path -LiteralPath $contenido) {
+        Remove-Item -LiteralPath $contenido -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $contenido | Out-Null
+    Copy-Item -LiteralPath $exe -Destination (Join-Path $contenido 'Retroly.exe') -Force
+
+    # `winapp` no arrastra los iconos cuando el manifiesto está fuera del
+    # contenido: hay que copiarlos al layout del paquete con la misma ruta que
+    # usa el manifiesto.
+    foreach ($carpetaIconos in 'app_icono', 'doctipo') {
+        $origenIconos = Join-Path $raiz "msix\$carpetaIconos"
+        if (-not (Test-Path -LiteralPath $origenIconos)) {
+            throw "No existe '$origenIconos'."
+        }
+        Copy-Item -LiteralPath $origenIconos -Destination (Join-Path $contenido $carpetaIconos) -Recurse -Force
+    }
+
+    # El binario distribuido debe ir junto con la licencia y las atribuciones.
+    foreach ($archivo in 'LICENSE', 'NOTICE', 'LICENCIA_TERCEROS.md') {
+        $origen = Join-Path $raiz $archivo
+        if (-not (Test-Path -LiteralPath $origen)) {
+            throw "No existe '$origen'."
+        }
+        Copy-Item -LiteralPath $origen -Destination (Join-Path $contenido $archivo) -Force
+    }
+
+    # `winapp` no permite fijar la versión al empaquetar: se escribe una copia
+    # del manifiesto dentro del contenido con la versión efectiva.
+    $doc.Package.Identity.Version = $versionPaquete
+    $manifiestoEmpaquetado = Join-Path $contenido 'AppxManifest.xml'
+    $doc.Save($manifiestoEmpaquetado)
+
+    # PRI propio: un solo archivo con todas las variantes (ver Buscar-Makepri).
+    Generar-Pri -Contenido $contenido
+
+    try {
+        if ($Firma -eq 'firmar') {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $certificadoMsix) | Out-Null
+            & winapp cert generate --manifest $manifiestoEmpaquetado --output $certificadoMsix --if-exists skip
+            if ($LASTEXITCODE -ne 0) {
+                throw '`winapp cert generate` falló.'
+            }
+
+            $destino = Join-Path $release ("Retroly_{0}_{1}_firmado.msix" -f $versionPaquete, $Arch)
+            Remove-Item -LiteralPath $destino -Force -ErrorAction SilentlyContinue
+
+            & winapp pack $contenido --manifest $manifiestoEmpaquetado --exe Retroly.exe --skip-pri --cert $certificadoMsix --output $destino
+            if ($LASTEXITCODE -ne 0) {
+                throw '`winapp pack` falló.'
+            }
+
+            Write-Host ''
+            Write-Host "MSIX firmado para probar en local: $destino" -ForegroundColor Green
+            Write-Host 'Instala antes el certificado (una vez, como administrador):'
+            Write-Host "  winapp cert install `"$certificadoMsix`""
+            Write-Host 'Y después el paquete:'
+            Write-Host "  Add-AppxPackage `"$destino`""
+        } else {
+            $destino = Join-Path $release ("Retroly_{0}_{1}.msix" -f $versionPaquete, $Arch)
+            Remove-Item -LiteralPath $destino -Force -ErrorAction SilentlyContinue
+
+            & winapp pack $contenido --manifest $manifiestoEmpaquetado --exe Retroly.exe --skip-pri --no-sign --output $destino
+            if ($LASTEXITCODE -ne 0) {
+                throw '`winapp pack` falló.'
+            }
+
+            Write-Host ''
+            Write-Host "MSIX sin firmar para la Store: $destino" -ForegroundColor Green
+            Write-Host 'Súbelo al Partner Center tal cual: Microsoft lo firma al publicar.'
+        }
+    } finally {
+        Remove-Item -LiteralPath $contenido -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+if (-not $Modo) {
+    $indice = Preguntar-Opcion '¿Qué desea hacer?' @(
+        'Release local (Retroly.exe)',
+        'MSIX para la Microsoft Store',
+        'Subir versión',
+        'Sincronizar con WSL',
+        'Quitar archivos nulos'
+    )
+    $Modo = @('local', 'msix', 'version', 'wsl', 'nul')[$indice]
+}
+
+if ($Modo -eq 'version') {
+    Subir-Version -VersionDestino $Version
+    return
+}
+
+if ($Modo -eq 'wsl') {
+    Sincronizar-Wsl -Distro $Distro -Destino $Destino -ModoWsl $ModoWsl -SinBorrar:$SinBorrar
+    return
+}
+
+if ($Modo -eq 'nul') {
+    Quitar-ArchivosNulos
+    return
+}
+
+if (-not $Firma) {
+    $indice = Preguntar-Opcion '¿Desea firmarlo localmente?' @(
+        'Firmar',
+        'No firmar'
+    )
+    $Firma = @('firmar', 'sinfirmar')[$indice]
+}
+
+Compilar-Release
+
+switch ($Modo) {
+    'local' {
+        if ($Firma -eq 'firmar') {
+            Firmar-Ejecutable -Ruta $exe
+            Write-Host ''
+            Write-Host "Release local firmado: $exe" -ForegroundColor Green
+            Write-Host 'Recuerda repetir la firma después de cada `cargo build --release`.'
+        } else {
+            Write-Host ''
+            Write-Host "Release local sin firmar: $exe" -ForegroundColor Green
+            Write-Host 'Windows mostrará "editor desconocido" al ejecutarlo en otro equipo.'
+        }
+    }
+    'msix' {
+        Empaquetar-Msix
+    }
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64" viewBox="0 0 64 64">
+  <title>punteado.svg</title>
+    <!-- El anillo exterior se dibuja aparte (borde animable en casetera.rs). -->
+    <g id="punteado">
+      <circle cx="32" cy="9.878" r="2" fill="#000000"/>
+      <circle cx="32" cy="14.962" r="2" fill="#000000"/>
+      <circle cx="32" cy="20.045" r="2" fill="#000000"/>
+    </g>
+</svg>

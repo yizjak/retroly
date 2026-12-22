@@ -1,0 +1,2009 @@
+//! Vista inmersiva: overlay animado, fondo con paleta de la pista, casetera /
+//! casete y controles (4.37–4.40).
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use gpui::prelude::*;
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, Bounds, Context, FocusHandle, Hsla, IntoElement,
+    ParentElement, Point, SharedString, Styled, Window, WindowControlArea,
+    canvas, div, img, px, svg,
+};
+
+use crate::ajustes::PestanaLetras;
+use crate::comps::controles::BotonPixelado;
+use crate::comps::deslizador::Deslizador as CarrilDeslizador;
+use crate::comps::interaccion::Marquesina;
+use crate::comps::tokens::mezclar_hsla;
+use crate::ui::caratulas::{animacion_fundido, id_fundido};
+use crate::ui::reproductor::casete::{
+    EPS_ASENTADO, EtiquetaCaseteGpui, InclinacionGpui, MS_ASENTAR, TAU_SUAVIZADO,
+    ZONA_FANTASMA, inclinacion_desde_puntero, intensidad_vu, render_carrete_gpui,
+    render_casete_gpui, render_panel_casetera, relleno_casetera, relleno_horizontal_casetera,
+    sombra_audio_gpui,
+};
+use crate::ui::indicador::indicador_reproduccion_lado;
+use crate::ui::raiz::Raiz;
+use crate::ui::reproductor::barra_play::{
+    ancho_tiempo, con_tooltip_gpui, porcentaje_editable_gpui,
+};
+use crate::ui::tema::color;
+use crate::idioma::{Clave, artista_visible, texto as cadena};
+use crate::paleta_album::PaletaAlbum;
+use crate::recursos::{
+    RUTA_ICONO_ANTERIOR, RUTA_ICONO_CURVAS, RUTA_ICONO_FLECHA_ABAJO,
+    RUTA_ICONO_INFO, RUTA_ICONO_LETRAS, RUTA_ICONO_MENU, RUTA_ICONO_MEZCLAR, RUTA_ICONO_MINI,
+    RUTA_ICONO_MINIMIZAR, RUTA_ICONO_MUTE, RUTA_ICONO_OJO, RUTA_ICONO_PAUSA, RUTA_ICONO_PLAY,
+    RUTA_ICONO_QUITAR, RUTA_ICONO_REPETIR, RUTA_ICONO_SIGUIENTE, RUTA_ICONO_VOLUMEN,
+};
+use crate::tema::{FAMILIA_FUENTE, FAMILIA_UI, fondo};
+
+pub(crate) const MS_ABRIR_PANTALLA: u64 = 280;
+pub(crate) const MS_CERRAR_PANTALLA: u64 = 220;
+const MS_FUNDIDO_FONDO: u64 = 360;
+const MS_VELO_CASETERA: u64 = 200;
+/// Duración de la sacudida del casete al cambiar de pista (como Kael).
+const MS_SACUDIDA_CASETE: u64 = 520;
+/// Amplitud máxima de la inclinación ficticia durante la sacudida.
+const AMPLITUD_SACUDIDA: f32 = 2.0;
+const ESCALA_CASETE: f32 = 1.05;
+const PUNTO_CABECERA: f32 = 6.0;
+const ALTO_CABECERA: f32 = 26.0;
+const SEGUNDOS_ENTRADA_RESPLANDOR: f32 = 3.0;
+const SEGUNDOS_SALIDA_RESPLANDOR: f32 = 3.0;
+/// Constantes del suavizado frame a frame del resplandor de la casetera.
+const TAU_SUBIDA_RESPLANDOR: f32 = 0.04;
+const TAU_BAJADA_RESPLANDOR: f32 = 0.18;
+const UMBRAL_RESPLANDOR: f32 = 0.010;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum EstadoPantallaGpui {
+    #[default]
+    Cerrada,
+    Abriendo,
+    Abierta,
+    Cerrando,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TransicionFondoGpui {
+    pub desde: Hsla,
+    pub hacia: Hsla,
+    pub generacion: u64,
+}
+
+/// Curva de subida del reproductor inmersivo.
+pub(crate) fn ease_out_quint_gpui(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(5)
+}
+
+/// Curva de bajada del reproductor inmersivo.
+pub(crate) fn ease_in_out_gpui(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 {
+        2.0 * t * t
+    } else {
+        1.0 - (-2.0 * t + 2.0).powi(2) / 2.0
+    }
+}
+
+/// Progreso visual a partir del estado y del tiempo transcurrido.
+pub(crate) fn progreso_pantalla_gpui(
+    abriendo: bool,
+    transcurrido: Duration,
+) -> f32 {
+    let duracion = if abriendo {
+        MS_ABRIR_PANTALLA
+    } else {
+        MS_CERRAR_PANTALLA
+    } as f32
+        / 1000.0;
+    let avance = (transcurrido.as_secs_f32() / duracion).clamp(0.0, 1.0);
+    if abriendo {
+        ease_out_quint_gpui(avance)
+    } else {
+        1.0 - ease_in_out_gpui(avance)
+    }
+}
+
+fn envolvente_resplandor(segundos: f32, duracion: Duration) -> f32 {
+    let total = duracion.as_secs_f32();
+    if total <= 0.0 {
+        return 0.0;
+    }
+    let entrada = (segundos / SEGUNDOS_ENTRADA_RESPLANDOR).clamp(0.0, 1.0);
+    let salida = ((total - segundos) / SEGUNDOS_SALIDA_RESPLANDOR).clamp(0.0, 1.0);
+    entrada.min(salida)
+}
+
+impl Raiz {
+    pub(crate) fn abrir_pantalla_gpui(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.orden_abierto = false;
+        self.volumen_popup_abierto = false;
+        if matches!(
+            self.estado_pantalla,
+            EstadoPantallaGpui::Abriendo | EstadoPantallaGpui::Abierta
+        ) {
+            return;
+        }
+        if self.cola.actual().is_none() {
+            return;
+        }
+        self.letras_visibles = self.ajustes.letras_visibles;
+        self.pestana_letras = self.ajustes.pestana_letras;
+        self.soltar_velo_casetera();
+        if self.letras_visibles {
+            self.asegurar_letras(cx);
+        }
+        self.inclinacion_x = 0.0;
+        self.inclinacion_y = 0.0;
+        self.inclinacion_cercania = 0.0;
+        self.objetivo_inclinacion_x = 0.0;
+        self.objetivo_inclinacion_y = 0.0;
+        self.objetivo_inclinacion_cercania = 0.0;
+        self.inclinacion_salida = None;
+        self.inclinacion_salida_inicio = None;
+        self.inclinacion_ultimo_frame = None;
+        self.inclinacion_animando = false;
+        self.generacion_pantalla = self.generacion_pantalla.wrapping_add(1);
+        let reduce = cx.reduce_motion();
+        self.estado_pantalla = if reduce {
+            EstadoPantallaGpui::Abierta
+        } else {
+            EstadoPantallaGpui::Abriendo
+        };
+        self.progreso_pantalla = if reduce { 1.0 } else { 0.0 };
+        // El arranque se toma en el primer frame real de la animación: si se
+        // mide desde el clic, el primer repintado (sobre todo al arrancar la
+        // app) puede llegar tarde y la curva `ease_out_quint` salta casi al
+        // final, por lo que la primera apertura parecía no animarse.
+        self.inicio_pantalla = None;
+        self.pantalla_inicio_diferido = false;
+        self.pantalla_frame_activo = false;
+        self.transicion_fondo = None;
+        self.fondo_pantalla = None;
+        let foco = self.foco_pantalla.clone();
+        window.focus(&foco, cx);
+        cx.notify();
+        if !reduce {
+            self.programar_frame_pantalla(window, cx);
+        }
+    }
+
+    fn programar_frame_pantalla(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pantalla_frame_activo {
+            return;
+        }
+        self.pantalla_frame_activo = true;
+        self.encolar_frame_pantalla(window, cx);
+    }
+
+    fn encolar_frame_pantalla(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let generacion = self.generacion_pantalla;
+        let debil = cx.entity().downgrade();
+        window.on_next_frame(move |window, cx| {
+            debil
+                .update(cx, |this, cx| {
+                    if this.generacion_pantalla != generacion {
+                        return;
+                    }
+                    let Some(inicio) = this.inicio_pantalla.or_else(|| {
+                        matches!(
+                            this.estado_pantalla,
+                            EstadoPantallaGpui::Abriendo | EstadoPantallaGpui::Cerrando
+                        )
+                        .then(Instant::now)
+                    }) else {
+                        this.pantalla_frame_activo = false;
+                        return;
+                    };
+                    if this.inicio_pantalla.is_none() {
+                        if !this.pantalla_inicio_diferido {
+                            // El primer frame (sobre todo al arrancar la app)
+                            // puede tardar más que la animación por la carga de
+                            // imágenes/texturas. Se deja pintar ese frame con
+                            // progreso 0 y el reloj arranca en el callback
+                            // siguiente: así la primera apertura también sube.
+                            this.pantalla_inicio_diferido = true;
+                            this.encolar_frame_pantalla(window, cx);
+                            cx.notify();
+                            return;
+                        }
+                        this.inicio_pantalla = Some(inicio);
+                        this.encolar_frame_pantalla(window, cx);
+                        cx.notify();
+                        return;
+                    }
+                    let reduce = cx.reduce_motion();
+                    match this.estado_pantalla {
+                        EstadoPantallaGpui::Abriendo => {
+                            let progreso = if reduce {
+                                1.0
+                            } else {
+                                progreso_pantalla_gpui(true, inicio.elapsed())
+                            };
+                            this.progreso_pantalla = progreso;
+                            cx.notify();
+                            if progreso >= 1.0 {
+                                this.estado_pantalla = EstadoPantallaGpui::Abierta;
+                                this.inicio_pantalla = None;
+                                this.pantalla_frame_activo = false;
+                                cx.notify();
+                            } else {
+                                this.encolar_frame_pantalla(window, cx);
+                            }
+                        }
+                        EstadoPantallaGpui::Cerrando => {
+                            let progreso = if reduce {
+                                0.0
+                            } else {
+                                progreso_pantalla_gpui(false, inicio.elapsed())
+                            };
+                            this.progreso_pantalla = progreso;
+                            cx.notify();
+                            if progreso <= 0.0 {
+                                this.estado_pantalla = EstadoPantallaGpui::Cerrada;
+                                this.inicio_pantalla = None;
+                                this.pantalla_frame_activo = false;
+                                this.progreso_pantalla = 0.0;
+                                this.inclinacion_animando = false;
+                                this.letras_animando = false;
+                                this.modal_elegir_letra = None;
+                                if this.modo_teclado {
+                                    this.enfocar_primer_elemento_contenido(window, cx);
+                                } else {
+                                    let foco = this.foco_raiz.clone();
+                                    window.focus(&foco, cx);
+                                }
+                                cx.notify();
+                            } else {
+                                this.encolar_frame_pantalla(window, cx);
+                            }
+                        }
+                        _ => {
+                            this.inicio_pantalla = None;
+                            this.pantalla_frame_activo = false;
+                        }
+                    }
+                })
+                .ok();
+        });
+    }
+
+    pub(crate) fn cerrar_pantalla_gpui(&mut self, cx: &mut Context<Self>) {
+        if matches!(
+            self.estado_pantalla,
+            EstadoPantallaGpui::Cerrada | EstadoPantallaGpui::Cerrando
+        ) {
+            return;
+        }
+        self.generacion_pantalla = self.generacion_pantalla.wrapping_add(1);
+        self.estado_pantalla = EstadoPantallaGpui::Cerrando;
+        self.inicio_pantalla = Some(Instant::now());
+        self.pantalla_frame_activo = false;
+        self.modal_elegir_letra = None;
+        self.inclinacion_animando = false;
+        self.inclinacion_salida = None;
+        self.inclinacion_salida_inicio = None;
+        self.letras_animando = false;
+        self.sacudida_inicio = None;
+        self.sacudida_frame_activo = false;
+        self.soltar_velo_casetera();
+        cx.notify();
+    }
+
+    /// Apaga el velo de hover de la carátula de la casetera sin fundido.
+    pub(crate) fn soltar_velo_casetera(&mut self) {
+        self.hover_portada_casetera = false;
+        self.opacidad_velo_casetera = 0.0;
+        self.generacion_velo_casetera = self.generacion_velo_casetera.wrapping_add(1);
+    }
+
+    /// Registra el hover de la carátula de la casetera y funde su velo (200 ms,
+    /// como Kael): así pausar/reproducir no reinicia una animación de entrada.
+    pub(crate) fn fijar_hover_portada_casetera(
+        &mut self,
+        dentro: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hover_portada_casetera == dentro {
+            return;
+        }
+        self.hover_portada_casetera = dentro;
+        self.generacion_velo_casetera = self.generacion_velo_casetera.wrapping_add(1);
+        let generacion = self.generacion_velo_casetera;
+        let desde = self.opacidad_velo_casetera;
+        let hasta = if dentro { 1.0 } else { 0.0 };
+        let duracion = MS_VELO_CASETERA as f32 / 1000.0;
+        cx.spawn(async move |this, cx| {
+            let inicio = Instant::now();
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let avance = (inicio.elapsed().as_secs_f32() / duracion).clamp(0.0, 1.0);
+                let suave = 1.0 - (1.0 - avance).powi(3);
+                let valor = desde + (hasta - desde) * suave;
+                let seguir = this
+                    .update(cx, |this, cx| {
+                        if this.generacion_velo_casetera != generacion {
+                            return false;
+                        }
+                        this.opacidad_velo_casetera = valor;
+                        cx.notify();
+                        avance < 1.0
+                    })
+                    .unwrap_or(false);
+                if !seguir {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Arranca la sacudida del casete al cambiar de pista (como Kael).
+    ///
+    /// Solo con la casetera visible: en el casete suelto el parallax lo
+    /// gobierna el puntero.
+    pub(crate) fn sacudir_casete_gpui(&mut self, direccion: f32, cx: &mut Context<Self>) {
+        if self.estado_pantalla != EstadoPantallaGpui::Abierta
+            || self.vista_casete_suelto
+            || self.letras_visibles
+            || cx.reduce_motion()
+        {
+            return;
+        }
+        self.sacudida_inicio = Some(Instant::now());
+        self.sacudida_direccion = if direccion < 0.0 { -1.0 } else { 1.0 };
+        cx.notify();
+    }
+
+    /// Pulso horizontal de la sacudida del casete (escala de Kael).
+    fn pulso_sacudida(&self) -> f32 {
+        let Some(inicio) = self.sacudida_inicio else {
+            return 0.0;
+        };
+        let duracion = MS_SACUDIDA_CASETE as f32 / 1000.0;
+        let t = inicio.elapsed().as_secs_f32() / duracion;
+        if t >= 1.0 {
+            return 0.0;
+        }
+        pulso_sacudida_en(t, self.sacudida_direccion)
+    }
+
+    fn asegurar_frame_sacudida(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let activa = self
+            .sacudida_inicio
+            .is_some_and(|inicio| inicio.elapsed() < Duration::from_millis(MS_SACUDIDA_CASETE));
+        if activa && !self.sacudida_frame_activo {
+            self.sacudida_frame_activo = true;
+            let debil = cx.entity().downgrade();
+            window.on_next_frame(move |window, cx| {
+                debil
+                    .update(cx, |this, cx| this.paso_sacudida(window, cx))
+                    .ok();
+            });
+        }
+    }
+
+    fn paso_sacudida(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let sigue = self
+            .sacudida_inicio
+            .is_some_and(|inicio| inicio.elapsed() < Duration::from_millis(MS_SACUDIDA_CASETE));
+        if sigue {
+            cx.notify();
+            let debil = cx.entity().downgrade();
+            window.on_next_frame(move |window, cx| {
+                debil
+                    .update(cx, |this, cx| this.paso_sacudida(window, cx))
+                    .ok();
+            });
+        } else {
+            self.sacudida_inicio = None;
+            self.sacudida_frame_activo = false;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn alternar_casete_gpui(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.soltar_velo_casetera();
+        self.sacudida_inicio = None;
+        self.vista_casete_suelto = !self.vista_casete_suelto;
+        self.ajustes.casete_clasico = self.vista_casete_suelto;
+        self.persistir_ajustes(cx);
+        self.inclinacion_x = 0.0;
+        self.inclinacion_y = 0.0;
+        self.inclinacion_cercania = 0.0;
+        self.objetivo_inclinacion_x = 0.0;
+        self.objetivo_inclinacion_y = 0.0;
+        self.objetivo_inclinacion_cercania = 0.0;
+        self.inclinacion_salida = None;
+        self.inclinacion_salida_inicio = None;
+        self.inclinacion_ultimo_frame = None;
+        self.inclinacion_animando = false;
+        let foco = if self.vista_casete_suelto {
+            self.foco_etiqueta_casete.clone()
+        } else {
+            self.foco_casetera.clone()
+        };
+        window.focus(&foco, cx);
+        cx.notify();
+    }
+
+    // -----------------------------------------------------------------
+    // Inclinación del casete suelto
+    // -----------------------------------------------------------------
+
+    fn iniciar_bucle_inclinacion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.inclinacion_animando {
+            return;
+        }
+        self.inclinacion_animando = true;
+        self.inclinacion_ultimo_frame = None;
+        let debil = cx.entity().downgrade();
+        window.on_next_frame(move |window, cx| {
+            debil
+                .update(cx, |this, cx| this.paso_inclinacion(window, cx))
+                .ok();
+        });
+    }
+
+    pub(crate) fn fijar_objetivo_inclinacion(
+        &mut self,
+        objetivo: InclinacionGpui,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if cx.reduce_motion() || self.estado_pantalla != EstadoPantallaGpui::Abierta {
+            return;
+        }
+        if self.vista_casete_suelto {
+            self.objetivo_inclinacion_x = objetivo.x.clamp(-1.0, 1.0);
+            self.objetivo_inclinacion_y = objetivo.y.clamp(-1.0, 1.0);
+            self.objetivo_inclinacion_cercania = objetivo.cercania.clamp(0.0, 1.0);
+            self.inclinacion_salida = None;
+            self.inclinacion_salida_inicio = None;
+            self.iniciar_bucle_inclinacion(window, cx);
+        }
+    }
+
+    pub(crate) fn reposar_inclinacion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if cx.reduce_motion() {
+            self.inclinacion_x = 0.0;
+            self.inclinacion_y = 0.0;
+            self.inclinacion_cercania = 0.0;
+            self.inclinacion_animando = false;
+            return;
+        }
+        if self.vista_casete_suelto {
+            self.objetivo_inclinacion_x = 0.0;
+            self.objetivo_inclinacion_y = 0.0;
+            self.objetivo_inclinacion_cercania = 0.0;
+            let en_reposo = self.inclinacion_x.abs() < 0.0005
+                && self.inclinacion_y.abs() < 0.0005
+                && self.inclinacion_cercania.abs() < 0.0005;
+            if en_reposo {
+                self.inclinacion_x = 0.0;
+                self.inclinacion_y = 0.0;
+                self.inclinacion_cercania = 0.0;
+                self.inclinacion_animando = false;
+                return;
+            }
+            // Retorno suave de 280 ms con ease-out-quint, como Kael.
+            self.inclinacion_salida =
+                Some((self.inclinacion_x, self.inclinacion_y, self.inclinacion_cercania));
+            self.inclinacion_salida_inicio = Some(Instant::now());
+            self.inclinacion_animando = false;
+            self.iniciar_bucle_inclinacion(window, cx);
+        }
+    }
+
+    fn paso_inclinacion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.vista_casete_suelto
+            || self.estado_pantalla == EstadoPantallaGpui::Cerrada
+        {
+            self.inclinacion_animando = false;
+            return;
+        }
+        let mut pedir = true;
+        if let (Some(inicio), Some((x0, y0, c0))) =
+            (self.inclinacion_salida_inicio, self.inclinacion_salida)
+        {
+            let duracion = MS_ASENTAR as f32 / 1000.0;
+            let avance = (inicio.elapsed().as_secs_f32() / duracion).clamp(0.0, 1.0);
+            let factor = 1.0 - ease_out_quint_gpui(avance);
+            self.inclinacion_x = x0 * factor;
+            self.inclinacion_y = y0 * factor;
+            self.inclinacion_cercania = c0 * factor;
+            if avance >= 1.0 {
+                self.inclinacion_x = 0.0;
+                self.inclinacion_y = 0.0;
+                self.inclinacion_cercania = 0.0;
+                self.inclinacion_salida = None;
+                self.inclinacion_salida_inicio = None;
+                self.inclinacion_animando = false;
+                pedir = false;
+            }
+        } else {
+            let ahora = Instant::now();
+            let dt = self
+                .inclinacion_ultimo_frame
+                .take()
+                .map(|anterior| ahora.saturating_duration_since(anterior).as_secs_f32())
+                .unwrap_or(1.0 / 60.0)
+                .clamp(0.001, 0.05);
+            self.inclinacion_ultimo_frame = Some(ahora);
+            let factor = 1.0 - (-dt / TAU_SUAVIZADO).exp();
+            self.inclinacion_x += (self.objetivo_inclinacion_x - self.inclinacion_x) * factor;
+            self.inclinacion_y += (self.objetivo_inclinacion_y - self.inclinacion_y) * factor;
+            self.inclinacion_cercania +=
+                (self.objetivo_inclinacion_cercania - self.inclinacion_cercania) * factor;
+            let distancia = (self.inclinacion_x - self.objetivo_inclinacion_x)
+                .abs()
+                .max((self.inclinacion_y - self.objetivo_inclinacion_y).abs())
+                .max((self.inclinacion_cercania - self.objetivo_inclinacion_cercania).abs());
+            if distancia <= EPS_ASENTADO {
+                self.inclinacion_x = self.objetivo_inclinacion_x;
+                self.inclinacion_y = self.objetivo_inclinacion_y;
+                self.inclinacion_cercania = self.objetivo_inclinacion_cercania;
+                self.inclinacion_animando = false;
+                pedir = false;
+            }
+        }
+        cx.notify();
+        if pedir && self.inclinacion_animando {
+            let debil = cx.entity().downgrade();
+            window.on_next_frame(move |window, cx| {
+                debil
+                    .update(cx, |this, cx| this.paso_inclinacion(window, cx))
+                    .ok();
+            });
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Teclado y foco de la vista inmersiva
+    // -----------------------------------------------------------------
+
+    pub(crate) fn focos_pantalla(&self) -> Vec<FocusHandle> {
+        let mut focos = Vec::new();
+        // Orden visual de arriba abajo: topbar, contenido, seek, transporte y
+        // volumen; dentro de cada fila, de izquierda a derecha.
+        focos.push(self.foco_cerrar_pantalla.clone());
+        focos.push(self.foco_info_pantalla.clone());
+        focos.push(self.foco_letras_pantalla.clone());
+        let en_coleccion = self
+            .cola
+            .actual()
+            .is_some_and(|pista| self.pista_por_ruta_ref(&pista.ruta).is_some());
+        if en_coleccion {
+            focos.push(self.foco_menu_pantalla.clone());
+        }
+        if !cfg!(target_os = "linux") {
+            //NoRevisadoLinux: en Linux con barra nativa el botón no existe.
+            focos.push(self.foco_minimizar_pantalla.clone());
+        }
+        focos.push(self.foco_bajar_pantalla.clone());
+        if self.letras_visibles {
+            focos.push(self.foco_tab_sinc.clone());
+            focos.push(self.foco_tab_archivo.clone());
+            focos.push(self.foco_buscar_letras.clone());
+            focos.push(self.foco_letras_scroll.clone());
+            if self.letras_pausa_seguir {
+                focos.push(self.foco_subir_letras.clone());
+            }
+        } else if self.vista_casete_suelto {
+            focos.push(self.foco_etiqueta_casete.clone());
+        } else {
+            focos.push(self.foco_casetera.clone());
+        }
+        focos.push(self.foco_seek_pantalla.clone());
+        focos.push(self.foco_mini_pantalla.clone());
+        focos.push(self.foco_anterior_pantalla.clone());
+        focos.push(self.foco_play_pantalla.clone());
+        focos.push(self.foco_siguiente_pantalla.clone());
+        focos.push(self.foco_repetir_pantalla.clone());
+        focos.push(self.foco_bocina_pantalla.clone());
+        focos.push(self.foco_volumen_pantalla.clone());
+        focos.push(self.foco_porcentaje_pantalla.clone());
+        focos
+    }
+
+    /// Devuelve `true` si la tecla la consumió la vista inmersiva.
+    pub(crate) fn manejar_tecla_pantalla(
+        &mut self,
+        clave: &str,
+        mods: gpui::Modifiers,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if matches!(
+            self.estado_pantalla,
+            EstadoPantallaGpui::Cerrada | EstadoPantallaGpui::Cerrando
+        ) {
+            return false;
+        }
+        let sin_mods = !mods.control && !mods.shift && !mods.alt && !mods.platform;
+        if self.foco_subir_letras.is_focused(window)
+            && clave == "enter"
+            && sin_mods
+        {
+            self.reanudar_letras(cx);
+            return true;
+        }
+        if self.foco_letras_scroll.is_focused(window)
+            && matches!(
+                clave,
+                "enter" | "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
+            )
+            && self.teclado_letras(clave, mods, window, cx)
+        {
+            return true;
+        }
+        match clave {
+            "escape" => {
+                if self.volumen_editando.is_some() {
+                    self.cancelar_edicion_volumen(cx);
+                } else if self.modal_elegir_letra.is_some() {
+                    self.cerrar_modal_letras(cx);
+                } else if self.letras_visibles {
+                    self.alternar_letras(cx);
+                } else {
+                    self.cerrar_pantalla_gpui(cx);
+                }
+                true
+            }
+            "tab" if !mods.alt && !mods.platform && !mods.control => {
+                let focos = self.focos_pantalla();
+                if focos.is_empty() {
+                    return true;
+                }
+                let actual = focos.iter().position(|foco| foco.is_focused(window));
+                let siguiente = match (actual, mods.shift) {
+                    (Some(i), true) => (i + focos.len() - 1) % focos.len(),
+                    (Some(i), false) => (i + 1) % focos.len(),
+                    (None, _) => 0,
+                };
+                self.activar_modo_teclado_gpui(cx);
+                window.focus(&focos[siguiente], cx);
+                cx.notify();
+                true
+            }
+            "enter" if sin_mods => {
+                if self.foco_casetera.is_focused(window)
+                    || self.foco_etiqueta_casete.is_focused(window)
+                {
+                    self.alternar_casete_gpui(window, cx);
+                    return true;
+                }
+                if self.foco_minimizar_pantalla.is_focused(window) {
+                    window.minimize_window();
+                    return true;
+                }
+                if self.foco_bajar_pantalla.is_focused(window) {
+                    self.cerrar_pantalla_gpui(cx);
+                    return true;
+                }
+                if self.foco_bocina_pantalla.is_focused(window) {
+                    self.silenciar_volumen_gpui(cx);
+                    return true;
+                }
+                if self.foco_porcentaje_pantalla.is_focused(window) {
+                    self.abrir_edicion_volumen(true, window, cx);
+                    return true;
+                }
+                if self.foco_buscar_letras.is_focused(window) {
+                    self.abrir_modal_letras(window, cx);
+                    return true;
+                }
+                if self.foco_tab_archivo.is_focused(window) {
+                    self.elegir_pestana_letras(PestanaLetras::DelArchivo, cx);
+                    return true;
+                }
+                if self.foco_tab_sinc.is_focused(window) {
+                    self.elegir_pestana_letras(PestanaLetras::Sincronizadas, cx);
+                    return true;
+                }
+                false
+            }
+            "up" | "down" | "left" | "right" if sin_mods => {
+                // Con la vista abierta las flechas mueven el foco entre sus
+                // controles en lugar de navegar listas de detrás.
+                if self.modo_teclado {
+                    let atras = matches!(clave, "up" | "left");
+                    let focos = self.focos_pantalla();
+                    if let Some(i) = focos.iter().position(|foco| foco.is_focused(window)) {
+                        let siguiente = if atras {
+                            (i + focos.len() - 1) % focos.len()
+                        } else {
+                            (i + 1) % focos.len()
+                        };
+                        window.focus(&focos[siguiente], cx);
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Render
+    // -----------------------------------------------------------------
+
+    pub(crate) fn render_pantalla_completa(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if matches!(
+            self.estado_pantalla,
+            EstadoPantallaGpui::Cerrada
+        ) {
+            return None;
+        }
+        // Si la animación quedó pendiente de ventana, se rearma aquí.
+        if matches!(
+            self.estado_pantalla,
+            EstadoPantallaGpui::Abriendo | EstadoPantallaGpui::Cerrando
+        ) && self.inicio_pantalla.is_some()
+        {
+            self.programar_frame_pantalla(window, cx);
+        }
+        let pista = self.cola.actual().cloned();
+        let paleta_base = if self.ajustes.usa_colores_reproduccion() {
+            if let Some(pista) = &pista {
+                let caratula = pista.caratula.as_ref().or(pista.caratula_grande.as_ref());
+                self.paleta_pantalla(caratula, cx)
+            } else {
+                PaletaAlbum::del_tema()
+            }
+        } else {
+            PaletaAlbum::del_tema()
+        };
+        let mut paleta = paleta_base;
+        if !self.ajustes.usa_fondos_color() {
+            paleta.fondo = fondo();
+        }
+        let usa_fondo_color = self.ajustes.usa_colores_reproduccion()
+            && self.ajustes.usa_fondos_color();
+        let fondo_deseado = if usa_fondo_color {
+            color(paleta.fondo)
+        } else {
+            color(fondo())
+        };
+        if usa_fondo_color {
+            if self.fondo_pantalla.is_none() {
+                self.fondo_pantalla = Some(fondo_deseado);
+                self.transicion_fondo = None;
+            } else if let Some(actual) = self.fondo_pantalla {
+                let distinto = (actual.h - fondo_deseado.h).abs() > 0.001
+                    || (actual.s - fondo_deseado.s).abs() > 0.001
+                    || (actual.l - fondo_deseado.l).abs() > 0.001
+                    || (actual.a - fondo_deseado.a).abs() > 0.001;
+                if distinto {
+                    self.generacion_fondo_pantalla =
+                        self.generacion_fondo_pantalla.wrapping_add(1);
+                    self.fondo_pantalla = Some(fondo_deseado);
+                    self.transicion_fondo = if cx.reduce_motion() {
+                        None
+                    } else {
+                        Some(TransicionFondoGpui {
+                            desde: actual,
+                            hacia: fondo_deseado,
+                            generacion: self.generacion_fondo_pantalla,
+                        })
+                    };
+                }
+            }
+        } else {
+            self.fondo_pantalla = None;
+            self.transicion_fondo = None;
+        }
+        let transicion_fondo_actual = self.transicion_fondo;
+        let fondo_base = self
+            .fondo_pantalla
+            .unwrap_or_else(|| color(fondo()));
+        let fondo_inicial = transicion_fondo_actual.map_or(fondo_base, |t| t.desde);
+        let acento = color(paleta.acento);
+        let sobre_acento = color(paleta.sobre_acento);
+        let texto_c = color(paleta.texto);
+        let tenue_c = color(paleta.texto_tenue);
+        let panel_alt_c = color(paleta.panel_alt);
+        let debil = cx.entity().downgrade();
+
+        let ancho_ventana = f32::from(window.viewport_size().width);
+        let alto_ventana = f32::from(window.viewport_size().height);
+        let reproduciendo = self.reproduciendo;
+        let repetir_actual = self.repetir_actual;
+        let porcentaje_volumen = (self.volumen * 100.0).round() as i32;
+        let silenciado = self.volumen <= 0.0;
+        let fraccion_progreso = self.fraccion_progreso();
+        let tiempo_actual = crate::utils::formatear::duracion(self.posicion);
+        let total = pista.as_ref().map(|p| p.duracion).unwrap_or_default();
+        let tiempo_total = crate::utils::formatear::duracion(total);
+        let ancho_tiempo = ancho_tiempo(&tiempo_actual, &tiempo_total);
+        let puede_anterior = self.puede_anterior();
+        let puede_siguiente = self.puede_siguiente();
+        let en_coleccion = pista
+            .as_ref()
+            .is_some_and(|pista| self.pista_por_ruta_ref(&pista.ruta).is_some());
+
+        // --- Cabecera ---
+        let debil_cerrar = debil.clone();
+        let boton_cerrar = BotonPixelado::nuevo(
+            "pantalla_quitar",
+            RUTA_ICONO_QUITAR,
+            false,
+            move |_, _, cx| {
+                debil_cerrar
+                    .update(cx, |this, cx| this.quitar_cola_gpui(cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::ComunQuitarCola))
+        .foco(self.foco_cerrar_pantalla.clone());
+        let debil_info = debil.clone();
+        let boton_info = BotonPixelado::nuevo(
+            "pantalla_info",
+            RUTA_ICONO_INFO,
+            false,
+            move |_, _, cx| {
+                debil_info
+                    .update(cx, |this, cx| this.abrir_info_pista(cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::InfoTitulo))
+        .foco(self.foco_info_pantalla.clone());
+        let debil_letras = debil.clone();
+        let boton_letras = BotonPixelado::nuevo(
+            "pantalla_letras",
+            RUTA_ICONO_LETRAS,
+            self.letras_visibles,
+            move |_, _, cx| {
+                debil_letras
+                    .update(cx, |this, cx| this.alternar_letras(cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::LetrasPestanaLetras))
+        .foco(self.foco_letras_pantalla.clone());
+        let bounds_menu = Rc::new(Cell::new(Bounds::<gpui::Pixels>::default()));
+        let bounds_menu_pintura = Rc::clone(&bounds_menu);
+        let boton_menu = if let Some(pista) = pista.as_ref().filter(|_| en_coleccion) {
+            let debil_menu = debil.clone();
+            let ruta_menu = pista.ruta.clone();
+            let titulo_menu = pista.titulo.clone();
+            let ancla = div()
+                .relative()
+                .child(
+                    BotonPixelado::nuevo(
+                        "pantalla_menu_pista",
+                        RUTA_ICONO_MENU,
+                        false,
+                        move |_, _, cx| {
+                            let rect = bounds_menu.get();
+                            let posicion = if f32::from(rect.size.width) > 0.5 {
+                                Point::new(
+                                    px((f32::from(rect.right()) - 232.0).max(8.0)),
+                                    px(f32::from(rect.bottom()) + 4.0),
+                                )
+                            } else {
+                                Point::new(px(ancho_ventana - 220.0), px(48.0))
+                            };
+                            debil_menu
+                                .update(cx, |this, cx| {
+                                    this.abrir_menu_cancion(
+                                        ruta_menu.clone(),
+                                        titulo_menu.clone(),
+                                        crate::ui::menus::OrigenCancionGpui::Reproductor,
+                                        None,
+                                        None,
+                                        None,
+                                        posicion,
+                                        cx,
+                                    );
+                                })
+                                .ok();
+                        },
+                    )
+                    .paleta(paleta)
+                    .etiqueta(cadena(Clave::ComunOpciones))
+                    .foco(self.foco_menu_pantalla.clone()),
+                )
+                .child(
+                    canvas(
+                        move |bounds, _, _| bounds_menu_pintura.set(bounds),
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                );
+            con_tooltip_gpui(
+                SharedString::from("tip-pantalla-menu"),
+                cadena(Clave::ComunOpciones),
+                ancla,
+            )
+            .into_any_element()
+        } else {
+            div().into_any_element()
+        };
+        let boton_minimizar = if !crate::utils::ventana::barra_nativa(window) {
+            //NoRevisadoLinux: en Linux con barra nativa no se pinta.
+            con_tooltip_gpui(
+                SharedString::from("tip-pantalla-minimizar"),
+                cadena(Clave::ComunMinimizar),
+                BotonPixelado::nuevo(
+                    "pantalla_minimizar",
+                    RUTA_ICONO_MINIMIZAR,
+                    false,
+                    move |_, window, _cx| {
+                        window.minimize_window();
+                    },
+                )
+                .paleta(paleta)
+                .etiqueta(cadena(Clave::ComunMinimizar))
+                .foco(self.foco_minimizar_pantalla.clone()),
+            )
+            .into_any_element()
+        } else {
+            div().into_any_element()
+        };
+        let debil_bajar = debil.clone();
+        let boton_bajar = con_tooltip_gpui(
+            SharedString::from("tip-pantalla-bajar"),
+            cadena(Clave::VistaMinimizar),
+            BotonPixelado::nuevo(
+                "pantalla_bajar",
+                RUTA_ICONO_FLECHA_ABAJO,
+                false,
+                move |_, _, cx| {
+                    debil_bajar
+                        .update(cx, |this, cx| this.cerrar_pantalla_gpui(cx))
+                        .ok();
+                },
+            )
+            .paleta(paleta)
+            .etiqueta(cadena(Clave::VistaMinimizar))
+            .foco(self.foco_bajar_pantalla.clone()),
+        );
+
+        let titulo_pagina = if self.letras_visibles {
+            cadena(Clave::LetrasPestanaLetras)
+        } else {
+            cadena(Clave::LetrasPestanaCasete)
+        };
+        let cabecera = div()
+            .relative()
+            .flex()
+            .items_center()
+            .w_full()
+            .px(px(6.0))
+            .pt(px(6.0))
+            // Franja superior de arrastre: con la ventana maximizada Windows
+            // pide HTCAPTION hasta el borde; el relleno de 6 px dejaba un hueco
+            // muerto entre el borde y los botones/zonas de arrastre.
+            .child(
+                div()
+                    .id("pantalla_cabecera_arrastre")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(6.0))
+                    .occlude()
+                    //NoRevisadoLinux: en Linux el arrastre lo lleva el gestor.
+                    .window_control_area(WindowControlArea::Drag),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .flex_1()
+                    .h_full()
+                    .child(con_tooltip_gpui(
+                        SharedString::from("tip-pantalla-cerrar"),
+                        cadena(Clave::ComunQuitarCola),
+                        boton_cerrar,
+                    ))
+                    .child(con_tooltip_gpui(
+                        SharedString::from("tip-pantalla-info"),
+                        cadena(Clave::InfoTitulo),
+                        boton_info,
+                    ))
+                    // Hueco libre de la columna izquierda: también arrastra.
+                    //NoRevisadoLinux: en Linux el arrastre lo lleva el gestor.
+                    .child(
+                        div()
+                            .id("pantalla_acciones_izquierda")
+                            .flex_1()
+                            .h(px(ALTO_CABECERA))
+                            .occlude()
+                            .window_control_area(WindowControlArea::Drag),
+                    ),
+            )
+            .child(
+                div()
+                    .id("pantalla_titulo")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.0))
+                    .h(px(ALTO_CABECERA))
+                    .flex_shrink_0()
+                    // Título central: zona de arrastre sin envolver botones.
+                    //NoRevisadoLinux: en Linux el arrastre lo lleva el gestor.
+                    .occlude()
+                    .window_control_area(WindowControlArea::Drag)
+                    .child(indicador_reproduccion_lado(
+                        reproduciendo,
+                        acento,
+                        PUNTO_CABECERA,
+                    ))
+                    .child(
+                        div()
+                            .font_family(FAMILIA_FUENTE)
+                            .text_size(px(18.0))
+                            .text_color(acento)
+                            .child(titulo_pagina),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(4.0))
+                    .flex_1()
+                    .h_full()
+                    // Hueco libre de la columna derecha: también arrastra.
+                    //NoRevisadoLinux: en Linux el arrastre lo lleva el gestor.
+                    .child(
+                        div()
+                            .id("pantalla_acciones_derecha")
+                            .flex_1()
+                            .h(px(ALTO_CABECERA))
+                            .occlude()
+                            .window_control_area(WindowControlArea::Drag),
+                    )
+                    .child(con_tooltip_gpui(
+                        SharedString::from("tip-pantalla-letras"),
+                        cadena(Clave::LetrasPestanaLetras),
+                        boton_letras,
+                    ))
+                    .child(boton_menu)
+                    .child(boton_minimizar)
+                    .child(boton_bajar),
+            );
+
+        // --- Contenido central ---
+        let mut paleta_casetera = paleta;
+        if !self.ajustes.usa_fondos_color() {
+            paleta_casetera.fondo = fondo();
+        }
+        let contenido: AnyElement = if self.letras_visibles {
+            self.render_lector_letras(paleta, window, cx)
+        } else {
+            self.render_casete_gpui(paleta_casetera, window, cx)
+        };
+        if self.sacudida_inicio.is_some() && !self.letras_visibles {
+            self.asegurar_frame_sacudida(window, cx);
+        }
+
+        // --- Controles inferiores ---
+        let mut controles = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(10.0))
+            .w_full()
+            .pb(px(12.0));
+
+        let debil_mini = debil.clone();
+        let boton_mini = BotonPixelado::nuevo(
+            "pantalla_mini",
+            RUTA_ICONO_MINI,
+            false,
+            move |_, window, cx| {
+                debil_mini
+                    .update(cx, |this, cx| {
+                        this.cerrar_pantalla_gpui(cx);
+                        this.abrir_mini_gpui(window, cx);
+                    })
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::MiniAbrir))
+        .foco(self.foco_mini_pantalla.clone());
+        let debil_anterior = debil.clone();
+        let boton_anterior = BotonPixelado::nuevo(
+            "pantalla_anterior",
+            RUTA_ICONO_ANTERIOR,
+            false,
+            move |_, _, cx| {
+                debil_anterior
+                    .update(cx, |this, cx| this.anterior_gpui(cx))
+                    .ok();
+            },
+        )
+        .grande()
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::SistemaAnterior))
+        .foco(self.foco_anterior_pantalla.clone())
+        .atenuar_deshabilitado()
+        .deshabilitado(!puede_anterior);
+        let icono_play = if reproduciendo {
+            RUTA_ICONO_PAUSA
+        } else if pista.is_none() && !self.canciones.is_empty() {
+            RUTA_ICONO_MEZCLAR
+        } else {
+            RUTA_ICONO_PLAY
+        };
+        let debil_play = debil.clone();
+        let boton_play = BotonPixelado::nuevo(
+            "pantalla_play",
+            icono_play,
+            true,
+            move |_, _, cx| {
+                debil_play
+                    .update(cx, |this, cx| this.alternar_reproduccion(cx))
+                    .ok();
+            },
+        )
+        .grande()
+        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
+        .paleta(paleta)
+        .etiqueta(if reproduciendo {
+            cadena(Clave::ComunPausa)
+        } else {
+            cadena(Clave::ComunReproducir)
+        })
+        .foco(self.foco_play_pantalla.clone());
+        let debil_siguiente = debil.clone();
+        let boton_siguiente = BotonPixelado::nuevo(
+            "pantalla_siguiente",
+            RUTA_ICONO_SIGUIENTE,
+            false,
+            move |_, _, cx| {
+                debil_siguiente
+                    .update(cx, |this, cx| this.siguiente_gpui(cx))
+                    .ok();
+            },
+        )
+        .grande()
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::SistemaSiguiente))
+        .foco(self.foco_siguiente_pantalla.clone())
+        .atenuar_deshabilitado()
+        .deshabilitado(!puede_siguiente);
+        let debil_repetir = debil.clone();
+        let boton_repetir = BotonPixelado::nuevo(
+            "pantalla_repetir",
+            RUTA_ICONO_REPETIR,
+            repetir_actual,
+            move |_, _, cx| {
+                debil_repetir
+                    .update(cx, |this, cx| this.alternar_repetir_gpui(cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::ComunRepetir))
+        .foco(self.foco_repetir_pantalla.clone());
+        // Fila de seek + volumen.
+        let foco_seek = self.foco_seek_pantalla.clone();
+        let debil_seek = debil.clone();
+        let debil_rueda_seek = debil.clone();
+        let bounds_seek = Rc::clone(&self.bounds_progreso_inmersiva);
+        let carril_seek = CarrilDeslizador::nuevo(
+            "gpui-progreso-pantalla",
+            fraccion_progreso,
+            bounds_seek,
+            move |fraccion, _window, cx| {
+                debil_seek
+                    .update(cx, |this, cx| this.buscar_fraccion_gpui(fraccion, cx))
+                    .ok();
+            },
+        )
+        .foco(foco_seek.clone())
+        .mediano()
+        .relleno(acento)
+        .carril_paleta(panel_alt_c)
+        .resalte_foco(color(paleta.hover()))
+        .etiqueta(cadena(Clave::CarrilProgreso))
+        .al_rueda(move |evento, _window, cx| {
+            debil_rueda_seek
+                .update(cx, |this, cx| this.rueda_progreso_gpui(evento, cx))
+                .ok();
+            cx.stop_propagation();
+        });
+        let bloque_seek = div()
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .w_full()
+            .max_w(px(620.0))
+            .px(px(10.0))
+            .child(
+                div()
+                    .w(px(ancho_tiempo))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_end()
+                    .text_size(px(12.0))
+                    .text_color(tenue_c)
+                    .child(tiempo_actual),
+            )
+            .child(div().flex_1().min_w(px(0.0)).child(carril_seek))
+            .child(
+                div()
+                    .w(px(ancho_tiempo))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_start()
+                    .text_size(px(12.0))
+                    .text_color(tenue_c)
+                    .child(tiempo_total),
+            );
+
+        // Volumen horizontal inline: bocina, carril y porcentaje editable.
+        let debil_bocina = debil.clone();
+        let debil_carril_vol = debil.clone();
+        let debil_rueda_vol = debil.clone();
+        let debil_soltar_vol = debil.clone();
+        let bounds_vol = Rc::clone(&self.bounds_volumen_inmersiva);
+        let foco_vol = self.foco_volumen_pantalla.clone();
+        let boton_bocina = BotonPixelado::nuevo(
+            "pantalla_bocina",
+            if silenciado {
+                RUTA_ICONO_MUTE
+            } else {
+                RUTA_ICONO_VOLUMEN
+            },
+            false,
+            move |_, _, cx| {
+                debil_bocina
+                    .update(cx, |this, cx| this.silenciar_volumen_gpui(cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::CarrilVolumen))
+        .foco(self.foco_bocina_pantalla.clone());
+        let carril_vol = CarrilDeslizador::nuevo(
+            "gpui-volumen-pantalla",
+            self.volumen,
+            bounds_vol,
+            move |fraccion, _window, cx| {
+                debil_carril_vol
+                    .update(cx, |this, cx| this.fijar_volumen_gpui(fraccion, cx))
+                    .ok();
+            },
+        )
+        .foco(foco_vol.clone())
+        .mediano()
+        .relleno(acento)
+        .carril_paleta(panel_alt_c)
+        .resalte_foco(color(paleta.hover()))
+        .etiqueta(cadena(Clave::CarrilVolumen))
+        .al_soltar(move |_window, cx| {
+            debil_soltar_vol
+                .update(cx, |this, cx| this.guardar_volumen_gpui(cx))
+                .ok();
+        })
+        .al_rueda(move |evento, _window, cx| {
+            debil_rueda_vol
+                .update(cx, |this, cx| this.rueda_volumen_gpui(evento, cx))
+                .ok();
+            cx.stop_propagation();
+        });
+        let porcentaje = porcentaje_editable_gpui(
+            "gpui-porcentaje-pantalla",
+            porcentaje_volumen,
+            true,
+            self.volumen_editando.as_ref().filter(|ed| ed.en_pantalla),
+            &self.foco_porcentaje_pantalla,
+            texto_c,
+            acento,
+            sobre_acento,
+            debil.clone(),
+            window,
+            cx,
+        );
+        let bloque_volumen = div()
+            .relative()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .w_full()
+            .max_w(px(360.0))
+            .px(px(12.0))
+            .child(boton_bocina)
+            .child(div().flex_1().min_w(px(0.0)).child(carril_vol))
+            .child(
+                div()
+                    .w(px(34.0))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_center()
+                    .child(porcentaje),
+            );
+
+        // Fila 1 seek, fila 2 transporte (grande) y fila 3 volumen.
+        controles = controles
+            .child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .w_full()
+                    .child(bloque_seek),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(10.0))
+                    .child(boton_mini)
+                    .child(boton_anterior)
+                    .child(boton_play)
+                    .child(boton_siguiente)
+                    .child(boton_repetir),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .w_full()
+                    .child(bloque_volumen),
+            );
+
+        let progreso = self.progreso_pantalla;
+        let desplazamiento = (1.0 - progreso) * (alto_ventana + 40.0);
+        let overlay = div()
+            .id("gpui-pantalla-inmersiva")
+            .occlude()
+            .track_focus(&self.foco_pantalla)
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(px(desplazamiento))
+            .bottom_0()
+            .flex()
+            .flex_col()
+            .bg(fondo_inicial)
+            .text_color(texto_c)
+            .font_family(FAMILIA_UI)
+            .opacity(progreso.max(0.0).min(1.0))
+            .child(cabecera)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .w_full()
+                    .justify_center()
+                    .child(contenido),
+            )
+            .child(controles);
+        let overlay = if let Some(transicion) = transicion_fondo_actual {
+            if transicion.desde != transicion.hacia {
+                overlay
+                    .with_animation(
+                        SharedString::from(format!(
+                            "fondo_pantalla_{}",
+                            transicion.generacion
+                        )),
+                        Animation::new(Duration::from_millis(MS_FUNDIDO_FONDO)),
+                        move |el, progreso| {
+                            el.bg(mezclar_hsla(
+                                transicion.desde,
+                                transicion.hacia,
+                                ease_in_out_gpui(progreso),
+                            ))
+                        },
+                    )
+                    .into_any_element()
+            } else {
+                overlay.into_any_element()
+            }
+        } else {
+            overlay.into_any_element()
+        };
+        Some(overlay)
+    }
+
+    fn render_casete_gpui(
+        &mut self,
+        paleta: PaletaAlbum,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pista = self.cola.actual().cloned();
+        let acento = color(paleta.acento);
+        let sobre_acento = color(paleta.sobre_acento);
+        let texto_c = color(paleta.texto);
+        let tenue_c = color(paleta.texto_tenue);
+        let borde_c = color(paleta.borde);
+        let panel_alt_c = color(paleta.panel_alt);
+        let debil = cx.entity().downgrade();
+        let clave_placas = paleta.acento;
+        if self
+            .placas_casete_tinte
+            .as_ref()
+            .map(|(color, _, _, _)| *color)
+            != Some(clave_placas)
+            && self.placas_casete_preparando != Some(clave_placas)
+        {
+            self.placas_casete_preparando = Some(clave_placas);
+            let renderizador = cx.svg_renderer();
+            cx.spawn(async move |this, cx| {
+                let imagenes = cx
+                    .background_spawn(async move {
+                        let renderizador = renderizador.clone();
+                        crate::ui::reproductor::casete::preparar_placas_casete(
+                            clave_placas,
+                            &renderizador,
+                        )
+                    })
+                    .await;
+                this.update(cx, |this, cx| {
+                    if this.placas_casete_preparando == Some(clave_placas) {
+                        this.placas_casete_preparando = None;
+                    }
+                    if let Some((medio1, medio2, cinta)) = imagenes {
+                        this.placas_casete_tinte =
+                            Some((clave_placas, medio1, medio2, cinta));
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+        let placas_casete = self
+            .placas_casete_tinte
+            .as_ref()
+            .filter(|(color, _, _, _)| *color == clave_placas)
+            .map(|(_, medio1, medio2, cinta)| {
+                (medio1.clone(), medio2.clone(), cinta.clone())
+            });
+        let ancho_ventana = f32::from(window.viewport_size().width);
+        let alto_ventana = f32::from(window.viewport_size().height);
+        let reproduciendo = self.reproduciendo;
+        let total = pista.as_ref().map(|p| p.duracion).unwrap_or_default();
+        let avance = self.posicion.as_secs_f32()
+            + if reproduciendo {
+                self.desfase_reloj_gpui()
+            } else {
+                0.0
+            };
+        let progreso = if total.is_zero() {
+            0.0
+        } else {
+            (avance / total.as_secs_f32()).clamp(0.0, 1.0)
+        };
+        let inclinacion = if cx.reduce_motion() {
+            InclinacionGpui::default()
+        } else {
+            InclinacionGpui {
+                x: self.inclinacion_x,
+                y: self.inclinacion_y,
+                cercania: self.inclinacion_cercania,
+            }
+        };
+
+        // Nivel del vúmetro y resplandor.
+        let nivel_pista = if reproduciendo {
+            let nivel = self
+                .motor
+                .as_ref()
+                .map_or(0.0, |motor| intensidad_vu(motor.nivel()));
+            nivel * envolvente_resplandor(avance, total)
+        } else {
+            0.0
+        };
+        let intensidad_resplandor = if self.ajustes.efecto_resplandor {
+            nivel_pista
+        } else {
+            0.0
+        };
+        let intensidad_carretes = if reproduciendo {
+            let nivel = nivel_pista.clamp(0.0, 1.0);
+            self.ultima_intensidad_carretes = nivel;
+            nivel
+        } else {
+            self.ultima_intensidad_carretes
+        };
+
+        // Mismas proporciones que la casetera de Kael: la carátula manda el
+        // resto de tamaños y la casetera crece con la ventana.
+        let lado_portada_base = (alto_ventana * 0.32).clamp(80.0, 400.0);
+        let lado_portada = lado_portada_base * 0.9;
+        let separacion_carretes = (lado_portada_base * 0.06).clamp(5.0, 20.0);
+        let carrete_deseado = (lado_portada_base * 0.48).clamp(52.0, 192.0) * 0.95;
+        let alto_casete = (alto_ventana * 0.45).clamp(120.0, 400.0) * ESCALA_CASETE;
+        let relleno = relleno_casetera(alto_casete);
+        let relleno_h = relleno_horizontal_casetera(alto_casete);
+        let ancho_casete = (alto_casete * (890.0 / 564.0))
+            .min((ancho_ventana - 40.0 - 2.0 * relleno_h).max(1.0));
+        let ancho_casetera = ancho_casete + 2.0 * relleno_h;
+        let carrete_disponible =
+            (ancho_casetera - lado_portada - 2.0 * separacion_carretes - 48.0) / 2.0;
+        let lado_carrete = carrete_deseado.min(carrete_disponible.max(26.0));
+
+        if self.vista_casete_suelto {
+            // --- Casete suelto (responde al puntero) ---
+            let ancho = ancho_casete;
+            let caratula = pista
+                .as_ref()
+                .and_then(|p| p.caratula.as_ref().or(p.caratula_grande.as_ref()));
+            let etiqueta = pista.as_ref().map(|pista| EtiquetaCaseteGpui {
+                caratula,
+                artista: artista_visible(&pista.artista).to_string(),
+                titulo: pista.titulo.clone(),
+                album: pista.album.clone(),
+                acento,
+                texto: sobre_acento,
+            });
+            let enfocada = self.modo_teclado
+                && self.foco_etiqueta_casete.is_focused(window);
+            let casete = render_casete_gpui(
+                progreso,
+                total,
+                ancho,
+                inclinacion,
+                inclinacion,
+                acento,
+                texto_c,
+                etiqueta,
+                enfocada,
+                0.0,
+                true,
+                placas_casete,
+            );
+            let bounds = Rc::new(std::cell::Cell::new(Bounds::default()));
+            let bounds_pintura = Rc::clone(&bounds);
+            let bounds_mover = Rc::clone(&bounds);
+            let bounds_hover = Rc::clone(&bounds);
+            let debil_mover = debil.clone();
+            let debil_entrar = debil.clone();
+            let debil_salir = debil.clone();
+            let debil_clic = debil.clone();
+            let debil_foco = self.foco_etiqueta_casete.clone();
+            let caja = div()
+                .id("gpui-casete-suelto")
+                .relative()
+                .p(px(ZONA_FANTASMA))
+                .track_focus(&debil_foco)
+                .on_click(move |_, window, cx| {
+                    debil_clic
+                        .update(cx, |this, cx| {
+                            this.alternar_casete_gpui(window, cx);
+                        })
+                        .ok();
+                })
+                .on_mouse_move(move |evento, window, cx| {
+                    let objetivo = inclinacion_desde_puntero(bounds_mover.get(), evento.position);
+                    debil_mover
+                        .update(cx, |this, cx| {
+                            this.fijar_objetivo_inclinacion(objetivo, window, cx)
+                        })
+                        .ok();
+                })
+                .on_hover(move |hovered, window, cx| {
+                    if *hovered {
+                        let objetivo = inclinacion_desde_puntero(
+                            bounds_hover.get(),
+                            window.mouse_position(),
+                        );
+                        debil_entrar
+                            .update(cx, |this, cx| {
+                                this.fijar_objetivo_inclinacion(objetivo, window, cx)
+                            })
+                            .ok();
+                    } else {
+                        debil_salir
+                            .update(cx, |this, cx| this.reposar_inclinacion(window, cx))
+                            .ok();
+                    }
+                })
+                .child(
+                    div().relative().child(
+                        gpui::canvas(
+                            move |b, _, _| bounds_pintura.set(b),
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .inset_0(),
+                    )
+                    .child(casete),
+                );
+            return div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .w_full()
+                .h_full()
+                .child(caja)
+                .into_any_element();
+        }
+
+        // --- Casetera: panel con el casete detrás del vidrio ---
+        let caratula = pista
+            .as_ref()
+            .and_then(|p| p.caratula_grande.as_ref().or(p.caratula.as_ref()));
+        let pulso = if cx.reduce_motion() {
+            0.0
+        } else {
+            self.pulso_sacudida()
+        };
+        let inclinacion_fondo = if pulso == 0.0 {
+            InclinacionGpui::default()
+        } else {
+            InclinacionGpui {
+                x: pulso.clamp(-1.0, 1.0),
+                y: 0.0,
+                cercania: 1.0,
+            }
+        };
+        let casete_detras = render_casete_gpui(
+            progreso,
+            total,
+            ancho_casete,
+            inclinacion_fondo,
+            InclinacionGpui::default(),
+            acento,
+            texto_c,
+            None,
+            false,
+            0.0,
+            false,
+            placas_casete,
+        );
+        let debil_hover = debil.clone();
+        let debil_clic = debil.clone();
+        let debil_foco = self.foco_casetera.clone();
+        let enfocada = self.modo_teclado && debil_foco.is_focused(window);
+        let (marco, radio_interior, radio_exterior) =
+            crate::tema::medidas_marco_en_escala(10.0, 3.0, window.scale_factor());
+        let opacidad_velo = self.opacidad_velo_casetera;
+        // Con el foco de teclado sobre la carátula se muestra el mismo ojo que
+        // el hover, para que Enter/abrirlo sea evidente.
+        let opacidad_velo = if enfocada {
+            opacidad_velo.max(1.0)
+        } else {
+            opacidad_velo
+        };
+        let interior_portada: AnyElement = if let Some(ruta) = caratula {
+            let velo = if crate::tema::oscuro_activo() {
+                Hsla {
+                    h: 0.0,
+                    s: 0.0,
+                    l: 0.0,
+                    a: 0.5,
+                }
+            } else {
+                Hsla {
+                    h: 0.0,
+                    s: 0.0,
+                    l: 1.0,
+                    a: 0.5,
+                }
+            };
+            let lado_icono = (lado_portada * 0.3).clamp(32.0, 84.0);
+            div()
+                .relative()
+                .rounded(px(radio_interior))
+                .overflow_hidden()
+                .size(px(lado_portada))
+                .child(
+                    img(ruta.clone())
+                        .size_full()
+                        .rounded(px(radio_interior))
+                        .object_fit(gpui::ObjectFit::Cover)
+                        .with_animation(id_fundido(ruta), animacion_fundido(), |el, progreso| {
+                            el.opacity(progreso)
+                        }),
+                )
+                .when(opacidad_velo > 0.0, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .inset(px(0.0))
+                            .rounded(px(radio_interior))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(velo)
+                            .opacity(opacidad_velo)
+                            .child(
+                                svg()
+                                    .path(RUTA_ICONO_OJO)
+                                    .size(px(lado_icono))
+                                    .text_color(acento),
+                            ),
+                    )
+                })
+                .into_any_element()
+        } else {
+            div()
+                .relative()
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(lado_portada))
+                .rounded(px(radio_interior))
+                .bg(panel_alt_c)
+                .child(
+                    svg()
+                        .path(RUTA_ICONO_CURVAS)
+                        .size(px(lado_portada * 0.3))
+                        .text_color(tenue_c),
+                )
+                .into_any_element()
+        };
+        let portada = div()
+            .id("gpui-casetera-portada")
+            .relative()
+            .p(px(marco))
+            .rounded(px(radio_exterior))
+            .bg(acento)
+            .track_focus(&debil_foco)
+            .on_hover(move |hovered, _, cx| {
+                debil_hover
+                    .update(cx, |this, cx| {
+                        this.fijar_hover_portada_casetera(*hovered, cx);
+                    })
+                    .ok();
+            })
+            .on_click(move |_, window, cx| {
+                debil_clic
+                    .update(cx, |this, cx| this.alternar_casete_gpui(window, cx))
+                    .ok();
+            })
+            .child(interior_portada)
+            .when(enfocada, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .inset(px(-2.0))
+                        .rounded(px(radio_exterior + 2.0))
+                        .border_2()
+                        .border_color(acento),
+                )
+            });
+
+        let carrete_izq = render_carrete_gpui(
+            progreso,
+            total,
+            reproduciendo,
+            intensidad_carretes,
+            acento,
+            tenue_c,
+            lado_carrete,
+            "carrete_izq",
+        );
+        let carrete_der = render_carrete_gpui(
+            progreso,
+            total,
+            reproduciendo,
+            intensidad_carretes,
+            acento,
+            tenue_c,
+            lado_carrete,
+            "carrete_der",
+        );
+        let ancho_textos = (ancho_casetera - 40.0).max(80.0);
+        let textos = match &pista {
+            Some(pista) => div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(2.0))
+                .min_w(px(0.0))
+                .child(
+                    Marquesina::nueva(pista.titulo.clone(), acento)
+                        .tamano(28.0)
+                        .titulo()
+                        .centrada()
+                        .hasta(ancho_textos),
+                )
+                .child(
+                    div()
+                        .max_w(px(ancho_textos))
+                        .truncate()
+                        .text_size(px(13.0))
+                        .line_height(px(19.0))
+                        .text_color(tenue_c)
+                        .child(format!(
+                            "{} — {}",
+                            artista_visible(&pista.artista),
+                            pista.album
+                        )),
+                )
+                .into_any_element(),
+            None => div()
+                .text_size(px(13.0))
+                .text_color(tenue_c)
+                .child(cadena(Clave::ComunSinReproduccion))
+                .into_any_element(),
+        };
+        let contenido = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(separacion_carretes))
+                    .child(carrete_izq)
+                    .child(portada)
+                    .child(carrete_der),
+            )
+            .child(textos)
+            .into_any_element();
+
+        // Suavizado del resplandor sin cambiar la estructura del árbol: así
+        // pausar/reproducir no desmonta la casetera ni reinicia animaciones
+        // (era lo que hacía parpadear el ojo de la carátula).
+        let mut intensidad_visible = intensidad_resplandor;
+        if cx.reduce_motion() {
+            self.resplandor_casetera.set(intensidad_resplandor);
+            self.resplandor_ultimo_frame.set(None);
+        } else {
+            let ahora = Instant::now();
+            let previo = self.resplandor_casetera.get();
+            let dt = self
+                .resplandor_ultimo_frame
+                .get()
+                .map(|ultimo| ahora.saturating_duration_since(ultimo).as_secs_f32())
+                .unwrap_or(1.0 / 60.0)
+                .clamp(0.001, 0.05);
+            let tau = if intensidad_resplandor > previo {
+                TAU_SUBIDA_RESPLANDOR
+            } else {
+                TAU_BAJADA_RESPLANDOR
+            };
+            let factor = 1.0 - (-dt / tau).exp();
+            let mut nuevo = previo + (intensidad_resplandor - previo) * factor;
+            if intensidad_resplandor <= 0.0 && nuevo < UMBRAL_RESPLANDOR {
+                nuevo = 0.0;
+            }
+            self.resplandor_casetera.set(nuevo);
+            intensidad_visible = nuevo;
+            if nuevo == 0.0 && intensidad_resplandor <= 0.0 {
+                self.resplandor_ultimo_frame.set(None);
+            } else {
+                self.resplandor_ultimo_frame.set(Some(ahora));
+                window.request_animation_frame();
+            }
+        }
+        let panel = render_panel_casetera(
+            ancho_casetera,
+            alto_casete + 2.0 * relleno,
+            borde_c,
+            color(paleta.panel_alt),
+            casete_detras,
+            contenido,
+        )
+        .shadow(sombra_audio_gpui(intensidad_visible, acento));
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_1()
+            .w_full()
+            .min_h(px(0.0))
+            .child(panel)
+            .into_any_element()
+    }
+}
+
+/// Pulso de la sacudida del casete para un avance `0..=1` (misma fórmula que
+/// `pulso_sacudida` de Kael): 1,5 ciclos con caída cuadrática y dirección.
+pub(crate) fn pulso_sacudida_en(t: f32, direccion: f32) -> f32 {
+    if !(0.0..1.0).contains(&t) {
+        return 0.0;
+    }
+    let oscilacion = (t * std::f32::consts::TAU * 1.5).sin() * (1.0 - t) * (1.0 - t);
+    direccion * AMPLITUD_SACUDIDA * oscilacion
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::{
+        ease_in_out_gpui, ease_out_quint_gpui, progreso_pantalla_gpui,
+        MS_ABRIR_PANTALLA, MS_CERRAR_PANTALLA,
+    };
+    use crate::comps::tokens::mezclar_hsla;
+    use gpui::Hsla;
+    use std::time::Duration;
+
+    #[test]
+    fn la_sacudida_empieza_y_termina_en_reposo() {
+        use super::{pulso_sacudida_en, AMPLITUD_SACUDIDA};
+        assert_eq!(pulso_sacudida_en(0.0, 1.0), 0.0);
+        assert_eq!(pulso_sacudida_en(1.0, 1.0), 0.0);
+        assert_eq!(pulso_sacudida_en(-0.2, 1.0), 0.0);
+        assert_eq!(pulso_sacudida_en(1.5, 1.0), 0.0);
+        let pulso = pulso_sacudida_en(0.1, 1.0);
+        assert!(pulso > 1.0 && pulso <= AMPLITUD_SACUDIDA);
+        assert!((pulso_sacudida_en(0.1, -1.0) + pulso).abs() < 1e-5);
+        assert!(pulso_sacudida_en(0.5, 1.0) < 0.0);
+    }
+
+    #[test]
+    fn las_curvas_de_pantalla_van_de_cero_a_uno() {
+        assert_eq!(ease_out_quint_gpui(0.0), 0.0);
+        assert_eq!(ease_out_quint_gpui(1.0), 1.0);
+        assert_eq!(ease_in_out_gpui(0.0), 0.0);
+        assert_eq!(ease_in_out_gpui(1.0), 1.0);
+        assert!(ease_out_quint_gpui(0.5) > 0.5);
+    }
+
+    #[test]
+    fn el_progreso_de_pantalla_respeta_las_duraciones() {
+        assert_eq!(progreso_pantalla_gpui(true, Duration::ZERO), 0.0);
+        assert_eq!(
+            progreso_pantalla_gpui(true, Duration::from_millis(MS_ABRIR_PANTALLA)),
+            1.0
+        );
+        assert_eq!(progreso_pantalla_gpui(false, Duration::ZERO), 1.0);
+        assert_eq!(
+            progreso_pantalla_gpui(false, Duration::from_millis(MS_CERRAR_PANTALLA)),
+            0.0
+        );
+    }
+
+    #[test]
+    fn la_mezcla_de_color_interpola_sus_componentes_en_rgb() {
+        let a = Hsla {
+            h: 0.0,
+            s: 0.5,
+            l: 0.2,
+            a: 1.0,
+        };
+        let b = Hsla {
+            h: 0.5,
+            s: 1.0,
+            l: 0.8,
+            a: 1.0,
+        };
+        let cerca = |x: Hsla, y: Hsla| {
+            let (x, y) = (x.to_rgb(), y.to_rgb());
+            (x.r - y.r).abs() < 1e-4
+                && (x.g - y.g).abs() < 1e-4
+                && (x.b - y.b).abs() < 1e-4
+                && (x.a - y.a).abs() < 1e-4
+        };
+        let medio = mezclar_hsla(a, b, 0.5);
+        let (ra, rb, rm) = (a.to_rgb(), b.to_rgb(), medio.to_rgb());
+        assert!((rm.r - (ra.r + rb.r) * 0.5).abs() < 1e-5);
+        assert!((rm.g - (ra.g + rb.g) * 0.5).abs() < 1e-5);
+        assert!((rm.b - (ra.b + rb.b) * 0.5).abs() < 1e-5);
+        assert!(cerca(mezclar_hsla(a, b, 0.0), a));
+        assert!(cerca(mezclar_hsla(a, b, 1.0), b));
+    }
+}

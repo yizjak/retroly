@@ -1,0 +1,56 @@
+# Licencias de terceros
+
+Retroly se distribuye bajo la **GNU Affero General Public License v3.0**
+(`AGPL-3.0-only`). Cada dependencia de terceros conserva su propia licencia;
+este archivo reproduce sus textos y atribuciones para cumplir con las
+obligaciones de atribución.
+
+El listado cubre el árbol de `Cargo.lock` (dependencias normales, de build y de
+desarrollo, para todos los targets). Se genera con:
+
+```text
+cargo about generate about.hbs -o LICENCIA_TERCEROS.md
+```
+
+## Resumen de licencias
+
+{{#each overview}}
+- **{{{name}}}**: {{count}}
+{{/each}}
+
+## Compatibilidad
+
+Todas las licencias del resumen son permisivas (Apache-2.0, MIT, BSD, ISC,
+Unlicense, CC0, 0BSD, Zlib, BSL-1.0) o MPL-2.0. No hay ninguna licencia
+GPL/AGPL-only incompatible con la distribución de Retroly bajo
+`AGPL-3.0-only` + licencia comercial.
+
+Las dependencias `MPL-2.0` se usan sin modificar. Si se modificara alguna, ese
+archivo seguiría bajo `MPL-2.0` y habría que publicar su fuente, pero el resto
+del proyecto podría seguir bajo AGPLv3 o la licencia comercial.
+
+La lista blanca `about.toml` hace que `cargo about generate` falle si aparece
+una licencia no aceptada.
+
+## Textos y titulares
+
+Cada bloque reproduce el texto de una licencia y los paquetes que la usan. Un
+paquete puede aparecer en más de un bloque si ofrece varias licencias
+alternativas.
+
+{{#each licenses}}
+### {{{name}}}
+
+**Licencia:** `{{{id}}}`
+
+Usada por:
+
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} — {{{crate.repository}}}{{/if}}
+{{/each}}
+
+```text
+{{{text}}}
+```
+
+{{/each}}

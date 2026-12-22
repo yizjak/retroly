@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Instalador MSI de Retroly (WiX v5), por usuario y sin administrador:
+  %LOCALAPPDATA%\Programs\Retroly + acceso directo en Inicio + entrada en
+  «Aplicaciones instaladas». No toca asociaciones ni datos: la app registra
+  las asociaciones al arrancar y guarda colección/ajustes/listas en
+  %APPDATA%/%LOCALAPPDATA%, así que desinstalar no borra nada del usuario.
+
+  Se compila con scripts\instalador.ps1:
+    wix build instalador\Retroly.wxs -arch x64 -d Version=X.Y.Z -d Raiz=<repo> -o target\release\retroly.msi
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Retroly"
+    Manufacturer="Yizjak"
+    Version="$(var.Version)"
+    UpgradeCode="BC4A0560-D842-4F86-85A6-E10F80021466"
+    Scope="perUser"
+    Compressed="yes">
+
+    <MajorUpgrade DowngradeErrorMessage="Ya hay una versión más nueva de Retroly instalada." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="Retroly.ico" SourceFile="$(var.Raiz)\recursos\app_icono\256x256.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Retroly.ico" />
+    <Property Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Retroly" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Principal" Title="Retroly" Level="1">
+      <ComponentRef Id="Ejecutable" />
+      <ComponentRef Id="Documentos" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <Component Id="Ejecutable" Directory="INSTALLFOLDER" Guid="079C1741-279B-4958-B4E9-5A59DAFEE4A2">
+      <File Id="ArchivoExe" Source="$(var.Raiz)\target\release\Retroly.exe" KeyPath="yes" />
+      <Shortcut
+        Id="AccesoInicio"
+        Directory="ProgramMenuFolder"
+        Name="Retroly"
+        Description="Reproductor de música minimalista"
+        Target="[#ArchivoExe]"
+        WorkingDirectory="INSTALLFOLDER"
+        Icon="Retroly.ico" />
+    </Component>
+
+    <Component Id="Documentos" Directory="INSTALLFOLDER" Guid="9800E85E-BE88-4B55-8E76-01D69A94F22F">
+      <File Id="ArchivoLicense" Source="$(var.Raiz)\LICENSE" />
+      <File Id="ArchivoNotice" Source="$(var.Raiz)\NOTICE" />
+      <File Id="ArchivoTerceros" Source="$(var.Raiz)\LICENCIA_TERCEROS.md" KeyPath="yes" />
+    </Component>
+  </Fragment>
+</Wix>
