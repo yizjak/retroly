@@ -5162,7 +5162,7 @@ impl Raiz {
         self.reproducir_cola_actual(cx);
     }
 
-    /// `Ctrl+Tab` se aplica al soltar las teclas (api_ui §5.11).
+    /// `Ctrl+Tab` se aplica al soltar las teclas (documentado §5.11).
     pub(super) fn manejar_tecla_soltar(&mut self, evento: &KeyUpEvent, cx: &mut Context<Self>) {
         let clave = evento.keystroke.key.as_str();
         let mods = evento.keystroke.modifiers;

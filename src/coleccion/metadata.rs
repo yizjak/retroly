@@ -903,7 +903,7 @@ mod pruebas {
                 titulo: "Canción".to_string(),
                 artista: "Artista propio".to_string(),
                 // Nombres cortos: el tag debe crecer al fusionar para que el
-                // FLAC sintético (sin audio) no se trunque (api_ui §3).
+                // FLAC sintético (sin audio) no se trunque (documentado §3).
                 album: "Álbum".to_string(),
                 album_artista: "Artista".to_string(),
                 numero: 3,
@@ -919,7 +919,7 @@ mod pruebas {
                 album: "Álbum destino".to_string(),
                 album_artista: "Artista del destino".to_string(),
                 // El FLAC sintético no tiene audio: un tag más corto lo trunca
-                // (api_ui §3). La carátula se prueba en memoria.
+                // (documentado §3). La carátula se prueba en memoria.
                 caratula: None,
             },
         )
@@ -1208,7 +1208,7 @@ mod pruebas {
         assert_eq!(tag.pictures()[0].data(), jpg.as_slice());
 
         // «Quitar» se comprueba sobre el tag en memoria: reescribir el FLAC
-        // sintético sin audio con un tag más corto lo trunca (api_ui §3).
+        // sintético sin audio con un tag más corto lo trunca (documentado §3).
         let mut tag = Tag::new(lofty::tag::TagType::VorbisComments);
         let portada = Picture::unchecked(jpg.clone())
             .pic_type(PictureType::CoverFront)

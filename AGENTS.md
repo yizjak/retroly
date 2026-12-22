@@ -8,11 +8,11 @@ Punto de entrada del proyecto: **qué** se construye, **cómo** está organizado
 | Documento | Contiene |
 |---|---|
 | `AGENTS.md` (este) | objetivo, arquitectura, funcionalidad, pulido, reglas y convenciones |
-| `api_ui.md` | API y pitfalls de GPUI/`gpui-base`/`rodio`/`lofty`, componentes de `comps/`, notas de implementación y empaquetado |
+| `documentado.md` | API y pitfalls de GPUI/`gpui-base`/`rodio`/`lofty`, componentes de `comps/`, notas de implementación y empaquetado |
 | `README.md` | producto, tecnologías usadas, cómo ejecutar y notas de Linux/WSL |
 
-**Regla de oro:** toda firma, componente, medida o pitfall vive en `api_ui.md`;
-aquí solo se referencia (`ver api_ui §X`). No dupliques detalle técnico.
+**Regla de oro:** toda firma, componente, medida o pitfall vive en `documentado.md`;
+aquí solo se referencia (`ver documentado §X`). No dupliques detalle técnico.
 
 ---
 
@@ -76,7 +76,7 @@ Linux en WSL (WSLg).
   o sistema de archivos), escribe ambas piezas y deja `//NoRevisadoLinux` en el
   punto Linux o potencialmente variable. No lo pongas en código nuevo genérico ni
   en código existente; retíralo solo cuando se verifique en Linux.
-- **Notas de Linux/WSL**: entorno, WSLg y scripts viven en `README.md` y api_ui
+- **Notas de Linux/WSL**: entorno, WSLg y scripts viven en `README.md` y documentado
   §7. No las dupliques aquí.
 
 ---
@@ -122,13 +122,13 @@ src/
   `cx.background_spawn(...)` + `cx.notify()`.
 - **Persistencia**: `config.json`, `sesion.json`, `listas.json`,
   `favoritos.m3u8` y `letras.json` (pines) en datos; `coleccion.json` (índice),
-  carátulas y `letras/` en caché. Escrituras atómicas y agrupadas (api_ui §5.2).
+  carátulas y `letras/` en caché. Escrituras atómicas y agrupadas (documentado §5.2).
 - **Vista inmersiva**: overlay animado sobre el layout, que **sigue montado**;
   su estado (`Cerrada/Abriendo/Abierta/Cerrando`) y la generación de transición
   viven en `Raiz`.
 - **Instancia única**: las aperturas siguientes reenvían rutas por pipe/socket.
   `main.rs` abre la principal oculta si hay archivo y abre la mini; la cola temporal
-  no se persiste y conserva la sesión anterior (api_ui §1, §5.1).
+  no se persiste y conserva la sesión anterior (documentado §1, §5.1).
 - **Vendoreados**: `vendor/gpui_platform` y `vendor/gpui-base` están fijados en
   `[patch.crates-io]` solo para desactivar `windows-manifest` (duplicaría el
   `.res` de `build.rs`, LNK1241). Revisar si upstream lo permite antes de volver
@@ -140,7 +140,7 @@ src/
 
 La interfaz se tiñe con la paleta de la carátula. Todo color sale de
 `src/tema.rs`, `src/comps/tokens.rs` o de una `PaletaAlbum`
-(`src/paleta_album.rs` / `ui/tema.rs`). La mecánica está en api_ui §4.
+(`src/paleta_album.rs` / `ui/tema.rs`). La mecánica está en documentado §4.
 
 **Prioridad (`Raiz::paleta_interfaz(cx)`):**
 
@@ -270,9 +270,9 @@ Reglas:
   defecto que lo activan). **El único `.res` del binario lo crea `build.rs`**
   (manifiesto + iconos); si se actualizan esos crates, comprobar que no vuelva
   a activarse `windows-manifest` o el enlace falla con LNK1241.
-- `trash` con `coinit_multithreaded` y `catch_unwind` (api_ui §3.1).
+- `trash` con `coinit_multithreaded` y `catch_unwind` (documentado §3.1).
 - `ureq` con rustls/ring/gzip + `json`, sin `platform-verifier`, `native-tls` ni
-  `aws-lc` (api_ui §5.5).
+  `aws-lc` (documentado §5.5).
 - `build.rs` combina los `.ico` y el manifiesto en un único `.res` (ID 1 app, ID 2 tipo de archivo).
   `.cargo/config.toml` fija `+crt-static` en MSVC.
 
@@ -296,7 +296,7 @@ Reglas:
 
 ## 🧩 Funcionalidad por área
 
-> El *cómo* técnico vive en `api_ui.md` o en el código. Aquí solo el inventario.
+> El *cómo* técnico vive en `documentado.md` o en el código. Aquí solo el inventario.
 > ✅ implementado · ⏳ pendiente.
 
 ### Colección y datos
@@ -505,7 +505,7 @@ Reglas:
   `↑`/`↓` salen del campo en los `InputState` de una línea con modo teclado
   activo (el resto de flechas edita el texto),
   acciones de cabecera enfocables, `Retroceso`/botón atrás del ratón y atajos
-  globales (`Ctrl+F`, `Ctrl+O`, `Ctrl+Tab`, F1/F2, etc.). Ver api_ui §1.
+  globales (`Ctrl+F`, `Ctrl+O`, `Ctrl+Tab`, F1/F2, etc.). Ver documentado §1.
 - [x] Mini horizontal 360×160 fija: marco propio, carátula al 25 %, isotipo en
   topbar arrastrable, chincheta, minimizar solo si no hay barra nativa, X con
   tooltip «Volver a la app» e icono `maxi` al hover, carril izquierdo con
@@ -773,11 +773,11 @@ Reglas:
 6. **La estética pasa por `tema.rs`**, `comps/tokens.rs` y `paleta_album.rs`;
    cero colores/espaciados hardcodeados.
 7. **Al terminar una tarea**, actualizar el inventario de funcionalidad de este
-   archivo y, si cambia una API/pitfall, `api_ui.md`.
+   archivo y, si cambia una API/pitfall, `documentado.md`.
 8. **Toolchain MSVC en Windows** (`rust-toolchain.toml` fija `stable` sin triple
    y rustup resuelve el host); el `windows-gnu` de esta máquina no tiene
    `dlltool` y falla con `windows-sys`.
-9. **Documenta en `api_ui.md`** toda API o pitfall; no dupliques ese detalle en
+9. **Documenta en `documentado.md`** toda API o pitfall; no dupliques ese detalle en
    `AGENTS.md`.
 10. **`README.md` bajo demanda**: describe producto y tecnologías, nunca
     implementación. No añadas funciones por iniciativa propia.
@@ -797,7 +797,7 @@ Reglas:
 15. **Rueda suave en todo scroll** (ver §Componentes compartidos).
 16. **Ahorro de tokens**: no encadenes compilaciones. Describe los archivos y el
     cambio, edita, haz como mucho un `cargo check`/`cargo test` y deja que el
-    usuario pruebe con `cargo run`. No dupliques detalle técnico de `api_ui.md`.
+    usuario pruebe con `cargo run`. No dupliques detalle técnico de `documentado.md`.
 
 ---
 
@@ -807,7 +807,7 @@ La plataforma activa de desarrollo es **Windows** (toolchain MSVC). Un cambio
 está terminado cuando compila y sus pruebas pasan en Windows. La prueba visual de
 la app con `cargo run` corresponde al desarrollador; los agentes no la ejecutan.
 En Linux/WSL los agentes pueden sincronizar con WSL y ejecutar pruebas no
-visuales (`cargo check`/`cargo test`), no `cargo run` (ver api_ui §7).
+visuales (`cargo check`/`cargo test`), no `cargo run` (ver documentado §7).
 
 ```bash
 cargo check   # compilar (más rápido)

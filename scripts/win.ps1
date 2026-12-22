@@ -547,7 +547,7 @@ function Firmar-Ejecutable {
 # sí encuentran las variantes en resources.pri, por eso allí se ven bien.
 #
 # Se genera un único resources.pri sin autoResourcePackage y se empaqueta con
-# `--skip-pri` para que `winapp` no lo sustituya. Ver api_ui §1.17.
+# `--skip-pri` para que `winapp` no lo sustituya. Ver documentado §1.17.
 function Buscar-Makepri {
     $candidatos = @()
     foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
