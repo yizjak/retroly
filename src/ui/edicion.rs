@@ -345,9 +345,10 @@ impl Raiz {
                 e.generacion = e.generacion.wrapping_add(1);
             }
         }
-        let generacion = match self.editor_metadatos.as_ref().unwrap() {
-            EditorGpui::Pista(e) => e.generacion,
-            EditorGpui::Album(e) => e.generacion,
+        let generacion = match self.editor_metadatos.as_ref() {
+            Some(EditorGpui::Pista(e)) => e.generacion,
+            Some(EditorGpui::Album(e)) => e.generacion,
+            None => return,
         };
         let espera = espera_animacion_modal(cx.reduce_motion());
         cx.spawn(async move |this, cx| {

@@ -2196,6 +2196,6 @@ Linux/WSLg (MPRIS, asociaciones, icono, marcos, audio y watcher) está en §5.
 
 ## 8. Gotchas de esta máquina (Windows)
 
-- Toolchain por defecto `windows-gnu` **no tiene `dlltool`** → falla al compilar `windows-sys`. Usar `rust-toolchain.toml` con `channel = "stable-x86_64-pc-windows-msvc"` (requiere VS 2022 Build Tools con workload C++).
+- Toolchain por defecto `windows-gnu` **no tiene `dlltool`** → falla al compilar `windows-sys`. `rust-toolchain.toml` fija `channel = "stable"` sin triple (rustup resuelve el host); si en Windows el rustup quedó GNU, forzarlo con `rustup default stable-x86_64-pc-windows-msvc` (requiere VS 2022 Build Tools con workload C++).
 - Sin el workload C++, `link.exe` resuelve al `link.exe` de Git y da *"extra operand"*. La solución es instalar `Microsoft.VisualStudio.2022.BuildTools`.
 

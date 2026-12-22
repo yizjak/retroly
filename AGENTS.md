@@ -31,7 +31,7 @@ marquesina, scroll suave, mini, Snap Layouts, Mica Alt) son trabajo de
 ## 🧱 Principios de diseño
 
 1. **Simplicidad**: compila, reproduce y se ve bien; nada de features no pedidas.
-2. **Separación estricta**: `coleccion` (datos), `play` (audio), `gpui`/`comps`
+2. **Separación estricta**: `coleccion` (datos), `play` (audio), `ui`/`comps`
    (UI GPUI), `ajustes`/`sesion` (persistencia). La UI no habla con `rodio`: pasa
    por `play::motor`.
 3. **Estética centralizada**: colores, tipografía y medidas salen de
@@ -61,10 +61,11 @@ Linux en WSL (WSLg).
   hace en ambos detrás de la misma función pública; si un SO no la ofrece, se
   degrada con una pieza por SO o un `no-op` documentado. No dejes un `#[cfg]` sin
   contraparte.
-- **`utils/` es la frontera**: ahí viven todos los `#[cfg]`, rutas de sistema y
-  llamadas nativas, con `no-op` documentado en el otro SO. Nunca se reparten por
-  `gpui`, `comps`, `coleccion` ni `play`. Ejemplos: `ventana`, `controles_media`/
-  `mpris`, `instancia`, `asociaciones`, `barra_tareas`, `enlace`, `carpeta`.
+- **`utils/` es la frontera**: ahí viven las rutas de sistema y llamadas nativas,
+  con `no-op` documentado en el otro SO. Hay `#[cfg]` de plataforma también en
+  `ajustes`, `arranque`, `play::motor` y `ui` donde el comportamiento difiere.
+  Ejemplos: `ventana`, `controles_media`/`mpris`, `instancia`, `asociaciones`,
+  `barra_tareas`, `enlace`, `carpeta`.
 - **Dependencias por plataforma** en `[target.'cfg(...)'.dependencies]`; el
   código compartido solo usa dependencias comunes.
 - **No supongas gestor de ventanas**: barra, arrastre, «siempre encima», foco y
@@ -246,6 +247,7 @@ paleta completa del álbum.
 | `ureq` | Búsqueda de letras en LRCLib (`src/letras`) |
 | `trash` | Mover archivos a la papelera |
 | `serde`, `serde_json` | Configuración, sesión, listas, letras e idioma |
+| `sha2` | Verificación SHA-256 de la actualización (`SHA256SUMS.txt`) |
 | `sys-locale` | Idioma del sistema para `Auto` |
 | `dirs` | Rutas estándar de datos/caché/música |
 | `raw-window-handle` | Acceso a la ventana nativa (`HWND` en Windows) |
@@ -271,7 +273,7 @@ Reglas:
 - `trash` con `coinit_multithreaded` y `catch_unwind` (api_ui §3.1).
 - `ureq` con rustls/ring/gzip + `json`, sin `platform-verifier`, `native-tls` ni
   `aws-lc` (api_ui §5.5).
-- `build.rs` combina los `.ico` y el manifiesto en un único `.res` ID 1.
+- `build.rs` combina los `.ico` y el manifiesto en un único `.res` (ID 1 app, ID 2 tipo de archivo).
   `.cargo/config.toml` fija `+crt-static` en MSVC.
 
 ---
@@ -687,7 +689,7 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   (MSI por usuario en Windows; reemplazo del AppImage o guardado en Descargas en
   Linux) y al reiniciar muestra una vez el modal «Actualizado». La versión MSIX
   de Microsoft Store no tiene controles: en Ajustes muestra «Actualizaciones a
-  través Microsoft Store». `sha2` añadido y `LICENCIA_TERCEROS.md` regenerado.
+  través Microsoft Store».
 
 ### Pendientes funcionales fuera de pulido
 
@@ -772,8 +774,9 @@ Reglas:
    cero colores/espaciados hardcodeados.
 7. **Al terminar una tarea**, actualizar el inventario de funcionalidad de este
    archivo y, si cambia una API/pitfall, `api_ui.md`.
-8. **Toolchain MSVC** (`rust-toolchain.toml`); el `windows-gnu` de esta máquina
-   no tiene `dlltool` y falla con `windows-sys`.
+8. **Toolchain MSVC en Windows** (`rust-toolchain.toml` fija `stable` sin triple
+   y rustup resuelve el host); el `windows-gnu` de esta máquina no tiene
+   `dlltool` y falla con `windows-sys`.
 9. **Documenta en `api_ui.md`** toda API o pitfall; no dupliques ese detalle en
    `AGENTS.md`.
 10. **`README.md` bajo demanda**: describe producto y tecnologías, nunca
@@ -784,9 +787,9 @@ Reglas:
 12. **Licencias**: al añadir o cambiar dependencias, regenera
     `LICENCIA_TERCEROS.md` con `cargo about` y verifica `about.toml`; nada
     incompatible con `AGPL-3.0-only` + comercial.
-13. **Compatibilidad dual por diseño**: no dejes un `#[cfg]` sin contraparte ni
-    una API nativa fuera de `utils/`; si no aplica en un SO, devuelve un `no-op`
-    documentado. Escribe ambas piezas aunque no compiles en Linux. Si el código
+13. **Compatibilidad dual por diseño**: no dejes un `#[cfg]` sin contraparte; las
+    APIs nativas nuevas van en `utils/` (si no aplica en un SO, `no-op`
+    documentado). Escribe ambas piezas aunque no compiles en Linux. Si el código
     nuevo es potencialmente variable entre SO, márcalo con `//NoRevisadoLinux`
     solo en ese punto.
 14. **Reutiliza los componentes compartidos** antes de crear filas, tarjetas,
