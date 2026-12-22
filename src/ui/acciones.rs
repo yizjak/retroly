@@ -37,10 +37,7 @@ pub(super) struct DatosFusionGpui {
 
 #[derive(Debug, Clone)]
 pub(super) enum AccionConfirmacionGpui {
-    EnviarAPapelera(PathBuf),
-    EnviarVariasAPapelera(Vec<PathBuf>),
-    EliminarPermanente(PathBuf),
-    EliminarVariasPermanente(Vec<PathBuf>),
+    BorrarArchivos(Vec<PathBuf>),
     BorrarLista(u64),
     FusionarAlbumes(DatosFusionGpui),
 }
@@ -53,9 +50,12 @@ pub(super) struct DialogoEliminarGpui {
     pub cancelar: SharedString,
     pub confirmar: SharedString,
     pub destructivo: bool,
+    /// Casilla «borrar definitivamente» (borrado de archivos); apagada al abrir.
+    pub permanente: bool,
     pub accion: AccionConfirmacionGpui,
     pub foco_cancelar: FocusHandle,
     pub foco_confirmar: FocusHandle,
+    pub foco_checkbox: FocusHandle,
     pub foco_cerrar: FocusHandle,
     pub foco_inicial_pendiente: bool,
     /// Animación de salida en curso: `Esc`/clic ignoran nuevas acciones.
@@ -643,10 +643,12 @@ impl Raiz {
             extra: None,
             cancelar: texto(Clave::ComunNo).into(),
             destructivo: true,
+            permanente: false,
             confirmar: texto(Clave::ConfirmarSiBorrar).into(),
             accion: AccionConfirmacionGpui::BorrarLista(id),
             foco_cancelar: cx.focus_handle().tab_stop(true),
             foco_confirmar: cx.focus_handle().tab_stop(true),
+            foco_checkbox: cx.focus_handle().tab_stop(true),
             foco_cerrar: cx.focus_handle().tab_stop(true),
             foco_inicial_pendiente: true,
             cerrando: false,
@@ -1022,11 +1024,13 @@ impl Raiz {
             .into(),
             extra: None,
             cancelar: texto(Clave::ComunNo).into(),
-            destructivo: true,
-            confirmar: texto(Clave::ConfirmarSiEnviar).into(),
-            accion: AccionConfirmacionGpui::EnviarAPapelera(ruta),
+            destructivo: false,
+            permanente: false,
+            confirmar: texto(Clave::ConfirmarBorrar).into(),
+            accion: AccionConfirmacionGpui::BorrarArchivos(vec![ruta]),
             foco_cancelar: cx.focus_handle().tab_stop(true),
             foco_confirmar: cx.focus_handle().tab_stop(true),
+            foco_checkbox: cx.focus_handle().tab_stop(true),
             foco_cerrar: cx.focus_handle().tab_stop(true),
             foco_inicial_pendiente: true,
             cerrando: false,
@@ -1069,11 +1073,13 @@ impl Raiz {
             .into(),
             extra: None,
             cancelar: texto(Clave::ComunNo).into(),
-            destructivo: true,
-            confirmar: texto(Clave::ConfirmarSiEnviar).into(),
-            accion: AccionConfirmacionGpui::EnviarVariasAPapelera(rutas),
+            destructivo: false,
+            permanente: false,
+            confirmar: texto(Clave::ConfirmarBorrar).into(),
+            accion: AccionConfirmacionGpui::BorrarArchivos(rutas),
             foco_cancelar: cx.focus_handle().tab_stop(true),
             foco_confirmar: cx.focus_handle().tab_stop(true),
+            foco_checkbox: cx.focus_handle().tab_stop(true),
             foco_cerrar: cx.focus_handle().tab_stop(true),
             foco_inicial_pendiente: true,
             cerrando: false,
@@ -1108,11 +1114,13 @@ impl Raiz {
             .into(),
             extra: None,
             cancelar: texto(Clave::ComunNo).into(),
-            destructivo: true,
-            confirmar: texto(Clave::ConfirmarSiEnviar).into(),
-            accion: AccionConfirmacionGpui::EnviarVariasAPapelera(rutas),
+            destructivo: false,
+            permanente: false,
+            confirmar: texto(Clave::ConfirmarBorrar).into(),
+            accion: AccionConfirmacionGpui::BorrarArchivos(rutas),
             foco_cancelar: cx.focus_handle().tab_stop(true),
             foco_confirmar: cx.focus_handle().tab_stop(true),
+            foco_checkbox: cx.focus_handle().tab_stop(true),
             foco_cerrar: cx.focus_handle().tab_stop(true),
             foco_inicial_pendiente: true,
             cerrando: false,
@@ -1121,75 +1129,17 @@ impl Raiz {
         cx.notify();
     }
 
-    fn abrir_confirmacion_permanente(&mut self, ruta: PathBuf, cx: &mut Context<Self>) {
-        if self.dialogo_eliminar.is_some() {
+    pub(super) fn alternar_borrado_permanente(&mut self, cx: &mut Context<Self>) {
+        let Some(dialogo) = self.dialogo_eliminar.as_mut() else {
+            return;
+        };
+        if dialogo.cerrando
+            || !matches!(&dialogo.accion, AccionConfirmacionGpui::BorrarArchivos(_))
+        {
             return;
         }
-        let titulo = self
-            .pista_por_ruta_ref(&ruta)
-            .map(|pista| pista.titulo.clone())
-            .unwrap_or_else(|| texto(Clave::CancionGenerica).to_string());
-        self.dialogo_eliminar = Some(self.confirmacion(DialogoEliminarGpui {
-            titulo: texto(Clave::ConfirmarEliminar).into(),
-            descripcion: texto_con(
-                Clave::ConfirmarEliminarDetalle,
-                &[("{titulo}", &titulo)],
-            )
-            .into(),
-            extra: None,
-            cancelar: texto(Clave::ComunNo).into(),
-            destructivo: true,
-            confirmar: texto(Clave::ConfirmarSiEliminar).into(),
-            accion: AccionConfirmacionGpui::EliminarPermanente(ruta),
-            foco_cancelar: cx.focus_handle().tab_stop(true),
-            foco_confirmar: cx.focus_handle().tab_stop(true),
-            foco_cerrar: cx.focus_handle().tab_stop(true),
-            foco_inicial_pendiente: true,
-            cerrando: false,
-            generacion: 0,
-        }));
-        cx.notify();
-    }
-
-    fn abrir_confirmacion_permanente_varias(
-        &mut self,
-        rutas: Vec<PathBuf>,
-        cx: &mut Context<Self>,
-    ) {
-        if rutas.is_empty() {
-            return;
-        }
-        if rutas.len() == 1 {
-            self.abrir_confirmacion_permanente(rutas[0].clone(), cx);
-            return;
-        }
-        if self.dialogo_eliminar.is_some() {
-            return;
-        }
-        let nombres = rutas
-            .iter()
-            .map(|ruta| {
-                self.pista_por_ruta_ref(ruta)
-                    .map(|pista| pista.titulo.clone())
-                    .unwrap_or_else(|| texto(Clave::CancionGenerica).to_string())
-            })
-            .collect::<Vec<_>>()
-            .join(" · ");
-        self.dialogo_eliminar = Some(self.confirmacion(DialogoEliminarGpui {
-            titulo: texto(Clave::ConfirmarEliminarVarias).into(),
-            descripcion: texto(Clave::ConfirmarEliminarVariasDetalle).into(),
-            extra: Some(nombres.into()),
-            cancelar: texto(Clave::ComunNo).into(),
-            destructivo: true,
-            confirmar: texto(Clave::ConfirmarSiEliminar).into(),
-            accion: AccionConfirmacionGpui::EliminarVariasPermanente(rutas),
-            foco_cancelar: cx.focus_handle().tab_stop(true),
-            foco_confirmar: cx.focus_handle().tab_stop(true),
-            foco_cerrar: cx.focus_handle().tab_stop(true),
-            foco_inicial_pendiente: true,
-            cerrando: false,
-            generacion: 0,
-        }));
+        dialogo.permanente = !dialogo.permanente;
+        dialogo.destructivo = dialogo.permanente;
         cx.notify();
     }
 
@@ -1230,6 +1180,7 @@ impl Raiz {
             return;
         }
         let accion = dialogo.accion.clone();
+        let permanente = dialogo.permanente;
         dialogo.cerrando = true;
         dialogo.generacion = dialogo.generacion.wrapping_add(1);
         let generacion = dialogo.generacion;
@@ -1243,7 +1194,7 @@ impl Raiz {
                     .is_some_and(|d| d.cerrando && d.generacion == generacion)
                 {
                     this.dialogo_eliminar = None;
-                    this.ejecutar_confirmacion(accion, cx);
+                    this.ejecutar_confirmacion(accion, permanente, cx);
                     cx.notify();
                 }
             })
@@ -1256,22 +1207,16 @@ impl Raiz {
     fn ejecutar_confirmacion(
         &mut self,
         accion: AccionConfirmacionGpui,
+        permanente: bool,
         cx: &mut Context<Self>,
     ) {
         match accion {
-            AccionConfirmacionGpui::EnviarAPapelera(ruta) => {
-                self.enviar_varias_a_papelera(vec![ruta], cx);
-                self.seleccion_lista = None;
-            }
-            AccionConfirmacionGpui::EliminarPermanente(ruta) => {
-                self.eliminar_varias_permanentemente(vec![ruta], cx);
-                self.seleccion_lista = None;
-            }
-            AccionConfirmacionGpui::EnviarVariasAPapelera(rutas) => {
-                self.enviar_varias_a_papelera(rutas, cx);
-            }
-            AccionConfirmacionGpui::EliminarVariasPermanente(rutas) => {
-                self.eliminar_varias_permanentemente(rutas, cx);
+            AccionConfirmacionGpui::BorrarArchivos(rutas) => {
+                if permanente {
+                    self.eliminar_varias_permanentemente(rutas, cx);
+                } else {
+                    self.enviar_varias_a_papelera(rutas, cx);
+                }
             }
             AccionConfirmacionGpui::BorrarLista(id) => {
                 self.borrar_lista_gpui(id, cx);
@@ -1335,7 +1280,15 @@ impl Raiz {
                 }
                 app.seleccion_lista = None;
                 if !fallidas.is_empty() {
-                    app.abrir_confirmacion_permanente_varias(fallidas, cx);
+                    let aviso = if fallidas.len() == 1 {
+                        texto(Clave::AvisoErrorEliminar).to_string()
+                    } else {
+                        texto_con(
+                            Clave::AvisoErrorEliminarVarias,
+                            &[("{cantidad}", &fallidas.len().to_string())],
+                        )
+                    };
+                    app.mostrar_aviso(aviso, true, cx);
                 }
                 cx.notify();
             })
@@ -1629,6 +1582,28 @@ mod pruebas {
             caratula_grande: None,
             tiene_letra: false,
         }
+    }
+
+    #[test]
+    fn siguiente_que_sobrevive_salta_las_pistas_borradas() {
+        let mut cola = Cola::nueva(vec![
+            pista("a.flac", "Album", "Autor", None),
+            pista("b.flac", "Album", "Autor", None),
+            pista("c.flac", "Album", "Autor", None),
+        ]);
+        cola.ir_a(0);
+
+        // b borrada, c sigue: hay siguiente.
+        assert!(siguiente_que_sobrevive(&cola, |p| {
+            p.ruta == PathBuf::from("c.flac")
+        }));
+        // b y c borradas: no hay siguiente.
+        assert!(!siguiente_que_sobrevive(&cola, |p| {
+            p.ruta == PathBuf::from("a.flac")
+        }));
+
+        cola.ir_a(2);
+        assert!(!siguiente_que_sobrevive(&cola, |_| true));
     }
 
     #[test]

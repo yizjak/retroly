@@ -523,15 +523,39 @@ impl Raiz {
         cx.notify();
     }
 
-    fn reiniciar_coleccion_y_escanear(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reiniciar_coleccion_y_escanear(&mut self, cx: &mut Context<Self>) {
+        self.detener_audio_conservando_cola(cx);
+        self.tarea_escaneo = None;
+        self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
+        self.escaneando = true;
+        self.estado = crate::ui::raiz::EstadoCarga::Escaneando;
         self.coleccion = std::sync::Arc::new(crate::coleccion::models::Coleccion::default());
+        self.canciones = Rc::new(Vec::new());
         self.huellas = std::sync::Arc::new(std::collections::BTreeMap::new());
         self.paletas_album.clear();
         self.paletas_pendientes.clear();
         self.ultima_paleta_interfaz = None;
-        crate::utils::persistencia::limpiar_cache();
-        self.iniciar_carga(cx);
+        self.iniciar_carga_tras_limpiar_cache(cx);
         self.reiniciar_observador_gpui(cx);
+    }
+
+    fn iniciar_carga_tras_limpiar_cache(&mut self, cx: &mut Context<Self>) {
+        let generacion = self.generacion_escaneo_gpui;
+        cx.spawn(async move |this, cx| {
+            cx.background_spawn(async {
+                crate::utils::persistencia::limpiar_cache();
+            })
+            .await;
+            this.update(cx, |this, cx| {
+                if this.generacion_escaneo_gpui != generacion {
+                    return;
+                }
+                this.iniciar_carga(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn reindexar_completo(&mut self, cx: &mut Context<Self>) {
@@ -551,10 +575,14 @@ impl Raiz {
         self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
         let generacion = self.generacion_escaneo_gpui;
         self.escaneo_segundo_plano = true;
+        let previa = std::sync::Arc::clone(&self.coleccion);
+        let huellas = std::sync::Arc::clone(&self.huellas);
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        self.tarea_escaneo = Some(cx.spawn(async move |this, cx| {
             let resultado = cx
-                .background_spawn(async move { escaner::escanear(&carpetas) })
+                .background_spawn(async move {
+                    escaner::escanear(&carpetas, previa.as_ref(), huellas.as_ref())
+                })
                 .await;
             this.update(cx, |this, cx| {
                 if this.generacion_escaneo_gpui != generacion {
@@ -564,6 +592,7 @@ impl Raiz {
                     let coleccion = std::sync::Arc::new(resultado.coleccion);
                     this.huellas = std::sync::Arc::new(resultado.huellas);
                     this.reemplazar_coleccion(coleccion, cx);
+                    this.reconciliar_cola(cx);
                     this.guardar_indice_gpui(cx);
                 }
                 this.estado = if this.coleccion.albums.is_empty() {
@@ -574,8 +603,7 @@ impl Raiz {
                 this.terminar_escaneo_gpui(cx);
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     fn alternar_deteccion(&mut self, activo: bool, cx: &mut Context<Self>) {
@@ -674,6 +702,8 @@ impl Raiz {
         let categoria = nuevos.categoria_inicial;
         self.ajustes = nuevos;
         self.vista_casete_suelto = self.ajustes.casete_clasico;
+        self.letras_visibles = self.ajustes.letras_visibles;
+        self.pestana_letras = self.ajustes.pestana_letras;
         let volumen = self.ajustes.volumen;
         self.fijar_volumen(volumen, cx);
         if cambio_tema {
@@ -746,6 +776,7 @@ impl Raiz {
         self.ultima_paleta_interfaz = None;
         self.ultima_paleta_pantalla = None;
         crate::utils::persistencia::limpiar_cache();
+        self.volcar_ajustes_ahora();
         self.ajustes_modal = None;
         cx.restart();
     }
@@ -783,6 +814,8 @@ impl Raiz {
             } => {
                 let carpeta = self.ajustes.carpeta_musica.clone();
                 let dueno = self.dueno_dialogos(cx);
+                let respaldos_dialogo = respaldos.clone();
+                let siguiente_dialogo = siguiente.clone();
                 cx.spawn(async move |this, cx| {
                     let destino = cx
                         .background_spawn(async move {
@@ -812,6 +845,16 @@ impl Raiz {
                             let aviso =
                                 texto_con(Clave::AjustesRespaldoError, &[("{error}", &error)]);
                             this.mostrar_aviso(aviso, true, cx);
+                            // Sin respaldo no se avanza a la acción destructiva;
+                            // el usuario puede reintentar o cancelar.
+                            if let Some(modal) = &mut this.ajustes_modal {
+                                modal.dialogo = Some(DialogoAjustesGpui::Respaldo {
+                                    respaldos: respaldos_dialogo,
+                                    siguiente: siguiente_dialogo,
+                                });
+                            }
+                            cx.notify();
+                            return;
                         }
                         if let Some(modal) = &mut this.ajustes_modal {
                             modal.dialogo = Some(match siguiente {

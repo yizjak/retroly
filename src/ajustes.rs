@@ -693,10 +693,9 @@ pub fn cargar() -> Ajustes {
         let antes = ajustes.carpetas();
         ajustes.normalizar_carpetas();
         let normalizado = ajustes.carpetas();
-        // Las carpetas que ya no existen se descartan (y se guarda) para que no
-        // sigan cargadas. Si ninguna existe, la app pedirá configurar una.
-        let ausentes = ajustes.descartar_carpetas_ausentes();
-        if ausentes || normalizado != antes || migrado {
+        // Las carpetas ausentes se conservan en la configuración: una unidad
+        // desconectada puede volver y el escaneo ya sabe conservar su colección.
+        if normalizado != antes || migrado {
             let _ = guardar(&ajustes);
         }
         return ajustes;

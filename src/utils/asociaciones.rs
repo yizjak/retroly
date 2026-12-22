@@ -26,9 +26,9 @@ const NOMBRE_APP: &str = "Retroly";
 /// Nombre del ejecutable en `Applications\`.
 #[cfg(windows)]
 const EJECUTABLE: &str = "Retroly.exe";
-/// Extensiones que se asocian.
+/// Extensiones que se asocian (lista única del escáner).
 #[cfg(windows)]
-const EXTENSIONES: [&str; 5] = ["flac", "wav", "mp3", "m4a", "aac"];
+use crate::coleccion::escaner::EXTENSIONES;
 /// Ruta de `Capabilities` dentro de `HKCU`.
 #[cfg(windows)]
 const RUTA_CAPABILITIES: &str = "Software\\Retroly\\Capabilities";

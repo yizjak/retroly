@@ -254,7 +254,10 @@ firma, componente, medida o pitfall va en este archivo.
 - **Avisos y borrado (`src/ui/acciones.rs`)**: `mostrar_aviso` temporaliza
   3 s los cortos y errores y 5 s los textos largos (>260 px estimados);
   `confirmar_confirmacion` ejecuta papelera (`trash` en hilo con
-  `catch_unwind`) o borrado permanente, retira rutas de favoritos/cola/listas y
+  `catch_unwind`) o borrado permanente según la casilla `permanente` del diálogo
+  de archivos (apagada por defecto; el botón «Borrar» usa acento si va a la
+  papelera y rojo si es permanente; si la papelera falla se avisa y no se borra
+  nada), retira rutas de favoritos/cola/listas y
   reconstruye la colección conservando la vista si sigue existiendo. La
   confirmación es un modal sobre `comps/overlays.rs` con foco inicial en Cancelar
   y chrome completo.
@@ -297,7 +300,8 @@ firma, componente, medida o pitfall va en este archivo.
   `.occlude()` bloquea clics del fondo y la raíz intercepta el teclado antes
   que la app (Esc por capas, Enter/Espacio seguros, `Tab` atrapado con foco
   manual en cada modal). `DialogoEliminarGpui` incorpora `destructivo` para
-  confirmaciones no destructivas (fusión) y acciones `BorrarLista`/
+  confirmaciones no destructivas (fusión), `permanente`/`foco_checkbox` para la
+  casilla de borrado de archivos y acciones `BorrarArchivos`/`BorrarLista`/
   `FusionarAlbumes`, con foco inicial en Cancelar y chrome completo.
 - **Bienvenida y ajustes (4.26–4.28)**: `ui/modales.rs` mantiene la vista de
   bienvenida a pantalla completa (`bienvenida_abierta`, borrador de carpetas,
@@ -313,9 +317,11 @@ firma, componente, medida o pitfall va en este archivo.
   `BienvenidaMensaje` va bajo el título de bienvenida; las rutas, acciones y
   ayuda viven en una tarjeta `tarjeta_ajuste` «Carpetas» (icono y
   `AjustesPestanaCarpetas`, como la de Idioma) y el pie Salir/Aplicar queda
-  fuera. Al quedarse sin
-  carpetas se detiene el audio, se vacía la sesión y se descarta la caché de la
-  colección anterior. La bienvenida incluye la barra de título en modo bloqueado
+  fuera. Al arrancar sin ninguna carpeta accesible se abre con las carpetas
+  configuradas prefijadas y sin tocar `config.json` ni el índice; si el usuario
+  aplica las mismas, `iniciar_carga` recupera el índice y el escáner conserva la
+  colección. Al quedarse sin carpetas desde Ajustes se detiene el audio, se vacía
+  la sesión y se descarta la caché de la colección anterior. La bienvenida incluye la barra de título en modo bloqueado
   (`render_barra_titulo` con `bienvenida_abierta`): transparente a todo el ancho
   sobre `tema::fondo`, sin Atrás/buscador/orden/BUCLE/título, con el isotipo en
   la zona de arrastre y los botones de ventana en Windows (en Linux no); el
@@ -461,9 +467,10 @@ firma, componente, medida o pitfall va en este archivo.
   si tardan más de 400 ms, sin tapar la colección. Las tarjetas de álbum usan
   dot-matrix en el título. Los botones de carátula de los editores llevan
   tooltip retro (`con_tooltip_div`) y etiqueta accesible además de su glifo.
-- **Foco de modales (4.42)**: `DialogoEliminarGpui` guarda sus focos de Cancelar
-  y Confirmar; al abrirse enfoca Cancelar, `Tab` alterna entre ambos, `Enter`/
-  `Espacio` activan el enfocado y `Esc` cancela devolviendo el foco a la raíz.
+- **Foco de modales (4.42)**: `DialogoEliminarGpui` guarda sus focos de Cancelar,
+  Confirmar y de la casilla de borrado permanente; al abrirse enfoca Cancelar,
+  `Tab` recorre los focos visibles, `Enter`/`Espacio` activan el enfocado
+  (alternando la casilla) y `Esc` cancela devolviendo el foco a la raíz.
   Los diálogos internos de ajustes hacen lo mismo con su Cancelar. Al cerrar
   con `Esc` ajustes, formulario, editor, fusión, atajos, información y el modal
   de letras devuelven el foco a la raíz o al botón BUSCAR de la inmersiva. El
@@ -798,9 +805,9 @@ firma, componente, medida o pitfall va en este archivo.
   cabecera; `acciones_modal` y el pie del editor no llevan borde superior. GPUI
   0.3 no tiene transformación de escala en `div`; `modal_animado` aproxima el
   0.8↔1 escalando el hueco natural del panel junto con la opacidad.
-- **Confirmación de borrado**: `DialogoEliminarGpui` tiene `cerrando` y
-  `generacion`; el id de `modal_animado` incluye la generación, la salida
-  espera `espera_animacion_modal` y la acción se ejecuta al desmontar.
+- **Confirmación de borrado**: `DialogoEliminarGpui` tiene `cerrando`,
+  `generacion` y `permanente`; el id de `modal_animado` incluye la generación,
+  la salida espera `espera_animacion_modal` y la acción se ejecuta al desmontar.
 - **Movimiento reducido y bucles frame-driven**: `alternar_barra_lateral` salta
   al ancho/opacidad final, `paso_seguimiento_letras` y `RuedaSuave` aplican el
   destino sin animar, y `transicion_fondo` se omite con `reduce_motion()`.
@@ -1489,10 +1496,13 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   guardan el monitor de RandR real (`x11:<nombre>`), no el UUID cero de GPUI.
   `WindowOptions::show: false` tampoco se respeta en X11: con archivos en `argv`
   la principal se desmapea explícitamente al crearse.
-- **Reenvío de archivos** (named pipe `\\.\pipe\Retroly-Abrir`): la segunda
-  instancia conecta con `CreateFileW` y escribe cada ruta UTF-8 terminada en `\n`
+- **Reenvío de archivos** (named pipe `\\.\pipe\Retroly-Abrir`): las rutas se
+  codifican con `OsStr::as_encoded_bytes()` y se separan con NUL (byte inválido
+  en rutas de ambos SO), sin `to_string_lossy`; así sobreviven nombres no UTF-8
+  y saltos de línea. La segunda
+  instancia conecta con `CreateFileW` y escribe las rutas separadas por NUL
   (o nada, si solo pide enfocar); la primera escucha en un hilo
-  (`CreateNamedPipeW` + `ConnectNamedPipe` + `ReadFile`), separa las líneas y
+  (`CreateNamedPipeW` + `ConnectNamedPipe` + `ReadFile`), separa por NUL y
   entrega `Vec<PathBuf>` por un `mpsc::channel` que la UI sondea. El
   cliente reintenta durante ~2 s mientras el servidor crea el pipe. Las funciones
   van como FFI cruda en `instancia.rs`, no con la feature `Win32_System_Pipes`:
@@ -1538,7 +1548,8 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 - **Consola**: `windows_subsystem = "windows"` en release; en debug se conserva
   para ver logs y pánicos.
 - **Diagnóstico** (`utils/diagnostico.rs`): escribe `Retroly.log` (se reinicia al
-  pasar de 64 KB) con privilegios del token, rutas resueltas, prueba de escritura
+  superar 64 KB en cada `anotar`, no solo al fijar la ruta) con privilegios del
+  token, rutas resueltas, prueba de escritura
   en datos/caché/TEMP/`.exe` y pánicos. Si la caché no es escribible, cae a
   `%TEMP%`.
 - **Firma opcional**: `scripts\win.ps1 -Modo local -Firma firmar` compila y firma
@@ -1616,7 +1627,9 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   con una carpeta `datos/` junto al ejecutable (modo portable). Dentro conviven
   `config.json`, `sesion.json`, `listas.json`, `favoritos.m3u8`, `letras.json`,
   `coleccion.json`, `caratulas/`, `letras/` y `Retroly.log`. `limpiar_cache()`
-  solo borra índice, carátulas, caché de letras y `.tmp` huérfanos. «Resetear»
+  solo borra índice, carátulas, caché de letras y `.tmp` huérfanos en ambos
+  sistemas (también en Windows, donde la caché puede compartir carpeta con los
+  datos de respaldo). «Resetear»
   deja `Retroly.reset` junto a la carpeta y el siguiente arranque borra la carpeta
   única y las heredadas, retira las asociaciones del escritorio y vuelve a
   registrarlas con los ajustes por defecto. Al arrancar se migran una sola vez los
@@ -1651,17 +1664,22 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   guardado de otra versión se descarta y la colección se reescanea una vez. Al
   arrancar, `Raiz::iniciar_carga` pinta el índice y solo relee los archivos cuya
   huella cambió; el resto reutiliza su `Pista`. `Reescanear` hace un escaneo
-  completo (escape para sistemas con `mtime` grueso) y los cambios de carpeta
-  siempre lanzan uno, incremental si esas carpetas ya tenían índice.
-  `Raiz::escaneando`, `Raiz::comprobacion_pendiente` y
-  `Raiz::generacion_escaneo_gpui` garantizan un solo escaneo a la vez: cada
-  carga/reindexado/comprobación incrementa la generación, las tareas viejas se
-  descartan y al terminar `terminar_escaneo_gpui` lanza la comprobación
-  pendiente. La generación invalida también las cargas antiguas tras cambiar de
-  carpeta.
+  completo (escape para sistemas con `mtime` grueso) con el mismo recorrido
+  incremental forzado a releer todo: conserva las pistas de raíces ausentes y
+  subcarpetas ilegibles, y los cambios de carpeta siempre lanzan uno, incremental
+  si esas carpetas ya tenían índice.
+  `Raiz::escaneando`, `Raiz::comprobacion_pendiente`,
+  `Raiz::tarea_escaneo` y `Raiz::generacion_escaneo_gpui` garantizan un solo
+  escaneo a la vez: cada carga/reindexado/comprobación incrementa la generación,
+  suelta la tarea anterior (cancelándola) y al terminar `terminar_escaneo_gpui`
+  lanza la comprobación pendiente. La generación invalida también las cargas
+  antiguas tras cambiar de carpeta.
   `escanear_incremental` indexa las pistas previas por referencia y clona cada
   una solo al reunir la colección nueva: la anterior sigue visible durante el
-  escaneo en segundo plano (`shortcut: compartir con Arc queda pendiente`).
+  escaneo en segundo plano (`shortcut: compartir con Arc queda pendiente`). La
+  comparación de cambios usa `album_artista_tag` en la pista guardada, porque
+  `album_artista` ya está resuelto por álbum y un archivo ilegible no debe contar
+  como cambio en cada escaneo. Las raíces solapadas se recorren una sola vez.
 - **Agrupación y tag crudo**: `Pista::album_artista_tag` conserva el
   `AlbumArtist` tal cual viene del archivo y es lo que usa `agrupar`; el valor
   resuelto sigue en `Pista::album_artista`. Sin el tag crudo, una pista nueva sin
@@ -1670,6 +1688,8 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 - **Unidad desconectada**: `ResultadoEscaneo::abortado` conserva la colección y
   las huellas anteriores. Si falta una raíz pero otras siguen accesibles, las
   pistas de la raíz ausente se mantienen; nunca se borran por un desmontaje.
+  `Ajustes::cargar` ya no descarta carpetas ausentes de `config.json`; la
+  bienvenida aparece si ninguna existe ahora, con las guardadas como borrador.
   Solo se omite guardar el índice en un escaneo abortado: una colección
   confirmada vacía sí se escribe para borrar el índice y no dejar fantasmas.
 - Si un archivo cambia mientras se lee (copia en curso), no se guarda huella y el
@@ -1677,7 +1697,11 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 - **Cola tras un escaneo**: `Cola::reconciliar` actualiza los metadatos de las
   pistas que siguen en la colección y retira las que ya no están; si la que suena
   desapareció, `App` detiene el audio. En la cola temporal (archivos externos) el
-  criterio es `Path::exists`, porque no están indexados.
+  criterio es `Path::exists`, porque no están indexados. `reproducir_cola_actual`
+  detiene el motor si el archivo no se puede decodificar, para no dejar sonando
+  la pista anterior con la nueva en pantalla. `Reescanear` también reconcilia la
+  cola. Si falla el respaldo M3U8 previo a `Resetear` o a quitar todas las
+  carpetas, no se avanza al diálogo destructivo.
 - **Vista de álbum tras un escaneo**: `reemplazar_coleccion` conserva el álbum
   abierto por título y artista (el índice puede cambiar porque los álbumes se
   reordenan). Si eso falla, busca el álbum que comparte más rutas con las pistas
@@ -1685,9 +1709,10 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   `Ajustes::categoria_inicial`.
 - Artista del álbum: si falta `AlbumArtist`, se infiere del `TrackArtist`
   mayoritario consolidando grafías; `Desconocido` va al final del sidebar.
-- Carátulas: se cachean dos tamaños (192 px y 480 px) en `ui/caratulas.rs`;
-  la rejilla virtualizada pide las visibles y muestra el icono de curvas si no
-  hay imagen.
+- Carátulas: se cachean dos tamaños (192 px y 480 px) en `ui/caratulas.rs` con
+  presupuesto de 16 MB de RGBA decodificado (los tamaños y la calidad del JPEG
+  incrustado no cambian); la rejilla virtualizada pide las visibles y muestra el
+  icono de curvas si no hay imagen.
 - El índice guardado se pinta al instante y el escaneo incremental corre en
   segundo plano sin desmontar la colección visible (con índice,
   `EstadoCarga::Listo/Vacio` se fija al cargarlo, no al terminar el incremental).
@@ -1696,13 +1721,14 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   `escaner::escanear_incremental_con_progreso` (avisa de cada pista nueva o
   modificada con `&Pista`), que corre en `background_spawn` y envía cada pista
   por un canal `mpsc` a una tarea de primer plano que drena cada 150 ms
-  (`MS_LOTE_ESCANEO`), re-agrupa con `escaner::agrupar_progresivo` (mismo
-  cálculo que `agrupar` pero conserva el orden de aparición de álbumes, sin
-  ordenar) y llama `Raiz::actualizar_coleccion_progresiva` (incrementa
-  `revision_coleccion`, sustituye `coleccion` y `canciones` en orden de
+  (`MS_LOTE_ESCANEO`), acumula con `escaner::AgrupadorProgresivo` (solo rehace
+  los álbumes tocados, conserva el orden de aparición de álbumes y actualiza
+  artistas en el sitio) y llama `Raiz::actualizar_coleccion_progresiva`
+  (incrementa `revision_coleccion`, muta `coleccion` y `canciones` en orden de
   escaneo, sin tocar cola/sesión ni restaurar). `Fin` llega por el mismo canal y
   aplica el resultado normal (`reemplazar_coleccion`, reconciliación, guardado
-  del índice); los eventos de una generación vieja se descartan. Mientras
+  del índice); un escaneo abortado restaura la colección previa y los eventos de
+  una generación vieja se descartan. Mientras
   `estado == Escaneando`: `categoria_visible` oculta Artistas/Favoritos del
   sidebar y de `handles_seccion(Sidebar)`, el sidebar oculta recuentos,
   `permite_ordenar` es `false` (botón, popup, atajo y foco), Álbumes y
@@ -1715,9 +1741,7 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   `AvisoEscaneoTerminado` con `utils::formatear::duracion_escaneo` (`42s` o
   `1min 40s`, redondeado y mínimo 1 s; `mostrar_aviso`). El álbum aparece con su primera pista y se completa con las
   siguientes; las vistas de álbum abiertas mantienen su índice porque solo se
-  añade al final. `shortcut: re-agrupar la colección acumulada en cada lote es
-  O(n log n) por actualización en el hilo de UI; si una colección grande lo
-  hace notar, pasar el acumulador a agrupación incremental por clave.
+  añade al final.
 - `Ajustes::detectar_cambios` (activo por defecto) crea o destruye el observador.
   Al activarlo se lanza una comprobación inmediata; al desactivarlo se sueltan el
   watcher y sus tareas y el índice se queda como está hasta un `Reescanear` o un

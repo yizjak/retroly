@@ -27,9 +27,7 @@ use crate::recursos::{
     RUTA_ICONO_EDITAR, RUTA_ICONO_ELIMINAR, RUTA_ICONO_GUARDAR, RUTA_ICONO_MAS,
     RUTA_ICONO_REESTABLECER,
 };
-use crate::tema::{
-    borde, panel_alt, texto as texto_color, texto_tenue,
-};
+use crate::tema::{borde, panel_alt, texto_tenue};
 
 pub const LADO_CARATULA_EDITOR: f32 = 104.0;
 
@@ -521,7 +519,6 @@ impl Raiz {
         let borde_c = color(borde());
         let panel_alt_c = color(panel_alt());
         let peligro_c = color(crate::tema::peligro());
-        let texto_c = color(texto_color());
         let panel_c = color(crate::tema::panel());
 
         let debil = cx.entity().downgrade();
@@ -530,7 +527,6 @@ impl Raiz {
         let debil_guardar = debil.clone();
         let debil_cambiar = debil.clone();
         let debil_quitar = debil.clone();
-        let debil_guardar_enter = debil.clone();
         let cerrar = boton_cerrar_modal(
             "formulario_lista_cerrar",
             cadena(Clave::ComunCerrar),
@@ -752,7 +748,6 @@ impl Raiz {
                     )),
             )
             .child(acciones_modal().child(cancelar).child(guardar));
-        let _ = (borde_c, texto_c, debil_guardar_enter);
 
         let overlay = modal_animado(
             SharedString::from(format!("formulario_lista_{generacion}")),

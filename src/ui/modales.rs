@@ -602,14 +602,11 @@ impl Raiz {
         self.bienvenida_carpetas.clear();
         self.bienvenida_abierta = false;
         if cambio {
-            self.coleccion = std::sync::Arc::new(crate::coleccion::models::Coleccion::default());
-            self.huellas = std::sync::Arc::new(std::collections::BTreeMap::new());
-            self.paletas_album.clear();
-            self.paletas_pendientes.clear();
-            crate::utils::persistencia::limpiar_cache();
+            self.reiniciar_coleccion_y_escanear(cx);
+        } else {
+            self.iniciar_carga(cx);
+            self.reiniciar_observador_gpui(cx);
         }
-        self.iniciar_carga(cx);
-        self.reiniciar_observador_gpui(cx);
         cx.notify();
     }
 

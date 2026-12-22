@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 
 use walkdir::WalkDir;
 
-use crate::coleccion::metadata::leer_pista_con_estado;
+use crate::coleccion::metadata::{agregado_de_metadatos, leer_pista_con_agregado};
 use crate::coleccion::models::{Album, Coleccion, HuellaArchivo, Pista};
 
-const EXTENSIONES: &[&str] = &["flac", "mp3", "wav", "m4a", "aac"];
+pub(crate) const EXTENSIONES: &[&str] = &["flac", "mp3", "wav", "m4a", "aac"];
 
 /// Nombre que se muestra cuando ninguna pista aporta un artista.
 pub const ARTISTA_DESCONOCIDO: &str = "Desconocido";
@@ -35,8 +35,7 @@ pub struct ResultadoEscaneo {
 pub(crate) fn es_audio(ruta: &Path) -> bool {
     ruta.extension()
         .and_then(|e| e.to_str())
-        .map(|e| EXTENSIONES.contains(&e.to_ascii_lowercase().as_str()))
-        .unwrap_or(false)
+        .is_some_and(|e| EXTENSIONES.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// Indica si un nombre de artista equivale a "sin artista".
@@ -48,7 +47,8 @@ fn es_artista_vacio(nombre: &str) -> bool {
 /// Devuelve la grafía del nombre que más veces aparece, sin distinguir
 /// mayúsculas/minúsculas. En empate conserva la primera aparición.
 fn mas_frecuente<'a>(nombres: impl Iterator<Item = &'a str>) -> Option<String> {
-    let mut conteo: Vec<(String, String, usize)> = Vec::new();
+    let mut cuentas: HashMap<String, usize> = HashMap::new();
+    let mut orden: Vec<(String, String)> = Vec::new();
 
     for nombre in nombres {
         let nombre = nombre.trim();
@@ -57,18 +57,20 @@ fn mas_frecuente<'a>(nombres: impl Iterator<Item = &'a str>) -> Option<String> {
         }
 
         let clave = nombre.to_lowercase();
-        if let Some(entrada) = conteo.iter_mut().find(|(k, _, _)| *k == clave) {
-            entrada.2 += 1;
+        if let Some(cuenta) = cuentas.get_mut(&clave) {
+            *cuenta += 1;
         } else {
-            conteo.push((clave, nombre.to_string(), 1));
+            cuentas.insert(clave.clone(), 1);
+            orden.push((clave, nombre.to_string()));
         }
     }
 
     let mut mejor: Option<(String, usize)> = None;
-    for (_, grafia, cuenta) in conteo {
+    for (clave, grafia) in orden {
+        let cuenta = cuentas.get(&clave).copied().unwrap_or(0);
         let reemplaza = mejor
             .as_ref()
-            .map_or(true, |(_, mejor_cuenta)| cuenta > *mejor_cuenta);
+            .is_none_or(|(_, mejor_cuenta)| cuenta > *mejor_cuenta);
         if reemplaza {
             mejor = Some((grafia, cuenta));
         }
@@ -121,46 +123,34 @@ fn generos_del_album(pistas: &[Pista]) -> Vec<String> {
     generos
 }
 
-/// Consolida los artistas sin distinguir mayúsculas/minúsculas, reescribe en
-/// cada álbum la grafía canónica y cuenta cuántos álbumes tiene cada uno.
-///
-/// Si una variante viene de un tag real y otra fue inferida, se conserva la
-/// del tag. `"Desconocido"` se ordena siempre al final del sidebar.
-fn consolidar_artistas(albumes: &mut [(Album, bool)]) -> Vec<(String, usize)> {
-    // (clave en minúsculas, grafía, desde tag real, número de álbumes)
-    let mut canonicos: Vec<(String, String, bool, usize)> = Vec::new();
+/// (clave en minúsculas, grafía, desde tag real, número de álbumes)
+type ArtistasCanonicos = HashMap<String, (String, bool, usize)>;
 
-    for (album, desde_tag) in albumes.iter() {
-        let clave = album.artista.trim().to_lowercase();
+fn contar_artistas<'a>(
+    albumes: impl Iterator<Item = (&'a str, bool)>,
+) -> ArtistasCanonicos {
+    let mut canonicos: ArtistasCanonicos = HashMap::new();
 
-        if let Some(entrada) = canonicos.iter_mut().find(|(k, _, _, _)| *k == clave) {
-            entrada.3 += 1;
-            if *desde_tag && !entrada.2 {
-                entrada.1 = album.artista.trim().to_string();
-                entrada.2 = true;
-            }
-        } else {
-            canonicos.push((
-                clave,
-                album.artista.trim().to_string(),
-                *desde_tag,
-                1,
-            ));
+    for (artista, desde_tag) in albumes {
+        let artista = artista.trim();
+        let clave = artista.to_lowercase();
+        let entrada = canonicos
+            .entry(clave)
+            .or_insert_with(|| (artista.to_string(), desde_tag, 0));
+        entrada.2 += 1;
+        if desde_tag && !entrada.1 {
+            entrada.0 = artista.to_string();
+            entrada.1 = true;
         }
     }
 
-    // La grafía canónica puede cambiar al encontrar una variante con tag: se
-    // aplica a todos los álbumes en una segunda pasada.
-    for (album, _) in albumes.iter_mut() {
-        let clave = album.artista.trim().to_lowercase();
-        if let Some((_, grafia, _, _)) = canonicos.iter().find(|(k, _, _, _)| *k == clave) {
-            album.artista = grafia.clone();
-        }
-    }
+    canonicos
+}
 
+fn ordenar_artistas(canonicos: ArtistasCanonicos) -> Vec<(String, usize)> {
     let mut artistas: Vec<(String, usize)> = canonicos
-        .into_iter()
-        .map(|(_, grafia, _, total)| (grafia, total))
+        .into_values()
+        .map(|(grafia, _, total)| (grafia, total))
         .collect();
 
     artistas.sort_by(|(a, _), (b, _)| {
@@ -175,104 +165,50 @@ fn consolidar_artistas(albumes: &mut [(Album, bool)]) -> Vec<(String, usize)> {
     artistas
 }
 
+/// Consolida los artistas sin distinguir mayúsculas/minúsculas, reescribe en
+/// cada álbum la grafía canónica y cuenta cuántos álbumes tiene cada uno.
+///
+/// Si una variante viene de un tag real y otra fue inferida, se conserva la
+/// del tag. `"Desconocido"` se ordena siempre al final del sidebar.
+fn consolidar_artistas(albumes: &mut [(Album, bool)]) -> Vec<(String, usize)> {
+    let canonicos = contar_artistas(
+        albumes
+            .iter()
+            .map(|(album, desde_tag)| (album.artista.as_str(), *desde_tag)),
+    );
+
+    // La grafía canónica puede cambiar al encontrar una variante con tag: se
+    // aplica a todos los álbumes y a sus pistas en una segunda pasada.
+    for (album, _) in albumes.iter_mut() {
+        let clave = album.artista.trim().to_lowercase();
+        if let Some((grafia, _, _)) = canonicos.get(&clave) {
+            if album.artista != *grafia {
+                album.artista = grafia.clone();
+                for pista in &mut album.pistas {
+                    pista.album_artista = grafia.clone();
+                }
+            }
+        }
+    }
+
+    ordenar_artistas(canonicos)
+}
+
 /// Escanea todas las carpetas y construye la colección ordenada.
 ///
 /// Las rutas repetidas (carpetas solapadas o la misma elegida dos veces) se
 /// ignoran para que una pista no aparezca duplicada. Es el escaneo completo que
-/// usa el botón `Reescanear` y los cambios de carpeta; el arranque usa
+/// usa el botón `Reescanear` y los cambios de carpeta; relee todos los archivos
+/// aunque su huella no cambie, pero conserva las pistas de `previa` que viven en
+/// raíces ausentes o subcarpetas ilegibles. El arranque usa
 /// [`escanear_incremental`].
-pub fn escanear(carpetas: &[PathBuf]) -> ResultadoEscaneo {
-    let mut accesibles = Vec::new();
-    let mut ausentes = Vec::new();
-
-    for carpeta in carpetas {
-        if carpeta.is_dir() {
-            accesibles.push(carpeta);
-        } else {
-            ausentes.push(carpeta);
-        }
-    }
-
-    for carpeta in &ausentes {
-        anotar_incidencia(format!(
-            "carpeta de música no disponible: {}",
-            carpeta.display()
-        ));
-    }
-
-    if accesibles.is_empty() {
-        return ResultadoEscaneo {
-            coleccion: Coleccion::default(),
-            huellas: BTreeMap::new(),
-            cambios: 0,
-            abortado: true,
-        };
-    }
-
-    let mut pistas = Vec::new();
-    let mut huellas = BTreeMap::new();
-    let mut vistas = HashSet::new();
-    let mut error_raiz: Option<String> = None;
-
-    for carpeta in &accesibles {
-        for entrada in WalkDir::new(carpeta).follow_links(true) {
-            let entrada = match entrada {
-                Ok(entrada) => entrada,
-                Err(error) => {
-                    // Solo un fallo de la raíz obliga a abortar: los errores
-                    // internos (permisos, enlaces rotos, bucles) se saltan y el
-                    // resto del recorrido se aplica igual.
-                    if error.depth() == 0 {
-                        error_raiz.get_or_insert_with(|| error.to_string());
-                    } else {
-                        anotar_incidencia(error.to_string());
-                    }
-                    continue;
-                }
-            };
-
-            let ruta = entrada.path();
-            if !entrada.file_type().is_file() || !es_audio(ruta) {
-                continue;
-            }
-            if !vistas.insert(ruta.to_path_buf()) {
-                continue;
-            }
-
-            let Ok(metadatos) = entrada.metadata() else {
-                anotar_incidencia(format!(
-                    "no se pudieron leer los metadatos de {}",
-                    ruta.display()
-                ));
-                continue;
-            };
-
-            let huella = HuellaArchivo::de_metadatos(&metadatos);
-            let (pista, huella_estable) = leer_estable(ruta, huella);
-            pistas.push(pista);
-            if let Some(huella) = huella_estable {
-                huellas.insert(ruta.to_path_buf(), huella);
-            }
-        }
-    }
-
-    if let Some(error) = error_raiz {
-        anotar_incidencia(error);
-        return ResultadoEscaneo {
-            coleccion: Coleccion::default(),
-            huellas: BTreeMap::new(),
-            cambios: 0,
-            abortado: true,
-        };
-    }
-
-    let cambios = pistas.len();
-    ResultadoEscaneo {
-        coleccion: agrupar(pistas),
-        huellas,
-        cambios,
-        abortado: false,
-    }
+pub fn escanear(
+    carpetas: &[PathBuf],
+    previa: &Coleccion,
+    huellas_previas: &BTreeMap<PathBuf, HuellaArchivo>,
+) -> ResultadoEscaneo {
+    let mut ninguno = |_: &Pista| {};
+    escanear_incremental_interno(carpetas, previa, huellas_previas, true, &mut ninguno)
 }
 
 /// Escanea solo las diferencias respecto a `previa`.
@@ -286,7 +222,7 @@ pub fn escanear_incremental(
     huellas_previas: &BTreeMap<PathBuf, HuellaArchivo>,
 ) -> ResultadoEscaneo {
     let mut ninguno = |_: &Pista| {};
-    escanear_incremental_interno(carpetas, previa, huellas_previas, &mut ninguno)
+    escanear_incremental_interno(carpetas, previa, huellas_previas, false, &mut ninguno)
 }
 
 /// Como [`escanear_incremental`], avisando de cada pista nueva o modificada en
@@ -297,13 +233,14 @@ pub fn escanear_incremental_con_progreso(
     huellas_previas: &BTreeMap<PathBuf, HuellaArchivo>,
     mut progreso: impl FnMut(&Pista),
 ) -> ResultadoEscaneo {
-    escanear_incremental_interno(carpetas, previa, huellas_previas, &mut progreso)
+    escanear_incremental_interno(carpetas, previa, huellas_previas, false, &mut progreso)
 }
 
 fn escanear_incremental_interno(
     carpetas: &[PathBuf],
     previa: &Coleccion,
     huellas_previas: &BTreeMap<PathBuf, HuellaArchivo>,
+    forzar: bool,
     progreso: &mut dyn FnMut(&Pista),
 ) -> ResultadoEscaneo {
     // Las pistas previas se consultan por referencia (`&Pista`): no se clonan al
@@ -351,7 +288,7 @@ fn escanear_incremental_interno(
     let mut ilegibles: Vec<PathBuf> = Vec::new();
     let mut cambios = 0usize;
 
-    for carpeta in &accesibles {
+    for carpeta in raices_sin_solapamiento(&accesibles) {
         for entrada in WalkDir::new(carpeta).follow_links(true) {
             let entrada = match entrada {
                 Ok(entrada) => entrada,
@@ -385,10 +322,12 @@ fn escanear_incremental_interno(
                 continue;
             };
 
+            let agregado = agregado_de_metadatos(&metadatos);
             let huella = HuellaArchivo::de_metadatos(&metadatos);
             let anterior = previas.remove(ruta);
 
-            let reutilizar = anterior.is_some()
+            let reutilizar = !forzar
+                && anterior.is_some()
                 && huella.modificado_ns.is_some()
                 && huellas_previas.get(ruta) == Some(&huella);
 
@@ -398,10 +337,20 @@ fn escanear_incremental_interno(
                 }
                 huellas.insert(ruta.to_path_buf(), huella);
             } else {
-                let (pista, huella_estable) = leer_estable(ruta, huella);
+                let (pista, huella_estable) = leer_estable(ruta, huella, agregado);
                 // Un archivo que no se puede leer se reintenta en cada escaneo,
                 // pero si el resultado no cambió no hay nada que refrescar.
-                if anterior != Some(&pista) {
+                // La pista guardada ya trae `album_artista` resuelto por álbum:
+                // se compara con el valor crudo para no contarla como cambio.
+                let cambio = match anterior {
+                    Some(anterior) => {
+                        let mut anterior_cruda = anterior.clone();
+                        anterior_cruda.album_artista = anterior_cruda.album_artista_tag.clone();
+                        anterior_cruda != pista
+                    }
+                    None => true,
+                };
+                if cambio {
                     cambios += 1;
                 }
                 progreso(&pista);
@@ -445,6 +394,28 @@ fn escanear_incremental_interno(
     }
 }
 
+/// Quita de las raíces a recorrer las que ya están dentro de otra accesible,
+/// para no recorrer el mismo árbol dos veces cuando las carpetas se solapan.
+fn raices_sin_solapamiento<'a>(accesibles: &[&'a PathBuf]) -> Vec<&'a PathBuf> {
+    let canonicas: Vec<PathBuf> = accesibles
+        .iter()
+        .map(|carpeta| std::fs::canonicalize(carpeta).unwrap_or_else(|_| (*carpeta).clone()))
+        .collect();
+
+    accesibles
+        .iter()
+        .zip(canonicas.iter())
+        .filter(|(_, canonica)| {
+            !canonicas
+                .iter()
+                .any(|otra| {
+                    otra.as_path() != canonica.as_path() && canonica.starts_with(otra)
+                })
+        })
+        .map(|(carpeta, _)| *carpeta)
+        .collect()
+}
+
 /// Indica si una pista que no apareció en el recorrido debe conservarse.
 ///
 /// Se conserva si su raíz está ausente o si el recorrido no pudo entrar en su
@@ -467,8 +438,12 @@ fn conservar_no_visitada(
 /// Si cambió (por ejemplo, una copia en curso), no se guarda huella para que
 /// el siguiente escaneo vuelva a leerlo en lugar de quedarse con metadatos a
 /// medias.
-fn leer_estable(ruta: &Path, huella: HuellaArchivo) -> (Pista, Option<HuellaArchivo>) {
-    let (pista, estable) = leer_pista_con_estado(ruta);
+fn leer_estable(
+    ruta: &Path,
+    huella: HuellaArchivo,
+    agregado: u64,
+) -> (Pista, Option<HuellaArchivo>) {
+    let (pista, estable) = leer_pista_con_agregado(ruta, agregado);
     if !estable {
         return (pista, None);
     }
@@ -487,6 +462,13 @@ fn anotar_incidencia(mensaje: impl AsRef<str>) {
     let _ = mensaje.as_ref();
 }
 
+fn clave_album(pista: &Pista) -> (String, String) {
+    (
+        pista.album_artista_tag.trim().to_lowercase(),
+        pista.album.trim().to_lowercase(),
+    )
+}
+
 /// Reagrupa una lista plana de pistas sin volver a leer el disco.
 ///
 /// Lo usan las ediciones de metadatos y los borrados: reconstruye álbumes,
@@ -496,11 +478,7 @@ pub fn agrupar(pistas: Vec<Pista>) -> Coleccion {
     let mut agrupadas: BTreeMap<(String, String), Vec<Pista>> = BTreeMap::new();
 
     for pista in pistas {
-        let clave = (
-            pista.album_artista_tag.trim().to_lowercase(),
-            pista.album.trim().to_lowercase(),
-        );
-        agrupadas.entry(clave).or_default().push(pista);
+        agrupadas.entry(clave_album(&pista)).or_default().push(pista);
     }
 
     construir(agrupadas.into_values().collect(), true)
@@ -508,26 +486,116 @@ pub fn agrupar(pistas: Vec<Pista>) -> Coleccion {
 
 /// Agrupa pistas conservando el orden de aparición de cada álbum y sin
 /// reordenar el resultado: es la vista parcial del escaneo progresivo.
+#[cfg(test)]
 pub fn agrupar_progresivo(pistas: Vec<Pista>) -> Coleccion {
-    let mut agrupadas: HashMap<(String, String), Vec<Pista>> = HashMap::new();
-    let mut orden: Vec<(String, String)> = Vec::new();
+    let mut coleccion = Coleccion::default();
+    AgrupadorProgresivo::nuevo().agregar(&mut coleccion, pistas);
+    coleccion
+}
 
-    for pista in pistas {
-        let clave = (
-            pista.album_artista_tag.trim().to_lowercase(),
-            pista.album.trim().to_lowercase(),
-        );
-        if !agrupadas.contains_key(&clave) {
-            orden.push(clave.clone());
-        }
-        agrupadas.entry(clave).or_default().push(pista);
+/// Acumula lotes del escaneo progresivo en una colección viva.
+///
+/// Mantiene los álbumes ya construidos y solo rehace los que toca cada lote, en
+/// vez de re-agrupar todas las pistas acumuladas. Conserva el orden de
+/// aparición de los álbumes.
+#[derive(Default)]
+pub struct AgrupadorProgresivo {
+    indice_album: HashMap<(String, String), usize>,
+    desde_tag: Vec<bool>,
+}
+
+impl AgrupadorProgresivo {
+    pub fn nuevo() -> Self {
+        Self::default()
     }
 
-    let grupos = orden
-        .into_iter()
-        .filter_map(|clave| agrupadas.remove(&clave))
-        .collect();
-    construir(grupos, false)
+    /// Añade un lote de pistas sin resolver a `coleccion`.
+    pub fn agregar(&mut self, coleccion: &mut Coleccion, lote: Vec<Pista>) {
+        if lote.is_empty() {
+            return;
+        }
+
+        let mut tocados: Vec<usize> = Vec::new();
+        for pista in lote {
+            let clave = clave_album(&pista);
+            let indice = match self.indice_album.get(&clave) {
+                Some(&indice) => indice,
+                None => {
+                    let indice = coleccion.albums.len();
+                    self.indice_album.insert(clave, indice);
+                    self.desde_tag.push(false);
+                    coleccion.albums.push(Album {
+                        titulo: String::new(),
+                        artista: String::new(),
+                        caratula: None,
+                        agregado: 0,
+                        anio: None,
+                        generos: Vec::new(),
+                        pistas: Vec::new(),
+                    });
+                    indice
+                }
+            };
+            coleccion.albums[indice].pistas.push(pista);
+            if !tocados.contains(&indice) {
+                tocados.push(indice);
+            }
+        }
+
+        for indice in tocados {
+            let album = &mut coleccion.albums[indice];
+            // Mismo orden natural que `construir`.
+            album.pistas.sort_by(|a, b| {
+                a.numero
+                    .cmp(&b.numero)
+                    .then_with(|| a.ruta.cmp(&b.ruta))
+            });
+            album.titulo = album
+                .pistas
+                .first()
+                .map(|p| p.album.trim().to_string())
+                .unwrap_or_else(|| "Sin álbum".to_string());
+            let (artista, desde_tag) = artista_del_album(&album.pistas);
+            album.artista = artista.clone();
+            album.caratula = album.pistas.iter().find_map(|p| p.caratula.clone());
+            album.anio = album.pistas.iter().find_map(|p| p.anio);
+            album.generos = generos_del_album(&album.pistas);
+            album.agregado = album.pistas.iter().map(|p| p.agregado).max().unwrap_or(0);
+            for pista in &mut album.pistas {
+                pista.album_artista = artista.clone();
+            }
+            self.desde_tag[indice] = desde_tag;
+        }
+
+        consolidar_en_sitio(coleccion, &self.desde_tag);
+    }
+}
+
+/// Reescribe la grafía canónica de los artistas y los recuentos en `coleccion`.
+fn consolidar_en_sitio(coleccion: &mut Coleccion, desde_tag: &[bool]) {
+    let canonicos = contar_artistas(
+        coleccion
+            .albums
+            .iter()
+            .zip(desde_tag.iter().copied())
+            .map(|(album, tag)| (album.artista.as_str(), tag)),
+    );
+
+    for album in &mut coleccion.albums {
+        let clave = album.artista.trim().to_lowercase();
+        let Some((grafia, _, _)) = canonicos.get(&clave) else {
+            continue;
+        };
+        if album.artista.as_str() != grafia.as_str() {
+            album.artista = grafia.clone();
+            for pista in &mut album.pistas {
+                pista.album_artista = grafia.clone();
+            }
+        }
+    }
+
+    coleccion.artistas = ordenar_artistas(canonicos);
+    coleccion.total_pistas = coleccion.albums.iter().map(|album| album.pistas.len()).sum();
 }
 
 fn construir(grupos: Vec<Vec<Pista>>, ordenar_albumes: bool) -> Coleccion {
@@ -640,6 +708,21 @@ mod pruebas {
             generos: Vec::new(),
             pistas: Vec::new(),
         }
+    }
+
+    #[test]
+    fn la_grafia_canonica_del_artista_llega_a_las_pistas() {
+        let coleccion = agrupar(vec![
+            pista("Uno", "AC/DC", "Highway", "AC/DC", 1),
+            pista("Dos", "ac/dc", "Powerage", "ac/dc", 1),
+        ]);
+
+        let artistas: Vec<&str> = coleccion
+            .albums
+            .iter()
+            .flat_map(|album| album.pistas.iter().map(|pista| pista.album_artista.as_str()))
+            .collect();
+        assert_eq!(artistas, vec!["AC/DC", "AC/DC"]);
     }
 
     #[test]
@@ -874,7 +957,7 @@ mod pruebas {
         std::fs::create_dir_all(&sub).expect("crea la subcarpeta");
         std::fs::write(sub.join("uno.mp3"), b"x").expect("escribe uno.mp3");
 
-        let resultado = escanear(&[raiz.clone(), sub]);
+        let resultado = escanear(&[raiz.clone(), sub], &Coleccion::default(), &BTreeMap::new());
 
         assert!(!resultado.abortado);
         assert_eq!(resultado.coleccion.total_pistas, 1);
@@ -924,6 +1007,90 @@ mod pruebas {
         assert_eq!(titulos, vec!["Primero", "Segundo"]);
         assert_eq!(coleccion.albums[0].pistas.len(), 2);
         assert_eq!(coleccion.total_pistas, 3);
+    }
+
+    #[test]
+    fn el_agrupador_progresivo_actualiza_por_lotes() {
+        let mut agrupador = AgrupadorProgresivo::nuevo();
+        let mut coleccion = Coleccion::default();
+
+        agrupador.agregar(
+            &mut coleccion,
+            vec![pista("Uno", "Zeta", "Primero", "", 1)],
+        );
+        agrupador.agregar(
+            &mut coleccion,
+            vec![
+                pista("Dos", "Alfa", "Segundo", "", 1),
+                pista("Tres", "Zeta", "Primero", "", 2),
+            ],
+        );
+
+        assert_eq!(coleccion.albums.len(), 2);
+        assert_eq!(coleccion.albums[0].titulo, "Primero");
+        assert_eq!(coleccion.albums[0].pistas.len(), 2);
+        assert_eq!(coleccion.total_pistas, 3);
+        assert!(coleccion
+            .artistas
+            .iter()
+            .any(|(artista, total)| artista == "Zeta" && *total == 1));
+    }
+
+    #[test]
+    fn un_archivo_ilegible_no_cuenta_como_cambio_en_cada_escaneo() {
+        let carpeta = carpeta_temporal();
+        std::fs::create_dir_all(&carpeta).expect("crea la carpeta temporal");
+        std::fs::write(carpeta.join("roto.mp3"), b"no es audio").expect("escribe roto.mp3");
+
+        let primero = escanear_incremental(
+            std::slice::from_ref(&carpeta),
+            &Coleccion::default(),
+            &BTreeMap::new(),
+        );
+        assert_eq!(primero.coleccion.total_pistas, 1);
+        assert_eq!(primero.cambios, 1);
+
+        let segundo = escanear_incremental(
+            std::slice::from_ref(&carpeta),
+            &primero.coleccion,
+            &primero.huellas,
+        );
+        assert_eq!(segundo.coleccion.total_pistas, 1);
+        assert_eq!(segundo.cambios, 0);
+
+        let _ = std::fs::remove_dir_all(&carpeta);
+    }
+
+    #[test]
+    fn el_reescaneo_completo_conserva_pistas_de_una_raiz_ausente() {
+        let accesible = carpeta_temporal();
+        std::fs::create_dir_all(&accesible).expect("crea la carpeta accesible");
+        let ausente = carpeta_temporal().join("desconectada");
+
+        let pista_ausente = Pista {
+            ruta: ausente.join("uno.flac"),
+            ..pista("Uno", "Daft Punk", "Discovery", "", 1)
+        };
+        let mut huellas = BTreeMap::new();
+        huellas.insert(
+            pista_ausente.ruta.clone(),
+            HuellaArchivo {
+                tamano: 1,
+                modificado_ns: Some(1),
+            },
+        );
+        let previa = agrupar(vec![pista_ausente.clone()]);
+
+        let resultado = escanear(&[accesible.clone(), ausente], &previa, &huellas);
+
+        assert!(!resultado.abortado);
+        assert_eq!(resultado.coleccion.total_pistas, 1);
+        assert_eq!(
+            resultado.coleccion.albums[0].pistas[0].ruta,
+            pista_ausente.ruta
+        );
+
+        let _ = std::fs::remove_dir_all(&accesible);
     }
 
     /// FLAC mínimo (solo STREAMINFO, sin audio): `lofty` lo lee sin error, a

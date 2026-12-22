@@ -20,10 +20,10 @@ pub const RADIO_PORTADA: f32 = 6.0;
 
 /// Presupuesto de carátulas decodificadas en memoria (como Kael).
 ///
-/// Con miniaturas de 192 px (~0,14 MB) caben ~230; una ventana grande muestra
+/// Con miniaturas de 192 px (~0,14 MB) caben ~110; una ventana grande muestra
 /// ~50. Al expulsar se llama a `drop_image` para liberar también el sprite del
 /// atlas. Las incrustadas (casete) no pasan por aquí.
-const PRESUPUESTO_BYTES: usize = 32 * 1024 * 1024;
+const PRESUPUESTO_BYTES: usize = 16 * 1024 * 1024;
 /// Reintento de una carátula que falló al decodificar.
 const REINTENTO_FALLO: Duration = Duration::from_secs(2);
 /// Fundido de entrada de la carátula al aparecer en pantalla.

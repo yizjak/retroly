@@ -307,15 +307,18 @@ Reglas:
   (`GENRE`/`TCON`, sin repetir) en la pista y unidos en el álbum, visibles en la
   cabecera y en la info técnica; artista del álbum inferido de `TrackArtist`.
 - [x] Índice persistido para arranque instantáneo; escaneo incremental por
-  tamaño + `mtime` (v6). `Reescanear` es completo; cambiar carpeta reindexa; una
-  raíz desconectada conserva la colección y retira de la cola las pistas que ya
-  no existen; una colección confirmada vacía borra el índice. Un solo escaneo a
-  la vez con generación y comprobación pendiente: cargas viejas no pisan una
-  colección recién reiniciada. Con índice, la colección se pinta al instante y
-  el incremental corre en silencio (sin cambios no toca la UI).
+  tamaño + `mtime` (v6). `Reescanear` es completo y relee todos los archivos,
+  pero conserva las pistas de raíces ausentes o subcarpetas ilegibles; cambiar
+  carpeta reindexa; una colección confirmada vacía borra el índice. Un solo
+  escaneo a la vez con generación, tarea cancelable y comprobación pendiente:
+  cargas viejas no pisan una colección recién reiniciada. Con índice, la
+  colección se pinta al instante y el incremental corre en silencio (sin
+  cambios no toca la UI). El sondeo de respaldo de montajes degradados es cada
+  30 s.
 - [x] Primer escaneo (colección vacía) progresivo en vivo: `escanear_incremental_con_progreso`
   emite cada pista leída y `Raiz` agrupa por lotes (~150 ms) con
-  `agrupar_progresivo`, que conserva el orden de aparición. Durante el escaneo
+  `AgrupadorProgresivo`, que actualiza solo los álbumes tocados y conserva el
+  orden de aparición. Durante el escaneo
   solo se ven Álbumes, Canciones, Listas y Cola (Artistas/Favoritos y recuentos
   del sidebar ocultos), el contador va en el mensaje de carga y en la píldora de
   escaneo, «Ordenar» queda oculto, los álbumes/canciones se añaden al final sin
@@ -335,7 +338,8 @@ Reglas:
   más de una pista): edición masiva de datos compartidos (álbum, artista, artista
   del álbum, género y año) sin tocar título ni número de pista, «Añadir a la
   Lista» y «Añadir a la Cola» con sus submenús para todas las pistas del álbum,
-  y borrado del álbum completo con confirmación de papelera y respaldo permanente. Al editar se
+  y borrado del álbum completo con confirmación única (papelera por defecto o
+  borrado permanente mediante casilla, que pinta el botón en rojo) y respaldo permanente. Al editar se
   actualizan las entradas de la cola, los metadatos publicados en el sistema y
   las pistas hermanas si se vacía `AlbumArtist`. Al borrar pistas se limpian las
   cachés de letras y carátulas huérfanas y los pines afectados.
@@ -519,7 +523,8 @@ Reglas:
 ### Ventanas, escritorio y archivos
 
 - [x] Instancia única Windows (mutex + named pipe) y Linux (socket Unix); reenvío
-  de archivos, traer al frente la ventana correcta, restaurar y mover al
+  de archivos en bytes nativos separados por NUL (nombres no UTF-8 y saltos de
+  línea intactos), traer al frente la ventana correcta, restaurar y mover al
   escritorio virtual actual en Windows.
 - [x] Recuerda tamaño, posición, monitor y maximizado de la principal y monitor
   de la mini; respeta tamaño mínimo (760×600); ventana principal oculta con
@@ -564,8 +569,10 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 - [x] Pestañas `General` y `Carpetas`; rutas en borrador (`Aplicar`/`Cancelar`,
   hasta tres carpetas y categoría inicial). Sin carpeta válida, la bienvenida a
   pantalla completa sustituye el layout y bloquea la app hasta `Aplicar` o
-  `Salir`; detiene la reproducción y descarta índice/carátulas sin tocar ajustes,
-  pines, favoritos ni listas. La bienvenida muestra arriba las mismas tarjetas
+  `Salir`; al arrancar con carpetas configuradas ausentes las muestra prefijadas
+  y conserva ajustes e índice hasta que el usuario decida; al quedarse sin
+  carpetas desde Ajustes detiene la reproducción y descarta índice/carátulas sin
+  tocar ajustes, pines, favoritos ni listas. La bienvenida muestra arriba las mismas tarjetas
   de Tema (Claro/Oscuro/Sistema) e Idioma (desplegable AUTO/ESPAÑOL/ENGLISH/中文)
   que Ajustes, seguidas de una tarjeta «Carpetas» con el selector; el saludo
   «Personalicemos tu Retroly» va bajo el título y tema e idioma se previsualizan
@@ -583,10 +590,11 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   en Carpetas. La sección de carpetas (Ajustes y Bienvenida) tiene fila
   de «Añadir carpeta»/«Carpeta del usuario», ayuda debajo y pie
   Cancelar/Aplicar alineado a la derecha.
-- [x] `Restablecer`/`Resetear` con respaldo previo de favoritos/listas;
+- [x] `Restablecer`/`Resetear` con respaldo previo de favoritos/listas (si el
+  respaldo falla no se avanza al diálogo destructivo);
   `Restablecer` reaplica volumen, Mica, observador, idioma y textos del sistema;
   `Borrar caché y letras` limpia memoria, pines y disco, y reinicia sin tocar
-  ajustes, favoritos ni listas. Los cambios de idioma refrescan tooltips del
+  ajustes, favoritos ni listas (volcando antes los ajustes pendientes). Los cambios de idioma refrescan tooltips del
   sistema y re-registran asociaciones.
 - [x] Créditos con isotipo de 54 px animado (cinta 250/1000 ms), versión,
   licencia `AGPL-3.0`, enlaces a desarrollador/privacidad con icono de enlace,

@@ -2,7 +2,6 @@
 //! externos con cola temporal, observador de carpetas y controles del sistema.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,7 +19,7 @@ use crate::utils::observador::ObservadorCarpetas;
 
 const MS_SONDEO_ARCHIVOS: u64 = 250;
 const MS_SONDEO_OBSERVADOR: u64 = 300;
-const MS_SONDEO_CARPETAS: u64 = 1500;
+const MS_SONDEO_CARPETAS: u64 = 30_000;
 const MS_SONDEO_SISTEMAS: u64 = 100;
 const MS_MIN_COMPROBACION: u64 = 2000;
 
@@ -385,7 +384,7 @@ impl Raiz {
             .ok();
         })
         .detach();
-        cx.spawn(async move |this, cx| {
+        self.tarea_escaneo = Some(cx.spawn(async move |this, cx| {
             let resultado = cx
                 .background_spawn(async move {
                     crate::coleccion::escaner::escanear_incremental(&carpetas, &previa, &huellas)
@@ -412,8 +411,7 @@ impl Raiz {
                 this.terminar_escaneo_gpui(cx);
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     pub(super) fn terminar_escaneo_gpui(&mut self, cx: &mut Context<Self>) {
@@ -693,7 +691,3 @@ impl Raiz {
         }
     }
 }
-
-// Ayuda para futuros tipos compartidos con los emisores de eventos.
-const _: fn(Option<Sender<EventoBarra>>, Option<Sender<EventoMedia>>) = |_, _| {};
-const _: fn(Option<Arc<Receiver<Vec<PathBuf>>>>) = |_| {};
