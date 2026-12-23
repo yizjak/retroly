@@ -30,7 +30,8 @@ use crate::coleccion::listas::Listas;
 use crate::coleccion::models::{Album, Coleccion, HuellaArchivo, Pista};
 use crate::comps::deslizador::volumen_al_paso;
 use crate::ui::acciones::DialogoEliminarGpui;
-use crate::ui::caratulas::CacheCaratulas;
+use crate::ui::caratulas::{CacheCaratulas, rotar_grande};
+use crate::ui::reproductor::casete::{CachePlacasCasete, ClavePlacasCasete};
 use crate::ui::reproductor::pantalla_completa::{EstadoPantallaGpui, TransicionFondoGpui};
 use crate::ui::reproductor::letras::{ElegirLetraGpui, EstadoLetrasGpui};
 use crate::ui::reproductor::barra_play::EdicionVolumenGpui;
@@ -381,6 +382,10 @@ pub struct Raiz {
     pub(super) paletas_pendientes: HashSet<PathBuf>,
     pub(super) cache_caratulas: Entity<CacheCaratulas>,
     caratulas_fijadas: Vec<PathBuf>,
+    /// Portada grande de la pista en curso y de la anterior: la antepasada
+    /// se libera al cambiar de pista.
+    caratula_grande_actual: Option<PathBuf>,
+    caratula_grande_anterior: Option<PathBuf>,
     pub(super) ultima_paleta_interfaz: Option<PaletaAlbum>,
     cache_visibles: RefCell<CacheVisiblesGpui>,
     revision_coleccion: u64,
@@ -565,6 +570,11 @@ pub struct Raiz {
     pub(super) foco_volumen_pantalla: FocusHandle,
     pub(super) foco_porcentaje_pantalla: FocusHandle,
     pub(super) ultima_paleta_pantalla: Option<PaletaAlbum>,
+    /// Paleta asentada de la vista inmersiva: espera a que paren los saltos
+    /// rápidos de pista antes de aplicar color de fondo y acento nuevos.
+    pub(super) paleta_pantalla_aplicada: Option<PaletaAlbum>,
+    pub(super) paleta_pantalla_objetivo: Option<PaletaAlbum>,
+    pub(super) generacion_paleta_pantalla: u64,
     pub(super) transicion_fondo: Option<TransicionFondoGpui>,
     pub(super) fondo_pantalla: Option<gpui::Hsla>,
     pub(super) generacion_fondo_pantalla: u64,
@@ -577,14 +587,14 @@ pub struct Raiz {
     pub(super) hover_portada_casetera: bool,
     pub(super) opacidad_velo_casetera: f32,
     pub(super) generacion_velo_casetera: u64,
-    /// Placas `medio1`/`medio2` y cinta del casete ya teñidas y rasterizadas.
-    pub(super) placas_casete_tinte: Option<(
-        u32,
-        Arc<gpui::RenderImage>,
-        Arc<gpui::RenderImage>,
-        Arc<gpui::RenderImage>,
-    )>,
-    pub(super) placas_casete_preparando: Option<u32>,
+    /// Placas `medio1`/`medio2` y cinta ya teñidas y rasterizadas al tamaño
+    /// mostrado: actual y anterior. La antepasada se suelta al guardar otra.
+    pub(super) placas_casete: CachePlacasCasete,
+    /// Juego en rasterización y clave que pide ahora mismo el render.
+    pub(super) placas_casete_preparando: Option<ClavePlacasCasete>,
+    pub(super) placas_casete_deseada: Option<ClavePlacasCasete>,
+    pub(super) placas_casete_fallo: Option<ClavePlacasCasete>,
+    pub(super) generacion_placas_casete: u64,
 
     pub(super) letras_visibles: bool,
     pub(super) pestana_letras: PestanaLetras,
@@ -835,6 +845,8 @@ impl Raiz {
             paletas_pendientes: HashSet::new(),
             cache_caratulas,
             caratulas_fijadas: Vec::new(),
+            caratula_grande_actual: None,
+            caratula_grande_anterior: None,
             ultima_paleta_interfaz: None,
             cache_visibles: RefCell::new(CacheVisiblesGpui::default()),
             revision_coleccion: 0,
@@ -1003,6 +1015,9 @@ impl Raiz {
             foco_volumen_pantalla,
             foco_porcentaje_pantalla,
             ultima_paleta_pantalla: None,
+            paleta_pantalla_aplicada: None,
+            paleta_pantalla_objetivo: None,
+            generacion_paleta_pantalla: 0,
             transicion_fondo: None,
             fondo_pantalla: None,
             generacion_fondo_pantalla: 0,
@@ -1012,8 +1027,11 @@ impl Raiz {
             hover_portada_casetera: false,
             opacidad_velo_casetera: 0.0,
             generacion_velo_casetera: 0,
-            placas_casete_tinte: None,
+            placas_casete: CachePlacasCasete::default(),
             placas_casete_preparando: None,
+            placas_casete_deseada: None,
+            placas_casete_fallo: None,
+            generacion_placas_casete: 0,
             letras_visibles,
             pestana_letras,
             letras_estado: EstadoLetrasGpui::default(),
@@ -1091,6 +1109,9 @@ impl Raiz {
         self.tarea_escaneo = None;
         self.cache_caratulas
             .update(cx, |cache, cx| cache.limpiar(cx));
+        self.caratulas_fijadas.clear();
+        self.caratula_grande_actual = None;
+        self.caratula_grande_anterior = None;
         let carpetas = self.ajustes.carpetas();
         if carpetas.is_empty() {
             self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
@@ -1836,6 +1857,19 @@ impl Raiz {
             .cloned()
             .collect();
         self.caratulas_fijadas = nuevas.clone();
+        // La grande conserva actual y anterior; la antepasada se suelta.
+        let (actual, anterior, a_liberar) = rotar_grande(
+            self.caratula_grande_actual.take(),
+            self.caratula_grande_anterior.take(),
+            grande.clone(),
+        );
+        self.caratula_grande_actual = actual;
+        self.caratula_grande_anterior = anterior;
+        // La grande solo se precarga si hay quien pueda mostrarla (principal
+        // visible o inmersiva abierta); en modo mini-only es un decodificado
+        // de ~0,9 MB por pista que nadie pinta.
+        let precargar_grande =
+            self.ventana_visible || self.estado_pantalla != EstadoPantallaGpui::Cerrada;
         let cache = self.cache_caratulas.clone();
         cache.update(cx, |cache, cx| {
             for ruta in &anteriores {
@@ -1844,8 +1878,13 @@ impl Raiz {
             for ruta in &nuevas {
                 cache.fijar(ruta);
             }
-            if let Some(ruta) = &grande {
+            if let Some(ruta) = &grande
+                && precargar_grande
+            {
                 cache.precargar(ruta, cx);
+            }
+            if let Some(ruta) = &a_liberar {
+                cache.eliminar(ruta, cx);
             }
         });
     }

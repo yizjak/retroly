@@ -480,13 +480,33 @@ firma, componente, medida o pitfall va en este archivo.
   `volumen_popup_teclado`/`popup_teclado`, no lo recoge el hover y `Esc` lo
   cierra devolviendo el foco a la bocina. `panel_modal()` añade una sombra
   suave con el color del tema.
-- **Casete (4.39)**: las placas `medio1`/`medio2` se pintan con su imagen
-  original más una máscara SVG teñida con el acento; `desplazamiento_sacudida_en`
-  produce la oscilación amortiguada de 520 ms al cambiar/reiniciar pista y se
-  aplica a las capas del casete (y a la casetera) con frames solo mientras
-  dura; la cruz de brillo se pinta en canvas bajo la placa frontal solo en el
-  casete suelto; el velo de hover de la carátula de la casetera anima su
-  opacidad en 200 ms.
+- **Casete (4.39)**: las placas `medio1`/`medio2` y la cinta se rasterizan al
+  ancho físico mostrado (`ClavePlacasCasete::nueva(acento, ancho_logico, escala)`:
+  `ancho × escala × 1.03`, cuantizado a 64 px, mín. 320, máx. 1792) con
+  `SvgRenderer::parse_svg` + `render_parsed(.., SvgSize::Size(..))`. Evita
+  `render_single_frame(.., 1.0)`: GPUI lo multiplica por `SMOOTH_SVG_SCALE_FACTOR`
+  (2×) y el juego pasaba de ~20 MB a ~2–5 MB. `CachePlacasCasete` guarda actual
+  y anterior (LRU de 2); un solo trabajo en vuelo (`placas_casete_preparando`,
+  `placas_casete_deseada`, `placas_casete_fallo`, `generacion_placas_casete`),
+  el resultado obsoleto se descarta y las que salen se sueltan con
+  `soltar_imagenes_casete` (`cx.drop_image`). Mientras falta el juego exacto se
+  pinta el último como respaldo; solo sin ninguno se cae al SVG en vivo.
+  `paleta_pantalla_aplicada` retrasa `MS_ESPERA_PALETA_PANTALLA` (260 ms) la
+  paleta de la inmersiva (fondo, acento y placas) tras el último cambio de
+  pista; `abrir_pantalla_gpui` la reinicia para aplicar al instante al abrir.
+  La portada grande rota con `caratulas::rotar_grande(actual, anterior, nuevo)`
+  y `CacheCaratulas::eliminar` suelta la antepasada (RGBA y tile del atlas)
+  aunque estuviera pintada. El fundido de fondo de la inmersiva
+  (`TransicionFondoGpui`) vive en una capa hija absoluta con su propia
+  animación: envolver todo el overlay en un `with_animation` con id por
+  generación le cambia el id global a los descendientes y reinicia sus estados
+  (el fundido de la carátula de la casetera volvía a empezar: parpadeo al
+  cambiar de pista).
+  `desplazamiento_sacudida_en` produce la oscilación amortiguada de 520 ms al
+  cambiar/reiniciar pista y se aplica a las capas del casete (y a la casetera)
+  con frames solo mientras dura; la cruz de brillo se pinta en canvas bajo la
+  placa frontal solo en el casete suelto; el velo de hover de la carátula de la
+  casetera anima su opacidad en 200 ms.
 - **Selectores nativos (4.46)**: `Raiz::dueno_dialogos` obtiene el HWND (o el
   identificador nativo cuando existe; `None` en Linux no revisado) de la mini si
   está abierta o de la ventana principal; todas las llamadas a

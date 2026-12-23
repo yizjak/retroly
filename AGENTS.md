@@ -399,7 +399,15 @@ Reglas:
 - [x] Casete: fórmula de inclinación/parallax con zona fantasma de 20 px, caja
   transformada (`CajaGpui`), etiqueta sin marquesina con sus medidas, icono de
   curvas sin carátula, cruz de brillo, sacudida al pulsar siguiente/anterior y
-  placas/cinta rasterizadas en segundo plano.
+  placas/cinta rasterizadas en segundo plano al ancho mostrado (bucket 64 px,
+  tope 1792; un solo trabajo en vuelo con generación) con caché de actual y
+  anterior que suelta la antepasada (`CachePlacasCasete`). La paleta de la
+  inmersiva se asienta 260 ms tras el último cambio de pista antes de aplicar
+  fondo, acento y placas (`paleta_pantalla_aplicada`), para no marear ni
+  rasterizar en cadena con «Siguiente» rápido. La portada grande conserva
+  actual y anterior y libera la antepasada (`CacheCaratulas::eliminar`); solo
+  se precarga si la principal está visible o la inmersiva abierta (en modo
+  mini-only no se decodifica).
 - [x] Casetera con marco de acento, radios concéntricos, resplandor de vúmetro
   detrás del panel, velo/ojo de hover al 50 % con el radio de la carátula, texto
   de 28/13 px y «—». Los carretes (anillo, punteado de tres puntos y punto

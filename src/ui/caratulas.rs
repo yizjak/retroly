@@ -93,6 +93,24 @@ impl CacheCaratulas {
         }
     }
 
+    /// Descarta una carátula aunque esté pintada: la saca del caché y libera
+    /// su RGBA y su tile del atlas. La usa la portada grande al quedar como
+    /// antepasada.
+    pub fn eliminar(&mut self, ruta: &PathBuf, cx: &mut App) {
+        let clave = clave_de_ruta(ruta);
+        self.fijadas.remove(&clave);
+        self.fallos.remove(&clave);
+        self.orden.retain(|otra| *otra != clave);
+        if let Some(bytes) = self.bytes.remove(&clave) {
+            self.total = self.total.saturating_sub(bytes);
+        }
+        if let Some(item) = self.items.remove(&clave)
+            && let Some(Ok(imagen)) = item.get()
+        {
+            cx.drop_image(imagen, None);
+        }
+    }
+
     /// Empieza a decodificar una carátula antes de que se muestre.
     pub fn precargar(&mut self, ruta: &PathBuf, cx: &mut App) {
         let recurso = recurso_de_ruta(ruta);
@@ -199,6 +217,27 @@ impl ImageCache for CacheCaratulas {
     }
 }
 
+/// Rota la portada grande de la pista en curso: conserva la actual y la
+/// anterior (volver atrás no la recodifica) y devuelve la antepasada que sale
+/// para liberarla. Si se vuelve a la anterior, ambas intercambian su papel.
+pub fn rotar_grande(
+    actual: Option<PathBuf>,
+    anterior: Option<PathBuf>,
+    nuevo: Option<PathBuf>,
+) -> (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>) {
+    if nuevo == actual {
+        return (actual, anterior, None);
+    }
+    if nuevo.is_some() && nuevo == anterior {
+        return (nuevo, actual, None);
+    }
+    // La actual pasa a anterior; la vieja anterior deja de estar a mano.
+    let a_liberar = anterior.filter(|vieja| {
+        Some(vieja) != nuevo.as_ref() && Some(vieja) != actual.as_ref()
+    });
+    (nuevo, actual, a_liberar)
+}
+
 /// Identificador estable de la animación de entrada de una carátula.
 pub fn id_fundido(caratula: &PathBuf) -> ElementId {
     ElementId::named_usize("portada", hash(caratula) as usize)
@@ -278,4 +317,47 @@ pub fn icono_curvas(lado: f32) -> AnyElement {
                 .text_color(texto_tenue()),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rotar_grande;
+    use std::path::{Path, PathBuf};
+
+    fn ruta(nombre: &str) -> Option<PathBuf> {
+        Some(PathBuf::from(nombre))
+    }
+
+    fn como_refs(
+        estado: &(Option<PathBuf>, Option<PathBuf>, Option<PathBuf>),
+    ) -> (Option<&Path>, Option<&Path>, Option<&Path>) {
+        (estado.0.as_deref(), estado.1.as_deref(), estado.2.as_deref())
+    }
+
+    #[test]
+    fn la_portada_grande_conserva_actual_y_anterior_y_libera_la_antepasada() {
+        let mut estado = rotar_grande(None, None, ruta("a"));
+        assert_eq!(como_refs(&estado), (Some(Path::new("a")), None, None));
+
+        estado = rotar_grande(estado.0, estado.1, ruta("b"));
+        assert_eq!(como_refs(&estado), (Some(Path::new("b")), Some(Path::new("a")), None));
+
+        estado = rotar_grande(estado.0, estado.1, ruta("c"));
+        assert_eq!(
+            como_refs(&estado),
+            (Some(Path::new("c")), Some(Path::new("b")), Some(Path::new("a")))
+        );
+
+        // Volver a la anterior no libera nada: intercambian su papel.
+        estado = rotar_grande(estado.0, estado.1, ruta("b"));
+        assert_eq!(como_refs(&estado), (Some(Path::new("b")), Some(Path::new("c")), None));
+
+        // Repetir la pista actual no rota ni libera.
+        estado = rotar_grande(estado.0, estado.1, ruta("b"));
+        assert_eq!(como_refs(&estado), (Some(Path::new("b")), Some(Path::new("c")), None));
+
+        // Quedarse sin portada: la actual pasa a anterior y sale la antepasada.
+        estado = rotar_grande(estado.0, estado.1, None);
+        assert_eq!(como_refs(&estado), (None, Some(Path::new("b")), Some(Path::new("c"))));
+    }
 }
