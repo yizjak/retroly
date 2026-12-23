@@ -2146,9 +2146,13 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   Instalar guarda sesión (`guardar_sesion_actual`), vuelca ajustes, escribe
   `pendiente` e instala; `Instalacion::Reiniciar` llama a `salir_gpui`. El
   modal «Actualizado» (`render_modal_actualizado`) es el único modal nuevo:
-  notas del release en texto plano con scroll suave; Esc/Enter/Espacio lo
-  cierran y bloquea rueda/teclado como los demás. La versión MSIX no tiene
-  controles y muestra `ajustes.actualizaciones_tienda`.
+  `actualizacion::notas::interpretar_notas` convierte el Markdown del release
+  en títulos, viñetas y texto, separa la URL de «Full Changelog» (o usa la
+  release de la versión si falta) y el enlace «Ver cambios en GitHub» la abre
+  con `utils::enlace::abrir`; sin cuerpo de cambios muestra
+  `actualizado.gracias`. Tiene scroll suave y sin pie: se cierra con X, Esc o
+  Enter/Espacio sobre la X, y bloquea rueda/teclado como los demás. La versión
+  MSIX no tiene controles y muestra `ajustes.actualizaciones_tienda`.
 
 ---
 

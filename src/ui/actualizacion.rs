@@ -12,8 +12,11 @@ use gpui::{
     AnyElement, App, Context, FocusHandle, IntoElement, SharedString, Window, div, px,
 };
 
+use crate::actualizacion::notas::{BloqueNotas, NotasRelease, interpretar_notas};
 use crate::actualizacion::Release;
+use crate::comps::controles::{BotonRetro, ColoresBoton, TamanoBoton};
 use crate::idioma::{Clave, texto as cadena, texto_con};
+use crate::recursos::RUTA_ICONO_ENLACE;
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
 
@@ -341,9 +344,7 @@ impl Raiz {
         let acento = color(paleta.acento);
         let texto_c = color(crate::tema::texto());
         let tenue_c = color(crate::tema::texto_tenue());
-        let debil = cx.entity().downgrade();
-        let debil_cerrar = debil.clone();
-        let debil_boton = debil.clone();
+        let debil_cerrar = cx.entity().downgrade();
 
         let al_cerrar = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
             debil_cerrar
@@ -357,23 +358,12 @@ impl Raiz {
             Some(foco_cerrar.clone()),
             al_cerrar,
         );
-        let cerrar_pie = crate::comps::overlays::boton_primario(
-            "actualizado_cerrar_pie",
-            cadena(Clave::ComunCerrar),
-            false,
-            &paleta,
-            Some(foco_cerrar.clone()),
-            move |_, _, cx| {
-                debil_boton
-                    .update(cx, |this, cx| this.cerrar_modal_actualizado(cx))
-                    .ok();
-            },
-        );
 
         let encabezado = texto_con(
             Clave::ActualizadoVersion,
             &[("{version}", &version)],
         );
+        let NotasRelease { bloques, enlace: url_cambios } = interpretar_notas(&notas, &version);
         let mut cuerpo = div()
             .px(px(ESPACIO_L))
             .pb(px(ESPACIO_L))
@@ -387,18 +377,65 @@ impl Raiz {
                     .text_color(acento)
                     .child(SharedString::from(encabezado)),
             );
-        for linea in notas.lines() {
-            if linea.trim().is_empty() {
-                cuerpo = cuerpo.child(div().h(px(4.0)));
-            } else {
-                cuerpo = cuerpo.child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(tenue_c)
-                        .child(SharedString::from(linea.to_string())),
-                );
+        if bloques.is_empty() {
+            cuerpo = cuerpo.child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(tenue_c)
+                    .child(cadena(Clave::ActualizadoGracias)),
+            );
+        } else {
+            for bloque in bloques {
+                cuerpo = match bloque {
+                    BloqueNotas::Titulo(titulo) => cuerpo.child(
+                        div()
+                            .pt(px(ESPACIO_S))
+                            .text_size(px(13.0))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(texto_c)
+                            .child(SharedString::from(titulo)),
+                    ),
+                    BloqueNotas::Vineta(linea) => cuerpo.child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(ESPACIO_S))
+                            .child(div().text_color(acento).child("•"))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .text_size(px(12.0))
+                                    .text_color(tenue_c)
+                                    .child(SharedString::from(linea)),
+                            ),
+                    ),
+                    BloqueNotas::Texto(linea) => cuerpo.child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(tenue_c)
+                            .child(SharedString::from(linea)),
+                    ),
+                };
             }
         }
+        let enlace = BotonRetro::nuevo(
+            "actualizado_ver_cambios",
+            cadena(Clave::ActualizadoVerCambios),
+        )
+        .tamano(TamanoBoton::Sm)
+        .mano()
+        .icono_derecha(RUTA_ICONO_ENLACE)
+        .colores(ColoresBoton {
+            background: gpui::Hsla { a: 0.0, ..texto_c },
+            foreground: acento,
+            hover_background: color(paleta.hover()),
+            border: None,
+        })
+        .on_click(move |_, _, _| {
+            crate::utils::enlace::abrir(&url_cambios);
+        });
+        cuerpo = cuerpo.child(div().flex().pt(px(ESPACIO_S)).child(enlace));
 
         let panel = crate::comps::overlays::panel_modal_con_acento(acento)
             .w(px(500.0))
@@ -451,10 +488,6 @@ impl Raiz {
                             acento,
                         ),
                     ),
-            )
-            .child(
-                crate::comps::overlays::acciones_modal()
-                    .child(cerrar_pie),
             );
 
         Some(

@@ -375,5 +375,7 @@
   "aviso.actualizacion_guardada": "Actualización guardada en {ruta}",
   "aviso.error_actualizacion": "No se pudo iniciar la actualización",
   "actualizado.titulo": "Actualizado",
-  "actualizado.version": "Retroly {version}"
+  "actualizado.version": "Retroly {version}",
+  "actualizado.gracias": "Gracias por seguir usando Retroly, revisa los cambios aquí:",
+  "actualizado.ver_cambios": "Ver cambios en GitHub"
 }

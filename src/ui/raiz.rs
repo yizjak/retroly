@@ -4092,10 +4092,14 @@ impl Raiz {
             return;
         }
 
-        // Modal «Actualizado»: único botón; Esc/Enter/Espacio lo cierran y
+        // Modal «Actualizado»: Esc lo cierra (y Enter/Espacio sobre la X);
         // consume el resto de teclas mientras está abierto.
-        if self.actualizacion.modal_actualizado.is_some() {
-            if matches!(clave, "escape" | "enter" | "space") && sin_mods {
+        if let Some(modal) = self.actualizacion.modal_actualizado.as_ref() {
+            let sobre_cerrar = modal.foco_cerrar.is_focused(window);
+            if sin_mods
+                && (clave == "escape"
+                    || (sobre_cerrar && matches!(clave, "enter" | "space")))
+            {
                 self.cerrar_modal_actualizado(cx);
             }
             cx.stop_propagation();

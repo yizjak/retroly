@@ -376,5 +376,7 @@
   "aviso.actualizacion_guardada": "更新已保存到 {ruta}",
   "aviso.error_actualizacion": "无法启动更新",
   "actualizado.titulo": "已更新",
-  "actualizado.version": "Retroly {version}"
+  "actualizado.version": "Retroly {version}",
+  "actualizado.gracias": "感谢使用 Retroly，在这里查看更新内容：",
+  "actualizado.ver_cambios": "在 GitHub 查看更改"
 }

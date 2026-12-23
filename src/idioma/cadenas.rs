@@ -225,6 +225,8 @@ claves! {
     AjustesActualizacionesTienda => "ajustes.actualizaciones_tienda",
     ActualizadoTitulo => "actualizado.titulo",
     ActualizadoVersion => "actualizado.version",
+    ActualizadoGracias => "actualizado.gracias",
+    ActualizadoVerCambios => "actualizado.ver_cambios",
     AjustesBorrarCache => "ajustes.borrar_cache",
     AjustesZonaPeligro => "ajustes.zona_peligro",
     AjustesHechoEn => "ajustes.hecho_en",

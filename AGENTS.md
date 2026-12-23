@@ -717,7 +717,9 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   verificación SHA-256 (`sha2`) contra `SHA256SUMS.txt` y descarga en
   `cache/actualizaciones`. Instalar guarda sesión y notas, instala y relanza
   (MSI por usuario en Windows; reemplazo del AppImage o guardado en Descargas en
-  Linux) y al reiniciar muestra una vez el modal «Actualizado». La versión MSIX
+  Linux) y al reiniciar muestra una vez el modal «Actualizado», con las notas
+  de la release interpretadas (títulos, viñetas y texto) y el enlace «Ver
+  cambios en GitHub»; se cierra con X, Esc o Enter/Espacio sobre la X. La versión MSIX
   de Microsoft Store no tiene controles: en Ajustes muestra «Actualizaciones a
   través Microsoft Store».
 
