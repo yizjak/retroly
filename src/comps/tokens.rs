@@ -104,11 +104,12 @@ pub fn familia_titulo() -> SharedString {
 /// Duración del fundido del scroll y de las sombras.
 pub const MS_SCROLL_SUAVE: u64 = 180;
 /// Duración de la entrada y salida de menús y desplegables.
-pub const MS_ANIMACION_MENU: u64 = 140;
+/// Duración del despliegue por máscara de menús, submenús y desplegables.
+pub const MS_ANIMACION_MENU: u64 = 200;
+/// Duración del fundido de cierre de menús y desplegables.
+pub const MS_CIERRE_MENU: u64 = 120;
 /// Margen para desmontar un menú al terminar su cierre.
 pub const MS_MARGEN_CIERRE_MENU: u64 = 20;
-/// Desplazamiento vertical de la entrada/salida de menús y desplegables.
-pub const DESPLAZAMIENTO_MENU: f32 = 4.0;
 
 /// Sombra común de menús contextuales, desplegables y menús de opciones.
 pub fn sombra_menu() -> Vec<BoxShadow> {

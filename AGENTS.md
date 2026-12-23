@@ -482,8 +482,11 @@ Reglas:
   cola y listas.
 - [x] Menús contextuales y submenús con anclaje al puntero/fila/botón, marquesina
   al hover/foco, opciones con marco de 2 px y compensación del borde izquierdo de
-  4 px en las que abren submenú, hover animado (~200 ms), scroll interno, teclado
-  completo y bloqueo de rueda de detrás. Buscador y orden son excluyentes.
+  4 px en las que abren submenú, hover animado (~200 ms), despliegue por máscara
+  fluida desde la esquina anclada (200 ms, cierre 120 ms) con el contenido a
+  tamaño fijo ya en su sitio y la sombra en la caja exterior, scroll interno,
+  teclado completo y bloqueo de rueda de detrás. Buscador y orden son
+  excluyentes.
 - [x] Modales con silueta pixelada, resalte de acento, entrada/salida 160 ms
   (`ease_out_quint`, respeta `reduce_motion`), foco atrapado con `Tab`, X como
   último tab stop, «Esc» junto a la X, Cancelar con icono y confirmar destructivo
@@ -736,7 +739,7 @@ añádelo a esta tabla. No crees abstracciones de un solo uso.
 | `comps/controles.rs` | Botones, interruptor, tooltip anclado y foco visual. | `BotonRetro`, `BotonPixelado`, `Interruptor`, `ColoresBoton`, `BurbujaTooltip`, `TooltipAnclado`, `TooltipsRoot`, `con_tooltip_div`, `ocultar_tooltips` |
 | `comps/campo.rs` | Campo de texto sobre `InputState`/`InputBase`; `campo_texto_sin_marco` para envoltorios con marco propio. | `nuevo_estado`, `campo_texto`, `campo_texto_sin_marco`, `enfocar_al_final`, `fijar_seleccion_input` |
 | `comps/deslizador.rs` | Carril y thumb pixelados, arrastre global, rueda/trackpad, foco y globo de atajo. | `Deslizador` (`nuevo`, `vertical`, `foco`, `relleno`, `carril_paleta`, `mediano`, `resalte_foco`, `ayuda_a_la_derecha`), `lineas_desde_delta`, `delta_progreso_rueda`, `pasos_rueda_acumulados` |
-| `comps/overlays.rs` | Animación y chrome de modales, confirmación y título parallax. | `modal_animado`, `espera_animacion_modal`, `panel_modal`, `panel_modal_con_acento`, `alto_modal`, `cabecera_modal`, `titulo_modal`, `caja_cierre_modal`, `boton_cerrar_modal`, `boton_cancelar`, `boton_primario`, `acciones_modal`, `TituloParallaxGpui`, `mover_seleccion` |
+| `comps/overlays.rs` | Animación y chrome de modales, confirmación y título parallax; despliegue por máscara de paneles. | `modal_animado`, `espera_animacion_modal`, `panel_modal`, `panel_modal_con_acento`, `alto_modal`, `cabecera_modal`, `titulo_modal`, `caja_cierre_modal`, `boton_cerrar_modal`, `boton_cancelar`, `boton_primario`, `acciones_modal`, `TituloParallaxGpui`, `mover_seleccion`, `panel_desplegable`, `CajaDespliegue`, `EsquinaDespliegue`, `avance_despliegue` |
 | `comps/scroll.rs` | Lista virtual, rueda suave, barra de scroll, sombras y bloqueo de rueda. | `RuedaSuave`, `BarraScroll`, `VisibilidadBarra`, `lista_virtual`, `lista_virtual_con_tope`, `sombras_scroll_dinamicas_inset`, `sombra_superior_bajo_barra`, `bloqueo_rueda`, `fijar_rueda_excluida`, `muestreo_scroll` |
 | `comps/interaccion.rs` | Marquesina de una línea y avisos flotantes. | `Marquesina` (`nueva`, `hasta`, `activar`), `Aviso`, `AvisoEscaneo` |
 | `comps/foco.rs` | Modo teclado global, cursor por secciones, foco circular y seguimiento del foco. | `modo_teclado`, `fijar_modo`, `marcar_teclado`, `marcar_raton`, `modo_cursor_teclado`, `guarda_raton`, `foco_circular`, `observar_foco`, `seguir_foco_modal`, `desplazamiento_a_visible`, `AreaSiguiente`, `AreaAnterior` |
@@ -758,7 +761,9 @@ Reglas:
   `Raiz` o en la vista dueña.
 - **Menús y desplegables**: `bloqueo_rueda` para clic fuera/rueda; `RuedaSuave`
   para scroll interno; hover animado con muelle; no usar `.cursor_pointer()` en
-  filas/botones.
+  filas/botones. Los paneles usan `panel_desplegable` para abrir con máscara
+  desde su esquina: sombra/fondo/borde en la caja exterior y contenido fijo
+  dentro.
 - **Textos**: toda cadena visible pasa por `idioma::texto(Clave::...)` /
   `idioma::texto_con(..)`; los literales permitidos son separadores, marcas
   (`RETROLY`), combinaciones de teclas, `Esc` e ids. Usa los helpers de

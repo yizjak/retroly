@@ -5,9 +5,8 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, Div, Hsla, IntoElement, MouseButton,
-    ParentElement, SharedString, Stateful, Styled, Window, canvas, div, ease_out_quint, px,
-    svg,
+    AnyElement, Context, Div, Hsla, IntoElement, MouseButton, ParentElement, SharedString,
+    Stateful, Styled, Window, canvas, div, px, svg,
 };
 
 use crate::ajustes::{
@@ -15,9 +14,10 @@ use crate::ajustes::{
 };
 use crate::comps::controles::{BotonPixelado, TooltipAnclado};
 use crate::comps::foco::modo_teclado;
+use crate::comps::overlays::{CajaDespliegue, EsquinaDespliegue, panel_desplegable};
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, DESPLAZAMIENTO_MENU, LADO_ICONO, MS_ANIMACION_MENU, MS_MARGEN_CIERRE_MENU,
-    familia_ui, sombra_menu,
+    ALTO_BARRA_TITULO, LADO_ICONO, MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, familia_ui,
+    sombra_menu,
 };
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
@@ -183,7 +183,7 @@ impl Raiz {
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(
-                    MS_ANIMACION_MENU + MS_MARGEN_CIERRE_MENU,
+                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
                 ))
                 .await;
             this.update(cx, |this, cx| {
@@ -479,33 +479,45 @@ impl Raiz {
         // Anclado al botón de orden (arriba/abajo no aplica: la barra está
         // arriba); las coordenadas del canvas ya vienen en píxeles lógicos.
         let bounds = self.bounds_orden.get();
-        let (izquierda, arriba) = if bounds.size.width > px(0.0) {
+        let (izquierda, arriba, ancla_derecha) = if bounds.size.width > px(0.0) {
             let derecha = f32::from(bounds.origin.x + bounds.size.width);
             let izquierda = (derecha - ANCHO_POPUP).max(8.0);
             let arriba = f32::from(bounds.origin.y + bounds.size.height) + 8.0;
-            (izquierda, arriba)
+            (izquierda, arriba, derecha)
         } else {
             let derecha = f32::from(window.viewport_size().width) - 12.0;
-            ((derecha - ANCHO_POPUP).max(8.0), ALTO_BARRA_TITULO + 4.0)
+            (
+                (derecha - ANCHO_POPUP).max(8.0),
+                ALTO_BARRA_TITULO + 4.0,
+                derecha,
+            )
         };
+        // El ancho real lo fija el contenido; el alto es solo la referencia
+        // inicial hasta que se mide el panel.
+        let alto_estimado =
+            PADDING_PANEL * 2.0 + ALTO_ITEM * opciones_n as f32 + ESPACIO_S + 24.0;
 
         let debil_panel = debil.clone();
-        let panel = div()
+        let contenido = div()
             .id("popup_ordenar")
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .w(px(ANCHO_POPUP - 2.0))
+            .px(px(PADDING_PANEL))
+            .py(px(PADDING_PANEL_VERTICAL))
+            .gap(px(SEPARACION_PANEL))
+            .child(cabecera)
+            .child(items)
+            // La rueda sobre el cuadro no desplaza la lista de detrás.
+            .child(crate::comps::scroll::bloqueo_rueda("rueda_ordenar"));
+        let panel = div()
             .occlude()
             .absolute()
-            .left(px(izquierda))
-            .top(px(arriba))
-            .w(px(ANCHO_POPUP))
             .rounded(px(6.0))
             .border_1()
             .border_color(color(borde()))
             .bg(color(panel()))
-            .px(px(PADDING_PANEL))
-            .py(px(PADDING_PANEL_VERTICAL))
-            .flex()
-            .flex_col()
-            .gap(px(SEPARACION_PANEL))
             .shadow(sombra_menu())
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 debil_panel
@@ -514,30 +526,31 @@ impl Raiz {
                     })
                     .ok();
             })
-            .child(cabecera)
-            .child(items);
-
-        // La rueda sobre el cuadro no desplaza la lista de detrás.
-        let panel = panel.child(crate::comps::scroll::bloqueo_rueda("rueda_ordenar"));
+            .child(contenido);
 
         let generacion = self.generacion_orden;
-        let cerrando = self.orden_cerrando;
-        Some(
-            panel
-                .with_animation(
-                    SharedString::from(format!("popup_ordenar_{generacion}")),
-                    Animation::new(Duration::from_millis(MS_ANIMACION_MENU))
-                        .with_easing(ease_out_quint()),
-                    move |el, progreso| {
-                        let avance = if cerrando { 1.0 - progreso } else { progreso };
-                        let desplazamiento =
-                            -DESPLAZAMIENTO_MENU * (1.0 - avance);
-                        el.opacity(avance)
-                            .top(px(arriba + desplazamiento))
-                    },
-                )
-                .into_any_element(),
-        )
+        let desde_derecha = (izquierda + ANCHO_POPUP - ancla_derecha).abs() < 0.5;
+        Some(panel_desplegable(
+            panel,
+            "popup_ordenar",
+            "popup_ordenar",
+            generacion,
+            self.orden_cerrando,
+            CajaDespliegue {
+                izquierda,
+                arriba,
+                ancho: ANCHO_POPUP,
+                alto_estimado,
+                borde: 1.0,
+                esquina: if desde_derecha {
+                    EsquinaDespliegue::ArribaDerecha
+                } else {
+                    EsquinaDespliegue::ArribaIzquierda
+                },
+            },
+            window,
+            cx,
+        ))
     }
 
     fn fijar_orden_albumes(&mut self, orden: OrdenAlbumes, cx: &mut Context<Self>) {

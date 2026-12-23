@@ -7,9 +7,9 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Bounds, Context, CursorStyle, Div, FocusHandle,
-    Font, FontStyle, Hsla, IntoElement, MouseButton, ParentElement, Pixels, SharedString, Styled,
-    TextRun, Window, canvas, div, ease_out_quint, px, svg,
+    Animation, AnimationExt as _, AnyElement, App, Bounds, Context, CursorStyle, Div,
+    FocusHandle, Font, FontStyle, Hsla, IntoElement, MouseButton, ParentElement, Pixels,
+    SharedString, Styled, TextRun, Window, canvas, div, ease_out_quint, px, svg,
 };
 use crate::ajustes::{
     self, Ajustes, CategoriaColeccion, IdiomaPreferido, ModoColores, TemaAplicacion,
@@ -18,16 +18,16 @@ use crate::coleccion::escaner;
 use crate::comps::controles::{BotonRetro, ColoresBoton, Interruptor, TamanoBoton};
 use crate::ui::actualizacion::FaseActualizacionGpui;
 use crate::comps::overlays::{
-    acciones_modal, alto_modal, boton_cancelar, boton_cerrar_modal, boton_primario,
-    cabecera_modal, caja_cierre_modal, espera_animacion_modal, modal_animado, mover_seleccion,
-    panel_modal, titulo_modal, TituloParallaxGpui, ALTO_TITULO_PARALLAX,
+    CajaDespliegue, EsquinaDespliegue, acciones_modal, alto_modal, boton_cancelar,
+    boton_cerrar_modal, boton_primario, cabecera_modal, caja_cierre_modal,
+    espera_animacion_modal, modal_animado, mover_seleccion, panel_desplegable, panel_modal,
+    titulo_modal, TituloParallaxGpui, ALTO_TITULO_PARALLAX,
 };
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, muestreo_scroll, sombras_scroll_dinamicas_inset,
 };
 use crate::comps::tokens::{
-    DESPLAZAMIENTO_MENU, MS_ANIMACION_MENU, MS_MARGEN_CIERRE_MENU, familia_titulo, familia_ui,
-    sombra_menu,
+    MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, familia_titulo, familia_ui, sombra_menu,
 };
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
@@ -1574,7 +1574,12 @@ impl Raiz {
         if let Some(modal) = self.ajustes_modal.as_ref() {
             if modal.desplegable_abierto == Some(DesplegableAjustes::Idioma)
                 && let Some(el) =
-                    self.render_desplegable_idioma_overlay(false, debil.clone(), window)
+                    self.render_desplegable_idioma_overlay(
+                        false,
+                        debil.clone(),
+                        window,
+                        cx,
+                    )
             {
                 overlay = overlay.child(el);
             }
@@ -1648,27 +1653,21 @@ impl Raiz {
                             .ok();
                         window.focus(&foco_fondo, cx);
                     });
-                let mut panel_opciones = div()
+                let letra_campo = if campo == DesplegableAjustes::Idioma {
+                    "idioma"
+                } else {
+                    "categoria"
+                };
+                let mut contenido = div()
                     .id(SharedString::from(format!(
                         "desplegable_ajustes_panel_{}_{}",
-                        if campo == DesplegableAjustes::Idioma { "idioma" } else { "categoria" },
-                        generacion
+                        letra_campo, generacion
                     )))
-                    .occlude()
-                    .absolute()
-                    .left(px(izquierda))
-                    .top(px(arriba))
-                    .w(px(ancho_panel))
                     .flex()
                     .flex_col()
-                    .p(px(ESPACIO_S))
-                    .rounded(px(6.0))
-                    .bg(panel_c)
-                    .border_1()
-                    .border_color(borde_c)
-                    .shadow(sombra_menu())
-                    .font_family(familia_ui())
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+                    .flex_shrink_0()
+                    .w(px(ancho_panel - 2.0))
+                    .p(px(ESPACIO_S));
                 for (indice, etiqueta) in opciones.into_iter().enumerate() {
                     let seleccionada = indice == seleccionado;
                     let resaltada = indice == resaltado;
@@ -1732,7 +1731,7 @@ impl Raiz {
                     if enfocada {
                         fila = fila.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
                     }
-                    panel_opciones = panel_opciones.child(
+                    contenido = contenido.child(
                         crate::ui::menus::fondo_hover_menu(
                             fila,
                             id_fila,
@@ -1742,21 +1741,41 @@ impl Raiz {
                         ),
                     );
                 }
-                let animado = panel_opciones.with_animation(
-                    SharedString::from(format!(
-                        "desplegable_ajustes_anim_{}_{}",
-                        if campo == DesplegableAjustes::Idioma { "idioma" } else { "categoria" },
-                        generacion
-                    )),
-                    Animation::new(std::time::Duration::from_millis(MS_ANIMACION_MENU))
-                        .with_easing(ease_out_quint()),
-                    move |el, progreso| {
-                        let avance = if cerrando { 1.0 - progreso } else { progreso };
-                        let desplazamiento = (1.0 - avance)
-                            * DESPLAZAMIENTO_MENU
-                            * if direccion_arriba { 1.0 } else { -1.0 };
-                        el.opacity(avance).top(px(arriba + desplazamiento))
+                let panel = div()
+                    .occlude()
+                    .absolute()
+                    .rounded(px(6.0))
+                    .bg(panel_c)
+                    .border_1()
+                    .border_color(borde_c)
+                    .shadow(sombra_menu())
+                    .font_family(familia_ui())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(contenido);
+                let desde_derecha = f32::from(rect.size.width) > 0.5
+                    && (izquierda + ancho_panel - derecha).abs() < 0.5;
+                let esquina = match (desde_derecha, direccion_arriba) {
+                    (false, false) => EsquinaDespliegue::ArribaIzquierda,
+                    (true, false) => EsquinaDespliegue::ArribaDerecha,
+                    (false, true) => EsquinaDespliegue::AbajoIzquierda,
+                    (true, true) => EsquinaDespliegue::AbajoDerecha,
+                };
+                let animado = panel_desplegable(
+                    panel,
+                    format!("desplegable_ajustes_anim_{letra_campo}"),
+                    format!("desplegable_ajustes_{letra_campo}"),
+                    generacion,
+                    cerrando,
+                    CajaDespliegue {
+                        izquierda,
+                        arriba,
+                        ancho: ancho_panel,
+                        alto_estimado: alto_panel,
+                        borde: 1.0,
+                        esquina,
                     },
+                    window,
+                    cx,
                 );
                 overlay = overlay.child(fondo).child(animado);
             }
@@ -1844,7 +1863,7 @@ impl Raiz {
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(
-                    MS_ANIMACION_MENU + MS_MARGEN_CIERRE_MENU,
+                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
                 ))
                 .await;
             this.update(cx, |this, cx| {
@@ -3580,7 +3599,7 @@ impl Raiz {
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(
-                    MS_ANIMACION_MENU + MS_MARGEN_CIERRE_MENU,
+                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
                 ))
                 .await;
             this.update(cx, |this, cx| {
@@ -3633,7 +3652,8 @@ impl Raiz {
         &self,
         en_bienvenida: bool,
         debil: gpui::WeakEntity<Raiz>,
-        window: &Window,
+        window: &mut Window,
+        cx: &mut App,
     ) -> Option<AnyElement> {
         let (resaltado, cerrando, generacion, bounds, trigger, focos_opcion) = if en_bienvenida {
             if !self.bienvenida_desplegable_abierto {
@@ -3718,25 +3738,15 @@ impl Raiz {
                     .ok();
                 window.focus(&foco_fondo, cx);
             });
-        let mut panel_opciones = div()
+        let mut contenido = div()
             .id(SharedString::from(format!(
                 "desplegable_ajustes_panel_idioma_{generacion}"
             )))
-            .occlude()
-            .absolute()
-            .left(px(izquierda))
-            .top(px(arriba))
-            .w(px(ancho_panel))
             .flex()
             .flex_col()
-            .p(px(ESPACIO_S))
-            .rounded(px(6.0))
-            .bg(panel_c)
-            .border_1()
-            .border_color(borde_c)
-            .shadow(sombra_menu())
-            .font_family(familia_ui())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+            .flex_shrink_0()
+            .w(px(ancho_panel - 2.0))
+            .p(px(ESPACIO_S));
         for (indice, etiqueta) in opciones.into_iter().enumerate() {
             let seleccionada = indice == seleccionado;
             let resaltada = indice == resaltado;
@@ -3792,7 +3802,7 @@ impl Raiz {
             if enfocada {
                 fila = fila.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
             }
-            panel_opciones = panel_opciones.child(crate::ui::menus::fondo_hover_menu(
+            contenido = contenido.child(crate::ui::menus::fondo_hover_menu(
                 fila,
                 id_fila,
                 resaltada || seleccionada,
@@ -3800,16 +3810,41 @@ impl Raiz {
                 panel_alt_c,
             ));
         }
-        let animado = panel_opciones.with_animation(
-            SharedString::from(format!("desplegable_ajustes_anim_idioma_{generacion}")),
-            Animation::new(std::time::Duration::from_millis(MS_ANIMACION_MENU))
-                .with_easing(ease_out_quint()),
-            move |el, progreso| {
-                let avance = if cerrando { 1.0 - progreso } else { progreso };
-                let desplazamiento =
-                    (1.0 - avance) * DESPLAZAMIENTO_MENU * if direccion_arriba { 1.0 } else { -1.0 };
-                el.opacity(avance).top(px(arriba + desplazamiento))
+        let panel = div()
+            .occlude()
+            .absolute()
+            .rounded(px(6.0))
+            .bg(panel_c)
+            .border_1()
+            .border_color(borde_c)
+            .shadow(sombra_menu())
+            .font_family(familia_ui())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(contenido);
+        let desde_derecha = f32::from(rect.size.width) > 0.5
+            && (izquierda + ancho_panel - derecha).abs() < 0.5;
+        let esquina = match (desde_derecha, direccion_arriba) {
+            (false, false) => EsquinaDespliegue::ArribaIzquierda,
+            (true, false) => EsquinaDespliegue::ArribaDerecha,
+            (false, true) => EsquinaDespliegue::AbajoIzquierda,
+            (true, true) => EsquinaDespliegue::AbajoDerecha,
+        };
+        let animado = panel_desplegable(
+            panel,
+            "desplegable_ajustes_anim_idioma",
+            "desplegable_ajustes_idioma",
+            generacion,
+            cerrando,
+            CajaDespliegue {
+                izquierda,
+                arriba,
+                ancho: ancho_panel,
+                alto_estimado: alto_panel,
+                borde: 1.0,
+                esquina,
             },
+            window,
+            cx,
         );
         Some(
             div()

@@ -18,7 +18,8 @@ use gpui::{
 use crate::comps::controles::{BotonPixelado, BotonRetro, ColoresBoton, TamanoBoton};
 use crate::comps::pintura::silueta_pixelada;
 use crate::comps::tokens::{
-    RECORTE_MODAL, acento, familia_titulo, familia_ui, panel, texto, texto_tenue,
+    MS_ANIMACION_MENU, MS_CIERRE_MENU, RECORTE_MODAL, acento, familia_titulo, familia_ui, panel,
+    texto, texto_tenue,
 };
 use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{RUTA_ICONO_ELIMINAR, RUTA_ICONO_QUITAR};
@@ -35,6 +36,171 @@ const GROSOR_RESALTE_MODAL: f32 = 2.0;
 /// Velo estándar de los modales.
 pub fn velo_modal() -> gpui::Hsla {
     rgba(0x00000099).into()
+}
+
+/// Esquina fija desde la que crece la máscara de un panel desplegable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EsquinaDespliegue {
+    ArribaIzquierda,
+    ArribaDerecha,
+    AbajoIzquierda,
+    AbajoDerecha,
+}
+
+/// Caja final de un panel desplegable y esquina desde la que se abre.
+#[derive(Clone, Copy, Debug)]
+pub struct CajaDespliegue {
+    /// Borde izquierdo final.
+    pub izquierda: f32,
+    /// Borde superior final de referencia (calculado con `alto_estimado`).
+    pub arriba: f32,
+    pub ancho: f32,
+    /// Alto total de referencia (incluido el borde) mientras no se ha medido
+    /// el contenido.
+    pub alto_estimado: f32,
+    /// Grosor del borde exterior en cada lado.
+    pub borde: f32,
+    pub esquina: EsquinaDespliegue,
+}
+
+/// Fracciones visibles de la máscara para un avance lineal de 0 a 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AvanceDespliegue {
+    pub ancho: f32,
+    pub alto: f32,
+    pub opacidad: f32,
+}
+
+/// Curva de salida circular: arranca rápido y frena al final.
+fn ease_out_circ(progreso: f32) -> f32 {
+    let t = progreso.clamp(0.0, 1.0);
+    (1.0 - (1.0 - t) * (1.0 - t)).sqrt()
+}
+
+/// Avance de la máscara: el ancho abre en el primer 60 % del recorrido, el
+/// alto hasta el 90 % y la opacidad en el 30 % inicial.
+pub fn avance_despliegue(progreso: f32) -> AvanceDespliegue {
+    let t = progreso.clamp(0.0, 1.0);
+    let ancho = 0.5 + 0.5 * ease_out_circ((t / 0.6).min(1.0));
+    let alto = 0.3 + 0.7 * ease_out_circ((t / 0.9).min(1.0));
+    let opacidad = 0.2 + 0.8 * ease_out_circ((t / 0.3).min(1.0));
+    AvanceDespliegue {
+        ancho,
+        alto,
+        opacidad,
+    }
+}
+
+/// Fundido de cierre con arranque suave y final rápido.
+fn opacidad_cierre(progreso: f32) -> f32 {
+    let t = progreso.clamp(0.0, 1.0);
+    1.0 - t * t
+}
+
+/// Despliega un panel con una máscara que crece desde `caja.esquina`.
+///
+/// El panel debe llevar su chrome completo (fondo, borde, radio y sombra) y un
+/// único hijo de tamaño natural fijo: la sombra queda en la caja exterior, que
+/// también recorta, y el contenido no se recoloca mientras dura la animación.
+/// El alto real del hijo se mide y se usa como tope de la máscara. Al cerrar,
+/// mantiene el tamaño y se funde en `MS_CIERRE_MENU`.
+#[allow(clippy::too_many_arguments)]
+pub fn panel_desplegable(
+    panel: Div,
+    id: impl Into<SharedString>,
+    clave_medida: impl Into<SharedString>,
+    generacion: u64,
+    cerrando: bool,
+    caja: CajaDespliegue,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let id: SharedString = id.into();
+    let clave: SharedString = clave_medida.into();
+    let medicion = window
+        .use_keyed_state(
+            SharedString::from(format!("medida_panel_desplegable_{clave}")),
+            cx,
+            |_, _| Rc::new(Cell::new(None::<f32>)),
+        )
+        .read(cx)
+        .clone();
+    let medicion_prepintado = Rc::clone(&medicion);
+    let panel = match caja.esquina {
+        EsquinaDespliegue::ArribaIzquierda => {
+            panel.flex().items_start().justify_start()
+        }
+        EsquinaDespliegue::ArribaDerecha => panel.flex().items_start().justify_end(),
+        EsquinaDespliegue::AbajoIzquierda => panel.flex().items_end().justify_start(),
+        EsquinaDespliegue::AbajoDerecha => panel.flex().items_end().justify_end(),
+    }
+    .overflow_hidden()
+    .on_children_prepainted(move |bounds, _, app| {
+        let Some(bounds) = bounds.first() else {
+            return;
+        };
+        let alto = f32::from(bounds.size.height);
+        if alto <= 0.5 {
+            return;
+        }
+        let cambio = medicion_prepintado
+            .get()
+            .is_none_or(|anterior| (anterior - alto).abs() > 0.5);
+        if cambio {
+            medicion_prepintado.set(Some(alto));
+            app.refresh_windows();
+        }
+    });
+    let duracion = if cerrando {
+        Duration::from_millis(MS_CIERRE_MENU)
+    } else {
+        Duration::from_millis(MS_ANIMACION_MENU)
+    };
+    panel
+        .with_animation(
+            SharedString::from(format!("{id}_{generacion}")),
+            Animation::new(duracion),
+            move |el, progreso| {
+                let alto = medicion
+                    .get()
+                    .map_or(caja.alto_estimado, |alto| alto + 2.0 * caja.borde)
+                    .max(0.0);
+                let (ancho_visible, alto_visible, opacidad) = if cerrando {
+                    (caja.ancho, alto, opacidad_cierre(progreso))
+                } else {
+                    let avance = avance_despliegue(progreso);
+                    (
+                        caja.ancho * avance.ancho,
+                        alto * avance.alto,
+                        avance.opacidad,
+                    )
+                };
+                let desde_derecha = matches!(
+                    caja.esquina,
+                    EsquinaDespliegue::ArribaDerecha | EsquinaDespliegue::AbajoDerecha
+                );
+                let desde_abajo = matches!(
+                    caja.esquina,
+                    EsquinaDespliegue::AbajoIzquierda | EsquinaDespliegue::AbajoDerecha
+                );
+                let izquierda = if desde_derecha {
+                    caja.izquierda + caja.ancho - ancho_visible
+                } else {
+                    caja.izquierda
+                };
+                let arriba = if desde_abajo {
+                    caja.arriba + caja.alto_estimado - alto_visible
+                } else {
+                    caja.arriba
+                };
+                el.left(px(izquierda))
+                    .top(px(arriba))
+                    .w(px(ancho_visible))
+                    .h(px(alto_visible))
+                    .opacity(opacidad)
+            },
+        )
+        .into_any_element()
 }
 
 /// Resalte superior del panel modal, apartado de los escalones de la silueta.
@@ -470,6 +636,36 @@ pub fn mover_seleccion(actual: usize, total: usize, delta: isize) -> usize {
 #[cfg(test)]
 mod pruebas {
     use super::{mover_seleccion, TituloParallaxGpui};
+
+    #[test]
+    fn el_despliegue_abre_ancho_luego_alto_y_opacidad_temprana() {
+        use super::{avance_despliegue, opacidad_cierre};
+
+        let inicio = avance_despliegue(0.0);
+        assert!((inicio.ancho - 0.5).abs() < 1e-5);
+        assert!((inicio.alto - 0.3).abs() < 1e-5);
+        assert!((inicio.opacidad - 0.2).abs() < 1e-5);
+
+        // Al 30 % la opacidad ya llegó al máximo y el ancho casi también;
+        // el alto sigue creciendo.
+        let temprano = avance_despliegue(0.3);
+        assert!((temprano.opacidad - 1.0).abs() < 1e-5);
+        assert!(temprano.ancho > 0.93 && temprano.alto < 1.0);
+
+        // Al 60 % el ancho terminó y el alto todavía no.
+        let medio = avance_despliegue(0.6);
+        assert!((medio.ancho - 1.0).abs() < 1e-5);
+        assert!(medio.alto < 1.0);
+
+        let final_ = avance_despliegue(1.0);
+        assert!((final_.ancho - 1.0).abs() < 1e-5);
+        assert!((final_.alto - 1.0).abs() < 1e-5);
+        assert!((final_.opacidad - 1.0).abs() < 1e-5);
+
+        // La opacidad de cierre va de 1 a 0.
+        assert!((opacidad_cierre(0.0) - 1.0).abs() < 1e-5);
+        assert!((opacidad_cierre(1.0)).abs() < 1e-5);
+    }
 
     #[test]
     fn la_seleccion_de_menu_rodea_por_los_extremos() {

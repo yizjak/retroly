@@ -35,8 +35,9 @@ firma, componente, medida o pitfall va en este archivo.
   `BotonPixelado::paleta(PaletaAlbum)` tiñe
   el botón con los colores de la paleta activa (acento, sobre-acento, panel_alt
   y texto). `comps::tokens::sombra_menu()` centraliza la sombra de menús y
-  desplegables (0/8, blur 20, negro al 0x55); `MS_ANIMACION_MENU`,
-  `MS_MARGEN_CIERRE_MENU` y `DESPLAZAMIENTO_MENU` sus tiempos y desplazamiento.
+  desplegables (0/8, blur 20, negro al 0x55); `MS_ANIMACION_MENU` (200 ms) y
+  `MS_CIERRE_MENU` (120 ms) con `MS_MARGEN_CIERRE_MENU` regulan el despliegue y
+  el cierre.
 - **Ventana**: en Windows las zonas libres de la barra de título, sidebar e
   inmersiva usan `window_control_area(WindowControlArea::Drag)`; solo maximizar
   lleva `WindowControlArea::Max` (Snap Layouts). Minimizar y cerrar son botones
@@ -107,9 +108,9 @@ firma, componente, medida o pitfall va en este archivo.
   180° (usado en contraer/expandir). `F1`/`F2` y las filas ATAJOS/AJUSTES
   llaman a `abrir_atajos`/`abrir_ajustes`.
 - **Cuadro de orden**: el botón captura su rectángulo con un `canvas` en
-  `bounds_orden` y el panel se ancla ahí; animación de 140 ms (`ease_out_quint`)
-  + 20 ms de margen usando `.top` y opacidad (GPUI no tiene `translate_y` de
-  estilo), con id por generación. El foco es propio (`indice_foco_orden`):
+  `bounds_orden` y el panel se ancla ahí; despliegue por máscara de 200 ms y
+  cierre con fundido de 120 ms + 20 ms de margen (`panel_desplegable`), con id
+  por generación. El foco es propio (`indice_foco_orden`):
   flechas/`Tab` recorren criterios, Invertir y Resetear (este último solo si hay
   cambios), `Enter`/`Espacio` activan y `Esc` cierra devolviendo el foco a
   `foco_boton_ordenar`. Con búsqueda activa no se abre; al abrirlo recoge el
@@ -156,7 +157,8 @@ firma, componente, medida o pitfall va en este archivo.
   `BarraScroll` con arrastre y sombras dinámicas.
 - **Menú «Opciones» del álbum (4.10)**: `MenuAlbumGpui` se ancla al rectángulo
   de `bounds_opciones_album` (izquierda = borde derecho − ancho, arriba/abajo
-  según espacio), anima 140 ms + 20 ms, bloquea la rueda con
+  según espacio), despliegue por máscara de 200 ms y cierre de 120 ms + 20 ms,
+  bloquea la rueda con
   `bloqueo_rueda_pantalla` y admite flechas/`Tab`/`Enter`/`Esc` con índice de
   foco propio. «Editar álbum» abre el editor masivo y «Borrar álbum» abre la
   confirmación destructiva de `ui/acciones.rs` (papelera con respaldo de
@@ -599,7 +601,8 @@ firma, componente, medida o pitfall va en este archivo.
   ancho más sus rellenos (`ancho_panel_desplegable`), opciones de 28 px, texto
   14 px, se alinea al borde derecho del disparador, abre sobre una capa de fondo
   que cierra al clic fuera y se coloca encima o debajo del disparador con
-  animación de 140 ms (`ease_out_quint`) y desmontaje a los 160 ms. En modo
+  despliegue por máscara de 200 ms y desmontaje a los 140 ms (120 ms de fundido
+  + 20 ms de margen). En modo
   teclado el disparador pinta `anillo_foco_pixelado` y es `focusable()`. El
   teclado usa `Enter`/`Espacio` para abrir (no las flechas),
   flechas/`Home`/`End` para recorrer con `mover_seleccion`, `Enter`/`Espacio`
@@ -847,12 +850,29 @@ firma, componente, medida o pitfall va en este archivo.
   el foco de teclado pinta el fondo directo. Los `on_hover` deben ser únicos
   por elemento (GPUI hace `debug_assert!` si se llama dos veces): por eso el
   tooltip va en un envoltorio propio cuando el elemento ya escucha hover.
-  `MenuListaGpui` reutiliza `item_menu_visual`, `fondo_hover_menu`, el panel de
-  6/4 px y la animación de 140 ms (`generacion_menu_lista`, `cerrando`) como los
-  menús de pista/álbum; los paneles de menús, submenús, orden, opciones y los
-  desplegables de Ajustes comparten `sombra_menu()`. Los desplegables de
-  Ajustes actualizan `desplegable_resaltado` al hover y animan el fondo con el
-  mismo resorte.
+  `MenuListaGpui` reutiliza `item_menu_visual`, `fondo_hover_menu` y el panel de
+  6/4 px como los menús de pista/álbum; los paneles de menús, submenús, orden,
+  opciones y los desplegables de Ajustes comparten `sombra_menu()`. Los
+  desplegables de Ajustes actualizan `desplegable_resaltado` al hover y animan el
+  fondo con el mismo resorte.
+- **Despliegue por máscara**: `comps::overlays::panel_desplegable(panel, id,
+  clave_medida, generacion, cerrando, CajaDespliegue, window, cx)` abre el panel
+  con una máscara que crece desde `CajaDespliegue.esquina`; `avance_despliegue`
+  lleva el ancho del 50 % al 100 % en el primer 60 % del recorrido, el alto del
+  30 % al 100 % hasta el 90 % y la opacidad del 20 % al 100 % en el 30 %
+  (`OutCirc`; `MS_ANIMACION_MENU`), y al cerrar mantiene el tamaño y funde con
+  `opacidad_cierre` en `MS_CIERRE_MENU`. La sombra, el fondo, el borde y el
+  radio viven en la caja exterior con `overflow_hidden` (la sombra propia no la
+  recorta el `overflow`); el panel debe tener un único hijo de ancho fijo,
+  `flex_shrink_0`, sin fondo ni sombra y alineado por la caja a la esquina. El
+  alto real del hijo se mide con `on_children_prepainted` y es el tope de la
+  máscara; `clave_medida` debe ser estable mientras el panel siga montado
+  (sobrevive al cambio de `generacion` del cierre), `alto_estimado` es el alto
+  total de respaldo y `borde` suma los dos bordes al alto medido; la referencia
+  inferior del anclaje es `arriba + alto_estimado`. GPUI 0.3 recorta en
+  rectángulo, así que el redondeo visible lo pinta la caja exterior. Lo usan los
+  menús de pista/álbum/lista, los submenús, el cuadro de orden y los
+  desplegables de Ajustes y Bienvenida.
 - **Tooltips anclados**: `TooltipsRoot` (plugin de `gpui_base::Root`) monta un
   `TooltipOverlay` por ventana y lo registra en un mapa thread-local por
   `AnyWindowHandle`; `TooltipAnclado` (trait sobre `Stateful<Div>` en

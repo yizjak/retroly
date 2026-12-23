@@ -5871,7 +5871,12 @@ impl Render for Raiz {
                         .child(contenido),
                 );
             if let Some(overlay) =
-                self.render_desplegable_idioma_overlay(true, cx.entity().downgrade(), window)
+                self.render_desplegable_idioma_overlay(
+                    true,
+                    cx.entity().downgrade(),
+                    window,
+                    cx,
+                )
             {
                 raiz = raiz.child(overlay);
             }
