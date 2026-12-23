@@ -2,6 +2,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>ordenar.svg</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M4.8 15.6 L4.8 1.2 L7.2 1.2 L7.2 15.6 L12 15.6 L12 18 L9.6 18 L9.6 20.4 L7.2 20.4 L7.2 22.8 L4.8 22.8 L4.8 20.4 L2.4 20.4 L2.4 18 L0 18 L0 15.6 Z M9.6 3.6 L9.6 1.2 L16.8 1.2 L16.8 3.6 Z M9.6 8.4 L9.6 6 L20.4 6 L20.4 8.4 Z M9.6 13.2 L9.6 10.8 L24 10.8 L24 13.2 Z" fill="#000000"/>
+    <path d="M4 0h2v16h-2Z M10 2h8v2h-8Z M10 8h12v2h-12Z M10 14h14v2h-14Z M0 16h10v2h-10Z M2 18h6v2h-6Z M4 20h2v2h-2Z" fill="#000000"/>
   </g>
 </svg>

@@ -1,1 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24"><path d="M16 20H8v-2h8v2Zm-8-2H4v-2h4v2Zm12 0h-4v-2h4v2ZM4 16H2v-2h2v2Zm10 0h-4v-2h4v2Zm8 0h-2v-2h2v2ZM2 14H0v-4h2v4Zm8 0H8v-4h2v4Zm6 0h-2v-4h2v4Zm8 0h-2v-4h2v4ZM4 10H2V8h2v2Zm10 0h-4V8h4v2Zm8 0h-2V8h2v2ZM8 8H4V6h4v2Zm12 0h-4V6h4v2Zm-4-2H8V4h8v2Z"></path></svg>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
+  <title>ojo.svg</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <path d="M8 4h8v2h-8Z M4 6h4v2h-4Z M16 6h4v2h-4Z M2 8h2v2h-2Z M10 8h4v2h-4Z M20 8h2v2h-2Z M0 10h2v4h-2Z M8 10h2v4h-2Z M14 10h2v4h-2Z M22 10h2v4h-2Z M2 14h2v2h-2Z M10 14h4v2h-4Z M20 14h2v2h-2Z M4 16h4v2h-4Z M16 16h4v2h-4Z M8 18h8v2h-8Z" fill="#000000"/>
+  </g>
+</svg>

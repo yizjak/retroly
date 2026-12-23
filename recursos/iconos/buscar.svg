@@ -2,6 +2,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>buscar.svg</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M24 24 L21.6 24 L21.6 21.6 L24 21.6 Z M21.6 21.6 L19.2 21.6 L19.2 19.2 L21.6 19.2 Z M14.4 19.2 L4.8 19.2 L4.8 16.8 L14.4 16.8 Z M19.2 19.2 L16.8 19.2 L16.8 16.8 L19.2 16.8 Z M4.8 16.8 L2.4 16.8 L2.4 14.4 L4.8 14.4 Z M16.8 16.8 L14.4 16.8 L14.4 14.4 L16.8 14.4 Z M2.4 14.4 L0 14.4 L0 4.8 L2.4 4.8 Z M19.2 14.4 L16.8 14.4 L16.8 4.8 L19.2 4.8 Z M4.8 4.8 L2.4 4.8 L2.4 2.4 L4.8 2.4 Z M16.8 4.8 L14.4 4.8 L14.4 2.4 L16.8 2.4 Z M14.4 2.4 L4.8 2.4 L4.8 0 L14.4 0 Z" fill="#000000"/>
+    <path d="M4 0h12v2h-12Z M2 2h2v2h-2Z M16 2h2v2h-2Z M0 4h2v12h-2Z M18 4h2v12h-2Z M2 16h2v2h-2Z M16 16h2v2h-2Z M4 18h12v2h-12Z M18 18h2v2h-2Z M20 20h2v2h-2Z M22 22h2v2h-2Z" fill="#000000"/>
   </g>
 </svg>

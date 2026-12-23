@@ -2,6 +2,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>subir.svg</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M21.6 2.4 L24 2.4 L24 21.6 L21.6 21.6 L21.6 24 L2.4 24 L2.4 21.6 L0 21.6 L0 2.4 L2.4 2.4 L2.4 0 L21.6 0 Z M10.879 4.811 L10.88 7.211 L8.48 7.211 L8.48 9.611 L6.08 9.611 L6.08 12.011 L10.88 12.011 L10.88 19.211 L13.28 19.211 L13.28 12.011 L18.08 12.011 L18.08 9.611 L15.68 9.611 L15.68 7.211 L13.28 7.211 L13.28 4.811 L10.88 4.811 Z" fill="#000000"/>
+    <path d="M2 0h20v2h-20Z M0 2h24v2h-24Z M0 4h10v2h-10Z M14 4h10v2h-10Z M0 6h8v2h-8Z M16 6h8v2h-8Z M0 8h6v2h-6Z M18 8h6v2h-6Z M0 10h10v8h-10Z M14 10h10v8h-10Z M0 18h24v4h-24Z M2 22h20v2h-20Z" fill="#000000"/>
   </g>
 </svg>

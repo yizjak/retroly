@@ -2,6 +2,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>fijar.svg</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M20.4 24 L3.6 24 L3.6 21.6 L20.4 21.6 Z M3.6 21.6 L1.2 21.6 L1.2 9.6 L3.6 9.6 Z M22.8 21.6 L20.4 21.6 L20.4 9.6 L22.8 9.6 Z M8.4 7.2 L15.6 7.2 L15.6 2.4 L18 2.4 L18 7.2 L20.4 7.2 L20.4 9.6 L3.6 9.6 L3.6 7.2 L6 7.2 L6 2.4 L8.4 2.4 Z M15.6 2.4 L8.4 2.4 L8.4 0 L15.6 0 Z" fill="#000000"/>
+    <path d="M8 0h8v2h-8Z M6 2h2v6h-2Z M16 2h2v6h-2Z M4 8h16v2h-16Z M2 10h2v12h-2Z M20 10h2v12h-2Z M2 22h20v2h-20Z" fill="#000000"/>
   </g>
 </svg>

@@ -2,6 +2,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>mezclar.svg</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M19.2 6.286 L21.6 6.286 L21.6 8.571 L24 8.571 L24 10.857 L21.6 10.857 L21.6 13.143 L19.2 13.143 L19.2 15.429 L16.8 15.429 L16.8 10.857 L12 10.857 L12 20 L0 20 L0 17.714 L9.6 17.714 L9.6 8.571 L16.8 8.571 L16.8 4 L19.2 4 Z M24 20 L14.4 20 L14.4 17.714 L24 17.714 Z M7.2 10.857 L0 10.857 L0 8.571 L7.2 8.571 Z" fill="#000000"/>
+    <path d="M18 0h2v2h-2Z M18 2h4v2h-4Z M0 4h6v2h-6Z M16 4h8v2h-8Z M6 6h2v2h-2Z M16 6h6v2h-6Z M8 8h2v2h-2Z M14 8h2v2h-2Z M18 8h2v2h-2Z M10 10h4v4h-4Z M8 14h2v2h-2Z M14 14h2v2h-2Z M18 14h2v2h-2Z M6 16h2v2h-2Z M16 16h6v2h-6Z M0 18h6v2h-6Z M16 18h8v2h-8Z M18 20h4v2h-4Z M18 22h2v2h-2Z" fill="#000000"/>
   </g>
 </svg>

@@ -2,6 +2,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>albumes.svg</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M21.6 24 L2.4 24 L2.4 21.6 L21.6 21.6 Z M2.4 21.6 L0 21.6 L0 2.4 L2.4 2.4 Z M24 21.6 L21.6 21.6 L21.6 2.4 L24 2.4 Z M15.6 18 L8.4 18 L8.4 15.6 L15.6 15.6 Z M8.4 15.6 L6 15.6 L6 8.4 L8.4 8.4 Z M18 15.6 L15.6 15.6 L15.6 8.4 L18 8.4 Z M13.2 13.2 L10.8 13.2 L10.8 10.8 L13.2 10.8 Z M15.6 8.4 L8.4 8.4 L8.4 6 L15.6 6 Z M21.6 2.4 L2.4 2.4 L2.4 0 L21.6 0 Z" fill="#000000"/>
+    <path d="M2 0h20v2h-20Z M0 2h2v20h-2Z M22 2h2v20h-2Z M6 6h12v2h-12Z M6 8h2v8h-2Z M16 8h2v8h-2Z M10 10h4v4h-4Z M6 16h12v2h-12Z M2 22h20v2h-20Z" fill="#000000"/>
   </g>
 </svg>

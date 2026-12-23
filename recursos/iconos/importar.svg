@@ -2,6 +2,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>importar.svg</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M21.333 24 L2.667 24 L2.667 21.333 L21.333 21.333 Z M2.667 21.333 L0 21.333 L0 16 L2.667 16 Z M24 21.333 L21.333 21.333 L21.333 16 L24 16 Z M13.333 10.667 L18.667 10.667 L18.667 13.333 L16 13.333 L16 16 L13.333 16 L13.333 18.667 L10.667 18.667 L10.667 16 L8 16 L8 13.333 L5.333 13.333 L5.333 10.667 L10.667 10.667 L10.667 0 L13.333 0 Z" fill="#000000"/>
+    <path d="M10 2h4v12h-4Z M6 14h12v2h-12Z M0 16h2v6h-2Z M8 16h8v2h-8Z M22 16h2v6h-2Z M10 18h4v2h-4Z M2 22h20v2h-20Z" fill="#000000"/>
   </g>
 </svg>

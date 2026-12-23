@@ -2,6 +2,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>reestablecer.svg</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M16.76 23.9 L7.24 23.9 L7.24 21.52 L16.76 21.52 Z M7.24 21.52 L4.86 21.52 L4.86 19.14 L7.24 19.14 Z M19.14 21.52 L16.76 21.52 L16.76 19.14 L19.14 19.14 Z M4.86 19.14 L2.48 19.14 L2.48 14.38 L4.86 14.38 Z M21.52 19.14 L19.14 19.14 L19.14 9.62 L21.52 9.62 Z M9.62 4.86 L16.76 4.86 L16.76 7.24 L9.62 7.24 L9.62 12 L7.24 12 L7.24 9.62 L4.86 9.62 L4.86 7.24 L2.48 7.24 L2.48 4.86 L4.86 4.86 L4.86 2.48 L7.24 2.48 L7.24 0.1 L9.62 0.1 Z M19.14 9.62 L16.76 9.62 L16.76 7.24 L19.14 7.24 Z" fill="#000000"/>
+    <path d="M4 0h2v2h-2Z M2 2h4v2h-4Z M0 4h18v2h-18Z M2 6h4v2h-4Z M18 6h2v2h-2Z M4 8h2v2h-2Z M20 8h2v12h-2Z M2 12h2v8h-2Z M4 20h2v2h-2Z M18 20h2v2h-2Z M6 22h12v2h-12Z" fill="#000000"/>
   </g>
 </svg>
