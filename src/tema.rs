@@ -23,6 +23,16 @@ pub struct Paleta {
     pub sobre_acento: u32,
 }
 
+// Espaciados estándar de la interfaz (S, M y L): único lugar donde se cambian.
+/// Pequeño (S): entre botones, al borde de la ventana, entre líneas de texto de
+/// elementos distintos y del borde de menús a su interior.
+pub const ESPACIO_S: f32 = 6.0;
+/// Mediano (M): relleno de textos, filas de listas respecto a su contenedor y
+/// entre un deslizador y el elemento de al lado.
+pub const ESPACIO_M: f32 = 12.0;
+/// Grande (L): entre rejillas, entre carátula y título y entre bloques.
+pub const ESPACIO_L: f32 = 16.0;
+
 // Medidas de controles compartidas por la interfaz.
 /// Lado del glifo base de la interfaz.
 pub const LADO_ICONO: f32 = 16.0;
@@ -31,11 +41,11 @@ pub const MARGEN_ICONO: f32 = 5.0;
 /// Área pulsable de un botón que solo lleva un icono.
 pub const LADO_BOTON_ICONO: f32 = LADO_ICONO + MARGEN_ICONO * 2.0;
 /// Hueco entre un icono y la etiqueta que lo acompaña.
-pub const SEPARACION_ICONO_TEXTO: f32 = 8.0;
+pub const SEPARACION_ICONO_TEXTO: f32 = ESPACIO_S;
 /// Caja compacta de los botones de texto de las barras.
 pub const ALTO_BOTON_TEXTO_COMPACTO: f32 = 24.0;
 /// Relleno horizontal de la caja compacta anterior.
-pub const PADDING_BOTON_TEXTO_COMPACTO: f32 = 8.0;
+pub const PADDING_BOTON_TEXTO_COMPACTO: f32 = ESPACIO_S;
 /// Medida pequeña (botones de ventana y extremos de la línea de seek).
 pub const LADO_BOTON_ICONO_PEQUENO: f32 = LADO_BOTON_ICONO * 0.8;
 pub const LADO_ICONO_PEQUENO: f32 = LADO_ICONO * 0.8;
@@ -47,7 +57,7 @@ pub const LADO_ICONO_VENTANA: f32 = 12.0;
 /// Espacio extra del play/pausa en cada lado.
 pub const AUMENTO_BOTON_PLAY: f32 = 10.0;
 /// Relleno horizontal de la barra de título (y vertical simétrico).
-pub const PADDING_BARRA_TITULO: f32 = 6.0;
+pub const PADDING_BARRA_TITULO: f32 = ESPACIO_S;
 /// Alto de la barra de título propia.
 pub const ALTO_BARRA_TITULO: f32 = LADO_BOTON_ICONO + PADDING_BARRA_TITULO * 2.0;
 /// Recorte de esquina de los botones de icono normales.
@@ -91,7 +101,7 @@ pub fn medidas_pixeladas_en_escala(paso: f32, grosor: f32, escala: f32) -> (f32,
 /// Ancho del sidebar expandido.
 pub const ANCHO_LATERAL: f32 = 210.0;
 /// Ancho del sidebar cuando está contraído (solo iconos).
-pub const ANCHO_LATERAL_CONTRAIDO: f32 = 66.0;
+pub const ANCHO_LATERAL_CONTRAIDO: f32 = 50.0;
 /// Radio de las esquinas izquierdas de la tarjeta de contenido (topbar + vista).
 pub const RADIO_TARJETA: f32 = 12.0;
 /// Ancho máximo centrado de las listas de pistas en los detalles.

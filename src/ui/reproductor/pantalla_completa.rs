@@ -1,6 +1,7 @@
 //! Vista inmersiva: overlay animado, fondo con paleta de la pista, casetera /
 //! casete y controles (4.37–4.40).
 
+use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -77,6 +78,43 @@ pub(crate) struct TransicionFondoGpui {
 /// Curva de subida del reproductor inmersivo.
 pub(crate) fn ease_out_quint_gpui(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(5)
+}
+
+/// Curva con rebote de asiento para el transporte repetido de la inmersiva.
+fn ease_out_back_gpui(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    const C1: f32 = 1.25;
+    const C3: f32 = C1 + 1.0;
+    1.0 + C3 * (t - 1.0).powi(3) + C1 * (t - 1.0).powi(2)
+}
+
+/// El viaje del transporte cabe dentro de la lámina (280 ms al abrir, 220 ms al
+/// cerrar): así termina en su sitio y no salta al pasar a `Abierta`/`Cerrada`.
+const S_TRANSPORTE_ABRIR: f32 = 0.25;
+const S_TRANSPORTE_CERRAR: f32 = 0.22;
+const RETARDO_TRANSPORTE_ABRIR: f32 = 0.03;
+
+/// Avance del transporte entre la barra y la inmersiva: distinto ritmo que la
+/// lámina (rebote suave y arranque algo retrasado al abrir; al cerrar vuelve
+/// con el mismo rebote hacia la barra).
+pub(crate) fn factor_transporte_pantalla(
+    estado: EstadoPantallaGpui,
+    transcurrido: Duration,
+) -> f32 {
+    match estado {
+        EstadoPantallaGpui::Abierta => 1.0,
+        EstadoPantallaGpui::Cerrada => 0.0,
+        EstadoPantallaGpui::Abriendo => {
+            let t = ((transcurrido.as_secs_f32() - RETARDO_TRANSPORTE_ABRIR)
+                / S_TRANSPORTE_ABRIR)
+                .clamp(0.0, 1.0);
+            ease_out_back_gpui(t)
+        }
+        EstadoPantallaGpui::Cerrando => {
+            let t = (transcurrido.as_secs_f32() / S_TRANSPORTE_CERRAR).clamp(0.0, 1.0);
+            1.0 - ease_out_back_gpui(t)
+        }
+    }
 }
 
 /// Curva de bajada del reproductor inmersivo.
@@ -991,8 +1029,8 @@ impl Raiz {
             .flex()
             .items_center()
             .w_full()
-            .px(px(6.0))
-            .pt(px(6.0))
+            .px(px(ESPACIO_S))
+            .pt(px(ESPACIO_S))
             // Franja superior de arrastre: con la ventana maximizada Windows
             // pide HTCAPTION hasta el borde; el relleno de 6 px dejaba un hueco
             // muerto entre el borde y los botones/zonas de arrastre.
@@ -1012,7 +1050,7 @@ impl Raiz {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .flex_1()
                     .h_full()
                     .child(con_tooltip_gpui(
@@ -1042,7 +1080,7 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap(px(8.0))
+                    .gap(px(ESPACIO_S))
                     .h(px(ALTO_CABECERA))
                     .flex_shrink_0()
                     // Título central: zona de arrastre sin envolver botones.
@@ -1067,7 +1105,7 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .flex_1()
                     .h_full()
                     // Hueco libre de la columna derecha: también arrastra.
@@ -1109,9 +1147,9 @@ impl Raiz {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(10.0))
+            .gap(px(ESPACIO_M))
             .w_full()
-            .pb(px(12.0));
+            .pb(px(ESPACIO_M));
 
         let debil_mini = debil.clone();
         let boton_mini = BotonPixelado::nuevo(
@@ -1142,6 +1180,7 @@ impl Raiz {
             },
         )
         .grande()
+        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(cadena(Clave::SistemaAnterior))
         .foco(self.foco_anterior_pantalla.clone())
@@ -1186,6 +1225,7 @@ impl Raiz {
             },
         )
         .grande()
+        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(cadena(Clave::SistemaSiguiente))
         .foco(self.foco_siguiente_pantalla.clone())
@@ -1236,10 +1276,10 @@ impl Raiz {
             .relative()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .max_w(px(620.0))
-            .px(px(10.0))
+            .px(px(ESPACIO_M))
             .child(
                 div()
                     .w(px(ancho_tiempo))
@@ -1330,10 +1370,10 @@ impl Raiz {
             .relative()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .max_w(px(360.0))
-            .px(px(12.0))
+            .px(px(ESPACIO_M))
             .child(boton_bocina)
             .child(div().flex_1().min_w(px(0.0)).child(carril_vol))
             .child(
@@ -1343,6 +1383,62 @@ impl Raiz {
                     .flex()
                     .justify_center()
                     .child(porcentaje),
+            );
+
+        // El grupo anterior/play/siguiente se repite en la barra: al abrir o
+        // cerrar la inmersiva viaja desde/hacia su sitio en la barra con su
+        // propio ritmo y un ligero rebote de asiento.
+        let factor_transporte = factor_transporte_pantalla(
+            self.estado_pantalla,
+            self.inicio_pantalla
+                .map(|inicio| inicio.elapsed())
+                .unwrap_or_default(),
+        );
+        let origen_t = self.bounds_transporte_barra.get();
+        let destino_t = self.bounds_transporte_pantalla.get();
+        let mut transporte_x = 0.0;
+        let mut transporte_y = 0.0;
+        if f32::from(origen_t.size.width) > 0.5
+            && f32::from(origen_t.size.height) > 0.5
+            && f32::from(destino_t.size.width) > 0.5
+            && f32::from(destino_t.size.height) > 0.5
+        {
+            let resto = 1.0 - factor_transporte;
+            let origen_cx =
+                f32::from(origen_t.origin.x) + f32::from(origen_t.size.width) / 2.0;
+            let origen_cy =
+                f32::from(origen_t.origin.y) + f32::from(origen_t.size.height) / 2.0;
+            let destino_cx =
+                f32::from(destino_t.origin.x) + f32::from(destino_t.size.width) / 2.0;
+            let destino_cy =
+                f32::from(destino_t.origin.y) + f32::from(destino_t.size.height) / 2.0;
+            transporte_x = (origen_cx - destino_cx) * resto;
+            transporte_y = (origen_cy - destino_cy) * resto;
+        }
+        let bounds_destino_transporte = Rc::clone(&self.bounds_transporte_pantalla);
+        let grupo_transporte = div()
+            .relative()
+            .child(
+                canvas(
+                    move |bounds, _, _| bounds_destino_transporte.set(bounds),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .gap(px(ESPACIO_M))
+                    .left(px(transporte_x))
+                    .top(px(transporte_y))
+                    .child(boton_anterior)
+                    .child(boton_play)
+                    .child(boton_siguiente),
             );
 
         // Fila 1 seek, fila 2 transporte (grande) y fila 3 volumen.
@@ -1359,11 +1455,9 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap(px(10.0))
+                    .gap(px(ESPACIO_M))
                     .child(boton_mini)
-                    .child(boton_anterior)
-                    .child(boton_play)
-                    .child(boton_siguiente)
+                    .child(grupo_transporte)
                     .child(boton_repetir),
             )
             .child(
@@ -1817,7 +1911,7 @@ impl Raiz {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(2.0))
+                .gap(px(ESPACIO_S))
                 .min_w(px(0.0))
                 .child(
                     Marquesina::nueva(pista.titulo.clone(), acento)
@@ -1851,7 +1945,7 @@ impl Raiz {
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(px(12.0))
+            .gap(px(ESPACIO_M))
             .child(
                 div()
                     .flex()
@@ -1975,6 +2069,56 @@ mod pruebas {
             progreso_pantalla_gpui(false, Duration::from_millis(MS_CERRAR_PANTALLA)),
             0.0
         );
+    }
+
+    #[test]
+    fn el_transporte_de_la_inmersiva_se_asienta_con_rebote() {
+        use super::{EstadoPantallaGpui, factor_transporte_pantalla};
+        assert_eq!(
+            factor_transporte_pantalla(EstadoPantallaGpui::Abierta, Duration::ZERO),
+            1.0
+        );
+        assert_eq!(
+            factor_transporte_pantalla(EstadoPantallaGpui::Cerrada, Duration::ZERO),
+            0.0
+        );
+        assert_eq!(
+            factor_transporte_pantalla(EstadoPantallaGpui::Abriendo, Duration::ZERO),
+            0.0
+        );
+        let pico = (0..=60)
+            .map(|i| {
+                factor_transporte_pantalla(
+                    EstadoPantallaGpui::Abriendo,
+                    Duration::from_millis(i * 10),
+                )
+            })
+            .fold(0.0_f32, f32::max);
+        assert!(pico > 1.02, "el transporte debe rebasar su destino y asentarse");
+        assert_eq!(
+            factor_transporte_pantalla(
+                EstadoPantallaGpui::Abriendo,
+                Duration::from_millis(1000)
+            ),
+            1.0
+        );
+        // A los 280 ms de apertura (fin de la lámina) ya está asentado.
+        let fin_apertura =
+            factor_transporte_pantalla(EstadoPantallaGpui::Abriendo, Duration::from_millis(280));
+        assert!((fin_apertura - 1.0).abs() < 1e-4, "sin salto al cerrar la animación");
+        assert_eq!(
+            factor_transporte_pantalla(
+                EstadoPantallaGpui::Cerrando,
+                Duration::from_millis(1000)
+            ),
+            0.0
+        );
+        let fin_cierre =
+            factor_transporte_pantalla(EstadoPantallaGpui::Cerrando, Duration::from_millis(220));
+        assert!(fin_cierre.abs() < 1e-4, "sin salto al terminar de bajar");
+        let medio =
+            factor_transporte_pantalla(EstadoPantallaGpui::Cerrando, Duration::from_millis(150));
+        assert!(medio < 0.0, "al bajar también rebasa la barra antes de asentarse");
     }
 
     #[test]

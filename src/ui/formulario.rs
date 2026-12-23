@@ -1,5 +1,6 @@
 //! Formulario de lista y carátula editable compartida (4.19/4.31).
 
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::*;
@@ -632,8 +633,8 @@ impl Raiz {
             .items_center()
             .justify_center()
             .w_full()
-            .px(px(20.0))
-            .gap(px(12.0))
+            .px(px(ESPACIO_L))
+            .gap(px(ESPACIO_M))
             .child(
                 div()
                     .relative()
@@ -652,7 +653,7 @@ impl Raiz {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.0))
+                    .gap(px(ESPACIO_S))
                     .child(cambiar)
                     .child(quitar),
             );
@@ -660,9 +661,9 @@ impl Raiz {
         let campo = div()
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(px(ESPACIO_S))
             .w_full()
-            .px(px(20.0))
+            .px(px(ESPACIO_L))
             .child(
                 div()
                     .text_size(px(11.0))

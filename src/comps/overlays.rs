@@ -3,6 +3,7 @@
 //! Son piezas de chrome y composición: los paneles y opciones usan los tokens
 //! del tema y la navegación por índice de menú es una función pura con prueba.
 
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -27,7 +28,7 @@ pub const MS_ANIMACION_MODAL: u64 = 160;
 /// Escala inicial del cuadro modal al abrir y al terminar de cerrar.
 const ESCALA_MODAL_INICIAL: f32 = 0.8;
 /// Margen entre el panel de un modal y los bordes de la ventana.
-pub const MARGEN_MODAL: f32 = 24.0;
+pub const MARGEN_MODAL: f32 = ESPACIO_L;
 /// Grosor del resalte superior del panel modal.
 const GROSOR_RESALTE_MODAL: f32 = 2.0;
 
@@ -117,7 +118,7 @@ impl TituloParallaxGpui {
                     .child(
                         div()
                             .w_full()
-                            .px(px(20.0))
+                            .px(px(ESPACIO_L))
                             .font_family(familia_titulo())
                             .text_size(px(tamano))
                             .text_color(color)
@@ -333,7 +334,7 @@ pub fn caja_cierre_modal(cierre: impl IntoElement) -> Div {
         .flex()
         .items_center()
         .flex_shrink_0()
-        .gap(px(6.0))
+        .gap(px(ESPACIO_S))
         .child(
             div()
                 .text_size(px(12.0))
@@ -377,11 +378,11 @@ pub fn cabecera_modal(
         .flex()
         .items_start()
         .justify_between()
-        .gap(px(12.0))
+        .gap(px(ESPACIO_M))
         .w_full()
         .flex_shrink_0()
-        .px(px(20.0))
-        .pt(px(18.0))
+        .px(px(ESPACIO_L))
+        .pt(px(ESPACIO_L))
         .child(div().flex_1().min_w(px(0.0)).child(contenido))
         .child(caja_cierre_modal(cierre))
 }
@@ -402,9 +403,9 @@ pub fn acciones_modal() -> Div {
         .flex()
         .items_center()
         .justify_end()
-        .gap(px(8.0))
-        .px(px(20.0))
-        .py(px(14.0))
+        .gap(px(ESPACIO_S))
+        .px(px(ESPACIO_L))
+        .py(px(ESPACIO_M))
         .flex_shrink_0()
 }
 

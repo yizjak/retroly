@@ -491,10 +491,25 @@ firma, componente, medida o pitfall va en este archivo.
   `elegir_carpeta`, `elegir_imagen`, `elegir_listas` y
   `elegir_ruta_guardado` lo pasan como dueño para que Windows/Linux monten el
   diálogo sobre la ventana correcta.
+- **Espaciados estándar S/M/L**: `tema::ESPACIO_S` (6 px), `ESPACIO_M` (12 px)
+  y `ESPACIO_L` (16 px) son el único lugar donde se cambian los espaciados de la
+  interfaz (reexportados en `comps::tokens`). S: entre botones, al borde de la
+  ventana, entre líneas de texto de elementos distintos y del borde de menús a
+  su interior. M: relleno de textos, filas de listas respecto a su contenedor y
+  entre un deslizador y el elemento de al lado. L: entre rejillas, entre
+  carátula y título y entre bloques. `PADDING_BARRA_TITULO`,
+  `SEPARACION_ICONO_TEXTO` y `PADDING_BOTON_TEXTO_COMPACTO` derivan de
+  `ESPACIO_S`; sidebar, barra del reproductor, mini, menús, modales, listas,
+  letras, edición y ajustes usan las tres constantes.
 - **Medidas de barra y listas**: `tema::RADIO_TARJETA` es 12 px (esquinas
   izquierdas de la tarjeta principal y de la mini); `PADDING_BARRA_TITULO` (6
   px, como la cabecera de la inmersiva) alimenta `ALTO_BARRA_TITULO` (26 + 12)
-  para que el relleno vertical de la topbar sea simétrico al horizontal; las
+  para que el relleno vertical de la topbar sea simétrico al horizontal; el
+  sidebar usa `RELLENO_FILA` (6 px) en las cuatro direcciones de sus filas,
+  deja esas filas a 6 px del borde (`cuerpo` con `p(6)` y `ancho_fila =
+  ancho_lateral - 12`) como el carril de la mini y `PADDING_BARRA_TITULO` en su
+  barra superior; contraído `ANCHO_LATERAL_CONTRAIDO` = 50 px, con los iconos
+  centrados; las
   listas de pistas (álbum, artista, lista, canciones, favoritos y cola) se
   centran con `ANCHO_MAX_LISTA_PISTAS` (800 px) y los fantasmas de arrastre
   respetan ese tope. Las rejillas principales de artistas y listas también se
@@ -628,9 +643,10 @@ firma, componente, medida o pitfall va en este archivo.
   volumen en tres filas (620 y 360 px máximos) y volumen horizontal inline con
   bocina que silencia y rueda `paso_volumen`, sin popup vertical. El menú de
   pista se ancla al rectángulo de su botón.
-- **Mini**: carril izquierdo con bocina arriba y transportes grandes apilados
-  (anterior, siguiente, play) o carril vertical + porcentaje cuando se
-  despliega; tarjeta central solo con título/subtítulo y seek al pie; topbar
+- **Mini**: carril izquierdo con bocina arriba y transportes apilados
+  (anterior, siguiente, play), algo mayores que los grandes de la barra, o carril
+  vertical + porcentaje cuando se despliega; relleno `RELLENO_COLUMNA_MINI` de
+  6 px simétrico (el ancho del carril es el botón de transporte + 2×6); tarjeta central solo con título/subtítulo y seek al pie; topbar
   con isotipo arrastrable, minimizar sin barra nativa y X a `maxi`; colores del
   isotipo con `barra_titulo::colores_iso`; posición guardada también con
   `observe_window_bounds` ignorando bounds maximizados/alterados. `Esc` recoge
@@ -638,7 +654,8 @@ firma, componente, medida o pitfall va en este archivo.
 - **Lector de letras**: pestañas Sincronizadas → Del Archivo con borde inferior
   de 2 px, hover/foco opaco y atenuación 45 % solo en el texto de archivo sin
   letra; karaoke con píldora de acento, texto sobre-acento grande y líneas
-  normales tenues, cursor con `hover_fila()` y centrado con las medidas reales
+  normales tenues, con `ESPACIO_S` entre líneas y en el relleno de cada línea
+  (también en las del archivo), cursor con `hover_fila()` y centrado con las medidas reales
   de `on_children_prepainted`; barra de estado centrada con BUSCAR de solo
   icono grande; atribución LRCLib bajo las líneas y etiqueta de pista con
   marquesina. El karaoke usa `VisibilidadBarra::AlAcercarse`.
@@ -682,9 +699,20 @@ firma, componente, medida o pitfall va en este archivo.
   `lista_virtual[_con_tope]`, detalles, cola, editores y fusión).
 - **Barra del reproductor**: la fila de seek va antes de la fila de transporte,
   siempre visible mientras hay pista y oculta entera sin pista; el padding
-  vertical de la barra vive en la fila del transporte.
+  vertical de la barra vive en la fila del transporte, que tiene alto fijo
+  (`ALTO_FILA_TRANSPORTE` = portada 40 + 2×6, más 2×6 de relleno) para que el
+  transporte no crezca ni se mueva al aparecer la pista; el relleno horizontal
+  de la barra es el mismo `RELLENO_BARRA` (6 px), y la fila de seek solo aporta
+  su aire superior (`ESPACIO_SOBRE_SEEK` = 6 px), sin aire inferior.
 - **Inmersiva**: filas seek → transporte grande → volumen horizontal inline,
-  con el seek bajo letras/casetera y el volumen bajo los botones. La cabecera
+  con el seek bajo letras/casetera y el volumen bajo los botones. Anterior,
+  play y siguiente miden lo mismo en barra e inmersiva (`grande().ampliar(
+  AUMENTO_BOTON_PLAY)`). Ese grupo repetido se anima entre barra e inmersiva:
+  `bounds_transporte_barra` / `bounds_transporte_pantalla` guardan sus centros y
+  `factor_transporte_pantalla` (250 ms con 30 ms de retardo y `ease_out_back` al
+  abrir, dentro de los 280 ms de la lámina; 220 ms al cerrar, dentro de los 220
+  de bajada) desplaza el grupo con `left`/`top` relativos hasta su sitio, sin
+  salto al terminar. La cabecera
   tiene arrastre en título y hueco izquierdo, minimizar/bajar/X con
   `quitar_cola_gpui`, botones a medida normal y el menú de pista anclado a su
   botón; `focos_pantalla` y `Tab`/flechas recorren el orden nuevo. El overlay
@@ -759,14 +787,17 @@ firma, componente, medida o pitfall va en este archivo.
 - **Mini**: porcentaje editable con `InputState` real y foco
   `foco_porcentaje` (tab stop); el carril desplegado recibe foco desde la
   bocina, `Esc` devuelve el foco a la raíz y el observador de bounds guarda la
-  posición ignorando maximizado/tamaño alterado. El carril izquierdo (56 px) es
+  posición ignorando maximizado/tamaño alterado. El carril izquierdo
+  (`ANCHO_COLUMNA_VOLUMEN` = transporte de 34,2 px + 2×6) es
   sólido (`paleta.panel` o `panel()` del tema) y la carátula de fondo solo ocupa
   la tarjeta derecha, con `rounded_tl` y bordes izquierdo/superior; el título
   usa `Marquesina` 18 px centrada (`hasta(ANCHO_MINI - ANCHO_COLUMNA_VOLUMEN -
-  24)`), el artista va a 12 px y la fila de tiempos lleva `px 12`. La topbar
-  mide `LADO_BOTON_ICONO_PEQUENO + 16` (`MARGEN_MINI = 8`), de modo que sus
-  botones quedan a 8 px del borde superior como el carril y la fila de seek
-  quedan a 8 px del inferior. La chincheta
+  2×ESPACIO_M)`), el artista va a 12 px y la fila de tiempos lleva `px ESPACIO_M`. La topbar
+  mide `ALTO_BARRA_TITULO` (38 px), con `PADDING_BARRA_TITULO` (6 px) y los
+  botones de ventana (chincheta, minimizar y volver) a 26 px con glifo
+  `LADO_ICONO_VENTANA` separados por `SEPARACION_BARRA_TITULO` (6 px, `ESPACIO_S`), igual
+  que la barra de título principal; la fila de seek queda a `MARGEN_MINI`
+  (`ESPACIO_S`, 6 px) del inferior. La chincheta
   recupera el tooltip inferior. La ventana se crea con `is_resizable: false` e
   `is_minimizable: false` y título «MiniRetroly» (tamaño fijo). Al abrirla se
   oculta la principal (`ocultar_ventana`; en Linux `unmap_window`) y al cerrarla
@@ -991,8 +1022,9 @@ firma, componente, medida o pitfall va en este archivo.
   objetivo (hay pista o no) toma el factor actual como inicio e incrementa la
   generación. El envoltorio siempre montado tiene hijo absoluto `bottom_0` de
   `ALTO_SEEK` y `.with_animation("barra_seek_{generacion}", 200 ms,
-  ease_out_quint)` con altura `(ALTO_SEEK + ESPACIO_SOBRE_SEEK) * factor` y
-  opacidad `factor`, recortado con `overflow_hidden`.
+  ease_out_quint)` con altura `(ALTO_SEEK + ESPACIO_SOBRE_SEEK) * factor` (el
+  aire de `ESPACIO_SOBRE_SEEK` queda encima de la fila, porque el contenido va
+  anclado a `bottom_0`) y opacidad `factor`, recortado con `overflow_hidden`.
 - **Deslizadores**: `Deslizador` comprueba `comps::scroll::rueda_bloqueada()` en
   su captura de `ScrollEvent` antes de mover el carril (los menús/modales abren
   el bloqueo global). El thumb lleva `.id("{grupo}:thumb")` además de

@@ -21,7 +21,7 @@ use crate::recursos::{RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_PLAY};
 const MS_PULSO: u64 = 900;
 const TAMANO_PUNTO: f32 = 5.0;
 const NUMERO_PUNTOS: usize = 3;
-const RELLENO_RESALTE: f32 = 4.0;
+const RELLENO_RESALTE: f32 = crate::tema::ESPACIO_S;
 
 static PULSO_INICIO: LazyLock<Instant> = LazyLock::new(Instant::now);
 

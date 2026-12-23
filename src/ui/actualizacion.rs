@@ -4,6 +4,7 @@
 //! La versión MSIX de Microsoft Store no entra aquí: `soportada()` es false y
 //! Ajustes muestra el mensaje de la Store.
 
+use crate::tema::{ESPACIO_L, ESPACIO_S};
 use std::path::PathBuf;
 
 use gpui::prelude::*;
@@ -374,11 +375,11 @@ impl Raiz {
             &[("{version}", &version)],
         );
         let mut cuerpo = div()
-            .px(px(20.0))
-            .pb(px(16.0))
+            .px(px(ESPACIO_L))
+            .pb(px(ESPACIO_L))
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(
                 div()

@@ -3,6 +3,7 @@
 //! Las vistas por área viven en módulos hermanos (`sidebar`, `barra_titulo`,
 //! `ordenar`, `vistas`) y comparten este estado.
 
+use crate::tema::{ESPACIO_L, ESPACIO_S};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -518,6 +519,10 @@ pub struct Raiz {
     pub(super) bounds_menu_pista_barra: Rc<Cell<Bounds<Pixels>>>,
     pub(super) bounds_progreso_inmersiva: Rc<Cell<Bounds<Pixels>>>,
     pub(super) bounds_volumen_inmersiva: Rc<Cell<Bounds<Pixels>>>,
+    /// Rectángulos del transporte repetido (barra e inmersiva) para animarlo
+    /// entre ambos al abrir o cerrar la vista inmersiva.
+    pub(super) bounds_transporte_barra: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_transporte_pantalla: Rc<Cell<Bounds<Pixels>>>,
     pub(super) ancho_info_barra: Rc<Cell<f32>>,
     pub(super) acumulador_rueda_volumen: f32,
 
@@ -955,6 +960,8 @@ impl Raiz {
             bounds_menu_pista_barra: Rc::new(Cell::new(Bounds::default())),
             bounds_progreso_inmersiva: Rc::new(Cell::new(Bounds::default())),
             bounds_volumen_inmersiva: Rc::new(Cell::new(Bounds::default())),
+            bounds_transporte_barra: Rc::new(Cell::new(Bounds::default())),
+            bounds_transporte_pantalla: Rc::new(Cell::new(Bounds::default())),
             ancho_info_barra: Rc::new(Cell::new(0.0)),
             acumulador_rueda_volumen: 0.0,
             estado_pantalla: EstadoPantallaGpui::Cerrada,
@@ -5643,11 +5650,11 @@ impl Raiz {
                 paleta.acento
             });
             let mut mensaje = div()
-                .px(px(20.0))
-                .pb(px(18.0))
+                .px(px(ESPACIO_L))
+                .pb(px(ESPACIO_L))
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(px(ESPACIO_S))
                 .text_size(px(13.0))
                 .text_color(color(texto_tenue()))
                 .child(dialogo.descripcion.clone());
@@ -5672,7 +5679,7 @@ impl Raiz {
                     .relative()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .track_focus(&foco_checkbox)
                     .focusable()
                     .on_click(move |_, window, cx| {

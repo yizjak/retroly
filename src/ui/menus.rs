@@ -1,6 +1,7 @@
 //! Menús contextuales de pista (4.14), menú de grupo (4.15) y «Opciones» del
 //! álbum (4.10) en el shell GPUI.
 
+use crate::tema::{ESPACIO_S};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -35,13 +36,13 @@ use crate::recursos::{
 
 /// Alto de una fila de menú (mismo que `ui/menu.rs`).
 pub(super) const ALTO_ITEM_MENU: f32 = 34.0;
-const PADDING_PANEL_H: f32 = 6.0;
-const PADDING_PANEL_V: f32 = 4.0;
-const SEPARACION_PANEL: f32 = 2.0;
+const PADDING_PANEL_H: f32 = ESPACIO_S;
+const PADDING_PANEL_V: f32 = ESPACIO_S;
+const SEPARACION_PANEL: f32 = ESPACIO_S;
 const ANCHO_MENU: f32 = 232.0;
 const ANCHO_SUBMENU: f32 = 214.0;
 const ANCHO_MENU_ALBUM: f32 = 200.0;
-const MARGEN_MENU: f32 = 8.0;
+const MARGEN_MENU: f32 = ESPACIO_S;
 const ANCHO_ETIQUETA: f32 = 176.0;
 const ANCHO_ETIQUETA_SUBMENU: f32 = 158.0;
 const ANCHO_ETIQUETA_MENU_LISTA: f32 = 148.0;
@@ -152,6 +153,11 @@ fn alto_menu(opciones: usize, divisor: bool) -> f32 {
         + 2.0 * SEPARACION_PANEL
         + opciones as f32 * ALTO_ITEM_MENU
         + interior
+}
+
+fn alto_menu_sin_cabecera(opciones: usize) -> f32 {
+    // Sin cabecera, la columna no tiene `gap`: solo relleno y borde de 1 px.
+    PADDING_PANEL_V * 2.0 + opciones as f32 * ALTO_ITEM_MENU + 2.0
 }
 
 fn direccion_flecha_menu(clave: &str) -> Option<isize> {
@@ -1429,8 +1435,8 @@ impl Raiz {
                 columna = columna.child(
                     div()
                         .h(px(1.0))
-                        .mx(px(4.0))
-                        .my(px(2.0))
+                        .mx(px(ESPACIO_S))
+                        .my(px(ESPACIO_S))
                         .bg(borde_c),
                 );
             }
@@ -1548,15 +1554,15 @@ impl Raiz {
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .px(px(8.0))
-                    .py(px(6.0))
+                    .px(px(ESPACIO_S))
+                    .py(px(ESPACIO_S))
                     .text_size(px(11.0))
                     .text_color(tenue)
                     .font_family(familia_ui())
                     .truncate()
                     .child(menu.titulo.clone()),
             )
-            .child(div().h(px(1.0)).mx(px(4.0)).mb(px(2.0)).bg(borde_c))
+            .child(div().h(px(1.0)).mx(px(ESPACIO_S)).mb(px(ESPACIO_S)).bg(borde_c))
             .child(contenido_items);
 
         let generacion = self.generacion_menu_cancion;
@@ -1747,14 +1753,14 @@ impl Raiz {
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .px(px(8.0))
-                    .py(px(6.0))
+                    .px(px(ESPACIO_S))
+                    .py(px(ESPACIO_S))
                     .text_size(px(11.0))
                     .text_color(tenue)
                     .font_family(familia_ui())
                     .child(cadena(Clave::MenuAnadirLista)),
             )
-            .child(div().h(px(1.0)).mx(px(4.0)).mb(px(2.0)).bg(borde_c));
+            .child(div().h(px(1.0)).mx(px(ESPACIO_S)).mb(px(ESPACIO_S)).bg(borde_c));
 
         let mut lista_items = div().flex().flex_col().flex_1().min_h(px(0.0)).w_full();
         for (indice, item) in items.iter().enumerate() {
@@ -1812,8 +1818,8 @@ impl Raiz {
         if sin_listas {
             lista_items = lista_items.child(
                 div()
-                    .px(px(8.0))
-                    .py(px(6.0))
+                    .px(px(ESPACIO_S))
+                    .py(px(ESPACIO_S))
                     .text_size(px(11.0))
                     .text_color(tenue)
                     .font_family(familia_ui())
@@ -1903,14 +1909,14 @@ impl Raiz {
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .px(px(8.0))
-                    .py(px(6.0))
+                    .px(px(ESPACIO_S))
+                    .py(px(ESPACIO_S))
                     .text_size(px(11.0))
                     .text_color(tenue)
                     .font_family(familia_ui())
                     .child(cadena(Clave::MenuAnadirCola)),
             )
-            .child(div().h(px(1.0)).mx(px(4.0)).mb(px(2.0)).bg(borde_c));
+            .child(div().h(px(1.0)).mx(px(ESPACIO_S)).mb(px(ESPACIO_S)).bg(borde_c));
         for (indice, item) in items.iter().enumerate() {
             let activo = submenu_hover == Some(indice) || submenu_foco == Some(indice);
             let enfocado = self.modo_teclado && submenu_foco == Some(indice);
@@ -2046,24 +2052,26 @@ impl Raiz {
         let ancho_px = f32::from(viewport.width);
         let alto_px = f32::from(viewport.height);
         let items = self.items_menu_album(&menu);
-        let alto = alto_menu(items.len(), false);
-        let izquierda = if bounds.size.width > px(0.0) {
-            (f32::from(bounds.origin.x + bounds.size.width) - ANCHO_MENU_ALBUM)
-                .max(MARGEN_MENU)
-                .min(ancho_px - ANCHO_MENU_ALBUM - MARGEN_MENU)
+        let alto = alto_menu_sin_cabecera(items.len());
+        let valido = bounds.size.width > px(0.0) && bounds.size.height > px(0.0);
+        let derecha = if valido {
+            f32::from(bounds.origin.x + bounds.size.width)
         } else {
-            (ancho_px - ANCHO_MENU_ALBUM - 12.0).max(MARGEN_MENU)
+            ancho_px - 12.0
         };
-        let arriba_bruto = if bounds.size.width > px(0.0) {
+        let izquierda = (derecha - ANCHO_MENU_ALBUM)
+            .max(MARGEN_MENU)
+            .min(ancho_px - ANCHO_MENU_ALBUM - MARGEN_MENU);
+        let debajo = if valido {
             f32::from(bounds.origin.y + bounds.size.height) + 6.0
         } else {
             44.0
         };
-        let direccion_arriba = arriba_bruto + alto + MARGEN_MENU > alto_px;
+        let direccion_arriba = valido && debajo + alto + MARGEN_MENU > alto_px;
         let arriba = if direccion_arriba {
             (f32::from(bounds.origin.y) - alto - 6.0).max(MARGEN_MENU)
         } else {
-            arriba_bruto.min(alto_px - alto - MARGEN_MENU).max(MARGEN_MENU)
+            debajo
         };
 
         let mut columna = div().flex().flex_col().w_full();
@@ -2404,9 +2412,7 @@ impl Raiz {
         let bounds = self.bounds_opciones_lista.get();
         let ancho = 200.0;
         let opciones = 4.0;
-        let alto = PADDING_PANEL_V * 2.0
-            + opciones * ALTO_ITEM_MENU
-            + (opciones - 1.0) * SEPARACION_PANEL;
+        let alto = alto_menu_sin_cabecera(opciones as usize);
         let derecha = f32::from(bounds.origin.x + bounds.size.width);
         let izquierda = (derecha - ancho).max(8.0).min(ancho_px - ancho - 8.0);
         let debajo = f32::from(bounds.origin.y + bounds.size.height) + 6.0;
@@ -2679,7 +2685,7 @@ fn item_menu_visual(
         .gap(px(SEPARACION_ICONO_TEXTO))
         .h(px(ALTO_ITEM_MENU))
         .w_full()
-        .px(px(6.0))
+        .px(px(ESPACIO_S))
         .border_2()
         .border_color(color_borde_item)
         .rounded(px(4.0))
@@ -2706,7 +2712,7 @@ fn item_menu_visual(
         // El borde izquierdo opaco de 4 px marca la opción con submenú; se
         // compensa con 4 px de relleno para alinear el contenido con el resto
         // (4 de borde + 4 de relleno = 2 + 6 de las opciones normales).
-        item = item.border_l_4().pl(px(4.0));
+        item = item.border_l_4().pl(px(ESPACIO_S));
     }
     item = item
         .on_hover(move |hovered, window, cx| al_hover(*hovered, window, cx))

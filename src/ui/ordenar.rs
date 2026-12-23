@@ -1,5 +1,6 @@
 //! Cuadro de orden de la barra de título en el shell GPUI.
 
+use crate::tema::{ESPACIO_S};
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -30,9 +31,9 @@ use crate::tema::{anillo_foco, borde, panel, panel_alt, peligro, texto, texto_te
 
 const ANCHO_POPUP: f32 = 210.0;
 const ALTO_ITEM: f32 = 34.0;
-const PADDING_PANEL: f32 = 6.0;
-const PADDING_PANEL_VERTICAL: f32 = 4.0;
-const SEPARACION_PANEL: f32 = 2.0;
+const PADDING_PANEL: f32 = ESPACIO_S;
+const PADDING_PANEL_VERTICAL: f32 = ESPACIO_S;
+const SEPARACION_PANEL: f32 = ESPACIO_S;
 
 /// Mueve el foco del cuadro de orden con envoltura.
 pub(super) fn mover_foco_circular(actual: usize, total: usize, delta: isize) -> usize {
@@ -457,8 +458,8 @@ impl Raiz {
             .items_center()
             .justify_between()
             .w_full()
-            .gap(px(8.0))
-            .pb(px(6.0))
+            .gap(px(ESPACIO_S))
+            .pb(px(ESPACIO_S))
             .child(
                 div()
                     .text_size(px(12.0))
@@ -470,7 +471,7 @@ impl Raiz {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .child(boton_invertir)
                     .child(boton_reset),
             );
@@ -675,7 +676,7 @@ fn opcion_orden(
         .items_center()
         .w_full()
         .h(px(ALTO_ITEM))
-        .px(px(6.0))
+        .px(px(ESPACIO_S))
         .border_2()
         .border_color(bordes)
         .rounded(px(6.0))
@@ -732,7 +733,7 @@ fn boton_encabezado_orden(
         .items_center()
         .justify_center()
         .h(px(24.0))
-        .px(px(6.0))
+        .px(px(ESPACIO_S))
         .border_2()
         .border_color(bordes)
         .rounded(px(6.0))

@@ -1,5 +1,6 @@
 //! Modal de ajustes (4.27/4.28).
 
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -45,7 +46,7 @@ use crate::tema::{
 /// Alto de cada tarjeta del grupo de áreas de color y separación entre ellas
 /// (mismas medidas que Ajustes de Kael para que el despliegue mida su alto).
 const ALTO_TARJETA_COLOR: f32 = 84.0;
-const SEPARACION_TARJETAS: f32 = 6.0;
+const SEPARACION_TARJETAS: f32 = ESPACIO_S;
 const ALTO_TARJETAS: f32 = 4.0 * ALTO_TARJETA_COLOR + 3.0 * SEPARACION_TARJETAS;
 /// Duración del despliegue y la contracción del grupo de tarjetas.
 const MS_TARJETAS: u64 = 200;
@@ -55,11 +56,11 @@ const ENLACE_PRIVACIDAD: &str = "http://yizjak.com/retroly_doc";
 
 /// Medidas de los desplegables de Ajustes (`main:src/ui/desplegable.rs`).
 const ALTO_OPCION_DESPLEGABLE: f32 = 28.0;
-const MARGEN_PANEL_DESPLEGABLE: f32 = 4.0;
-const PADDING_LATERAL_OPCION: f32 = 8.0;
-const PADDING_PANEL_DESPLEGABLE: f32 = 4.0;
+const MARGEN_PANEL_DESPLEGABLE: f32 = ESPACIO_S;
+const PADDING_LATERAL_OPCION: f32 = ESPACIO_S;
+const PADDING_PANEL_DESPLEGABLE: f32 = ESPACIO_S;
 const ANCHO_FLECHA_DESPLEGABLE: f32 = 16.0;
-const SEPARACION_TRIGGER_DESPLEGABLE: f32 = 8.0;
+const SEPARACION_TRIGGER_DESPLEGABLE: f32 = ESPACIO_S;
 const BORDE_DESPLEGABLE: f32 = 2.0;
 pub(super) const ETIQUETAS_IDIOMA: [&str; 4] = ["AUTO", "ESPAÑOL", "ENGLISH", "中文"];
 
@@ -1317,8 +1318,8 @@ impl Raiz {
                 .id(id)
                 .track_focus(&foco)
                 .relative()
-                .px(px(14.0))
-                .py(px(8.0))
+                .px(px(ESPACIO_M))
+                .py(px(ESPACIO_S))
                 .border_b_2()
                 .border_color(if activa { acento } else { borde_c })
                 .text_size(px(12.0))
@@ -1344,9 +1345,9 @@ impl Raiz {
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(6.0))
+            .gap(px(ESPACIO_S))
             .w_full()
-            .pb(px(2.0))
+            .pb(px(ESPACIO_S))
             .child(pestana_boton(
                 "ajustes_tab_general",
                 cadena(Clave::AjustesPestanaGeneral).into(),
@@ -1386,13 +1387,13 @@ impl Raiz {
                 div()
                     .w_full()
                     .pt(px(ALTO_TITULO_PARALLAX))
-                    .px(px(20.0))
-                    .pb(px(20.0))
+                    .px(px(ESPACIO_L))
+                    .pb(px(ESPACIO_L))
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(20.0))
+                            .gap(px(ESPACIO_L))
                             .w_full()
                             .child(fila_pestanas)
                             .child(cuerpo),
@@ -1419,10 +1420,10 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(12.0))
+                    .gap(px(ESPACIO_M))
                     .flex_shrink_0()
-                    .px(px(20.0))
-                    .pt(px(14.0))
+                    .px(px(ESPACIO_L))
+                    .pt(px(ESPACIO_M))
                     .child(div().flex_1().min_w(px(0.0)).child(rotulo))
                     .child(caja_cierre_modal(cerrar)),
             )
@@ -1530,11 +1531,11 @@ impl Raiz {
                 },
             );
             let mut mensaje = div()
-                .px(px(20.0))
-                .pb(px(16.0))
+                .px(px(ESPACIO_L))
+                .pb(px(ESPACIO_L))
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(px(ESPACIO_S))
                 .text_size(px(13.0))
                 .text_color(tenue_c)
                 .child(descripcion);
@@ -1660,7 +1661,7 @@ impl Raiz {
                     .w(px(ancho_panel))
                     .flex()
                     .flex_col()
-                    .p(px(4.0))
+                    .p(px(ESPACIO_S))
                     .rounded(px(6.0))
                     .bg(panel_c)
                     .border_1()
@@ -1690,9 +1691,9 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(8.0))
+                        .gap(px(ESPACIO_S))
                         .h(px(ALTO_OPCION_DESPLEGABLE))
-                        .px(px(8.0))
+                        .px(px(ESPACIO_S))
                         .rounded(px(4.0))
                         .text_size(px(14.0))
                         .font_weight(if resaltada || seleccionada {
@@ -1929,10 +1930,10 @@ impl Raiz {
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(8.0))
+                .gap(px(ESPACIO_S))
                 .h(px(28.0))
                 .w(px(ancho))
-                .px(px(8.0))
+                .px(px(ESPACIO_S))
                 .rounded(px(6.0))
                 .bg(panel_alt_c)
                 .border_1()
@@ -2021,7 +2022,7 @@ impl Raiz {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(8.0))
+                    .gap(px(ESPACIO_S))
                     .w_full()
                     .child(
                         div()
@@ -2029,7 +2030,7 @@ impl Raiz {
                             .items_center()
                             .justify_between()
                             .w_full()
-                            .gap(px(16.0))
+                            .gap(px(ESPACIO_L))
                             .child(
                                 div()
                                     .text_size(px(13.0))
@@ -2068,7 +2069,7 @@ impl Raiz {
         let mut bloque_colores = div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(
                 div()
@@ -2097,7 +2098,7 @@ impl Raiz {
             ),
         ];
         let tinte_modos = color(PaletaAlbum::del_tema().hover());
-        let mut fila_niveles = div().flex().gap(px(8.0)).w_full();
+        let mut fila_niveles = div().flex().gap(px(ESPACIO_S)).w_full();
         for (indice, (valor, id, titulo, _ayuda)) in niveles.iter().enumerate() {
             let activo = nivel == *valor;
             let debil_nivel = debil.clone();
@@ -2112,9 +2113,9 @@ impl Raiz {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(6.0))
-                .px(px(8.0))
-                .py(px(10.0))
+                .gap(px(ESPACIO_S))
+                .px(px(ESPACIO_S))
+                .py(px(ESPACIO_M))
                 .flex_1()
                 .min_w(px(0.0))
                 .rounded(px(crate::tema::RADIO_TARJETA))
@@ -2211,13 +2212,13 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.0))
+                                .gap(px(ESPACIO_S))
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .child(
@@ -2316,13 +2317,13 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(14.0))
+                    .gap(px(ESPACIO_M))
                     .w_full()
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(2.0))
+                            .gap(px(ESPACIO_S))
                             .flex_1()
                             .min_w(px(0.0))
                             .child(
@@ -2417,7 +2418,7 @@ impl Raiz {
         let mut tarjeta_asociaciones = div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(
                 div()
@@ -2433,13 +2434,13 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(14.0))
+                    .gap(px(ESPACIO_M))
                     .w_full()
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(2.0))
+                            .gap(px(ESPACIO_S))
                             .flex_1()
                             .min_w(px(0.0))
                             .child(
@@ -2477,7 +2478,7 @@ impl Raiz {
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(16.0))
+                .gap(px(ESPACIO_L))
                 .w_full()
                 .child(
                     div()
@@ -2543,7 +2544,7 @@ impl Raiz {
         let zona = div()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(ESPACIO_M))
             .w_full()
             .child(
                 div()
@@ -2557,13 +2558,13 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.0))
+                                .gap(px(ESPACIO_S))
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .child(
@@ -2593,7 +2594,7 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
@@ -2616,7 +2617,7 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
@@ -2721,14 +2722,14 @@ impl Raiz {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(10.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .gap(px(14.0))
+                                .gap(px(ESPACIO_M))
                                 .w_full()
                                 .child(
                                     div()
@@ -2744,7 +2745,7 @@ impl Raiz {
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .gap(px(14.0))
+                                .gap(px(ESPACIO_M))
                                 .w_full()
                                 .child(
                                     div()
@@ -2885,16 +2886,16 @@ impl Raiz {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(4.0))
+            .gap(px(ESPACIO_S))
             .w_full()
-            .pt(px(6.0))
+            .pt(px(ESPACIO_S))
             .child(isotipo_el)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
-                    .pt(px(4.0))
+                    .gap(px(ESPACIO_S))
+                    .pt(px(ESPACIO_S))
                     .child(
                         div()
                             .font_family(familia_titulo())
@@ -2914,7 +2915,7 @@ impl Raiz {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .child(
                         div()
                             .text_size(px(11.0))
@@ -2945,7 +2946,7 @@ impl Raiz {
         tarjetas.push(creditos.into_any_element());
 
         let _ = (peligro_c, panel_c);
-        div().flex().flex_col().gap(px(14.0)).w_full().children(tarjetas).into_any_element()
+        div().flex().flex_col().gap(px(ESPACIO_M)).w_full().children(tarjetas).into_any_element()
     }
 
     fn render_ajustes_carpetas(
@@ -2970,7 +2971,7 @@ impl Raiz {
             por_defecto.is_dir() && !carpetas.contains(&por_defecto) && puede_agregar;
         let pestana_carpetas = modal.pestana == PestanaAjustes::Carpetas;
 
-        let mut lista = div().flex().flex_col().gap(px(6.0)).w_full();
+        let mut lista = div().flex().flex_col().gap(px(ESPACIO_S)).w_full();
         for (indice, ruta) in carpetas.iter().enumerate() {
             let debil_fila = debil.clone();
             let debil_x = debil.clone();
@@ -2979,10 +2980,10 @@ impl Raiz {
                     .id(SharedString::from(format!("ajustes_carpeta_{indice}")))
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(ESPACIO_S))
                     .w_full()
                     .h(px(36.0))
-                    .px(px(12.0))
+                    .px(px(ESPACIO_M))
                     .rounded(px(6.0))
                     .bg(panel_alt_c)
                     .child(
@@ -3132,7 +3133,7 @@ impl Raiz {
         let acciones_carpetas = div()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(agregar)
             .child(defecto);
@@ -3140,7 +3141,7 @@ impl Raiz {
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(cancelar)
             .child(aplicar);
@@ -3148,7 +3149,7 @@ impl Raiz {
         let seccion_carpetas = div()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(ESPACIO_M))
             .w_full()
             .child(lista)
             .child(acciones_carpetas)
@@ -3187,14 +3188,14 @@ impl Raiz {
         div()
             .flex()
             .flex_col()
-            .gap(px(14.0))
+            .gap(px(ESPACIO_M))
             .w_full()
             .child(
                 tarjeta_ajuste(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(10.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
@@ -3216,13 +3217,13 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.0))
+                                .gap(px(ESPACIO_S))
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .child(
@@ -3252,13 +3253,13 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.0))
+                                .gap(px(ESPACIO_S))
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .child(
@@ -3337,12 +3338,12 @@ pub(super) fn render_tarjeta_tema(
             .items_center()
             .justify_between()
             .w_full()
-            .gap(px(16.0))
+            .gap(px(ESPACIO_L))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(px(ESPACIO_S))
                     .flex_1()
                     .min_w(px(0.0))
                     .child(
@@ -3361,7 +3362,7 @@ pub(super) fn render_tarjeta_tema(
             .child(
                 div()
                     .flex()
-                    .gap(px(6.0))
+                    .gap(px(ESPACIO_S))
                     .child(chip(
                         "tema_claro",
                         cadena(Clave::AjustesTemaClaro),
@@ -3421,10 +3422,10 @@ pub(super) fn render_tarjeta_idioma(
         .flex()
         .items_center()
         .justify_between()
-        .gap(px(8.0))
+        .gap(px(ESPACIO_S))
         .h(px(28.0))
         .w(px(ancho))
-        .px(px(8.0))
+        .px(px(ESPACIO_S))
         .rounded(px(6.0))
         .bg(panel_alt_c)
         .border_1()
@@ -3477,7 +3478,7 @@ pub(super) fn render_tarjeta_idioma(
         div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(
                 div()
@@ -3485,12 +3486,12 @@ pub(super) fn render_tarjeta_idioma(
                     .items_center()
                     .justify_between()
                     .w_full()
-                    .gap(px(16.0))
+                    .gap(px(ESPACIO_L))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(px(ESPACIO_S))
                             .text_size(px(13.0))
                             .text_color(texto_c)
                             .child(
@@ -3728,7 +3729,7 @@ impl Raiz {
             .w(px(ancho_panel))
             .flex()
             .flex_col()
-            .p(px(4.0))
+            .p(px(ESPACIO_S))
             .rounded(px(6.0))
             .bg(panel_c)
             .border_1()
@@ -3755,9 +3756,9 @@ impl Raiz {
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(8.0))
+                .gap(px(ESPACIO_S))
                 .h(px(ALTO_OPCION_DESPLEGABLE))
-                .px(px(8.0))
+                .px(px(ESPACIO_S))
                 .rounded(px(4.0))
                 .text_size(px(14.0))
                 .font_weight(if resaltada || seleccionada {
@@ -3832,7 +3833,7 @@ pub(super) fn tarjeta_ajuste(
     let _ = panel_c;
     div()
         .w_full()
-        .p(px(14.0))
+        .p(px(ESPACIO_M))
         .rounded(px(6.0))
         .border_1()
         .border_color(borde_c)

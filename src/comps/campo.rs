@@ -4,6 +4,7 @@
 //! solo se pinta el marco del tema y se ofrece el helper para abrir un editor
 //! con el caret al final.
 
+use crate::tema::{ESPACIO_M};
 use gpui::{App, Entity, Hsla, IntoElement, Window, px};
 use gpui::prelude::*;
 use gpui_base::input::{Input, InputBase, InputEditorStyle, InputState};
@@ -96,7 +97,7 @@ pub fn campo_texto(
     cx: &mut App,
 ) -> impl IntoElement {
     campo_base(id, estado, acento, cx)
-        .px(px(10.0))
+        .px(px(ESPACIO_M))
         .rounded(px(6.0))
         .border_1()
         .border_color(borde())

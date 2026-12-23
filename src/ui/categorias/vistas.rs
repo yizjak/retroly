@@ -1,6 +1,7 @@
 //! Vistas del shell GPUI por categoría: álbumes, artistas, canciones,
 //! favoritos, listas y cola (fase 4, bloques B–D).
 
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -50,14 +51,14 @@ use crate::tema::LADO_PORTADA;
 use crate::utils::formatear::{duracion, plural};
 
 const ALTO_TARJETA_ALBUM: f32 = LADO_PORTADA + 42.0;
-const ALTO_FILA_ALBUM: f32 = ALTO_TARJETA_ALBUM + 14.0;
-const SEPARACION_GRILLA: f32 = 14.0;
-const MARGEN_GRILLA: f32 = 14.0;
+const ALTO_FILA_ALBUM: f32 = ALTO_TARJETA_ALBUM + ESPACIO_L;
+const SEPARACION_GRILLA: f32 = ESPACIO_L;
+const MARGEN_GRILLA: f32 = ESPACIO_L;
 const ALTO_FILA_LISTA: f32 = 52.0;
 const ANCHO_MIN_TARJETA: f32 = 200.0;
 const ALTO_TARJETA_ARTISTA: f32 = 56.0;
-const SEPARACION_ARTISTAS: f32 = 16.0;
-const MARGEN_ARTISTAS: f32 = 16.0;
+const SEPARACION_ARTISTAS: f32 = ESPACIO_L;
+const MARGEN_ARTISTAS: f32 = ESPACIO_L;
 const ANCHO_ARTISTA_CANCION: f32 = 200.0;
 const ANCHO_ASA: f32 = 18.0;
 
@@ -333,7 +334,7 @@ impl Raiz {
                                 .flex()
                                 .flex_col()
                                 .w(px(LADO_PORTADA))
-                                .gap(px(6.0));
+                                .gap(px(ESPACIO_S));
                             if let Some(fondo) = fondo_actual {
                                 tarjeta_el = tarjeta_el.child(fondo);
                             }
@@ -343,7 +344,7 @@ impl Raiz {
                                     div()
                                         .flex()
                                         .flex_col()
-                                        .gap(px(2.0))
+                                        .gap(px(ESPACIO_S))
                                         .w_full()
                                         .min_w(px(0.0))
                                         .child(div().w_full().min_w(px(0.0)).child(titulo_el))
@@ -486,10 +487,10 @@ impl Raiz {
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .gap(px(8.0))
+                                .gap(px(ESPACIO_S))
                                 .w(px(ancho_tarjeta))
                                 .h(px(ALTO_TARJETA_ARTISTA))
-                                .px(px(12.0))
+                                .px(px(ESPACIO_M))
                                 .rounded(px(6.0))
                                 .bg(panel_tarjeta)
                                 .hover(move |s| s.bg(panel_tarjeta_hover))
@@ -517,7 +518,7 @@ impl Raiz {
                                         .justify_center()
                                         .flex_shrink_0()
                                         .h(px(20.0))
-                                        .px(px(8.0))
+                                        .px(px(ESPACIO_S))
                                         .rounded_full()
                                         .bg(color(crate::tema::panel_alt()))
                                         .text_size(px(12.0))
@@ -692,8 +693,8 @@ impl Raiz {
                                 .w_full()
                                 .max_w(px(ANCHO_MAX_LISTA_PISTAS))
                                 .h(px(ALTO_FILA_LISTA))
-                                .px(px(16.0))
-                                .gap(px(12.0))
+                                .px(px(ESPACIO_M))
+                                .gap(px(ESPACIO_M))
                                 .child(resalte_fila(
                                     id_fila,
                                     hover_fila,
@@ -842,7 +843,7 @@ impl Raiz {
                 .w_full()
                 .items_center()
                 .justify_center()
-                .gap(px(6.0))
+                .gap(px(ESPACIO_S))
                 .child(
                     div()
                         .text_size(px(13.0))
@@ -859,7 +860,7 @@ impl Raiz {
             }
             if !self.busqueda_activa() && self.favoritos.esta_vacio() {
                 contenedor = contenedor.child(
-                    div().pt(px(10.0)).child(
+                    div().pt(px(ESPACIO_M)).child(
                         BotonRetro::nuevo("importar_favoritos_vacio", cadena(Clave::ComunImportar))
                             .tamano(TamanoBoton::Sm)
                             .icono(RUTA_ICONO_IMPORTAR)
@@ -878,7 +879,7 @@ impl Raiz {
             }
             if self.busqueda_activa() {
                 contenedor = contenedor.child(
-                    div().pt(px(10.0)).child(barra_quitar_busqueda_compacta(
+                    div().pt(px(ESPACIO_M)).child(barra_quitar_busqueda_compacta(
                         "favoritos_quitar_vacio",
                         paleta,
                         debil.clone(),
@@ -969,8 +970,8 @@ impl Raiz {
                             .w_full()
                             .max_w(px(ANCHO_MAX_LISTA_PISTAS))
                             .h(px(ALTO_FILA_LISTA))
-                            .px(px(16.0))
-                            .gap(px(12.0))
+                            .px(px(ESPACIO_M))
+                            .gap(px(ESPACIO_M))
                             .child(resalte_fila(
                                 id_fila,
                                 hover_fila,
@@ -987,7 +988,7 @@ impl Raiz {
                                     .flex_col()
                                     .flex_1()
                                     .min_w(px(0.0))
-                                    .gap(px(2.0))
+                                    .gap(px(ESPACIO_S))
                                     .child(
                                         div()
                                             .flex()
@@ -1152,10 +1153,10 @@ impl Raiz {
             .items_center()
             .justify_center()
             .w_full()
-            .gap(px(8.0))
-            .px(px(16.0))
-            .pt(px(12.0))
-            .pb(px(8.0))
+            .gap(px(ESPACIO_S))
+            .px(px(ESPACIO_L))
+            .pt(px(ESPACIO_M))
+            .pb(px(ESPACIO_S))
             .bg(color(paleta.fondo))
             .child(boton_play)
             .child(boton_aleatorio);
@@ -1265,7 +1266,7 @@ impl Raiz {
                 .w_full()
                 .items_center()
                 .justify_center()
-                .gap(px(12.0))
+                .gap(px(ESPACIO_M))
                 .child(
                     div()
                         .text_size(px(16.0))
@@ -1298,10 +1299,10 @@ impl Raiz {
             .items_center()
             .justify_center()
             .w_full()
-            .gap(px(8.0))
-            .px(px(16.0))
-            .pt(px(12.0))
-            .pb(px(8.0))
+            .gap(px(ESPACIO_S))
+            .px(px(ESPACIO_L))
+            .pt(px(ESPACIO_M))
+            .pb(px(ESPACIO_S))
             .child(crear(
                 "listas_crear",
                 true,
@@ -1396,8 +1397,8 @@ impl Raiz {
                                 .flex_shrink_0()
                                 .flex()
                                 .items_center()
-                                .gap(px(10.0))
-                                .px(px(12.0))
+                                .gap(px(ESPACIO_M))
+                                .px(px(ESPACIO_M))
                                 .rounded(px(6.0))
                                 .bg(panel_c)
                                 .hover(move |s| s.bg(panel_alt_c))
@@ -1418,7 +1419,7 @@ impl Raiz {
                                         .justify_center()
                                         .flex_shrink_0()
                                         .h(px(20.0))
-                                        .px(px(8.0))
+                                        .px(px(ESPACIO_S))
                                         .rounded_full()
                                         .bg(panel_alt_c)
                                         .text_size(px(12.0))
@@ -1618,7 +1619,7 @@ impl Raiz {
             .items_center()
             .justify_center()
             .w_full()
-            .gap(px(8.0));
+            .gap(px(ESPACIO_S));
         if self.busqueda_activa() {
             acciones = acciones.child(barra_quitar_busqueda_compacta(
                 "lista_quitar_busqueda",
@@ -1654,8 +1655,8 @@ impl Raiz {
             .flex_col()
             .items_center()
             .w_full()
-            .gap(px(12.0))
-            .p(px(16.0));
+            .gap(px(ESPACIO_M))
+            .p(px(ESPACIO_L));
         if tiene_caratula {
             cabecera = cabecera.child(portada_con_marco_lista(
                 caratula.as_ref(),
@@ -1803,8 +1804,8 @@ impl Raiz {
                 .items_center()
                 .w_full()
                 .h(px(ALTO_FILA_LISTA))
-                .px(px(16.0))
-                .gap(px(12.0))
+                .px(px(ESPACIO_M))
+                .gap(px(ESPACIO_M))
                 .child(resalte_fila(
                     id_fila,
                     hover_fila,
@@ -1815,7 +1816,7 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .flex_shrink_0()
-                        .gap(px(4.0))
+                        .gap(px(ESPACIO_S))
                         .child(asa)
                         .child(numero_fila(indice + 1)),
                 );
@@ -1832,7 +1833,7 @@ impl Raiz {
                         .flex_col()
                         .flex_1()
                         .min_w(px(0.0))
-                        .gap(px(2.0))
+                        .gap(px(ESPACIO_S))
                         .child(
                             div()
                                 .flex()
@@ -1956,8 +1957,8 @@ impl Raiz {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(10.0))
-                    .py(px(24.0))
+                    .gap(px(ESPACIO_M))
+                    .py(px(ESPACIO_L))
                     .child(
                         div()
                             .text_size(px(13.0))
@@ -1979,7 +1980,7 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .py(px(28.0))
+                    .py(px(ESPACIO_L))
                     .text_size(px(13.0))
                     .text_color(color_tenue)
                     .child(cadena(Clave::ListaSinCancionesDetalle)),
@@ -2184,8 +2185,8 @@ impl Raiz {
                             .w_full()
                             .max_w(px(ANCHO_MAX_LISTA_PISTAS))
                             .h(px(ALTO_FILA_LISTA))
-                            .px(px(16.0))
-                            .gap(px(12.0))
+                            .px(px(ESPACIO_M))
+                            .gap(px(ESPACIO_M))
                             .child(resalte_fila(
                                 id_fila,
                                 hover_fila,
@@ -2196,7 +2197,7 @@ impl Raiz {
                                     .flex()
                                     .items_center()
                                     .flex_shrink_0()
-                                    .gap(px(4.0))
+                                    .gap(px(ESPACIO_S))
                                     .child(asa)
                                     .child(numero_fila(indice + 1)),
                             );
@@ -2213,7 +2214,7 @@ impl Raiz {
                                     .flex_col()
                                     .flex_1()
                                     .min_w(px(0.0))
-                                    .gap(px(2.0))
+                                    .gap(px(ESPACIO_S))
                                     .child(
                                         div()
                                             .flex()
@@ -2354,14 +2355,14 @@ impl Render for FantasmaFilaGpui {
             .items_center()
             .w_full()
             .h_full()
-            .px(px(16.0))
-            .gap(px(12.0))
+            .px(px(ESPACIO_L))
+            .gap(px(ESPACIO_M))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .flex_shrink_0()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .child(
                         div()
                             .flex()
@@ -2388,7 +2389,7 @@ impl Render for FantasmaFilaGpui {
                     .flex_col()
                     .flex_1()
                     .min_w(px(0.0))
-                    .gap(px(2.0))
+                    .gap(px(ESPACIO_S))
                     .child(
                         div()
                             .flex()
@@ -2499,7 +2500,7 @@ pub(crate) fn estado_vacio(
         .w_full()
         .items_center()
         .justify_center()
-        .gap(px(6.0))
+        .gap(px(ESPACIO_S))
         .child(
             div()
                 .text_size(px(13.0))
@@ -2530,7 +2531,7 @@ pub(crate) fn estado_con_quitar_busqueda(
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(6.0))
+        .gap(px(ESPACIO_S))
         .child(
             div()
                 .text_size(px(13.0))
@@ -2553,7 +2554,7 @@ pub(crate) fn estado_con_quitar_busqueda(
         .w_full()
         .items_center()
         .justify_center()
-        .gap(px(10.0))
+        .gap(px(ESPACIO_M))
         .child(textos);
     if con_busqueda {
         contenedor = contenedor.child(barra_quitar_busqueda_compacta(
@@ -2602,9 +2603,9 @@ fn barra_quitar_busqueda(
         .items_center()
         .justify_center()
         .w_full()
-        .px(px(16.0))
-        .pt(px(12.0))
-        .pb(px(8.0))
+        .px(px(ESPACIO_L))
+        .pt(px(ESPACIO_M))
+        .pb(px(ESPACIO_S))
         .bg(color(paleta.fondo))
         .child(barra_quitar_busqueda_compacta(id, paleta, debil, cx, foco))
         .into_any_element()

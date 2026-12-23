@@ -377,7 +377,9 @@ Reglas:
   suena.
 - [x] Seek y volumen arrastrables con rueda/trackpad, porcentaje editable, mute,
   info técnica y `ATAJOS`; línea de seek/duración integrada siempre visible sobre
-  el transporte; carril vertical de volumen en la barra con animación y cierre
+  el transporte, que tiene alto fijo y no se mueve cuando la fila de seek se
+  despliega encima; rellenos simétricos de 6 px en sidebar y barra; carril
+  vertical de volumen en la barra con animación y cierre
   por clic fuera; volumen cuantizado al 1 %; pulso de reproducción en el grupo
   derecho.
 - [x] Persistencia de cola, pista en curso, volumen y tamaño/maximizado; reloj
@@ -416,6 +418,7 @@ Reglas:
 - [x] Pestañas `SINCRONIZADAS` → `DEL ARCHIVO` (abre en `SINCRONIZADAS`),
   búsqueda automática en LRCLib al abrir, cambiar de pestaña o de pista, y
   búsqueda en cascada (artista+título+álbum → sin álbum → nombre de archivo).
+- [x] Letras con espaciado `ESPACIO_S` entre líneas y en el relleno de cada una.
 - [x] Karaoke con línea activa en píldora de acento, centrado suave,
   deslizamiento por frame y salto al pulsar una línea; scroll manual pausa el
   seguimiento 4 s y botón flotante `subir`/`bajar` para recentrar; navegación de
@@ -446,7 +449,11 @@ Reglas:
 ### Interfaz y estética
 
 - [x] Sidebar colapsable con recuentos, rótulo `RETROLY`, plegado animado por
-  frame, hover/accento y foco de teclado; `ATAJOS` (F1) y `AJUSTES` (F2).
+  frame, hover/accento y foco de teclado; filas a 6 px del borde y relleno
+  simétrico de 6 px; contraído a 50 px; `ATAJOS` (F1) y `AJUSTES` (F2).
+- [x] Espaciados estándar S/M/L (`tema::ESPACIO_S/M/L`) en toda la interfaz:
+  sidebar, barra del reproductor, mini, menús, modales, listas, letras, edición
+  y ajustes.
 - [x] Tarjeta principal con esquinas izquierdas redondeadas a escala de
   dispositivo, borde y máscara opaca en las cuñas; vidrio del sidebar en toda la
   fila; Mica Alt en caliente claro/oscuro en Windows.
@@ -513,12 +520,16 @@ Reglas:
 - [x] Mini horizontal 360×160 fija: marco propio, carátula al 25 %, isotipo en
   topbar arrastrable, chincheta, minimizar solo si no hay barra nativa, X con
   tooltip «Volver a la app» e icono `maxi` al hover, carril izquierdo con
-  transportes o volumen desplegable (no ambos), seek/tiempos al pie, edición de
-  porcentaje y teclado completo; recuerda monitor y posición, y al cerrar vuelve
-  la principal.
+  transportes o volumen desplegable (no ambos), relleno simétrico de 6 px en el
+  carril y botones algo mayores que los grandes de la barra, topbar con
+  chincheta/minimizar/volver del tamaño y espaciado de los botones de ventana
+  de la barra de título, seek/tiempos al pie, edición de porcentaje y teclado
+  completo; recuerda monitor y posición, y al cerrar vuelve la principal.
 - [x] Apertura inmersiva desde pista en curso (primera suena, segunda abre) y
   overlay animado por frame; cabecera con minimizar/bajar/X/columna de arrastre;
-  filas seek/transporte/volumen con medidas propias; letras y casetera.
+  filas seek/transporte/volumen con medidas propias; anterior/play/siguiente
+  del mismo tamaño que en la barra y animados con rebote entre barra e
+  inmersiva al abrir/cerrar; letras y casetera.
 
 ### Ventanas, escritorio y archivos
 

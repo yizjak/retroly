@@ -1,5 +1,6 @@
 //! Modales simples (atajos, información de pista) y bienvenida (4.26/4.29/4.30).
 
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, FocusHandle, Hsla, IntoElement, ParentElement, SharedString, Styled,
@@ -195,10 +196,10 @@ impl Raiz {
         let cuerpo = div()
             .flex()
             .flex_col()
-            .gap(px(18.0))
+            .gap(px(ESPACIO_L))
             .w_full()
             .pt(px(ALTO_TITULO_PARALLAX))
-            .pb(px(20.0))
+            .pb(px(ESPACIO_L))
             .child(seccion_atajos(cadena(Clave::AtajosReproduccion), &REPRODUCCION, acento, texto_c, tenue_c, borde_c, panel_alt_c))
             .child(seccion_atajos(cadena(Clave::AtajosInterfaz), &INTERFAZ, acento, texto_c, tenue_c, borde_c, panel_alt_c))
             .child(seccion_atajos(cadena(Clave::AtajosModoTeclado), &MODO_TECLADO, acento, texto_c, tenue_c, borde_c, panel_alt_c));
@@ -213,7 +214,7 @@ impl Raiz {
             .min_h(px(0.0))
             .overflow_y_scroll()
             .track_scroll(&scroll_handle)
-            .px(px(20.0))
+            .px(px(ESPACIO_L))
             .child(cuerpo);
         let debil_muestreo = debil.clone();
         let handle_muestreo = scroll_handle.clone();
@@ -418,13 +419,13 @@ impl Raiz {
                 },
             ),
         ];
-        let mut cuerpo = div().flex().flex_col().gap(px(6.0)).w_full().pb(px(20.0));
+        let mut cuerpo = div().flex().flex_col().gap(px(ESPACIO_S)).w_full().pb(px(ESPACIO_L));
         for (etiqueta, valor) in filas {
             cuerpo = cuerpo.child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(14.0))
+                    .gap(px(ESPACIO_M))
                     .w_full()
                     .child(
                         div()
@@ -470,8 +471,8 @@ impl Raiz {
             .min_h(px(0.0))
             .overflow_y_scroll()
             .track_scroll(&scroll_handle)
-            .px(px(20.0))
-            .py(px(14.0))
+            .px(px(ESPACIO_L))
+            .py(px(ESPACIO_M))
             .child(cuerpo);
         let panel = panel_modal_con_acento(acento)
             .w(px(560.0))
@@ -481,7 +482,7 @@ impl Raiz {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .min_w(px(0.0))
                     .child(titulo_modal(cadena(Clave::InfoTitulo), acento))
                     .child(
@@ -874,7 +875,7 @@ impl Raiz {
         let panel_alt_c = color(panel_alt());
         let debil = cx.entity().downgrade();
 
-        let mut lista = div().flex().flex_col().gap(px(6.0)).w_full();
+        let mut lista = div().flex().flex_col().gap(px(ESPACIO_S)).w_full();
         if carpetas.is_empty() {
             lista = lista.child(
                 div()
@@ -892,9 +893,9 @@ impl Raiz {
                     .id(SharedString::from(format!("bienvenida_carpeta_{indice}")))
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(ESPACIO_S))
                     .w_full()
-                    .px(px(12.0))
+                    .px(px(ESPACIO_M))
                     .h(px(36.0))
                     .rounded(px(6.0))
                     .bg(panel_alt_c)
@@ -971,7 +972,7 @@ impl Raiz {
         );
 
         let debil_agregar = debil.clone();
-        let mut acciones = div().flex().items_center().gap(px(8.0)).w_full();
+        let mut acciones = div().flex().items_center().gap(px(ESPACIO_S)).w_full();
         if puede_agregar {
             acciones = acciones.child(
                 BotonRetro::nuevo("bienvenida_agregar", cadena(Clave::AjustesAgregarCarpeta))
@@ -1026,13 +1027,13 @@ impl Raiz {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(px(ESPACIO_S))
                 .w_full()
                 .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.0))
+                        .gap(px(ESPACIO_S))
                         .text_size(px(13.0))
                         .text_color(texto_c)
                         .child(
@@ -1058,7 +1059,7 @@ impl Raiz {
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(
                 BotonRetro::nuevo("bienvenida_salir", cadena(Clave::BienvenidaSalir))
@@ -1113,14 +1114,14 @@ impl Raiz {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(14.0))
+                    .gap(px(ESPACIO_M))
                     .w(px(520.0))
                     .max_w(px(520.0))
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(2.0))
+                            .gap(px(ESPACIO_S))
                             .w_full()
                             .child(
                                 div()
@@ -1171,7 +1172,7 @@ fn seccion_atajos(
             .w_full()
             .flex()
             .justify_center()
-            .pb(px(6.0))
+            .pb(px(ESPACIO_S))
             .text_size(px(12.0))
             .text_color(texto)
             .child(titulo),
@@ -1181,10 +1182,10 @@ fn seccion_atajos(
             .flex()
             .items_center()
             .justify_between()
-            .gap(px(14.0))
+            .gap(px(ESPACIO_M))
             .w_full()
-            .px(px(8.0))
-            .py(px(9.0))
+            .px(px(ESPACIO_S))
+            .py(px(ESPACIO_M))
             .child(
                 div()
                     .flex_1()
@@ -1200,8 +1201,8 @@ fn seccion_atajos(
                     .border_1()
                     .border_color(borde)
                     .bg(panel_alt)
-                    .px(px(8.0))
-                    .py(px(4.0))
+                    .px(px(ESPACIO_S))
+                    .py(px(ESPACIO_S))
                     .text_size(px(11.0))
                     .text_color(acento)
                     .child(nombre_tecla(*teclas)),
