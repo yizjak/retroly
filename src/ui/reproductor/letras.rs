@@ -1,5 +1,6 @@
 //! Lector de letras (4.40) y modal «Letras encontradas» (4.41).
 
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -538,8 +539,8 @@ impl Raiz {
                 .id(id)
                 .track_focus(&foco)
                 .relative()
-                .px(px(14.0))
-                .py(px(8.0))
+                .px(px(ESPACIO_M))
+                .py(px(ESPACIO_S))
                 .border_b_2()
                 .border_color(if activa { acento } else { borde_c })
                 .text_size(px(12.0))
@@ -566,10 +567,10 @@ impl Raiz {
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(6.0))
+            .gap(px(ESPACIO_S))
             .w_full()
-            .pt(px(10.0))
-            .pb(px(2.0))
+            .pt(px(ESPACIO_M))
+            .pb(px(ESPACIO_S))
             .child(pestana(
                 "gpui-tab-letras-sinc",
                 cadena(Clave::LetrasPestanaSincronizadas).into(),
@@ -737,9 +738,9 @@ impl Raiz {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(10.0))
-                .px(px(24.0))
-                .py(px(40.0))
+                .gap(px(ESPACIO_S))
+                .px(px(ESPACIO_L))
+                .py(px(ESPACIO_L))
                 .w_full()
                 .on_children_prepainted(move |bounds, _window, _cx| {
                     *medidas_letras.borrow_mut() = bounds;
@@ -762,8 +763,8 @@ impl Raiz {
                     .flex()
                     .justify_center()
                     .max_w(px(ancho_linea + 2.0 * 14.0))
-                    .px(px(14.0))
-                    .py(px(5.0))
+                    .px(px(ESPACIO_S))
+                    .py(px(ESPACIO_S))
                     .rounded(px(6.0))
                     .text_size(px(tamano))
                     .text_color(color_linea)
@@ -801,7 +802,7 @@ impl Raiz {
                 columna = columna.child(
                     div()
                         .w_full()
-                        .pt(px(30.0))
+                        .pt(px(ESPACIO_L))
                         .flex()
                         .justify_center()
                         .child(
@@ -1055,11 +1056,11 @@ impl Raiz {
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(12.0))
+            .gap(px(ESPACIO_M))
             .w_full()
-            .px(px(24.0))
-            .pt(px(4.0))
-            .pb(px(6.0))
+            .px(px(ESPACIO_L))
+            .pt(px(ESPACIO_S))
+            .pb(px(ESPACIO_S))
             .when(!estado_txt.is_empty(), |el| {
                 el.child(
                     div()
@@ -1091,8 +1092,8 @@ impl Raiz {
                 .flex()
                 .justify_center()
                 .w_full()
-                .px(px(24.0))
-                .pb(px(4.0))
+                .px(px(ESPACIO_L))
+                .pb(px(ESPACIO_S))
                 .child(
                     Marquesina::nueva(etiqueta_pista, acento)
                         .tamano(12.0)
@@ -1561,7 +1562,7 @@ impl Raiz {
                 tenue_c,
             ),
             FaseLetrasGpui::Listo => {
-                let mut lista = div().flex().flex_col().gap(px(10.0)).w_full();
+                let mut lista = div().flex().flex_col().gap(px(ESPACIO_M)).w_full();
                 for (indice, resultado) in resultados.iter().enumerate() {
                     let elegida = seleccion == Some(indice);
                     let es_cursor = lista_activa && cursor_lista == Some(indice);
@@ -1585,14 +1586,14 @@ impl Raiz {
                     let mut datos = div()
                         .flex()
                         .flex_col()
-                        .gap(px(4.0))
+                        .gap(px(ESPACIO_S))
                         .min_w(px(0.0))
                         .flex_1()
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(8.0))
+                                .gap(px(ESPACIO_S))
                                 .child(
                                     div()
                                         .flex_1()
@@ -1636,7 +1637,7 @@ impl Raiz {
                         .id(SharedString::from(format!("letra_resultado_{indice}")))
                         .relative()
                         .w_full()
-                        .p(px(12.0))
+                        .p(px(ESPACIO_M))
                         .rounded(px(6.0))
                         .border_1()
                         .border_color(if elegida { acento } else { borde_c })
@@ -1690,7 +1691,7 @@ impl Raiz {
                                 .ok();
                         });
                         tarjeta = tarjeta.child(
-                            div().flex().justify_end().w_full().mt(px(8.0)).child(boton),
+                            div().flex().justify_end().w_full().mt(px(ESPACIO_S)).child(boton),
                         );
                     }
                     if es_cursor {
@@ -1723,8 +1724,8 @@ impl Raiz {
                             .overflow_y_scroll()
                             .track_scroll(&scroll)
                             .track_focus(&foco_lista)
-                            .px(px(20.0))
-                            .pb(px(20.0))
+                            .px(px(ESPACIO_L))
+                            .pb(px(ESPACIO_L))
                             .child(lista),
                     )
                     .child(RuedaSuave::nueva("rueda_resultados_letras", handle_rueda))
@@ -1752,14 +1753,14 @@ impl Raiz {
                 .flex()
                 .justify_center()
                 .w_full()
-                .px(px(20.0))
-                .pb(px(12.0))
+                .px(px(ESPACIO_L))
+                .pb(px(ESPACIO_M))
                 .child(
                     div()
                         .id("gpui_atribucion_letras")
                         .flex()
                         .items_center()
-                        .gap(px(4.0))
+                        .gap(px(ESPACIO_S))
                         .cursor(CursorStyle::PointingHand)
                         .text_size(px(11.0))
                         .text_color(tenue_c)
@@ -1788,7 +1789,7 @@ impl Raiz {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .min_w(px(0.0))
                     .child(titulo_modal(cadena(Clave::LetrasEncontradas), acento))
                     .child(
@@ -1805,9 +1806,9 @@ impl Raiz {
                     .flex()
                     .flex_shrink_0()
                     .items_center()
-                    .gap(px(10.0))
-                    .px(px(20.0))
-                    .pb(px(10.0))
+                    .gap(px(ESPACIO_M))
+                    .px(px(ESPACIO_L))
+                    .pb(px(ESPACIO_M))
                     .child(div().flex_1().min_w(px(0.0)).child(campo))
                     .child(buscar),
             )
@@ -1833,11 +1834,11 @@ fn mensaje_letras(titulo: &str, detalle: &str, color: Hsla) -> AnyElement {
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(8.0))
+        .gap(px(ESPACIO_S))
         .flex_1()
         .w_full()
         .h_full()
-        .px(px(24.0))
+        .px(px(ESPACIO_L))
         .text_color(color)
         .child(div().text_size(px(16.0)).child(titulo.to_string()));
     if !detalle.is_empty() {

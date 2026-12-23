@@ -1,6 +1,6 @@
 [package]
 name = "Retroly"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2024"
 description = "Reproductor de musica minimalista con estetica retro-futurista"
 authors = ["Yizjak <retroly@yizjak.com>"]
@@ -55,6 +55,13 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# Release más pequeño: LTO fino y ejecutable sin símbolos (en Windows el PDB
+# sigue aparte). Sin `panic = "abort"` porque `trash` depende de `catch_unwind`.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
 
 # Solo se usa para obtener el HWND y tematizar la ventana y la barra de título
 # nativa en Windows.

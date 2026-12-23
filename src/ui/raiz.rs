@@ -3,6 +3,7 @@
 //! Las vistas por área viven en módulos hermanos (`sidebar`, `barra_titulo`,
 //! `ordenar`, `vistas`) y comparten este estado.
 
+use crate::tema::{ESPACIO_L, ESPACIO_S};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -29,7 +30,8 @@ use crate::coleccion::listas::Listas;
 use crate::coleccion::models::{Album, Coleccion, HuellaArchivo, Pista};
 use crate::comps::deslizador::volumen_al_paso;
 use crate::ui::acciones::DialogoEliminarGpui;
-use crate::ui::caratulas::CacheCaratulas;
+use crate::ui::caratulas::{CacheCaratulas, rotar_grande};
+use crate::ui::reproductor::casete::{CachePlacasCasete, ClavePlacasCasete};
 use crate::ui::reproductor::pantalla_completa::{EstadoPantallaGpui, TransicionFondoGpui};
 use crate::ui::reproductor::letras::{ElegirLetraGpui, EstadoLetrasGpui};
 use crate::ui::reproductor::barra_play::EdicionVolumenGpui;
@@ -380,6 +382,10 @@ pub struct Raiz {
     pub(super) paletas_pendientes: HashSet<PathBuf>,
     pub(super) cache_caratulas: Entity<CacheCaratulas>,
     caratulas_fijadas: Vec<PathBuf>,
+    /// Portada grande de la pista en curso y de la anterior: la antepasada
+    /// se libera al cambiar de pista.
+    caratula_grande_actual: Option<PathBuf>,
+    caratula_grande_anterior: Option<PathBuf>,
     pub(super) ultima_paleta_interfaz: Option<PaletaAlbum>,
     cache_visibles: RefCell<CacheVisiblesGpui>,
     revision_coleccion: u64,
@@ -518,6 +524,10 @@ pub struct Raiz {
     pub(super) bounds_menu_pista_barra: Rc<Cell<Bounds<Pixels>>>,
     pub(super) bounds_progreso_inmersiva: Rc<Cell<Bounds<Pixels>>>,
     pub(super) bounds_volumen_inmersiva: Rc<Cell<Bounds<Pixels>>>,
+    /// Rectángulos del transporte repetido (barra e inmersiva) para animarlo
+    /// entre ambos al abrir o cerrar la vista inmersiva.
+    pub(super) bounds_transporte_barra: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_transporte_pantalla: Rc<Cell<Bounds<Pixels>>>,
     pub(super) ancho_info_barra: Rc<Cell<f32>>,
     pub(super) acumulador_rueda_volumen: f32,
 
@@ -560,6 +570,11 @@ pub struct Raiz {
     pub(super) foco_volumen_pantalla: FocusHandle,
     pub(super) foco_porcentaje_pantalla: FocusHandle,
     pub(super) ultima_paleta_pantalla: Option<PaletaAlbum>,
+    /// Paleta asentada de la vista inmersiva: espera a que paren los saltos
+    /// rápidos de pista antes de aplicar color de fondo y acento nuevos.
+    pub(super) paleta_pantalla_aplicada: Option<PaletaAlbum>,
+    pub(super) paleta_pantalla_objetivo: Option<PaletaAlbum>,
+    pub(super) generacion_paleta_pantalla: u64,
     pub(super) transicion_fondo: Option<TransicionFondoGpui>,
     pub(super) fondo_pantalla: Option<gpui::Hsla>,
     pub(super) generacion_fondo_pantalla: u64,
@@ -572,14 +587,14 @@ pub struct Raiz {
     pub(super) hover_portada_casetera: bool,
     pub(super) opacidad_velo_casetera: f32,
     pub(super) generacion_velo_casetera: u64,
-    /// Placas `medio1`/`medio2` y cinta del casete ya teñidas y rasterizadas.
-    pub(super) placas_casete_tinte: Option<(
-        u32,
-        Arc<gpui::RenderImage>,
-        Arc<gpui::RenderImage>,
-        Arc<gpui::RenderImage>,
-    )>,
-    pub(super) placas_casete_preparando: Option<u32>,
+    /// Placas `medio1`/`medio2` y cinta ya teñidas y rasterizadas al tamaño
+    /// mostrado: actual y anterior. La antepasada se suelta al guardar otra.
+    pub(super) placas_casete: CachePlacasCasete,
+    /// Juego en rasterización y clave que pide ahora mismo el render.
+    pub(super) placas_casete_preparando: Option<ClavePlacasCasete>,
+    pub(super) placas_casete_deseada: Option<ClavePlacasCasete>,
+    pub(super) placas_casete_fallo: Option<ClavePlacasCasete>,
+    pub(super) generacion_placas_casete: u64,
 
     pub(super) letras_visibles: bool,
     pub(super) pestana_letras: PestanaLetras,
@@ -621,6 +636,7 @@ pub struct Raiz {
     pub(super) escaneo_segundo_plano: bool,
     pub(super) generacion_escaneo_gpui: u64,
     pub(super) escaneando: bool,
+    pub(super) tarea_escaneo: Option<gpui::Task<()>>,
     pub(super) comprobacion_pendiente: bool,
     pub(super) barra_tareas: crate::utils::barra_tareas::BarraTareas,
     pub(super) controles_media: crate::utils::controles_media::ControlesMedia,
@@ -667,7 +683,9 @@ impl Raiz {
         let categoria = ajustes.categoria_inicial;
         let favoritos = Favoritos::cargar();
         let listas = Listas::cargar();
-        let bienvenida_abierta = ajustes.carpetas().is_empty();
+        let bienvenida_carpetas = ajustes.carpetas();
+        let bienvenida_abierta = bienvenida_carpetas.is_empty()
+            || !bienvenida_carpetas.iter().any(|ruta| ruta.is_dir());
         let bienvenida_tema = ajustes.tema;
         let bienvenida_idioma = ajustes.idioma;
         let vista_casete_suelto = ajustes.casete_clasico;
@@ -827,6 +845,8 @@ impl Raiz {
             paletas_pendientes: HashSet::new(),
             cache_caratulas,
             caratulas_fijadas: Vec::new(),
+            caratula_grande_actual: None,
+            caratula_grande_anterior: None,
             ultima_paleta_interfaz: None,
             cache_visibles: RefCell::new(CacheVisiblesGpui::default()),
             revision_coleccion: 0,
@@ -898,7 +918,7 @@ impl Raiz {
             ajustes_modal: None,
             actualizacion: crate::ui::actualizacion::EstadoActualizacionGpui::nueva(),
             bienvenida_abierta,
-            bienvenida_carpetas: Vec::new(),
+            bienvenida_carpetas,
             bienvenida_tema,
             bienvenida_idioma,
             foco_bienvenida_panel,
@@ -952,6 +972,8 @@ impl Raiz {
             bounds_menu_pista_barra: Rc::new(Cell::new(Bounds::default())),
             bounds_progreso_inmersiva: Rc::new(Cell::new(Bounds::default())),
             bounds_volumen_inmersiva: Rc::new(Cell::new(Bounds::default())),
+            bounds_transporte_barra: Rc::new(Cell::new(Bounds::default())),
+            bounds_transporte_pantalla: Rc::new(Cell::new(Bounds::default())),
             ancho_info_barra: Rc::new(Cell::new(0.0)),
             acumulador_rueda_volumen: 0.0,
             estado_pantalla: EstadoPantallaGpui::Cerrada,
@@ -993,6 +1015,9 @@ impl Raiz {
             foco_volumen_pantalla,
             foco_porcentaje_pantalla,
             ultima_paleta_pantalla: None,
+            paleta_pantalla_aplicada: None,
+            paleta_pantalla_objetivo: None,
+            generacion_paleta_pantalla: 0,
             transicion_fondo: None,
             fondo_pantalla: None,
             generacion_fondo_pantalla: 0,
@@ -1002,8 +1027,11 @@ impl Raiz {
             hover_portada_casetera: false,
             opacidad_velo_casetera: 0.0,
             generacion_velo_casetera: 0,
-            placas_casete_tinte: None,
+            placas_casete: CachePlacasCasete::default(),
             placas_casete_preparando: None,
+            placas_casete_deseada: None,
+            placas_casete_fallo: None,
+            generacion_placas_casete: 0,
             letras_visibles,
             pestana_letras,
             letras_estado: EstadoLetrasGpui::default(),
@@ -1041,6 +1069,7 @@ impl Raiz {
             escaneo_segundo_plano: false,
             generacion_escaneo_gpui: 0,
             escaneando: false,
+            tarea_escaneo: None,
             comprobacion_pendiente: false,
             barra_tareas: crate::utils::barra_tareas::BarraTareas::vacia(),
             controles_media: crate::utils::controles_media::ControlesMedia::vacia(),
@@ -1076,8 +1105,13 @@ impl Raiz {
     }
 
     pub(super) fn iniciar_carga(&mut self, cx: &mut Context<Self>) {
+        // Soltar la tarea anterior cancela cualquier escaneo o carga en curso.
+        self.tarea_escaneo = None;
         self.cache_caratulas
             .update(cx, |cache, cx| cache.limpiar(cx));
+        self.caratulas_fijadas.clear();
+        self.caratula_grande_actual = None;
+        self.caratula_grande_anterior = None;
         let carpetas = self.ajustes.carpetas();
         if carpetas.is_empty() {
             self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
@@ -1102,7 +1136,7 @@ impl Raiz {
         let generacion = self.generacion_escaneo_gpui;
         let detectar = self.ajustes.detectar_cambios;
 
-        cx.spawn(async move |this, cx| {
+        let tarea = cx.spawn(async move |this, cx| {
             let guardada = cx
                 .background_spawn({
                     let carpetas = carpetas.clone();
@@ -1124,33 +1158,45 @@ impl Raiz {
                 previa = Arc::clone(&coleccion);
                 huellas_previas = Arc::clone(&huellas);
 
-                let _ = this.update(cx, |this, cx| {
-                    if this.generacion_escaneo_gpui != generacion {
-                        return;
-                    }
-                    this.huellas = huellas;
-                    this.reemplazar_coleccion(coleccion, cx);
-                    // Con índice la colección ya está en pantalla: el escaneo
-                    // incremental que siga es silencioso.
-                    if !this.coleccion.albums.is_empty() {
-                        this.estado = EstadoCarga::Listo;
-                    }
-                    cx.notify();
-                });
+                let sigue = this
+                    .update(cx, |this, cx| {
+                        if this.generacion_escaneo_gpui != generacion {
+                            return false;
+                        }
+                        this.huellas = huellas;
+                        this.reemplazar_coleccion(coleccion, cx);
+                        // Con índice la colección ya está en pantalla: el escaneo
+                        // incremental que siga es silencioso.
+                        if !this.coleccion.albums.is_empty() {
+                            this.estado = EstadoCarga::Listo;
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !sigue {
+                    return;
+                }
             }
 
             // Las rutas de `argv` esperan al índice: con la colección (o su
             // ausencia) ya resuelta, un archivo indexado se reproduce como
             // local y solo los externos crean cola temporal.
-            let _ = this.update(cx, |this, cx| {
-                if this.generacion_escaneo_gpui != generacion {
-                    return;
-                }
-                let pendientes = std::mem::take(&mut this.rutas_iniciales_pendientes);
-                if !pendientes.is_empty() {
-                    this.abrir_archivos_gpui(pendientes, cx);
-                }
-            });
+            let sigue = this
+                .update(cx, |this, cx| {
+                    if this.generacion_escaneo_gpui != generacion {
+                        return false;
+                    }
+                    let pendientes = std::mem::take(&mut this.rutas_iniciales_pendientes);
+                    if !pendientes.is_empty() {
+                        this.abrir_archivos_gpui(pendientes, cx);
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !sigue {
+                return;
+            }
 
             if !habia_indice {
                 // Primer escaneo (colección vacía): progreso en vivo por lotes.
@@ -1171,18 +1217,25 @@ impl Raiz {
                     );
                     let _ = tx.send(EventoEscaneo::Fin(Box::new(resultado)));
                 });
-                let mut acumuladas: Vec<Pista> = Vec::new();
+                let mut agrupador = escaner::AgrupadorProgresivo::nuevo();
+                let mut lote: Vec<Pista> = Vec::new();
                 loop {
                     cx.background_executor()
                         .timer(Duration::from_millis(MS_LOTE_ESCANEO))
                         .await;
+                    let vigente = this
+                        .update(cx, |this, _| this.generacion_escaneo_gpui == generacion)
+                        .unwrap_or(false);
+                    if !vigente {
+                        break;
+                    }
                     let mut llegaron = false;
                     let mut fin: Option<escaner::ResultadoEscaneo> = None;
                     let mut desconectado = false;
                     loop {
                         match rx.try_recv() {
                             Ok(EventoEscaneo::Pista(pista)) => {
-                                acumuladas.push(pista);
+                                lote.push(pista);
                                 llegaron = true;
                             }
                             Ok(EventoEscaneo::Fin(resultado)) => fin = Some(*resultado),
@@ -1200,20 +1253,21 @@ impl Raiz {
                                 &[("{tiempo}", &duracion_escaneo(inicio_escaneo.elapsed()))],
                             )
                         });
-                        let _ = this.update(cx, |this, cx| {
+                        let previa_restaurar = Arc::clone(&previa);
+                        let _ = this.update(cx, move |this, cx| {
                             if this.generacion_escaneo_gpui != generacion {
                                 return;
                             }
-                            if !resultado.abortado {
-                                if resultado.cambios > 0 {
-                                    this.huellas = Arc::new(resultado.huellas);
-                                    this.reemplazar_coleccion(
-                                        Arc::new(resultado.coleccion),
-                                        cx,
-                                    );
-                                    this.reconciliar_cola(cx);
-                                    this.guardar_indice(cx);
-                                }
+                            if resultado.abortado {
+                                this.reemplazar_coleccion(previa_restaurar, cx);
+                            } else if resultado.cambios > 0 {
+                                this.huellas = Arc::new(resultado.huellas);
+                                this.reemplazar_coleccion(
+                                    Arc::new(resultado.coleccion),
+                                    cx,
+                                );
+                                this.reconciliar_cola(cx);
+                                this.guardar_indice(cx);
                             }
                             this.estado = if this.coleccion.albums.is_empty() {
                                 EstadoCarga::Vacio
@@ -1228,24 +1282,21 @@ impl Raiz {
                         break;
                     }
                     if llegaron {
-                        let coleccion = escaner::agrupar_progresivo(acumuladas.clone());
-                        let canciones = acumuladas.clone();
-                        let _ = this.update(cx, move |this, cx| {
-                            if this.generacion_escaneo_gpui != generacion {
-                                return;
-                            }
-                            this.actualizar_coleccion_progresiva(
-                                Arc::new(coleccion),
-                                Rc::new(canciones),
-                                cx,
-                            );
-                        });
-                    }
-                    if desconectado {
+                        let lote = std::mem::take(&mut lote);
                         let _ = this.update(cx, |this, cx| {
                             if this.generacion_escaneo_gpui != generacion {
                                 return;
                             }
+                            this.actualizar_coleccion_progresiva(lote, &mut agrupador, cx);
+                        });
+                    }
+                    if desconectado {
+                        let previa_restaurar = Arc::clone(&previa);
+                        let _ = this.update(cx, move |this, cx| {
+                            if this.generacion_escaneo_gpui != generacion {
+                                return;
+                            }
+                            this.reemplazar_coleccion(previa_restaurar, cx);
                             this.estado = if this.coleccion.albums.is_empty() {
                                 EstadoCarga::Vacio
                             } else {
@@ -1306,8 +1357,8 @@ impl Raiz {
                 }
                 this.terminar_escaneo_gpui(cx);
             });
-        })
-        .detach();
+        });
+        self.tarea_escaneo = Some(tarea);
     }
 
     /// Texto del indicador de carga con el recuento parcial del escaneo.
@@ -1340,17 +1391,19 @@ impl Raiz {
             )
     }
 
-    /// Sustituye la colección parcial durante el escaneo en vivo sin reordenar
-    /// ni tocar la cola o la sesión.
+    /// Añade un lote al acumulador y actualiza la colección viva en el sitio:
+    /// no clona todas las pistas acumuladas en cada lote.
     fn actualizar_coleccion_progresiva(
         &mut self,
-        coleccion: Arc<Coleccion>,
-        canciones: Rc<Vec<Pista>>,
+        lote: Vec<Pista>,
+        agrupador: &mut escaner::AgrupadorProgresivo,
         cx: &mut Context<Self>,
     ) {
+        let canciones_nuevas = lote.clone();
+        let coleccion = Arc::make_mut(&mut self.coleccion);
+        agrupador.agregar(coleccion, lote);
+        Rc::make_mut(&mut self.canciones).extend(canciones_nuevas);
         self.revision_coleccion = self.revision_coleccion.wrapping_add(1);
-        self.coleccion = coleccion;
-        self.canciones = canciones;
         self.retener_seleccion_valida();
         cx.notify();
     }
@@ -1382,7 +1435,13 @@ impl Raiz {
             }),
             _ => None,
         };
-        self.canciones = Rc::new(ordenar_canciones(&coleccion, &self.ajustes));
+        self.canciones = Rc::new(
+            coleccion
+                .albums
+                .iter()
+                .flat_map(|album| album.pistas.iter().cloned())
+                .collect(),
+        );
         self.coleccion = coleccion;
 
         // Conserva la vista abierta si su identidad sigue existiendo; si el
@@ -1798,6 +1857,19 @@ impl Raiz {
             .cloned()
             .collect();
         self.caratulas_fijadas = nuevas.clone();
+        // La grande conserva actual y anterior; la antepasada se suelta.
+        let (actual, anterior, a_liberar) = rotar_grande(
+            self.caratula_grande_actual.take(),
+            self.caratula_grande_anterior.take(),
+            grande.clone(),
+        );
+        self.caratula_grande_actual = actual;
+        self.caratula_grande_anterior = anterior;
+        // La grande solo se precarga si hay quien pueda mostrarla (principal
+        // visible o inmersiva abierta); en modo mini-only es un decodificado
+        // de ~0,9 MB por pista que nadie pinta.
+        let precargar_grande =
+            self.ventana_visible || self.estado_pantalla != EstadoPantallaGpui::Cerrada;
         let cache = self.cache_caratulas.clone();
         cache.update(cx, |cache, cx| {
             for ruta in &anteriores {
@@ -1806,8 +1878,13 @@ impl Raiz {
             for ruta in &nuevas {
                 cache.fijar(ruta);
             }
-            if let Some(ruta) = &grande {
+            if let Some(ruta) = &grande
+                && precargar_grande
+            {
                 cache.precargar(ruta, cx);
+            }
+            if let Some(ruta) = &a_liberar {
+                cache.eliminar(ruta, cx);
             }
         });
     }
@@ -1831,12 +1908,26 @@ impl Raiz {
             }
         }
 
-        let Some(motor) = self.motor.as_ref() else {
-            return;
+        let fallo = {
+            let Some(motor) = self.motor.as_ref() else {
+                return;
+            };
+            motor.fijar_volumen(self.volumen);
+            if motor.reproducir(&ruta).is_err() {
+                // No dejar sonando la pista anterior con la nueva en pantalla.
+                motor.detener();
+                true
+            } else {
+                false
+            }
         };
-        motor.fijar_volumen(self.volumen);
-        if motor.reproducir(&ruta).is_err() {
+        if fallo {
             self.aviso = Some(texto(Clave::AvisoAudioError).into());
+            self.reproduciendo = false;
+            self.posicion = Duration::ZERO;
+            self.instante_posicion = Instant::now();
+            self.pendiente_reanudar = None;
+            self.sincronizar_sistemas_gpui();
             cx.notify();
             return;
         }
@@ -4048,11 +4139,16 @@ impl Raiz {
         // La confirmación es modal: Esc cancela, Tab alterna y Enter/Espacio
         // activan el botón enfocado (el foco inicial está en Cancelar).
         if let Some(dialogo) = self.dialogo_eliminar.as_ref() {
-            let focos = [
+            let con_checkbox =
+                matches!(&dialogo.accion, crate::ui::acciones::AccionConfirmacionGpui::BorrarArchivos(_));
+            let mut focos = vec![
                 dialogo.foco_cancelar.clone(),
                 dialogo.foco_confirmar.clone(),
                 dialogo.foco_cerrar.clone(),
             ];
+            if con_checkbox {
+                focos.insert(1, dialogo.foco_checkbox.clone());
+            }
             if clave == "escape" && sin_mods {
                 self.cancelar_confirmacion(cx);
                 window.focus(&self.foco_raiz, cx);
@@ -4073,10 +4169,14 @@ impl Raiz {
                     cx.notify();
                 }
             } else if (clave == "enter" || clave == "space") && sin_mods {
-                if focos[1].is_focused(window) {
+                if dialogo.foco_confirmar.is_focused(window) {
                     self.confirmar_confirmacion(cx);
                     window.focus(&self.foco_raiz, cx);
-                } else if focos[0].is_focused(window) || focos[2].is_focused(window) {
+                } else if con_checkbox && dialogo.foco_checkbox.is_focused(window) {
+                    self.alternar_borrado_permanente(cx);
+                } else if dialogo.foco_cancelar.is_focused(window)
+                    || dialogo.foco_cerrar.is_focused(window)
+                {
                     self.cancelar_confirmacion(cx);
                     window.focus(&self.foco_raiz, cx);
                 }
@@ -5162,7 +5262,7 @@ impl Raiz {
         self.reproducir_cola_actual(cx);
     }
 
-    /// `Ctrl+Tab` se aplica al soltar las teclas (api_ui §5.11).
+    /// `Ctrl+Tab` se aplica al soltar las teclas (documentado §5.11).
     pub(super) fn manejar_tecla_soltar(&mut self, evento: &KeyUpEvent, cx: &mut Context<Self>) {
         let clave = evento.keystroke.key.as_str();
         let mods = evento.keystroke.modifiers;
@@ -5540,6 +5640,10 @@ impl Raiz {
                 )
                 .read(cx)
                 .clone();
+            let con_checkbox = matches!(
+                &dialogo.accion,
+                crate::ui::acciones::AccionConfirmacionGpui::BorrarArchivos(_)
+            );
             let debil_cancelar = debil.clone();
             let debil_confirmar = debil.clone();
             let debil_cerrar = debil.clone();
@@ -5585,11 +5689,11 @@ impl Raiz {
                 paleta.acento
             });
             let mut mensaje = div()
-                .px(px(20.0))
-                .pb(px(18.0))
+                .px(px(ESPACIO_L))
+                .pb(px(ESPACIO_L))
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(px(ESPACIO_S))
                 .text_size(px(13.0))
                 .text_color(color(texto_tenue()))
                 .child(dialogo.descripcion.clone());
@@ -5600,6 +5704,45 @@ impl Raiz {
                         .text_color(color(texto_tenue()))
                         .child(extra),
                 );
+            }
+            if con_checkbox {
+                let debil_checkbox = debil.clone();
+                let foco_checkbox = dialogo.foco_checkbox.clone();
+                let foco_clic = foco_checkbox.clone();
+                let enfocada =
+                    crate::comps::foco::anillo_visible(Some(&foco_checkbox), window);
+                let peligro = color(crate::tema::peligro());
+                let tenue = color(texto_tenue());
+                let mut fila = div()
+                    .id("confirmar_borrar_permanente")
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .gap(px(ESPACIO_S))
+                    .track_focus(&foco_checkbox)
+                    .focusable()
+                    .on_click(move |_, window, cx| {
+                        foco_clic.focus(window, cx);
+                        debil_checkbox
+                            .update(cx, |this, cx| this.alternar_borrado_permanente(cx))
+                            .ok();
+                    })
+                    .child(crate::ui::indicador::casilla_seleccion(
+                        dialogo.permanente,
+                        peligro,
+                        tenue,
+                    ))
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(if dialogo.permanente { peligro } else { tenue })
+                            .child(texto(Clave::ConfirmarBorrarDefinitivamente)),
+                    );
+                if enfocada {
+                    fila = fila.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
+                }
+                fila = fila.child(crate::comps::foco::observar_foco(foco_checkbox));
+                mensaje = mensaje.child(fila);
             }
             let panel = crate::comps::overlays::panel_modal_con_acento(color_titulo)
                 .w(px(430.0))
@@ -5767,7 +5910,12 @@ impl Render for Raiz {
                         .child(contenido),
                 );
             if let Some(overlay) =
-                self.render_desplegable_idioma_overlay(true, cx.entity().downgrade(), window)
+                self.render_desplegable_idioma_overlay(
+                    true,
+                    cx.entity().downgrade(),
+                    window,
+                    cx,
+                )
             {
                 raiz = raiz.child(overlay);
             }
@@ -5877,46 +6025,6 @@ fn mover_indice_accion(actual: usize, cantidad: usize, clave: &str) -> Option<us
         "end" => Some(cantidad - 1),
         _ => None,
     }
-}
-
-fn ordenar_canciones(coleccion: &Coleccion, ajustes: &Ajustes) -> Vec<Pista> {
-    let mut pistas: Vec<&Pista> = coleccion
-        .albums
-        .iter()
-        .flat_map(|album| album.pistas.iter())
-        .collect();
-
-    let invertir = ajustes.invertir_canciones;
-    pistas.sort_by(|a, b| {
-        let por_titulo = |a: &Pista, b: &Pista| {
-            a.titulo
-                .to_lowercase()
-                .cmp(&b.titulo.to_lowercase())
-                .then_with(|| a.ruta.cmp(&b.ruta))
-        };
-        let orden = match ajustes.orden_canciones {
-            OrdenCanciones::Nombre => por_titulo(a, b)
-                .then_with(|| a.artista.to_lowercase().cmp(&b.artista.to_lowercase())),
-            OrdenCanciones::Artista => a
-                .artista
-                .to_lowercase()
-                .cmp(&b.artista.to_lowercase())
-                .then_with(|| a.album.to_lowercase().cmp(&b.album.to_lowercase()))
-                .then_with(|| a.numero.cmp(&b.numero))
-                .then_with(|| por_titulo(a, b)),
-            OrdenCanciones::Album => a
-                .album
-                .to_lowercase()
-                .cmp(&b.album.to_lowercase())
-                .then_with(|| a.numero.cmp(&b.numero))
-                .then_with(|| por_titulo(a, b))
-                .then_with(|| a.artista.to_lowercase().cmp(&b.artista.to_lowercase())),
-            OrdenCanciones::Duracion => b.duracion.cmp(&a.duracion).then_with(|| por_titulo(a, b)),
-            OrdenCanciones::Agregado => b.agregado.cmp(&a.agregado).then_with(|| por_titulo(a, b)),
-        };
-        if invertir { orden.reverse() } else { orden }
-    });
-    pistas.into_iter().cloned().collect()
 }
 
 /// Remata las esquinas izquierdas de la tarjeta con el fondo del cuerpo.

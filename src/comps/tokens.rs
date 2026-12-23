@@ -10,7 +10,8 @@ pub use crate::ui::tema::color;
 #[allow(unused_imports)]
 pub use crate::tema::{
     ALTO_BARRA_TITULO, ALTO_BOTON_TEXTO_COMPACTO, AUMENTO_BOTON_PLAY,
-    DESPLAZAMIENTO_SOMBRA_BOTON, FAMILIA_FUENTE, FAMILIA_UI, LADO_BOTON_ICONO,
+    DESPLAZAMIENTO_SOMBRA_BOTON, ESPACIO_L, ESPACIO_M, ESPACIO_S, FAMILIA_FUENTE, FAMILIA_UI,
+    LADO_BOTON_ICONO,
     LADO_BOTON_ICONO_GRANDE, LADO_BOTON_ICONO_PEQUENO, LADO_ICONO, LADO_ICONO_GRANDE,
     LADO_ICONO_PEQUENO, LADO_ICONO_VENTANA, MARGEN_ICONO,
     PADDING_BARRA_TITULO, PADDING_BOTON_TEXTO_COMPACTO, RECORTE_BOTON, RECORTE_BOTON_GRANDE,
@@ -103,11 +104,12 @@ pub fn familia_titulo() -> SharedString {
 /// Duración del fundido del scroll y de las sombras.
 pub const MS_SCROLL_SUAVE: u64 = 180;
 /// Duración de la entrada y salida de menús y desplegables.
-pub const MS_ANIMACION_MENU: u64 = 140;
+/// Duración del despliegue por máscara de menús, submenús y desplegables.
+pub const MS_ANIMACION_MENU: u64 = 200;
+/// Duración del fundido de cierre de menús y desplegables.
+pub const MS_CIERRE_MENU: u64 = 120;
 /// Margen para desmontar un menú al terminar su cierre.
 pub const MS_MARGEN_CIERRE_MENU: u64 = 20;
-/// Desplazamiento vertical de la entrada/salida de menús y desplegables.
-pub const DESPLAZAMIENTO_MENU: f32 = 4.0;
 
 /// Sombra común de menús contextuales, desplegables y menús de opciones.
 pub fn sombra_menu() -> Vec<BoxShadow> {

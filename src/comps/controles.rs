@@ -5,6 +5,7 @@
 //! Kael: efecto de tecla de plástico, resalte de hover, atenuación de
 //! deshabilitado y anillo de foco en modo teclado.
 
+use crate::tema::{ESPACIO_S};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -967,7 +968,7 @@ impl BurbujaTooltip {
 impl Render for BurbujaTooltip {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .p(px(2.0))
+            .p(px(ESPACIO_S))
             .rounded(px(6.0))
             .bg(panel())
             .text_color(texto())

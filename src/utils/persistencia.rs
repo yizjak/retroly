@@ -315,27 +315,10 @@ fn limpiar_cache_windows() {
         return;
     };
 
+    // La caché puede compartir carpeta con los datos (respaldo en
+    // `%LOCALAPPDATA%`): solo se borra lo regenerable.
     for nombre in [NOMBRE_CARPETA, "retroly"] {
-        let carpeta = base.join(nombre);
-        let Ok(entradas) = std::fs::read_dir(&carpeta) else {
-            continue;
-        };
-
-        for entrada in entradas.flatten() {
-            let ruta = entrada.path();
-            let resultado = if ruta.is_dir() {
-                std::fs::remove_dir_all(&ruta)
-            } else {
-                std::fs::remove_file(&ruta)
-            };
-
-            if let Err(error) = resultado {
-                diagnostico::anotar(&format!(
-                    "cache: no se pudo borrar {}: {error}",
-                    ruta.display()
-                ));
-            }
-        }
+        limpiar_cache_en(&base.join(nombre));
     }
 }
 
@@ -354,10 +337,9 @@ fn limpiar_cache_linux() {
     }
 }
 
-/// Borra los elementos prescindibles de la carpeta única: índice, carátulas,
-/// caché de letras y `.tmp` huérfanos. Conserva ajustes, sesión, listas,
-/// favoritos, pines de letras y el log.
-#[cfg(target_os = "linux")]
+/// Borra los elementos prescindibles de `base`: índice, carátulas, caché de
+/// letras y `.tmp` huérfanos. Conserva ajustes, sesión, listas, favoritos,
+/// pines de letras y el log.
 fn limpiar_cache_en(base: &std::path::Path) {
     for nombre in CACHE_COLECCION {
         borrar_elemento(&base.join(nombre));

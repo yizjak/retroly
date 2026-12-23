@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Bounds, BoxShadow, Corners, FontWeight, Hsla,
-    IntoElement, Point, RenderImage, Transformation, canvas, div, ease_out_quint, fill, img,
-    linear_color_stop, linear_gradient, point, px, radians, size, svg,
+    Animation, AnimationExt as _, AnyElement, App, Bounds, BoxShadow, Corners, DevicePixels,
+    FontWeight, Hsla, IntoElement, Point, RenderImage, SvgSize, Transformation, canvas, div,
+    ease_out_quint, fill, img, linear_color_stop, linear_gradient, point, px, radians, size, svg,
 };
 use std::f32::consts::TAU;
 
@@ -304,25 +304,122 @@ fn placa_gpui(
         .into_any_element()
 }
 
-/// Rasteriza una vez las placas `medio1`/`medio2` teñidas con el acento.
+/// Ancho natural de las placas SVG (`medio1`, `medio2` y `cinta`).
+const MEDIO1_ANCHO: f32 = 893.173;
+const MEDIO2_ANCHO: f32 = 905.061;
+
+/// Ancho físico de la casete (base `ANCHO`) al que se rasterizan las placas:
+/// cuantizado a 64 px, mínimo 320 y tope 1792 (el anterior 2× natural).
+const PASO_ANCHO_PLACAS: u32 = 64;
+const ANCHO_PLACAS_MIN: u32 = 320;
+const ANCHO_PLACAS_MAX: u32 = 1792;
+/// Margen para la escala de hover (`1.022`) y redondeos de medida.
+const MARGEN_ANCHO_PLACAS: f32 = 1.03;
+/// Juegos de placas conservados: el actual y el anterior.
+const MAX_JUEGOS_PLACAS: usize = 2;
+
+/// Identidad de un juego de placas: acento y ancho físico de la casete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ClavePlacasCasete {
+    pub(crate) acento: u32,
+    pub(crate) ancho_fisico: u32,
+}
+
+impl ClavePlacasCasete {
+    /// Clave para una casete de `ancho` px lógicos en una ventana de escala
+    /// `escala`. Rasterizar al tamaño mostrado evita gastar ~20 MB por juego
+    /// cuando la casete ocupa ~660 px y el SVG se iba a 1786 px.
+    pub(crate) fn nueva(acento: u32, ancho: f32, escala: f32) -> Self {
+        let fisico = (ancho * escala * MARGEN_ANCHO_PLACAS).ceil().max(0.0) as u32;
+        let pasos = fisico
+            .div_ceil(PASO_ANCHO_PLACAS)
+            .max(ANCHO_PLACAS_MIN / PASO_ANCHO_PLACAS);
+        let ancho_fisico = (pasos * PASO_ANCHO_PLACAS).min(ANCHO_PLACAS_MAX);
+        Self {
+            acento,
+            ancho_fisico,
+        }
+    }
+}
+
+pub(crate) type ImagenesCasete = (Arc<RenderImage>, Arc<RenderImage>, Arc<RenderImage>);
+
+pub(crate) struct PlacasCasete {
+    pub(crate) clave: ClavePlacasCasete,
+    pub(crate) imagenes: ImagenesCasete,
+}
+
+/// Caché de placas por acento y tamaño: actual y anterior (LRU de 2). La
+/// antepasada se devuelve para soltarla con `soltar_imagenes_casete`.
+#[derive(Default)]
+pub(crate) struct CachePlacasCasete {
+    juegos: Vec<PlacasCasete>,
+}
+
+impl CachePlacasCasete {
+    /// Juego exacto para `clave` (lo marca como el más reciente); si aún no
+    /// existe, devuelve el último como respaldo visual mientras se rasteriza
+    /// el nuevo. El booleano indica si el juego es exacto.
+    pub(crate) fn para_render(&mut self, clave: ClavePlacasCasete) -> (Option<ImagenesCasete>, bool) {
+        if let Some(pos) = self.juegos.iter().position(|j| j.clave == clave) {
+            let juego = self.juegos.remove(pos);
+            let imagenes = juego.imagenes.clone();
+            self.juegos.push(juego);
+            return (Some(imagenes), true);
+        }
+        (self.juegos.last().map(|j| j.imagenes.clone()), false)
+    }
+
+    /// Guarda un juego y devuelve los que salen del tope para liberarlos.
+    pub(crate) fn guardar(
+        &mut self,
+        clave: ClavePlacasCasete,
+        imagenes: ImagenesCasete,
+    ) -> Vec<ImagenesCasete> {
+        let mut salen = Vec::new();
+        if let Some(pos) = self.juegos.iter().position(|j| j.clave == clave) {
+            salen.push(self.juegos.remove(pos).imagenes);
+        }
+        self.juegos.push(PlacasCasete { clave, imagenes });
+        while self.juegos.len() > MAX_JUEGOS_PLACAS {
+            salen.push(self.juegos.remove(0).imagenes);
+        }
+        salen
+    }
+}
+
+/// Suelta RGBA y tiles de atlas de un juego de placas.
+pub(crate) fn soltar_imagenes_casete(imagenes: ImagenesCasete, cx: &mut App) {
+    let (medio1, medio2, cinta) = imagenes;
+    cx.drop_image(medio1, None);
+    cx.drop_image(medio2, None);
+    cx.drop_image(cinta, None);
+}
+
+/// Rasteriza una vez las placas `medio1`/`medio2` teñidas con el acento, al
+/// ancho físico `ancho_fisico` de la casete (no al natural ×2 de GPUI).
 /// Replicar el SVG en cada frame obligaba a resvg a rasterizarlo a cada alto
 /// nuevo de la ventana (filtros y degradados incluidos) al redimensionar.
 pub(crate) fn preparar_placas_casete(
     acento: u32,
+    ancho_fisico: u32,
     svg_renderer: &gpui::SvgRenderer,
-) -> Option<(Arc<RenderImage>, Arc<RenderImage>, Arc<RenderImage>)> {
-    let preparar = |bytes: &[u8], color_original: &str| -> Option<Arc<RenderImage>> {
+) -> Option<ImagenesCasete> {
+    let preparar = |bytes: &[u8], color_original: &str, ancho_natural: f32| -> Option<Arc<RenderImage>> {
         let svg = std::str::from_utf8(bytes).ok()?;
         let tintado = svg.replace(color_original, &format!("#{acento:06x}"));
+        let analizado = svg_renderer.parse_svg(tintado.as_bytes()).ok()?;
+        let ancho = (ancho_natural * (ancho_fisico as f32 / ANCHO)).ceil() as i32;
+        let destino = size(DevicePixels(ancho.max(1)), DevicePixels(0));
         svg_renderer
-            .render_single_frame(tintado.as_bytes(), 1.0)
+            .render_parsed(&analizado, SvgSize::Size(destino))
             .ok()
     };
     let cinta = crate::recursos::cargar(RUTA_CASETE_CINTA).ok().flatten()?;
     Some((
-        preparar(SVG_CASETE_MEDIO1, "#ffffff")?,
-        preparar(SVG_CASETE_MEDIO2, "#ffffff")?,
-        preparar(cinta.as_ref(), "#452a2a")?,
+        preparar(SVG_CASETE_MEDIO1, "#ffffff", MEDIO1_ANCHO)?,
+        preparar(SVG_CASETE_MEDIO2, "#ffffff", MEDIO2_ANCHO)?,
+        preparar(cinta.as_ref(), "#452a2a", CINTA_ANCHO)?,
     ))
 }
 
@@ -1004,6 +1101,66 @@ mod pruebas {
         let (dx, dy) = caja.punto(ox + 100.0, oy);
         assert!(dy < cy, "con el puntero a la derecha el lado derecho sube");
         assert!(((dx - cx) - 100.0 * caja.escala).abs() < 1.0);
+    }
+
+    fn juego() -> ImagenesCasete {
+        let imagen = || {
+            let frame = image::Frame::new(image::RgbaImage::from_pixel(
+                1,
+                1,
+                image::Rgba([0, 0, 0, 0]),
+            ));
+            Arc::new(RenderImage::new(vec![frame]))
+        };
+        (imagen(), imagen(), imagen())
+    }
+
+    #[test]
+    fn la_clave_de_placas_cuantiza_el_ancho_mostrado() {
+        // 660 lógicos a escala 1: 660 × 1.03 = 680 → siguiente múltiplo de 64 = 704.
+        let normal = ClavePlacasCasete::nueva(0x112233, 660.0, 1.0);
+        assert_eq!(normal.ancho_fisico, 704);
+        assert!(normal.ancho_fisico < 1786, "mucho menor que el 2× natural anterior");
+        // Escala 2×: ocupa el doble de píxeles físicos, sin pasar el tope.
+        assert_eq!(ClavePlacasCasete::nueva(0x112233, 660.0, 2.0).ancho_fisico, 1408);
+        assert_eq!(ClavePlacasCasete::nueva(1, 10.0, 1.0).ancho_fisico, ANCHO_PLACAS_MIN);
+        assert_eq!(ClavePlacasCasete::nueva(1, 5000.0, 1.0).ancho_fisico, ANCHO_PLACAS_MAX);
+    }
+
+    #[test]
+    fn el_cache_de_placas_conserva_actual_y_anterior_y_devuelve_las_que_salen() {
+        let mut cache = CachePlacasCasete::default();
+        let clave = |acento| ClavePlacasCasete {
+            acento,
+            ancho_fisico: 704,
+        };
+        let a = juego();
+        assert!(cache.para_render(clave(1)).0.is_none());
+        assert!(cache.guardar(clave(1), a.clone()).is_empty());
+        let (visto, exacto) = cache.para_render(clave(1));
+        assert!(exacto);
+        assert!(Arc::ptr_eq(&visto.unwrap().0, &a.0));
+
+        // Mientras el nuevo se rasteriza, el render usa el anterior como respaldo.
+        let (respaldo, exacto) = cache.para_render(clave(2));
+        assert!(!exacto);
+        assert!(Arc::ptr_eq(&respaldo.unwrap().0, &a.0));
+
+        let b = juego();
+        assert!(cache.guardar(clave(2), b.clone()).is_empty());
+        let c = juego();
+        let salen = cache.guardar(clave(3), c.clone());
+        assert_eq!(salen.len(), 1);
+        assert!(Arc::ptr_eq(&salen[0].0, &a.0));
+
+        // Volver a la anterior la reutiliza sin rasterizar ni liberar nada.
+        let (vuelto, exacto) = cache.para_render(clave(2));
+        assert!(exacto);
+        assert!(Arc::ptr_eq(&vuelto.unwrap().0, &b.0));
+        let d = juego();
+        let salen = cache.guardar(clave(4), d);
+        assert_eq!(salen.len(), 1);
+        assert!(Arc::ptr_eq(&salen[0].0, &c.0));
     }
 }
 

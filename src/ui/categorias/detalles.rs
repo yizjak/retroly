@@ -4,6 +4,7 @@
 //! encogido de la carátula en los primeros 150 px y la sustitución del rótulo
 //! de la barra de título por el nombre cuando la cabecera queda tapada.
 
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -355,7 +356,7 @@ impl Raiz {
             .items_center()
             .justify_center()
             .w_full()
-            .gap(px(8.0));
+            .gap(px(ESPACIO_S));
         if self.busqueda_activa() {
             acciones = acciones.child(barra_quitar_busqueda_compacta(
                 "album_quitar_busqueda",
@@ -431,8 +432,8 @@ impl Raiz {
             .flex_col()
             .items_center()
             .w_full()
-            .gap(px(12.0))
-            .p(px(16.0));
+            .gap(px(ESPACIO_M))
+            .p(px(ESPACIO_L));
         if tiene_caratula {
             cabecera = cabecera.child(portada_cabecera);
         }
@@ -442,7 +443,7 @@ impl Raiz {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .w_full()
                     .child(titulo_multilinea(lineas, color_texto))
                     .child(
@@ -511,8 +512,8 @@ impl Raiz {
                     .items_center()
                     .w_full()
                     .h(px(ALTO_FILA_ALBUM))
-                    .px(px(16.0))
-                    .gap(px(12.0))
+                    .px(px(ESPACIO_M))
+                    .gap(px(ESPACIO_M))
                     .child(resalte_fila(
                         id_fila,
                         hover_fila,
@@ -857,7 +858,7 @@ impl Raiz {
             .items_center()
             .justify_center()
             .w_full()
-            .gap(px(8.0));
+            .gap(px(ESPACIO_S));
         if self.busqueda_activa() {
             acciones = acciones.child(barra_quitar_busqueda_compacta(
                 "artista_quitar_busqueda",
@@ -875,8 +876,8 @@ impl Raiz {
             .flex_col()
             .items_center()
             .w_full()
-            .gap(px(8.0))
-            .p(px(16.0))
+            .gap(px(ESPACIO_S))
+            .p(px(ESPACIO_L))
             .child(titulo_multilinea(lineas, color_texto))
             .child(
                 div()
@@ -935,8 +936,8 @@ impl Raiz {
                 .items_center()
                 .w_full()
                 .h(px(ALTO_FILA_LISTA))
-                .px(px(16.0))
-                .gap(px(12.0))
+                .px(px(ESPACIO_M))
+                .gap(px(ESPACIO_M))
                 .child(resalte_fila(
                     id_fila,
                     hover_fila,
@@ -1157,8 +1158,8 @@ fn estado_detalle_vacio(
         .items_center()
         .justify_center()
         .w_full()
-        .py(px(48.0))
-        .gap(px(6.0))
+        .py(px(ESPACIO_L))
+        .gap(px(ESPACIO_S))
         .child(
             div()
                 .text_size(px(13.0))

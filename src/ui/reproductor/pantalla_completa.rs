@@ -1,6 +1,7 @@
 //! Vista inmersiva: overlay animado, fondo con paleta de la pista, casetera /
 //! casete y controles (4.37–4.40).
 
+use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -19,10 +20,10 @@ use crate::comps::interaccion::Marquesina;
 use crate::comps::tokens::mezclar_hsla;
 use crate::ui::caratulas::{animacion_fundido, id_fundido};
 use crate::ui::reproductor::casete::{
-    EPS_ASENTADO, EtiquetaCaseteGpui, InclinacionGpui, MS_ASENTAR, TAU_SUAVIZADO,
-    ZONA_FANTASMA, inclinacion_desde_puntero, intensidad_vu, render_carrete_gpui,
-    render_casete_gpui, render_panel_casetera, relleno_casetera, relleno_horizontal_casetera,
-    sombra_audio_gpui,
+    ClavePlacasCasete, EPS_ASENTADO, EtiquetaCaseteGpui, ImagenesCasete, InclinacionGpui,
+    MS_ASENTAR, TAU_SUAVIZADO, ZONA_FANTASMA, inclinacion_desde_puntero, intensidad_vu,
+    preparar_placas_casete, render_carrete_gpui, render_casete_gpui, render_panel_casetera,
+    relleno_casetera, relleno_horizontal_casetera, sombra_audio_gpui, soltar_imagenes_casete,
 };
 use crate::ui::indicador::indicador_reproduccion_lado;
 use crate::ui::raiz::Raiz;
@@ -43,6 +44,9 @@ use crate::tema::{FAMILIA_FUENTE, FAMILIA_UI, fondo};
 pub(crate) const MS_ABRIR_PANTALLA: u64 = 280;
 pub(crate) const MS_CERRAR_PANTALLA: u64 = 220;
 const MS_FUNDIDO_FONDO: u64 = 360;
+/// Espera tras el último cambio de pista antes de aplicar el color nuevo de
+/// la inmersiva: con «Siguiente» rápido no se encadenan fondos ni placas.
+const MS_ESPERA_PALETA_PANTALLA: u64 = 260;
 const MS_VELO_CASETERA: u64 = 200;
 /// Duración de la sacudida del casete al cambiar de pista (como Kael).
 const MS_SACUDIDA_CASETE: u64 = 520;
@@ -77,6 +81,43 @@ pub(crate) struct TransicionFondoGpui {
 /// Curva de subida del reproductor inmersivo.
 pub(crate) fn ease_out_quint_gpui(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(5)
+}
+
+/// Curva con rebote de asiento para el transporte repetido de la inmersiva.
+fn ease_out_back_gpui(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    const C1: f32 = 1.25;
+    const C3: f32 = C1 + 1.0;
+    1.0 + C3 * (t - 1.0).powi(3) + C1 * (t - 1.0).powi(2)
+}
+
+/// El viaje del transporte cabe dentro de la lámina (280 ms al abrir, 220 ms al
+/// cerrar): así termina en su sitio y no salta al pasar a `Abierta`/`Cerrada`.
+const S_TRANSPORTE_ABRIR: f32 = 0.25;
+const S_TRANSPORTE_CERRAR: f32 = 0.22;
+const RETARDO_TRANSPORTE_ABRIR: f32 = 0.03;
+
+/// Avance del transporte entre la barra y la inmersiva: distinto ritmo que la
+/// lámina (rebote suave y arranque algo retrasado al abrir; al cerrar vuelve
+/// con el mismo rebote hacia la barra).
+pub(crate) fn factor_transporte_pantalla(
+    estado: EstadoPantallaGpui,
+    transcurrido: Duration,
+) -> f32 {
+    match estado {
+        EstadoPantallaGpui::Abierta => 1.0,
+        EstadoPantallaGpui::Cerrada => 0.0,
+        EstadoPantallaGpui::Abriendo => {
+            let t = ((transcurrido.as_secs_f32() - RETARDO_TRANSPORTE_ABRIR)
+                / S_TRANSPORTE_ABRIR)
+                .clamp(0.0, 1.0);
+            ease_out_back_gpui(t)
+        }
+        EstadoPantallaGpui::Cerrando => {
+            let t = (transcurrido.as_secs_f32() / S_TRANSPORTE_CERRAR).clamp(0.0, 1.0);
+            1.0 - ease_out_back_gpui(t)
+        }
+    }
 }
 
 /// Curva de bajada del reproductor inmersivo.
@@ -168,6 +209,9 @@ impl Raiz {
         self.pantalla_frame_activo = false;
         self.transicion_fondo = None;
         self.fondo_pantalla = None;
+        self.paleta_pantalla_aplicada = None;
+        self.paleta_pantalla_objetivo = None;
+        self.generacion_paleta_pantalla = self.generacion_paleta_pantalla.wrapping_add(1);
         let foco = self.foco_pantalla.clone();
         window.focus(&foco, cx);
         cx.notify();
@@ -758,7 +802,7 @@ impl Raiz {
             self.programar_frame_pantalla(window, cx);
         }
         let pista = self.cola.actual().cloned();
-        let paleta_base = if self.ajustes.usa_colores_reproduccion() {
+        let mut paleta_deseada = if self.ajustes.usa_colores_reproduccion() {
             if let Some(pista) = &pista {
                 let caratula = pista.caratula.as_ref().or(pista.caratula_grande.as_ref());
                 self.paleta_pantalla(caratula, cx)
@@ -768,10 +812,41 @@ impl Raiz {
         } else {
             PaletaAlbum::del_tema()
         };
-        let mut paleta = paleta_base;
         if !self.ajustes.usa_fondos_color() {
-            paleta.fondo = fondo();
+            paleta_deseada.fondo = fondo();
         }
+        // La paleta se asienta: en saltos rápidos de pista se mantiene la
+        // última aplicada hasta que pasan MS_ESPERA_PALETA_PANTALLA sin otro
+        // cambio; así fondo, acento y placas cambian una sola vez.
+        if self.paleta_pantalla_aplicada.is_none() {
+            self.paleta_pantalla_aplicada = Some(paleta_deseada);
+            self.paleta_pantalla_objetivo = Some(paleta_deseada);
+        } else if self.paleta_pantalla_aplicada != Some(paleta_deseada) {
+            if self.paleta_pantalla_objetivo != Some(paleta_deseada) {
+                self.paleta_pantalla_objetivo = Some(paleta_deseada);
+                self.generacion_paleta_pantalla =
+                    self.generacion_paleta_pantalla.wrapping_add(1);
+                let generacion = self.generacion_paleta_pantalla;
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(MS_ESPERA_PALETA_PANTALLA))
+                        .await;
+                    this.update(cx, |this, cx| {
+                        if this.generacion_paleta_pantalla == generacion
+                            && this.paleta_pantalla_objetivo == Some(paleta_deseada)
+                        {
+                            this.paleta_pantalla_aplicada = Some(paleta_deseada);
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+        } else {
+            self.paleta_pantalla_objetivo = Some(paleta_deseada);
+        }
+        let paleta = self.paleta_pantalla_aplicada.unwrap_or(paleta_deseada);
         let usa_fondo_color = self.ajustes.usa_colores_reproduccion()
             && self.ajustes.usa_fondos_color();
         let fondo_deseado = if usa_fondo_color {
@@ -991,8 +1066,8 @@ impl Raiz {
             .flex()
             .items_center()
             .w_full()
-            .px(px(6.0))
-            .pt(px(6.0))
+            .px(px(ESPACIO_S))
+            .pt(px(ESPACIO_S))
             // Franja superior de arrastre: con la ventana maximizada Windows
             // pide HTCAPTION hasta el borde; el relleno de 6 px dejaba un hueco
             // muerto entre el borde y los botones/zonas de arrastre.
@@ -1012,7 +1087,7 @@ impl Raiz {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .flex_1()
                     .h_full()
                     .child(con_tooltip_gpui(
@@ -1042,7 +1117,7 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap(px(8.0))
+                    .gap(px(ESPACIO_S))
                     .h(px(ALTO_CABECERA))
                     .flex_shrink_0()
                     // Título central: zona de arrastre sin envolver botones.
@@ -1067,7 +1142,7 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_end()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .flex_1()
                     .h_full()
                     // Hueco libre de la columna derecha: también arrastra.
@@ -1109,9 +1184,9 @@ impl Raiz {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(10.0))
+            .gap(px(ESPACIO_M))
             .w_full()
-            .pb(px(12.0));
+            .pb(px(ESPACIO_M));
 
         let debil_mini = debil.clone();
         let boton_mini = BotonPixelado::nuevo(
@@ -1142,6 +1217,7 @@ impl Raiz {
             },
         )
         .grande()
+        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(cadena(Clave::SistemaAnterior))
         .foco(self.foco_anterior_pantalla.clone())
@@ -1186,6 +1262,7 @@ impl Raiz {
             },
         )
         .grande()
+        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(cadena(Clave::SistemaSiguiente))
         .foco(self.foco_siguiente_pantalla.clone())
@@ -1236,10 +1313,10 @@ impl Raiz {
             .relative()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .max_w(px(620.0))
-            .px(px(10.0))
+            .px(px(ESPACIO_M))
             .child(
                 div()
                     .w(px(ancho_tiempo))
@@ -1330,10 +1407,10 @@ impl Raiz {
             .relative()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .max_w(px(360.0))
-            .px(px(12.0))
+            .px(px(ESPACIO_M))
             .child(boton_bocina)
             .child(div().flex_1().min_w(px(0.0)).child(carril_vol))
             .child(
@@ -1343,6 +1420,62 @@ impl Raiz {
                     .flex()
                     .justify_center()
                     .child(porcentaje),
+            );
+
+        // El grupo anterior/play/siguiente se repite en la barra: al abrir o
+        // cerrar la inmersiva viaja desde/hacia su sitio en la barra con su
+        // propio ritmo y un ligero rebote de asiento.
+        let factor_transporte = factor_transporte_pantalla(
+            self.estado_pantalla,
+            self.inicio_pantalla
+                .map(|inicio| inicio.elapsed())
+                .unwrap_or_default(),
+        );
+        let origen_t = self.bounds_transporte_barra.get();
+        let destino_t = self.bounds_transporte_pantalla.get();
+        let mut transporte_x = 0.0;
+        let mut transporte_y = 0.0;
+        if f32::from(origen_t.size.width) > 0.5
+            && f32::from(origen_t.size.height) > 0.5
+            && f32::from(destino_t.size.width) > 0.5
+            && f32::from(destino_t.size.height) > 0.5
+        {
+            let resto = 1.0 - factor_transporte;
+            let origen_cx =
+                f32::from(origen_t.origin.x) + f32::from(origen_t.size.width) / 2.0;
+            let origen_cy =
+                f32::from(origen_t.origin.y) + f32::from(origen_t.size.height) / 2.0;
+            let destino_cx =
+                f32::from(destino_t.origin.x) + f32::from(destino_t.size.width) / 2.0;
+            let destino_cy =
+                f32::from(destino_t.origin.y) + f32::from(destino_t.size.height) / 2.0;
+            transporte_x = (origen_cx - destino_cx) * resto;
+            transporte_y = (origen_cy - destino_cy) * resto;
+        }
+        let bounds_destino_transporte = Rc::clone(&self.bounds_transporte_pantalla);
+        let grupo_transporte = div()
+            .relative()
+            .child(
+                canvas(
+                    move |bounds, _, _| bounds_destino_transporte.set(bounds),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .gap(px(ESPACIO_M))
+                    .left(px(transporte_x))
+                    .top(px(transporte_y))
+                    .child(boton_anterior)
+                    .child(boton_play)
+                    .child(boton_siguiente),
             );
 
         // Fila 1 seek, fila 2 transporte (grande) y fila 3 volumen.
@@ -1359,11 +1492,9 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap(px(10.0))
+                    .gap(px(ESPACIO_M))
                     .child(boton_mini)
-                    .child(boton_anterior)
-                    .child(boton_play)
-                    .child(boton_siguiente)
+                    .child(grupo_transporte)
                     .child(boton_repetir),
             )
             .child(
@@ -1376,7 +1507,11 @@ impl Raiz {
 
         let progreso = self.progreso_pantalla;
         let desplazamiento = (1.0 - progreso) * (alto_ventana + 40.0);
-        let overlay = div()
+        // El fundido de fondo va en una capa hija propia: envolver toda la
+        // inmersiva en un `with_animation` con id por generación cambiaba el
+        // id global de sus descendientes y reiniciaba sus estados (el fundido
+        // de la carátula de la casetera volvía a empezar: parpadeo).
+        let mut overlay = div()
             .id("gpui-pantalla-inmersiva")
             .occlude()
             .track_focus(&self.foco_pantalla)
@@ -1390,22 +1525,14 @@ impl Raiz {
             .bg(fondo_inicial)
             .text_color(texto_c)
             .font_family(FAMILIA_UI)
-            .opacity(progreso.max(0.0).min(1.0))
-            .child(cabecera)
-            .child(
+            .opacity(progreso.max(0.0).min(1.0));
+        if let Some(transicion) = transicion_fondo_actual
+            && transicion.desde != transicion.hacia
+        {
+            overlay = overlay.child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .w_full()
-                    .justify_center()
-                    .child(contenido),
-            )
-            .child(controles);
-        let overlay = if let Some(transicion) = transicion_fondo_actual {
-            if transicion.desde != transicion.hacia {
-                overlay
+                    .absolute()
+                    .inset_0()
                     .with_animation(
                         SharedString::from(format!(
                             "fondo_pantalla_{}",
@@ -1419,15 +1546,94 @@ impl Raiz {
                                 ease_in_out_gpui(progreso),
                             ))
                         },
-                    )
-                    .into_any_element()
-            } else {
-                overlay.into_any_element()
-            }
-        } else {
-            overlay.into_any_element()
-        };
+                    ),
+            );
+        }
+        let overlay = overlay
+            .child(cabecera)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .w_full()
+                    .justify_center()
+                    .child(contenido),
+            )
+            .child(controles)
+            .into_any_element();
         Some(overlay)
+    }
+
+    /// Placas a pintar para `clave`: el juego exacto si está en caché; si no,
+    /// el anterior como respaldo visual mientras se rasteriza uno nuevo (un
+    /// solo trabajo en vuelo; si la pista cambia antes, el resultado se
+    /// descarta y se lanza el de la clave vigente).
+    fn placas_casete_para_render(
+        &mut self,
+        clave: ClavePlacasCasete,
+        cx: &mut Context<Self>,
+    ) -> Option<ImagenesCasete> {
+        let (imagenes, exacta) = self.placas_casete.para_render(clave);
+        self.placas_casete_deseada = Some(clave);
+        if !exacta
+            && self.placas_casete_preparando.is_none()
+            && self.placas_casete_fallo != Some(clave)
+        {
+            self.lanzar_placas_casete(clave, cx);
+        }
+        imagenes
+    }
+
+    fn lanzar_placas_casete(&mut self, clave: ClavePlacasCasete, cx: &mut Context<Self>) {
+        self.placas_casete_preparando = Some(clave);
+        self.placas_casete_fallo = None;
+        self.generacion_placas_casete = self.generacion_placas_casete.wrapping_add(1);
+        let generacion = self.generacion_placas_casete;
+        let renderizador = cx.svg_renderer();
+        cx.spawn(async move |this, cx| {
+            let imagenes = cx
+                .background_spawn(async move {
+                    let renderizador = renderizador.clone();
+                    preparar_placas_casete(clave.acento, clave.ancho_fisico, &renderizador)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                if this.generacion_placas_casete != generacion {
+                    if let Some(imagenes) = imagenes {
+                        soltar_imagenes_casete(imagenes, cx);
+                    }
+                    return;
+                }
+                this.placas_casete_preparando = None;
+                let deseada = this.placas_casete_deseada;
+                match imagenes {
+                    Some(imagenes) if deseada == Some(clave) => {
+                        let salen = this.placas_casete.guardar(clave, imagenes);
+                        for juego in salen {
+                            soltar_imagenes_casete(juego, cx);
+                        }
+                        cx.notify();
+                    }
+                    Some(imagenes) => {
+                        // La pista o el tamaño cambiaron mientras se rasterizaba.
+                        soltar_imagenes_casete(imagenes, cx);
+                        if let Some(nueva) = deseada {
+                            this.lanzar_placas_casete(nueva, cx);
+                        }
+                    }
+                    None => {
+                        // Fallo de resvg: no reintentar en bucle con la misma clave.
+                        if deseada == Some(clave) {
+                            this.placas_casete_fallo = Some(clave);
+                        }
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn render_casete_gpui(
@@ -1444,47 +1650,6 @@ impl Raiz {
         let borde_c = color(paleta.borde);
         let panel_alt_c = color(paleta.panel_alt);
         let debil = cx.entity().downgrade();
-        let clave_placas = paleta.acento;
-        if self
-            .placas_casete_tinte
-            .as_ref()
-            .map(|(color, _, _, _)| *color)
-            != Some(clave_placas)
-            && self.placas_casete_preparando != Some(clave_placas)
-        {
-            self.placas_casete_preparando = Some(clave_placas);
-            let renderizador = cx.svg_renderer();
-            cx.spawn(async move |this, cx| {
-                let imagenes = cx
-                    .background_spawn(async move {
-                        let renderizador = renderizador.clone();
-                        crate::ui::reproductor::casete::preparar_placas_casete(
-                            clave_placas,
-                            &renderizador,
-                        )
-                    })
-                    .await;
-                this.update(cx, |this, cx| {
-                    if this.placas_casete_preparando == Some(clave_placas) {
-                        this.placas_casete_preparando = None;
-                    }
-                    if let Some((medio1, medio2, cinta)) = imagenes {
-                        this.placas_casete_tinte =
-                            Some((clave_placas, medio1, medio2, cinta));
-                        cx.notify();
-                    }
-                })
-                .ok();
-            })
-            .detach();
-        }
-        let placas_casete = self
-            .placas_casete_tinte
-            .as_ref()
-            .filter(|(color, _, _, _)| *color == clave_placas)
-            .map(|(_, medio1, medio2, cinta)| {
-                (medio1.clone(), medio2.clone(), cinta.clone())
-            });
         let ancho_ventana = f32::from(window.viewport_size().width);
         let alto_ventana = f32::from(window.viewport_size().height);
         let reproduciendo = self.reproduciendo;
@@ -1544,6 +1709,9 @@ impl Raiz {
         let relleno_h = relleno_horizontal_casetera(alto_casete);
         let ancho_casete = (alto_casete * (890.0 / 564.0))
             .min((ancho_ventana - 40.0 - 2.0 * relleno_h).max(1.0));
+        let clave_placas =
+            ClavePlacasCasete::nueva(paleta.acento, ancho_casete, window.scale_factor());
+        let placas_casete = self.placas_casete_para_render(clave_placas, cx);
         let ancho_casetera = ancho_casete + 2.0 * relleno_h;
         let carrete_disponible =
             (ancho_casetera - lado_portada - 2.0 * separacion_carretes - 48.0) / 2.0;
@@ -1817,7 +1985,7 @@ impl Raiz {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(2.0))
+                .gap(px(ESPACIO_S))
                 .min_w(px(0.0))
                 .child(
                     Marquesina::nueva(pista.titulo.clone(), acento)
@@ -1851,7 +2019,7 @@ impl Raiz {
             .flex_col()
             .items_center()
             .justify_center()
-            .gap(px(12.0))
+            .gap(px(ESPACIO_M))
             .child(
                 div()
                     .flex()
@@ -1975,6 +2143,56 @@ mod pruebas {
             progreso_pantalla_gpui(false, Duration::from_millis(MS_CERRAR_PANTALLA)),
             0.0
         );
+    }
+
+    #[test]
+    fn el_transporte_de_la_inmersiva_se_asienta_con_rebote() {
+        use super::{EstadoPantallaGpui, factor_transporte_pantalla};
+        assert_eq!(
+            factor_transporte_pantalla(EstadoPantallaGpui::Abierta, Duration::ZERO),
+            1.0
+        );
+        assert_eq!(
+            factor_transporte_pantalla(EstadoPantallaGpui::Cerrada, Duration::ZERO),
+            0.0
+        );
+        assert_eq!(
+            factor_transporte_pantalla(EstadoPantallaGpui::Abriendo, Duration::ZERO),
+            0.0
+        );
+        let pico = (0..=60)
+            .map(|i| {
+                factor_transporte_pantalla(
+                    EstadoPantallaGpui::Abriendo,
+                    Duration::from_millis(i * 10),
+                )
+            })
+            .fold(0.0_f32, f32::max);
+        assert!(pico > 1.02, "el transporte debe rebasar su destino y asentarse");
+        assert_eq!(
+            factor_transporte_pantalla(
+                EstadoPantallaGpui::Abriendo,
+                Duration::from_millis(1000)
+            ),
+            1.0
+        );
+        // A los 280 ms de apertura (fin de la lámina) ya está asentado.
+        let fin_apertura =
+            factor_transporte_pantalla(EstadoPantallaGpui::Abriendo, Duration::from_millis(280));
+        assert!((fin_apertura - 1.0).abs() < 1e-4, "sin salto al cerrar la animación");
+        assert_eq!(
+            factor_transporte_pantalla(
+                EstadoPantallaGpui::Cerrando,
+                Duration::from_millis(1000)
+            ),
+            0.0
+        );
+        let fin_cierre =
+            factor_transporte_pantalla(EstadoPantallaGpui::Cerrando, Duration::from_millis(220));
+        assert!(fin_cierre.abs() < 1e-4, "sin salto al terminar de bajar");
+        let medio =
+            factor_transporte_pantalla(EstadoPantallaGpui::Cerrando, Duration::from_millis(150));
+        assert!(medio < 0.0, "al bajar también rebasa la barra antes de asentarse");
     }
 
     #[test]

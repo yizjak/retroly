@@ -29,9 +29,9 @@ use std::sync::mpsc::Sender;
 #[cfg(windows)]
 use std::time::Duration;
 
-/// Extensiones de audio que Retroly abre desde el Explorador o la línea de
-/// comandos. Se compara sin distinguir mayúsculas.
-const EXTENSIONES_AUDIO: [&str; 5] = ["flac", "wav", "mp3", "m4a", "aac"];
+/// Separador entre rutas en el pipe/socket: NUL no puede aparecer en una ruta.
+#[cfg(any(windows, target_os = "linux"))]
+const SEPARADOR_RUTAS: u8 = 0;
 
 /// Mutex con nombre compartido por todas las aperturas del mismo usuario.
 #[cfg(windows)]
@@ -98,13 +98,7 @@ pub fn rutas_de_argv() -> Vec<PathBuf> {
 
 /// Indica si `ruta` tiene una extensión de audio que Retroly puede reproducir.
 pub fn extension_soportada(ruta: &Path) -> bool {
-    ruta.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            EXTENSIONES_AUDIO
-                .iter()
-                .any(|soportada| extension.eq_ignore_ascii_case(soportada))
-        })
+    crate::coleccion::escaner::es_audio(ruta)
 }
 
 /// Devuelve `true` si ya había una instancia abierta.
@@ -159,12 +153,7 @@ pub fn ceder_a_instancia_existente(rutas: &[PathBuf]) -> bool {
     };
 
     if !rutas.is_empty() {
-        let mut datos = Vec::new();
-        for ruta in rutas {
-            datos.extend_from_slice(ruta.to_string_lossy().as_bytes());
-            datos.push(b'\n');
-        }
-        let _ = flujo.write_all(&datos);
+        let _ = flujo.write_all(&codificar_rutas(rutas));
     }
 
     // El cierre de escritura marca el final del mensaje (también vacío, que
@@ -400,11 +389,7 @@ fn enviar_rutas(rutas: &[PathBuf]) -> bool {
             continue;
         }
 
-        let mut datos = Vec::new();
-        for ruta in rutas {
-            datos.extend_from_slice(ruta.to_string_lossy().as_bytes());
-            datos.push(b'\n');
-        }
+        let datos = codificar_rutas(rutas);
 
         let mut escritos = 0u32;
         let ok = unsafe {
@@ -424,14 +409,29 @@ fn enviar_rutas(rutas: &[PathBuf]) -> bool {
     false
 }
 
-/// Decodifica las rutas separadas por `\n` que envía el cliente, descartando
-/// las que no son archivos de audio existentes.
+/// Codifica las rutas para el pipe/socket como bytes nativos separados por NUL,
+/// sin perder nombres no UTF-8 ni partir rutas con saltos de línea.
+#[cfg(any(windows, target_os = "linux"))]
+fn codificar_rutas(rutas: &[PathBuf]) -> Vec<u8> {
+    let mut datos = Vec::new();
+    for ruta in rutas {
+        datos.extend_from_slice(ruta.as_os_str().as_encoded_bytes());
+        datos.push(SEPARADOR_RUTAS);
+    }
+    datos
+}
+
+/// Decodifica las rutas que envía el cliente, descartando las que no son
+/// archivos de audio existentes.
 #[cfg(any(windows, target_os = "linux"))]
 fn analizar_rutas(datos: &[u8]) -> Vec<PathBuf> {
     datos
-        .split(|byte| *byte == b'\n')
+        .split(|byte| *byte == SEPARADOR_RUTAS)
         .filter(|linea| !linea.is_empty())
-        .map(|linea| PathBuf::from(String::from_utf8_lossy(linea).into_owned()))
+        // SAFETY: los bytes vienen de `OsStr::as_encoded_bytes` del mismo SO.
+        .map(|linea| PathBuf::from(unsafe {
+            std::ffi::OsStr::from_encoded_bytes_unchecked(linea)
+        }))
         .filter(|ruta| extension_soportada(ruta) && ruta.is_file())
         .collect()
 }
@@ -492,4 +492,62 @@ unsafe extern "system" {
 #[link(name = "user32")]
 unsafe extern "system" {
     fn AllowSetForegroundWindow(proceso: u32) -> i32;
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn las_rutas_sobreviven_al_reenvio() {
+        let carpeta = std::env::temp_dir().join(format!(
+            "retroly-instancia-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&carpeta).expect("crea la carpeta temporal");
+        let ruta = carpeta.join("uno.flac");
+        std::fs::write(&ruta, b"x").expect("escribe el archivo");
+
+        let rutas = analizar_rutas(&codificar_rutas(std::slice::from_ref(&ruta)));
+        assert_eq!(rutas, vec![ruta]);
+
+        let _ = std::fs::remove_dir_all(&carpeta);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn las_rutas_con_salto_de_linea_no_se_parten() {
+        let carpeta = std::env::temp_dir().join(format!(
+            "retroly-instancia-salto-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&carpeta).expect("crea la carpeta temporal");
+        let ruta = carpeta.join("uno\ndos.flac");
+        std::fs::write(&ruta, b"x").expect("escribe el archivo");
+
+        let rutas = analizar_rutas(&codificar_rutas(std::slice::from_ref(&ruta)));
+        assert_eq!(rutas, vec![ruta]);
+
+        let _ = std::fs::remove_dir_all(&carpeta);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn las_rutas_no_utf8_sobreviven_al_reenvio() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let carpeta = std::env::temp_dir().join(format!(
+            "retroly-instancia-utf8-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&carpeta).expect("crea la carpeta temporal");
+        let ruta = carpeta.join(OsString::from_vec(b"canci\xf3n.flac".to_vec()));
+        std::fs::write(&ruta, b"x").expect("escribe el archivo");
+
+        let rutas = analizar_rutas(&codificar_rutas(std::slice::from_ref(&ruta)));
+        assert_eq!(rutas, vec![ruta]);
+
+        let _ = std::fs::remove_dir_all(&carpeta);
+    }
 }

@@ -1,5 +1,6 @@
 //! Sidebar del shell GPUI: categorías, acciones y plegado animado.
 
+use crate::tema::{ESPACIO_M, ESPACIO_S};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, Div, FocusHandle, Hsla, IntoElement, ParentElement, SharedString,
@@ -11,7 +12,8 @@ use crate::comps::controles::TooltipAnclado;
 use crate::comps::foco::anillo_visible;
 use crate::comps::pintura::silueta_pixelada;
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, LADO_BOTON_ICONO, LADO_ICONO, SEPARACION_ICONO_TEXTO, familia_ui,
+    ALTO_BARRA_TITULO, LADO_BOTON_ICONO, LADO_ICONO, PADDING_BARRA_TITULO,
+    SEPARACION_ICONO_TEXTO, familia_ui,
 };
 use crate::ui::raiz::{CATEGORIAS_SIDEBAR, Raiz};
 use crate::ui::tema::color;
@@ -28,6 +30,8 @@ use crate::tema::anillo_foco;
 const ANCHO_MIN_TEXTO: f32 = 140.0;
 /// Recorte de esquina del resalte y la selección de las filas.
 const RECORTE_FILA: f32 = 4.0;
+/// Relleno de las filas (izquierda, derecha, arriba y abajo simétricos).
+const RELLENO_FILA: f32 = ESPACIO_S;
 
 /// Anillo de foco de 2 px fuera de la fila (no desplaza ni la recorta).
 fn anillo_fila() -> Div {
@@ -71,7 +75,7 @@ impl Raiz {
         let texto_resalte = color(paleta.sobre_acento);
         let fondo_hover = color(paleta.hover());
         let texto_hover = color(paleta.acento);
-        let ancho_fila = (self.ancho_lateral - 24.0).max(0.0);
+        let ancho_fila = (self.ancho_lateral - RELLENO_FILA * 2.0).max(0.0);
         let debil = cx.entity().downgrade();
 
         // Botón de contraer/expandir: primer tab stop del sidebar. Gira 180°
@@ -134,8 +138,8 @@ impl Raiz {
                 .flex_shrink_0()
                 .flex()
                 .items_center()
-                .gap(px(8.0))
-                .px(px(12.0))
+                .gap(px(ESPACIO_S))
+                .px(px(PADDING_BARRA_TITULO))
                 .child(
                     div()
                         .id("sidebar_superior")
@@ -162,7 +166,7 @@ impl Raiz {
                 .flex_shrink_0()
                 .flex()
                 .items_center()
-                .px(px(12.0))
+                .px(px(PADDING_BARRA_TITULO))
                 .child(
                     div()
                         .id("sidebar_contraida_izquierda")
@@ -205,8 +209,8 @@ impl Raiz {
             .flex_1()
             .min_h(px(0.0))
             .w_full()
-            .p(px(12.0))
-            .gap(px(10.0))
+            .p(px(RELLENO_FILA))
+            .gap(px(ESPACIO_M))
             .items_center();
 
         for (posicion, (icono, cantidad)) in filas.into_iter().enumerate() {
@@ -490,8 +494,8 @@ fn fila_categoria(
         .flex()
         .items_center()
         .w_full()
-        .px(px(if mostrar_textos { 10.0 } else { 5.0 }))
-        .py(px(6.0))
+        .px(px(RELLENO_FILA))
+        .py(px(RELLENO_FILA))
         .gap(px(SEPARACION_ICONO_TEXTO))
         .when(!mostrar_textos, |el| el.justify_center())
         .child(icono_el)
@@ -518,7 +522,7 @@ fn fila_categoria(
                     .min_w(px(0.0))
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(ESPACIO_S))
                     .opacity(opacidad_textos)
                     .child(etiqueta_el)
                     .when_some(cantidad_el, |fila, cantidad_el| fila.child(cantidad_el)),
@@ -594,8 +598,8 @@ fn fila_accion(
         .flex()
         .items_center()
         .w_full()
-        .px(px(if mostrar_textos { 10.0 } else { 5.0 }))
-        .py(px(6.0))
+        .px(px(RELLENO_FILA))
+        .py(px(RELLENO_FILA))
         .gap(px(SEPARACION_ICONO_TEXTO))
         .when(!mostrar_textos, |el| el.justify_center())
         .child(icono_el)
@@ -614,7 +618,7 @@ fn fila_accion(
                     .min_w(px(0.0))
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(ESPACIO_S))
                     .opacity(opacidad_textos)
                     .child(etiqueta_el)
                     .when_some(pista, |el, pista| {

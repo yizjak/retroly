@@ -1,5 +1,6 @@
 //! Editores de metadatos (4.31) y selector de fusión (4.32).
 
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -42,7 +43,7 @@ use crate::tema::{
 
 /// Alto fijo de una fila del selector de fusión y separación entre filas.
 const ALTO_FILA_FUSION: f32 = 44.0;
-const SEPARACION_FILAS_FUSION: f32 = 6.0;
+const SEPARACION_FILAS_FUSION: f32 = ESPACIO_S;
 
 pub(super) enum EditorGpui {
     Pista(EditorPistaGpui),
@@ -345,9 +346,10 @@ impl Raiz {
                 e.generacion = e.generacion.wrapping_add(1);
             }
         }
-        let generacion = match self.editor_metadatos.as_ref().unwrap() {
-            EditorGpui::Pista(e) => e.generacion,
-            EditorGpui::Album(e) => e.generacion,
+        let generacion = match self.editor_metadatos.as_ref() {
+            Some(EditorGpui::Pista(e)) => e.generacion,
+            Some(EditorGpui::Album(e)) => e.generacion,
+            None => return,
         };
         let espera = espera_animacion_modal(cx.reduce_motion());
         cx.spawn(async move |this, cx| {
@@ -785,9 +787,11 @@ impl Raiz {
             cancelar: cadena(Clave::ComunCancelar).into(),
             confirmar: cadena(Clave::FusionAceptar).into(),
             destructivo: false,
+            permanente: false,
             accion: crate::ui::acciones::AccionConfirmacionGpui::FusionarAlbumes(datos),
             foco_cancelar: cx.focus_handle().tab_stop(true),
             foco_confirmar: cx.focus_handle().tab_stop(true),
+            foco_checkbox: cx.focus_handle().tab_stop(true),
             foco_cerrar: cx.focus_handle().tab_stop(true),
             foco_inicial_pendiente: true,
             cerrando: false,
@@ -1356,10 +1360,10 @@ impl Raiz {
         let mut formulario = div()
             .flex()
             .flex_col()
-            .gap(px(12.0))
+            .gap(px(ESPACIO_M))
             .w_full()
-            .px(px(20.0))
-            .py(px(14.0));
+            .px(px(ESPACIO_L))
+            .py(px(ESPACIO_M));
         let campos_largos = campos.len().saturating_sub(2);
         for indice in 0..campos_largos {
             let input = campos[indice].clone();
@@ -1368,7 +1372,7 @@ impl Raiz {
             let fila = div()
                 .flex()
                 .flex_col()
-                .gap(px(6.0))
+                .gap(px(ESPACIO_S))
                 .w_full()
                 .child(
                     div()
@@ -1389,7 +1393,7 @@ impl Raiz {
                 );
             formulario = formulario.child(fila);
         }
-        let mut cortos = div().flex().gap(px(12.0)).w_full();
+        let mut cortos = div().flex().gap(px(ESPACIO_M)).w_full();
         for indice in campos_largos..campos.len() {
             let input = campos[indice].clone();
             let foco_input = input.read(cx).focus_handle(cx);
@@ -1400,7 +1404,7 @@ impl Raiz {
                     .min_w(px(0.0))
                     .flex()
                     .flex_col()
-                    .gap(px(6.0))
+                    .gap(px(ESPACIO_S))
                     .child(
                         div()
                             .text_size(px(11.0))
@@ -1493,14 +1497,14 @@ impl Raiz {
             .items_center()
             .justify_center()
             .w_full()
-            .px(px(20.0))
-            .gap(px(12.0))
+            .px(px(ESPACIO_L))
+            .gap(px(ESPACIO_M))
             .child(
                 portada(caratula.as_ref(), LADO_CARATULA_EDITOR, panel_alt_c)
                     .border_2()
                     .border_color(color(paleta.borde)),
             )
-            .child(div().flex().flex_col().gap(px(6.0)).child(cambiar).child(quitar));
+            .child(div().flex().flex_col().gap(px(ESPACIO_S)).child(cambiar).child(quitar));
 
         let pie = acciones_modal().child(cancelar).child(guardar);
 
@@ -1512,7 +1516,7 @@ impl Raiz {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .min_w(px(0.0))
                     .child(titulo_modal(titulo, acento))
                     .child(
@@ -1634,11 +1638,11 @@ impl Raiz {
                 .relative()
                 .flex()
                 .items_center()
-                .gap(px(10.0))
+                .gap(px(ESPACIO_M))
                 .flex_1()
                 .min_w(px(0.0))
                 .h(px(52.0))
-                .px(px(10.0))
+                .px(px(ESPACIO_M))
                 .rounded(px(6.0))
                 .border_1()
                 .border_color(if seleccionada { acento } else { borde_c })
@@ -1690,9 +1694,9 @@ impl Raiz {
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .gap(px(6.0))
+            .gap(px(ESPACIO_S))
             .w_full()
-            .px(px(20.0))
+            .px(px(ESPACIO_L))
             .child(
                 div()
                     .text_size(px(11.0))
@@ -1702,7 +1706,7 @@ impl Raiz {
             .child(
                 div()
                     .flex()
-                    .gap(px(8.0))
+                    .gap(px(ESPACIO_S))
                     .w_full()
                     .child(opcion_caratula(
                         CaratulaFusionGpui::Origen,
@@ -1731,10 +1735,10 @@ impl Raiz {
         let campo = div()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .h(px(ALTO_CAMPO))
-            .px(px(10.0))
+            .px(px(ESPACIO_M))
             .rounded(px(6.0))
             .border_1()
             .border_color(if input.read(cx).focus_handle(cx).is_focused(window) {
@@ -1761,15 +1765,15 @@ impl Raiz {
             .flex_col()
             .gap(px(SEPARACION_FILAS_FUSION))
             .w_full()
-            .px(px(20.0))
-            .pb(px(20.0));
+            .px(px(ESPACIO_L))
+            .pb(px(ESPACIO_L));
         if visibles.is_empty() {
             filas = filas.child(
                 div()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .py(px(20.0))
+                    .py(px(ESPACIO_L))
                     .text_size(px(12.0))
                     .text_color(tenue_c)
                     .child(cadena(Clave::FusionSinResultados)),
@@ -1789,10 +1793,10 @@ impl Raiz {
                     .id(SharedString::from(format!("fusion_album_{indice_click}")))
                     .flex()
                     .items_center()
-                    .gap(px(12.0))
+                    .gap(px(ESPACIO_M))
                     .w_full()
                     .h(px(ALTO_FILA_FUSION))
-                    .px(px(10.0))
+                    .px(px(ESPACIO_M))
                     .rounded(px(6.0))
                     .border_1()
                     .border_color(if seleccionado { acento } else { borde_c })
@@ -1891,7 +1895,7 @@ impl Raiz {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .min_w(px(0.0))
                     .child(titulo_modal(cadena(Clave::FusionTitulo), acento))
                     .child(
@@ -1903,7 +1907,7 @@ impl Raiz {
                 cerrar,
             ))
             .child(seccion_caratula)
-            .child(div().flex_shrink_0().px(px(20.0)).py(px(8.0)).child(campo))
+            .child(div().flex_shrink_0().px(px(ESPACIO_L)).py(px(ESPACIO_S)).child(campo))
             .child({
                 let fondo = color(panel_color());
                 let mut contenedor = div()

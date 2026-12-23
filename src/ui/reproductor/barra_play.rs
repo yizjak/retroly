@@ -1,6 +1,7 @@
 //! Barra del reproductor completa, popup de volumen y porcentaje editable
 //! (4.34–4.36).
 
+use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -37,14 +38,20 @@ use crate::tema::{
 };
 
 /// Aire del panel de información de la barra.
-const AIRE_PANEL_INFO: f32 = 5.0;
+const AIRE_PANEL_INFO: f32 = ESPACIO_S;
 const LADO_PORTADA_BARRA: f32 = 40.0;
-const SEPARACION_PORTADA_TEXTO: f32 = 10.0;
+const SEPARACION_PORTADA_TEXTO: f32 = ESPACIO_M;
 /// Alto de la fila de seek: el de sus botones, sin relleno vertical propio
 /// (el aire bajo ella lo pone el transporte).
 const ALTO_SEEK: f32 = LADO_BOTON_ICONO_PEQUENO;
-/// Aire entre la fila de seek y el transporte (como Kael).
-const ESPACIO_SOBRE_SEEK: f32 = 5.0;
+/// Alto fijo del contenido del transporte: el del panel de información con
+/// portada, para que la barra no cambie de alto al aparecer la pista.
+const ALTO_FILA_TRANSPORTE: f32 = LADO_PORTADA_BARRA + AIRE_PANEL_INFO * 2.0;
+/// Relleno de la barra (izquierda, derecha, arriba y abajo simétricos).
+const RELLENO_BARRA: f32 = ESPACIO_S;
+/// Aire encima de la fila de seek; abajo no lleva porque el transporte ya
+/// aporta su relleno superior.
+const ESPACIO_SOBRE_SEEK: f32 = RELLENO_BARRA;
 const MS_SEEK: u64 = 200;
 const MS_VOLUMEN_POPUP: u64 = 180;
 
@@ -120,7 +127,7 @@ pub(crate) fn campo_porcentaje_gpui(
         .flex()
         .items_center()
         .h(px(20.0))
-        .px(px(2.0))
+        .px(px(ESPACIO_S))
         .rounded(px(2.0))
         .border_1()
         .border_color(acento)
@@ -621,6 +628,7 @@ impl Raiz {
         .etiqueta(cadena(Clave::SistemaAnterior))
         .foco(self.foco_anterior_barra.clone())
         .grande()
+        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
         .atenuar_deshabilitado()
         .deshabilitado(!puede_anterior);
         let boton_play = BotonPixelado::nuevo(
@@ -652,13 +660,26 @@ impl Raiz {
         .etiqueta(cadena(Clave::SistemaSiguiente))
         .foco(self.foco_siguiente_barra.clone())
         .grande()
+        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
         .atenuar_deshabilitado()
         .deshabilitado(!puede_siguiente);
+        let bounds_transporte = Rc::clone(&self.bounds_transporte_barra);
         let transporte = div()
+            .relative()
             .flex()
             .items_center()
-            .gap(px(4.0))
+            .gap(px(ESPACIO_S))
             .flex_shrink_0()
+            .child(
+                canvas(
+                    move |bounds, _, _| bounds_transporte.set(bounds),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .child(boton_anterior)
             .child(boton_play)
             .child(boton_siguiente);
@@ -860,11 +881,11 @@ impl Raiz {
                 .bottom(px(crate::comps::tokens::LADO_BOTON_ICONO))
                 .right(px(-6.0))
                 .w(px(48.0))
-                .py(px(8.0))
+                .py(px(ESPACIO_S))
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(6.0))
+                .gap(px(ESPACIO_S))
                 .rounded(px(6.0))
                 .bg(color(panel()))
                 .border_1()
@@ -962,7 +983,7 @@ impl Raiz {
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(4.0))
+            .gap(px(ESPACIO_S))
             .child(pulso)
             .child(boton_menu)
             .child(bloque_volumen)
@@ -1102,7 +1123,7 @@ impl Raiz {
             let fila = div()
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(px(ESPACIO_S))
                 .w_full()
                 .h(px(ALTO_SEEK))
                 .child(boton_cerrar)
@@ -1182,7 +1203,7 @@ impl Raiz {
             .flex()
             .flex_col()
             .w_full()
-            .px(px(16.0))
+            .px(px(RELLENO_BARRA))
             .bg(fondo_barra)
             .on_hover(move |hovered, _window, cx| {
                 if !*hovered {
@@ -1204,9 +1225,11 @@ impl Raiz {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(12.0))
+                    .gap(px(ESPACIO_M))
                     .w_full()
-                    .py(px(10.0))
+                    .h(px(ALTO_FILA_TRANSPORTE + RELLENO_BARRA * 2.0))
+                    .py(px(RELLENO_BARRA))
+                    .flex_shrink_0()
                     .child(zona_izquierda)
                     .child(transporte)
                     .child(zona_derecha),
@@ -1293,6 +1316,12 @@ mod pruebas {
     };
 
     #[test]
+    fn el_transporte_fijo_cabe_el_play_ampliado() {
+        let play = crate::tema::LADO_BOTON_ICONO_GRANDE + crate::tema::AUMENTO_BOTON_PLAY;
+        assert!(super::ALTO_FILA_TRANSPORTE >= play);
+    }
+
+    #[test]
     fn la_rueda_discreta_de_volumen_mueve_cinco_por_ciento() {
         let mut acumulador = 0.0;
         assert!((delta_volumen_rueda(&mut acumulador, 1.0, true) - 0.05).abs() < 1e-6);
@@ -1312,7 +1341,7 @@ mod pruebas {
 
     #[test]
     fn los_textos_de_la_barra_solo_avanzan_si_chocan_con_el_transporte() {
-        assert_eq!(ancho_textos_barra(400.0), 340.0);
+        assert_eq!(ancho_textos_barra(400.0), 336.0);
         assert_eq!(ancho_textos_barra(50.0), 0.0);
     }
 

@@ -9,6 +9,7 @@
 //! robustez que busca `ui/reproductor/deslizador.rs` en Kael). Los bounds se
 //! guardan en una celda compartida que actualiza el `canvas` de prepaint.
 
+use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -26,7 +27,7 @@ use crate::comps::tokens::{
 };
 /// Alto del globo de atajo y separación respecto al carril (Kael).
 const ALTO_AYUDA: f32 = 26.0;
-const SEPARACION_AYUDA: f32 = 4.0;
+const SEPARACION_AYUDA: f32 = ESPACIO_S;
 
 /// Marca de arrastre propia de un carril.
 #[derive(Clone)]
@@ -508,7 +509,7 @@ impl RenderOnce for Deslizador {
             if enfocado {
                 let burbuja = div()
                     .h(px(ALTO_AYUDA))
-                    .px(px(9.0))
+                    .px(px(ESPACIO_M))
                     .flex()
                     .items_center()
                     .justify_center()

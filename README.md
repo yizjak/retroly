@@ -118,7 +118,7 @@ cargo run --release  # release
 
 ### Linux and WSL
 
-In WSL 2 + Ubuntu, keep the repo on the ext4 filesystem and sync from PowerShell with `.\scripts\win.ps1 -Modo wsl` (`-ModoWsl check` only compiles, `-ModoWsl ninguno` only syncs). `bash scripts/linux.sh` detects the environment (`WSL` or `Linux`) and asks what to do (`Preparar`, `Compilar release`, `Run release`); non-interactively it takes `[wsl|linux]` plus `preparar|check|compilar|test|run`. On WSL, `preparar` also installs WSLg audio (`libasound2-plugins`, `libpulse0`), `run` exports `PULSE_SERVER` if missing, and WSLg needs X11 clients (`xeyes` works as a test). Full environment notes are in [api_ui.md](api_ui.md) §7.
+In WSL 2 + Ubuntu, keep the repo on the ext4 filesystem and sync from PowerShell with `.\scripts\win.ps1 -Modo wsl` (`-ModoWsl check` only compiles, `-ModoWsl ninguno` only syncs). `bash scripts/linux.sh` detects the environment (`WSL` or `Linux`) and asks what to do (`Preparar`, `Compilar release`, `Run release`); non-interactively it takes `[wsl|linux]` plus `preparar|check|compilar|test|run`. On WSL, `preparar` also installs WSLg audio (`libasound2-plugins`, `libpulse0`), `run` exports `PULSE_SERVER` if missing, and WSLg needs X11 clients (`xeyes` works as a test). Full environment notes are in [documentado.md](documentado.md) §7.
 
 **Verification status:** Windows is the active development and testing platform. Linux is a first-class platform and its UI and features are being verified on WSL 2 + Ubuntu + WSLg (release build, startup, welcome screen, `zenity` folder picker and fonts done; shell, audio, MPRIS and file associations still in progress). New code that may differ between platforms is marked with `//NoRevisadoLinux` only at that spot.
 

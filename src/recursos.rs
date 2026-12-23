@@ -10,7 +10,7 @@ use anyhow::Result;
 /// de DotMatrix (OFL) con `ESIZ=80, XESP=100`, los ejes de la instancia `Bold`
 /// que resuelve DirectWrite. cosmic-text no aplica ejes variables y usa el
 /// máster por defecto (más ancho), así que la instancia estática deja las dos
-/// plataformas con las mismas métricas (api_ui §0).
+/// plataformas con las mismas métricas (documentado §0).
 pub const FUENTE_TITULOS: &[u8] = include_bytes!("../recursos/fuentes/dotmatrix-bold.ttf");
 /// Kode Mono SemiBold (600): familia por defecto de toda la interfaz.
 ///

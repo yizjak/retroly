@@ -1,14 +1,15 @@
 //! Modal de ajustes (4.27/4.28).
 
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Bounds, Context, CursorStyle, Div, FocusHandle,
-    Font, FontStyle, Hsla, IntoElement, MouseButton, ParentElement, Pixels, SharedString, Styled,
-    TextRun, Window, canvas, div, ease_out_quint, px, svg,
+    Animation, AnimationExt as _, AnyElement, App, Bounds, Context, CursorStyle, Div,
+    FocusHandle, Font, FontStyle, Hsla, IntoElement, MouseButton, ParentElement, Pixels,
+    SharedString, Styled, TextRun, Window, canvas, div, ease_out_quint, px, svg,
 };
 use crate::ajustes::{
     self, Ajustes, CategoriaColeccion, IdiomaPreferido, ModoColores, TemaAplicacion,
@@ -17,16 +18,16 @@ use crate::coleccion::escaner;
 use crate::comps::controles::{BotonRetro, ColoresBoton, Interruptor, TamanoBoton};
 use crate::ui::actualizacion::FaseActualizacionGpui;
 use crate::comps::overlays::{
-    acciones_modal, alto_modal, boton_cancelar, boton_cerrar_modal, boton_primario,
-    cabecera_modal, caja_cierre_modal, espera_animacion_modal, modal_animado, mover_seleccion,
-    panel_modal, titulo_modal, TituloParallaxGpui, ALTO_TITULO_PARALLAX,
+    CajaDespliegue, EsquinaDespliegue, acciones_modal, alto_modal, boton_cancelar,
+    boton_cerrar_modal, boton_primario, cabecera_modal, caja_cierre_modal,
+    espera_animacion_modal, modal_animado, mover_seleccion, panel_desplegable, panel_modal,
+    titulo_modal, TituloParallaxGpui, ALTO_TITULO_PARALLAX,
 };
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, muestreo_scroll, sombras_scroll_dinamicas_inset,
 };
 use crate::comps::tokens::{
-    DESPLAZAMIENTO_MENU, MS_ANIMACION_MENU, MS_MARGEN_CIERRE_MENU, familia_titulo, familia_ui,
-    sombra_menu,
+    MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, familia_titulo, familia_ui, sombra_menu,
 };
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
@@ -45,7 +46,7 @@ use crate::tema::{
 /// Alto de cada tarjeta del grupo de áreas de color y separación entre ellas
 /// (mismas medidas que Ajustes de Kael para que el despliegue mida su alto).
 const ALTO_TARJETA_COLOR: f32 = 84.0;
-const SEPARACION_TARJETAS: f32 = 6.0;
+const SEPARACION_TARJETAS: f32 = ESPACIO_S;
 const ALTO_TARJETAS: f32 = 4.0 * ALTO_TARJETA_COLOR + 3.0 * SEPARACION_TARJETAS;
 /// Duración del despliegue y la contracción del grupo de tarjetas.
 const MS_TARJETAS: u64 = 200;
@@ -55,11 +56,11 @@ const ENLACE_PRIVACIDAD: &str = "http://yizjak.com/retroly_doc";
 
 /// Medidas de los desplegables de Ajustes (`main:src/ui/desplegable.rs`).
 const ALTO_OPCION_DESPLEGABLE: f32 = 28.0;
-const MARGEN_PANEL_DESPLEGABLE: f32 = 4.0;
-const PADDING_LATERAL_OPCION: f32 = 8.0;
-const PADDING_PANEL_DESPLEGABLE: f32 = 4.0;
+const MARGEN_PANEL_DESPLEGABLE: f32 = ESPACIO_S;
+const PADDING_LATERAL_OPCION: f32 = ESPACIO_S;
+const PADDING_PANEL_DESPLEGABLE: f32 = ESPACIO_S;
 const ANCHO_FLECHA_DESPLEGABLE: f32 = 16.0;
-const SEPARACION_TRIGGER_DESPLEGABLE: f32 = 8.0;
+const SEPARACION_TRIGGER_DESPLEGABLE: f32 = ESPACIO_S;
 const BORDE_DESPLEGABLE: f32 = 2.0;
 pub(super) const ETIQUETAS_IDIOMA: [&str; 4] = ["AUTO", "ESPAÑOL", "ENGLISH", "中文"];
 
@@ -523,15 +524,39 @@ impl Raiz {
         cx.notify();
     }
 
-    fn reiniciar_coleccion_y_escanear(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reiniciar_coleccion_y_escanear(&mut self, cx: &mut Context<Self>) {
+        self.detener_audio_conservando_cola(cx);
+        self.tarea_escaneo = None;
+        self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
+        self.escaneando = true;
+        self.estado = crate::ui::raiz::EstadoCarga::Escaneando;
         self.coleccion = std::sync::Arc::new(crate::coleccion::models::Coleccion::default());
+        self.canciones = Rc::new(Vec::new());
         self.huellas = std::sync::Arc::new(std::collections::BTreeMap::new());
         self.paletas_album.clear();
         self.paletas_pendientes.clear();
         self.ultima_paleta_interfaz = None;
-        crate::utils::persistencia::limpiar_cache();
-        self.iniciar_carga(cx);
+        self.iniciar_carga_tras_limpiar_cache(cx);
         self.reiniciar_observador_gpui(cx);
+    }
+
+    fn iniciar_carga_tras_limpiar_cache(&mut self, cx: &mut Context<Self>) {
+        let generacion = self.generacion_escaneo_gpui;
+        cx.spawn(async move |this, cx| {
+            cx.background_spawn(async {
+                crate::utils::persistencia::limpiar_cache();
+            })
+            .await;
+            this.update(cx, |this, cx| {
+                if this.generacion_escaneo_gpui != generacion {
+                    return;
+                }
+                this.iniciar_carga(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn reindexar_completo(&mut self, cx: &mut Context<Self>) {
@@ -551,10 +576,14 @@ impl Raiz {
         self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
         let generacion = self.generacion_escaneo_gpui;
         self.escaneo_segundo_plano = true;
+        let previa = std::sync::Arc::clone(&self.coleccion);
+        let huellas = std::sync::Arc::clone(&self.huellas);
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        self.tarea_escaneo = Some(cx.spawn(async move |this, cx| {
             let resultado = cx
-                .background_spawn(async move { escaner::escanear(&carpetas) })
+                .background_spawn(async move {
+                    escaner::escanear(&carpetas, previa.as_ref(), huellas.as_ref())
+                })
                 .await;
             this.update(cx, |this, cx| {
                 if this.generacion_escaneo_gpui != generacion {
@@ -564,6 +593,7 @@ impl Raiz {
                     let coleccion = std::sync::Arc::new(resultado.coleccion);
                     this.huellas = std::sync::Arc::new(resultado.huellas);
                     this.reemplazar_coleccion(coleccion, cx);
+                    this.reconciliar_cola(cx);
                     this.guardar_indice_gpui(cx);
                 }
                 this.estado = if this.coleccion.albums.is_empty() {
@@ -574,8 +604,7 @@ impl Raiz {
                 this.terminar_escaneo_gpui(cx);
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 
     fn alternar_deteccion(&mut self, activo: bool, cx: &mut Context<Self>) {
@@ -674,6 +703,8 @@ impl Raiz {
         let categoria = nuevos.categoria_inicial;
         self.ajustes = nuevos;
         self.vista_casete_suelto = self.ajustes.casete_clasico;
+        self.letras_visibles = self.ajustes.letras_visibles;
+        self.pestana_letras = self.ajustes.pestana_letras;
         let volumen = self.ajustes.volumen;
         self.fijar_volumen(volumen, cx);
         if cambio_tema {
@@ -746,6 +777,7 @@ impl Raiz {
         self.ultima_paleta_interfaz = None;
         self.ultima_paleta_pantalla = None;
         crate::utils::persistencia::limpiar_cache();
+        self.volcar_ajustes_ahora();
         self.ajustes_modal = None;
         cx.restart();
     }
@@ -783,6 +815,8 @@ impl Raiz {
             } => {
                 let carpeta = self.ajustes.carpeta_musica.clone();
                 let dueno = self.dueno_dialogos(cx);
+                let respaldos_dialogo = respaldos.clone();
+                let siguiente_dialogo = siguiente.clone();
                 cx.spawn(async move |this, cx| {
                     let destino = cx
                         .background_spawn(async move {
@@ -812,6 +846,16 @@ impl Raiz {
                             let aviso =
                                 texto_con(Clave::AjustesRespaldoError, &[("{error}", &error)]);
                             this.mostrar_aviso(aviso, true, cx);
+                            // Sin respaldo no se avanza a la acción destructiva;
+                            // el usuario puede reintentar o cancelar.
+                            if let Some(modal) = &mut this.ajustes_modal {
+                                modal.dialogo = Some(DialogoAjustesGpui::Respaldo {
+                                    respaldos: respaldos_dialogo,
+                                    siguiente: siguiente_dialogo,
+                                });
+                            }
+                            cx.notify();
+                            return;
                         }
                         if let Some(modal) = &mut this.ajustes_modal {
                             modal.dialogo = Some(match siguiente {
@@ -1274,8 +1318,8 @@ impl Raiz {
                 .id(id)
                 .track_focus(&foco)
                 .relative()
-                .px(px(14.0))
-                .py(px(8.0))
+                .px(px(ESPACIO_M))
+                .py(px(ESPACIO_S))
                 .border_b_2()
                 .border_color(if activa { acento } else { borde_c })
                 .text_size(px(12.0))
@@ -1301,9 +1345,9 @@ impl Raiz {
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(6.0))
+            .gap(px(ESPACIO_S))
             .w_full()
-            .pb(px(2.0))
+            .pb(px(ESPACIO_S))
             .child(pestana_boton(
                 "ajustes_tab_general",
                 cadena(Clave::AjustesPestanaGeneral).into(),
@@ -1343,13 +1387,13 @@ impl Raiz {
                 div()
                     .w_full()
                     .pt(px(ALTO_TITULO_PARALLAX))
-                    .px(px(20.0))
-                    .pb(px(20.0))
+                    .px(px(ESPACIO_L))
+                    .pb(px(ESPACIO_L))
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(20.0))
+                            .gap(px(ESPACIO_L))
                             .w_full()
                             .child(fila_pestanas)
                             .child(cuerpo),
@@ -1376,10 +1420,10 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(12.0))
+                    .gap(px(ESPACIO_M))
                     .flex_shrink_0()
-                    .px(px(20.0))
-                    .pt(px(14.0))
+                    .px(px(ESPACIO_L))
+                    .pt(px(ESPACIO_M))
                     .child(div().flex_1().min_w(px(0.0)).child(rotulo))
                     .child(caja_cierre_modal(cerrar)),
             )
@@ -1487,11 +1531,11 @@ impl Raiz {
                 },
             );
             let mut mensaje = div()
-                .px(px(20.0))
-                .pb(px(16.0))
+                .px(px(ESPACIO_L))
+                .pb(px(ESPACIO_L))
                 .flex()
                 .flex_col()
-                .gap(px(8.0))
+                .gap(px(ESPACIO_S))
                 .text_size(px(13.0))
                 .text_color(tenue_c)
                 .child(descripcion);
@@ -1530,7 +1574,12 @@ impl Raiz {
         if let Some(modal) = self.ajustes_modal.as_ref() {
             if modal.desplegable_abierto == Some(DesplegableAjustes::Idioma)
                 && let Some(el) =
-                    self.render_desplegable_idioma_overlay(false, debil.clone(), window)
+                    self.render_desplegable_idioma_overlay(
+                        false,
+                        debil.clone(),
+                        window,
+                        cx,
+                    )
             {
                 overlay = overlay.child(el);
             }
@@ -1604,27 +1653,21 @@ impl Raiz {
                             .ok();
                         window.focus(&foco_fondo, cx);
                     });
-                let mut panel_opciones = div()
+                let letra_campo = if campo == DesplegableAjustes::Idioma {
+                    "idioma"
+                } else {
+                    "categoria"
+                };
+                let mut contenido = div()
                     .id(SharedString::from(format!(
                         "desplegable_ajustes_panel_{}_{}",
-                        if campo == DesplegableAjustes::Idioma { "idioma" } else { "categoria" },
-                        generacion
+                        letra_campo, generacion
                     )))
-                    .occlude()
-                    .absolute()
-                    .left(px(izquierda))
-                    .top(px(arriba))
-                    .w(px(ancho_panel))
                     .flex()
                     .flex_col()
-                    .p(px(4.0))
-                    .rounded(px(6.0))
-                    .bg(panel_c)
-                    .border_1()
-                    .border_color(borde_c)
-                    .shadow(sombra_menu())
-                    .font_family(familia_ui())
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+                    .flex_shrink_0()
+                    .w(px(ancho_panel - 2.0))
+                    .p(px(ESPACIO_S));
                 for (indice, etiqueta) in opciones.into_iter().enumerate() {
                     let seleccionada = indice == seleccionado;
                     let resaltada = indice == resaltado;
@@ -1647,9 +1690,9 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(8.0))
+                        .gap(px(ESPACIO_S))
                         .h(px(ALTO_OPCION_DESPLEGABLE))
-                        .px(px(8.0))
+                        .px(px(ESPACIO_S))
                         .rounded(px(4.0))
                         .text_size(px(14.0))
                         .font_weight(if resaltada || seleccionada {
@@ -1688,7 +1731,7 @@ impl Raiz {
                     if enfocada {
                         fila = fila.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
                     }
-                    panel_opciones = panel_opciones.child(
+                    contenido = contenido.child(
                         crate::ui::menus::fondo_hover_menu(
                             fila,
                             id_fila,
@@ -1698,21 +1741,41 @@ impl Raiz {
                         ),
                     );
                 }
-                let animado = panel_opciones.with_animation(
-                    SharedString::from(format!(
-                        "desplegable_ajustes_anim_{}_{}",
-                        if campo == DesplegableAjustes::Idioma { "idioma" } else { "categoria" },
-                        generacion
-                    )),
-                    Animation::new(std::time::Duration::from_millis(MS_ANIMACION_MENU))
-                        .with_easing(ease_out_quint()),
-                    move |el, progreso| {
-                        let avance = if cerrando { 1.0 - progreso } else { progreso };
-                        let desplazamiento = (1.0 - avance)
-                            * DESPLAZAMIENTO_MENU
-                            * if direccion_arriba { 1.0 } else { -1.0 };
-                        el.opacity(avance).top(px(arriba + desplazamiento))
+                let panel = div()
+                    .occlude()
+                    .absolute()
+                    .rounded(px(6.0))
+                    .bg(panel_c)
+                    .border_1()
+                    .border_color(borde_c)
+                    .shadow(sombra_menu())
+                    .font_family(familia_ui())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(contenido);
+                let desde_derecha = f32::from(rect.size.width) > 0.5
+                    && (izquierda + ancho_panel - derecha).abs() < 0.5;
+                let esquina = match (desde_derecha, direccion_arriba) {
+                    (false, false) => EsquinaDespliegue::ArribaIzquierda,
+                    (true, false) => EsquinaDespliegue::ArribaDerecha,
+                    (false, true) => EsquinaDespliegue::AbajoIzquierda,
+                    (true, true) => EsquinaDespliegue::AbajoDerecha,
+                };
+                let animado = panel_desplegable(
+                    panel,
+                    format!("desplegable_ajustes_anim_{letra_campo}"),
+                    format!("desplegable_ajustes_{letra_campo}"),
+                    generacion,
+                    cerrando,
+                    CajaDespliegue {
+                        izquierda,
+                        arriba,
+                        ancho: ancho_panel,
+                        alto_estimado: alto_panel,
+                        borde: 1.0,
+                        esquina,
                     },
+                    window,
+                    cx,
                 );
                 overlay = overlay.child(fondo).child(animado);
             }
@@ -1800,7 +1863,7 @@ impl Raiz {
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(
-                    MS_ANIMACION_MENU + MS_MARGEN_CIERRE_MENU,
+                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
                 ))
                 .await;
             this.update(cx, |this, cx| {
@@ -1886,10 +1949,10 @@ impl Raiz {
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(8.0))
+                .gap(px(ESPACIO_S))
                 .h(px(28.0))
                 .w(px(ancho))
-                .px(px(8.0))
+                .px(px(ESPACIO_S))
                 .rounded(px(6.0))
                 .bg(panel_alt_c)
                 .border_1()
@@ -1978,7 +2041,7 @@ impl Raiz {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(8.0))
+                    .gap(px(ESPACIO_S))
                     .w_full()
                     .child(
                         div()
@@ -1986,7 +2049,7 @@ impl Raiz {
                             .items_center()
                             .justify_between()
                             .w_full()
-                            .gap(px(16.0))
+                            .gap(px(ESPACIO_L))
                             .child(
                                 div()
                                     .text_size(px(13.0))
@@ -2025,7 +2088,7 @@ impl Raiz {
         let mut bloque_colores = div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(
                 div()
@@ -2054,7 +2117,7 @@ impl Raiz {
             ),
         ];
         let tinte_modos = color(PaletaAlbum::del_tema().hover());
-        let mut fila_niveles = div().flex().gap(px(8.0)).w_full();
+        let mut fila_niveles = div().flex().gap(px(ESPACIO_S)).w_full();
         for (indice, (valor, id, titulo, _ayuda)) in niveles.iter().enumerate() {
             let activo = nivel == *valor;
             let debil_nivel = debil.clone();
@@ -2069,9 +2132,9 @@ impl Raiz {
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(6.0))
-                .px(px(8.0))
-                .py(px(10.0))
+                .gap(px(ESPACIO_S))
+                .px(px(ESPACIO_S))
+                .py(px(ESPACIO_M))
                 .flex_1()
                 .min_w(px(0.0))
                 .rounded(px(crate::tema::RADIO_TARJETA))
@@ -2168,13 +2231,13 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.0))
+                                .gap(px(ESPACIO_S))
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .child(
@@ -2273,13 +2336,13 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(14.0))
+                    .gap(px(ESPACIO_M))
                     .w_full()
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(2.0))
+                            .gap(px(ESPACIO_S))
                             .flex_1()
                             .min_w(px(0.0))
                             .child(
@@ -2374,7 +2437,7 @@ impl Raiz {
         let mut tarjeta_asociaciones = div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(
                 div()
@@ -2390,13 +2453,13 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(14.0))
+                    .gap(px(ESPACIO_M))
                     .w_full()
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(2.0))
+                            .gap(px(ESPACIO_S))
                             .flex_1()
                             .min_w(px(0.0))
                             .child(
@@ -2434,7 +2497,7 @@ impl Raiz {
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(16.0))
+                .gap(px(ESPACIO_L))
                 .w_full()
                 .child(
                     div()
@@ -2500,7 +2563,7 @@ impl Raiz {
         let zona = div()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(ESPACIO_M))
             .w_full()
             .child(
                 div()
@@ -2514,13 +2577,13 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.0))
+                                .gap(px(ESPACIO_S))
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .child(
@@ -2550,7 +2613,7 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
@@ -2573,7 +2636,7 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
@@ -2678,14 +2741,14 @@ impl Raiz {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(10.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .gap(px(14.0))
+                                .gap(px(ESPACIO_M))
                                 .w_full()
                                 .child(
                                     div()
@@ -2701,7 +2764,7 @@ impl Raiz {
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .gap(px(14.0))
+                                .gap(px(ESPACIO_M))
                                 .w_full()
                                 .child(
                                     div()
@@ -2842,16 +2905,16 @@ impl Raiz {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(4.0))
+            .gap(px(ESPACIO_S))
             .w_full()
-            .pt(px(6.0))
+            .pt(px(ESPACIO_S))
             .child(isotipo_el)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(6.0))
-                    .pt(px(4.0))
+                    .gap(px(ESPACIO_S))
+                    .pt(px(ESPACIO_S))
                     .child(
                         div()
                             .font_family(familia_titulo())
@@ -2871,7 +2934,7 @@ impl Raiz {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(px(ESPACIO_S))
                     .child(
                         div()
                             .text_size(px(11.0))
@@ -2902,7 +2965,7 @@ impl Raiz {
         tarjetas.push(creditos.into_any_element());
 
         let _ = (peligro_c, panel_c);
-        div().flex().flex_col().gap(px(14.0)).w_full().children(tarjetas).into_any_element()
+        div().flex().flex_col().gap(px(ESPACIO_M)).w_full().children(tarjetas).into_any_element()
     }
 
     fn render_ajustes_carpetas(
@@ -2927,7 +2990,7 @@ impl Raiz {
             por_defecto.is_dir() && !carpetas.contains(&por_defecto) && puede_agregar;
         let pestana_carpetas = modal.pestana == PestanaAjustes::Carpetas;
 
-        let mut lista = div().flex().flex_col().gap(px(6.0)).w_full();
+        let mut lista = div().flex().flex_col().gap(px(ESPACIO_S)).w_full();
         for (indice, ruta) in carpetas.iter().enumerate() {
             let debil_fila = debil.clone();
             let debil_x = debil.clone();
@@ -2936,10 +2999,10 @@ impl Raiz {
                     .id(SharedString::from(format!("ajustes_carpeta_{indice}")))
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(ESPACIO_S))
                     .w_full()
                     .h(px(36.0))
-                    .px(px(12.0))
+                    .px(px(ESPACIO_M))
                     .rounded(px(6.0))
                     .bg(panel_alt_c)
                     .child(
@@ -3089,7 +3152,7 @@ impl Raiz {
         let acciones_carpetas = div()
             .flex()
             .items_center()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(agregar)
             .child(defecto);
@@ -3097,7 +3160,7 @@ impl Raiz {
             .flex()
             .items_center()
             .justify_end()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(cancelar)
             .child(aplicar);
@@ -3105,7 +3168,7 @@ impl Raiz {
         let seccion_carpetas = div()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(ESPACIO_M))
             .w_full()
             .child(lista)
             .child(acciones_carpetas)
@@ -3144,14 +3207,14 @@ impl Raiz {
         div()
             .flex()
             .flex_col()
-            .gap(px(14.0))
+            .gap(px(ESPACIO_M))
             .w_full()
             .child(
                 tarjeta_ajuste(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(10.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
@@ -3173,13 +3236,13 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.0))
+                                .gap(px(ESPACIO_S))
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .child(
@@ -3209,13 +3272,13 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .gap(px(14.0))
+                        .gap(px(ESPACIO_M))
                         .w_full()
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.0))
+                                .gap(px(ESPACIO_S))
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .child(
@@ -3294,12 +3357,12 @@ pub(super) fn render_tarjeta_tema(
             .items_center()
             .justify_between()
             .w_full()
-            .gap(px(16.0))
+            .gap(px(ESPACIO_L))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(px(ESPACIO_S))
                     .flex_1()
                     .min_w(px(0.0))
                     .child(
@@ -3318,7 +3381,7 @@ pub(super) fn render_tarjeta_tema(
             .child(
                 div()
                     .flex()
-                    .gap(px(6.0))
+                    .gap(px(ESPACIO_S))
                     .child(chip(
                         "tema_claro",
                         cadena(Clave::AjustesTemaClaro),
@@ -3378,10 +3441,10 @@ pub(super) fn render_tarjeta_idioma(
         .flex()
         .items_center()
         .justify_between()
-        .gap(px(8.0))
+        .gap(px(ESPACIO_S))
         .h(px(28.0))
         .w(px(ancho))
-        .px(px(8.0))
+        .px(px(ESPACIO_S))
         .rounded(px(6.0))
         .bg(panel_alt_c)
         .border_1()
@@ -3434,7 +3497,7 @@ pub(super) fn render_tarjeta_idioma(
         div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(
                 div()
@@ -3442,12 +3505,12 @@ pub(super) fn render_tarjeta_idioma(
                     .items_center()
                     .justify_between()
                     .w_full()
-                    .gap(px(16.0))
+                    .gap(px(ESPACIO_L))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(px(ESPACIO_S))
                             .text_size(px(13.0))
                             .text_color(texto_c)
                             .child(
@@ -3536,7 +3599,7 @@ impl Raiz {
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(
-                    MS_ANIMACION_MENU + MS_MARGEN_CIERRE_MENU,
+                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
                 ))
                 .await;
             this.update(cx, |this, cx| {
@@ -3589,7 +3652,8 @@ impl Raiz {
         &self,
         en_bienvenida: bool,
         debil: gpui::WeakEntity<Raiz>,
-        window: &Window,
+        window: &mut Window,
+        cx: &mut App,
     ) -> Option<AnyElement> {
         let (resaltado, cerrando, generacion, bounds, trigger, focos_opcion) = if en_bienvenida {
             if !self.bienvenida_desplegable_abierto {
@@ -3674,25 +3738,15 @@ impl Raiz {
                     .ok();
                 window.focus(&foco_fondo, cx);
             });
-        let mut panel_opciones = div()
+        let mut contenido = div()
             .id(SharedString::from(format!(
                 "desplegable_ajustes_panel_idioma_{generacion}"
             )))
-            .occlude()
-            .absolute()
-            .left(px(izquierda))
-            .top(px(arriba))
-            .w(px(ancho_panel))
             .flex()
             .flex_col()
-            .p(px(4.0))
-            .rounded(px(6.0))
-            .bg(panel_c)
-            .border_1()
-            .border_color(borde_c)
-            .shadow(sombra_menu())
-            .font_family(familia_ui())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+            .flex_shrink_0()
+            .w(px(ancho_panel - 2.0))
+            .p(px(ESPACIO_S));
         for (indice, etiqueta) in opciones.into_iter().enumerate() {
             let seleccionada = indice == seleccionado;
             let resaltada = indice == resaltado;
@@ -3712,9 +3766,9 @@ impl Raiz {
                 .flex()
                 .items_center()
                 .justify_between()
-                .gap(px(8.0))
+                .gap(px(ESPACIO_S))
                 .h(px(ALTO_OPCION_DESPLEGABLE))
-                .px(px(8.0))
+                .px(px(ESPACIO_S))
                 .rounded(px(4.0))
                 .text_size(px(14.0))
                 .font_weight(if resaltada || seleccionada {
@@ -3748,7 +3802,7 @@ impl Raiz {
             if enfocada {
                 fila = fila.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
             }
-            panel_opciones = panel_opciones.child(crate::ui::menus::fondo_hover_menu(
+            contenido = contenido.child(crate::ui::menus::fondo_hover_menu(
                 fila,
                 id_fila,
                 resaltada || seleccionada,
@@ -3756,16 +3810,41 @@ impl Raiz {
                 panel_alt_c,
             ));
         }
-        let animado = panel_opciones.with_animation(
-            SharedString::from(format!("desplegable_ajustes_anim_idioma_{generacion}")),
-            Animation::new(std::time::Duration::from_millis(MS_ANIMACION_MENU))
-                .with_easing(ease_out_quint()),
-            move |el, progreso| {
-                let avance = if cerrando { 1.0 - progreso } else { progreso };
-                let desplazamiento =
-                    (1.0 - avance) * DESPLAZAMIENTO_MENU * if direccion_arriba { 1.0 } else { -1.0 };
-                el.opacity(avance).top(px(arriba + desplazamiento))
+        let panel = div()
+            .occlude()
+            .absolute()
+            .rounded(px(6.0))
+            .bg(panel_c)
+            .border_1()
+            .border_color(borde_c)
+            .shadow(sombra_menu())
+            .font_family(familia_ui())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(contenido);
+        let desde_derecha = f32::from(rect.size.width) > 0.5
+            && (izquierda + ancho_panel - derecha).abs() < 0.5;
+        let esquina = match (desde_derecha, direccion_arriba) {
+            (false, false) => EsquinaDespliegue::ArribaIzquierda,
+            (true, false) => EsquinaDespliegue::ArribaDerecha,
+            (false, true) => EsquinaDespliegue::AbajoIzquierda,
+            (true, true) => EsquinaDespliegue::AbajoDerecha,
+        };
+        let animado = panel_desplegable(
+            panel,
+            "desplegable_ajustes_anim_idioma",
+            "desplegable_ajustes_idioma",
+            generacion,
+            cerrando,
+            CajaDespliegue {
+                izquierda,
+                arriba,
+                ancho: ancho_panel,
+                alto_estimado: alto_panel,
+                borde: 1.0,
+                esquina,
             },
+            window,
+            cx,
         );
         Some(
             div()
@@ -3789,7 +3868,7 @@ pub(super) fn tarjeta_ajuste(
     let _ = panel_c;
     div()
         .w_full()
-        .p(px(14.0))
+        .p(px(ESPACIO_M))
         .rounded(px(6.0))
         .border_1()
         .border_color(borde_c)

@@ -160,6 +160,9 @@ pub fn anotar(mensaje: &str) {
     let Some(ruta) = ruta_log() else {
         return;
     };
+    if fs::metadata(&ruta).is_ok_and(|meta| meta.len() > MAX_BYTES) {
+        let _ = fs::remove_file(&ruta);
+    }
     if let Ok(mut archivo) = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -203,13 +206,10 @@ fn ruta_log() -> Option<PathBuf> {
     elegida
 }
 
-/// Crea la carpeta del log y rota el archivo si superó el tamaño máximo.
+/// Crea la carpeta del log y comprueba que se puede abrir.
 fn preparar_log(ruta: &Path) -> std::io::Result<()> {
     if let Some(padre) = ruta.parent() {
         fs::create_dir_all(padre)?;
-    }
-    if fs::metadata(ruta).is_ok_and(|meta| meta.len() > MAX_BYTES) {
-        let _ = fs::remove_file(ruta);
     }
     fs::OpenOptions::new()
         .create(true)

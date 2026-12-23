@@ -1,5 +1,6 @@
 //! Selección múltiple, reordenación, marquesina y avisos flotantes.
 
+use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::time::Duration;
@@ -200,7 +201,7 @@ impl RenderOnce for Marquesina {
 
 const MS_ENTRADA_AVISO: u64 = 220;
 const SUBIDA_AVISO: f32 = 10.0;
-const MARGEN_SUPERIOR_AVISO: f32 = 8.0;
+const MARGEN_SUPERIOR_AVISO: f32 = ESPACIO_S;
 const ALTO_AVISO: f32 = 36.0;
 
 /// Aviso flotante temporal (3 s cortos / 5 s largos lo gestiona la vista).
@@ -270,9 +271,9 @@ impl RenderOnce for Aviso {
             .relative()
             .flex()
             .items_center()
-            .gap(px(8.0))
-            .px(px(14.0))
-            .py(px(7.0))
+            .gap(px(ESPACIO_S))
+            .px(px(ESPACIO_M))
+            .py(px(ESPACIO_S))
             .max_w(relative(0.92))
             .rounded_full()
             .bg(fondo_aviso)
@@ -350,9 +351,9 @@ impl RenderOnce for AvisoEscaneo {
             .relative()
             .flex()
             .items_center()
-            .gap(px(8.0))
-            .px(px(14.0))
-            .py(px(7.0))
+            .gap(px(ESPACIO_S))
+            .px(px(ESPACIO_M))
+            .py(px(ESPACIO_S))
             .rounded_full()
             .bg(fondo_aviso)
             .border_1()

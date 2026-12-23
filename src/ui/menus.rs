@@ -1,23 +1,23 @@
 //! Menús contextuales de pista (4.14), menú de grupo (4.15) y «Opciones» del
 //! álbum (4.10) en el shell GPUI.
 
+use crate::tema::{ESPACIO_S};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, ClickEvent, Context, Div,
-    DispatchPhase, Hsla, IntoElement, MouseButton, ParentElement, Pixels, Point, ScrollEvent,
-    ScrollHandle, SharedString, SpringAnimation, SpringConfig, Stateful, Styled, Window, canvas,
-    div, ease_out_quint, px, svg,
+    AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, DispatchPhase, Hsla,
+    IntoElement, MouseButton, ParentElement, Pixels, Point, ScrollEvent, ScrollHandle,
+    SharedString, SpringAnimation, SpringConfig, Stateful, Styled, Window, canvas, div, px, svg,
 };
 
 use crate::comps::interaccion::Marquesina;
+use crate::comps::overlays::{CajaDespliegue, EsquinaDespliegue, panel_desplegable};
 use crate::comps::scroll::RuedaSuave;
 use crate::comps::tokens::{
-    DESPLAZAMIENTO_MENU, MS_ANIMACION_MENU, MS_MARGEN_CIERRE_MENU, SEPARACION_ICONO_TEXTO,
-    familia_ui, sombra_menu,
+    MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, SEPARACION_ICONO_TEXTO, familia_ui, sombra_menu,
 };
 use crate::tema::{
     LADO_ICONO, acento, anillo_foco, borde, panel, panel_alt, texto, texto_tenue,
@@ -35,13 +35,13 @@ use crate::recursos::{
 
 /// Alto de una fila de menú (mismo que `ui/menu.rs`).
 pub(super) const ALTO_ITEM_MENU: f32 = 34.0;
-const PADDING_PANEL_H: f32 = 6.0;
-const PADDING_PANEL_V: f32 = 4.0;
-const SEPARACION_PANEL: f32 = 2.0;
+const PADDING_PANEL_H: f32 = ESPACIO_S;
+const PADDING_PANEL_V: f32 = ESPACIO_S;
+const SEPARACION_PANEL: f32 = ESPACIO_S;
 const ANCHO_MENU: f32 = 232.0;
 const ANCHO_SUBMENU: f32 = 214.0;
 const ANCHO_MENU_ALBUM: f32 = 200.0;
-const MARGEN_MENU: f32 = 8.0;
+const MARGEN_MENU: f32 = ESPACIO_S;
 const ANCHO_ETIQUETA: f32 = 176.0;
 const ANCHO_ETIQUETA_SUBMENU: f32 = 158.0;
 const ANCHO_ETIQUETA_MENU_LISTA: f32 = 148.0;
@@ -152,6 +152,11 @@ fn alto_menu(opciones: usize, divisor: bool) -> f32 {
         + 2.0 * SEPARACION_PANEL
         + opciones as f32 * ALTO_ITEM_MENU
         + interior
+}
+
+fn alto_menu_sin_cabecera(opciones: usize) -> f32 {
+    // Sin cabecera, la columna no tiene `gap`: solo relleno y borde de 1 px.
+    PADDING_PANEL_V * 2.0 + opciones as f32 * ALTO_ITEM_MENU + 2.0
 }
 
 fn direccion_flecha_menu(clave: &str) -> Option<isize> {
@@ -294,7 +299,7 @@ impl Raiz {
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(
-                    MS_ANIMACION_MENU + MS_MARGEN_CIERRE_MENU,
+                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
                 ))
                 .await;
             this.update(cx, |this, cx| {
@@ -1429,8 +1434,8 @@ impl Raiz {
                 columna = columna.child(
                     div()
                         .h(px(1.0))
-                        .mx(px(4.0))
-                        .my(px(2.0))
+                        .mx(px(ESPACIO_S))
+                        .my(px(ESPACIO_S))
                         .bg(borde_c),
                 );
             }
@@ -1527,50 +1532,64 @@ impl Raiz {
             )
             .child(RuedaSuave::nueva("rueda_menu_cancion", scroll_menu_rueda));
 
-        let panel = div()
+        let contenido = div()
             .id("menu_cancion")
-            .occlude()
-            .absolute()
-            .left(px(izquierda))
-            .top(px(arriba))
-            .w(px(ANCHO_MENU))
-            .rounded(px(6.0))
-            .border_1()
-            .border_color(borde_c)
-            .bg(fondo_panel)
-            .px(px(PADDING_PANEL_H))
-            .py(px(PADDING_PANEL_V))
             .flex()
             .flex_col()
+            .flex_shrink_0()
+            .w(px(ANCHO_MENU - 2.0))
+            .px(px(PADDING_PANEL_H))
+            .py(px(PADDING_PANEL_V))
             .gap(px(SEPARACION_PANEL))
-            .shadow(sombra_menu())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .px(px(8.0))
-                    .py(px(6.0))
+                    .px(px(ESPACIO_S))
+                    .py(px(ESPACIO_S))
                     .text_size(px(11.0))
                     .text_color(tenue)
                     .font_family(familia_ui())
                     .truncate()
                     .child(menu.titulo.clone()),
             )
-            .child(div().h(px(1.0)).mx(px(4.0)).mb(px(2.0)).bg(borde_c))
+            .child(div().h(px(1.0)).mx(px(ESPACIO_S)).mb(px(ESPACIO_S)).bg(borde_c))
             .child(contenido_items);
 
+        let panel = div()
+            .occlude()
+            .absolute()
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(borde_c)
+            .bg(fondo_panel)
+            .shadow(sombra_menu())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(contenido);
+
         let generacion = self.generacion_menu_cancion;
-        let cerrando = menu.cerrando;
-        let animado = panel.with_animation(
-            SharedString::from(format!("menu_cancion_anim_{generacion}")),
-            Animation::new(Duration::from_millis(MS_ANIMACION_MENU))
-                .with_easing(ease_out_quint()),
-            move |el, progreso| {
-                let avance = if cerrando { 1.0 - progreso } else { progreso };
-                let desplazamiento = DESPLAZAMIENTO_MENU * (1.0 - avance)
-                    * if direccion_arriba { 1.0 } else { -1.0 };
-                el.opacity(avance).top(px(arriba + desplazamiento))
+        let desde_derecha = f32::from(menu.posicion.x) > izquierda + 0.5;
+        let esquina = match (desde_derecha, direccion_arriba) {
+            (false, false) => EsquinaDespliegue::ArribaIzquierda,
+            (true, false) => EsquinaDespliegue::ArribaDerecha,
+            (false, true) => EsquinaDespliegue::AbajoIzquierda,
+            (true, true) => EsquinaDespliegue::AbajoDerecha,
+        };
+        let animado = panel_desplegable(
+            panel,
+            "menu_cancion_anim",
+            "menu_cancion",
+            generacion,
+            menu.cerrando,
+            CajaDespliegue {
+                izquierda,
+                arriba,
+                ancho: ANCHO_MENU,
+                alto_estimado,
+                borde: 1.0,
+                esquina,
             },
+            window,
+            cx,
         );
 
         let mut raiz = div()
@@ -1631,6 +1650,7 @@ impl Raiz {
                 arriba,
                 ancho_px,
                 alto_px,
+                window,
                 cx,
             ));
         } else if menu.submenu == SubmenuGpui::Cola {
@@ -1646,6 +1666,7 @@ impl Raiz {
                 arriba,
                 ancho_px,
                 alto_px,
+                window,
                 cx,
             ));
         }
@@ -1705,6 +1726,7 @@ impl Raiz {
         arriba: f32,
         ancho_px: f32,
         alto_px: f32,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let paleta = self.paleta_interfaz_estatica();
@@ -1714,9 +1736,9 @@ impl Raiz {
         let fondo_panel = color(panel());
         let debil = cx.entity().downgrade();
         let sin_listas = self.listas.listas.is_empty();
-        let izquierda_sub = if izquierda + ancho_padre + 6.0 + ANCHO_SUBMENU
-            <= ancho_px - MARGEN_MENU
-        {
+        let abre_derecha =
+            izquierda + ancho_padre + 6.0 + ANCHO_SUBMENU <= ancho_px - MARGEN_MENU;
+        let izquierda_sub = if abre_derecha {
             izquierda + ancho_padre + 6.0
         } else {
             (izquierda - ANCHO_SUBMENU - 6.0).max(MARGEN_MENU)
@@ -1726,35 +1748,25 @@ impl Raiz {
             + if sin_listas { 28.0 } else { 0.0 };
         let arriba_sub = arriba.min(alto_px - alto_sub - MARGEN_MENU).max(MARGEN_MENU);
 
-        let mut panel = div()
+        let mut contenido = div()
             .id("submenu_listas")
-            .occlude()
-            .absolute()
-            .left(px(izquierda_sub))
-            .top(px(arriba_sub))
-            .w(px(ANCHO_SUBMENU))
-            .rounded(px(6.0))
-            .border_1()
-            .border_color(borde_c)
-            .bg(fondo_panel)
-            .px(px(PADDING_PANEL_H))
-            .py(px(PADDING_PANEL_V))
             .flex()
             .flex_col()
+            .flex_shrink_0()
+            .w(px(ANCHO_SUBMENU - 2.0))
+            .px(px(PADDING_PANEL_H))
+            .py(px(PADDING_PANEL_V))
             .gap(px(SEPARACION_PANEL))
-            .shadow(sombra_menu())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .px(px(8.0))
-                    .py(px(6.0))
+                    .px(px(ESPACIO_S))
+                    .py(px(ESPACIO_S))
                     .text_size(px(11.0))
                     .text_color(tenue)
                     .font_family(familia_ui())
                     .child(cadena(Clave::MenuAnadirLista)),
             )
-            .child(div().h(px(1.0)).mx(px(4.0)).mb(px(2.0)).bg(borde_c));
+            .child(div().h(px(1.0)).mx(px(ESPACIO_S)).mb(px(ESPACIO_S)).bg(borde_c));
 
         let mut lista_items = div().flex().flex_col().flex_1().min_h(px(0.0)).w_full();
         for (indice, item) in items.iter().enumerate() {
@@ -1804,7 +1816,7 @@ impl Raiz {
                 },
             );
             if indice == 0 {
-                panel = panel.child(visual);
+                contenido = contenido.child(visual);
             } else {
                 lista_items = lista_items.child(visual);
             }
@@ -1812,8 +1824,8 @@ impl Raiz {
         if sin_listas {
             lista_items = lista_items.child(
                 div()
-                    .px(px(8.0))
-                    .py(px(6.0))
+                    .px(px(ESPACIO_S))
+                    .py(px(ESPACIO_S))
                     .text_size(px(11.0))
                     .text_color(tenue)
                     .font_family(familia_ui())
@@ -1822,7 +1834,7 @@ impl Raiz {
         }
         let scroll = self.scroll_submenu_listas.clone();
         let scroll_rueda = self.scroll_submenu_listas.clone();
-        panel = panel.child(
+        contenido = contenido.child(
             div()
                 .relative()
                 .flex()
@@ -1844,14 +1856,38 @@ impl Raiz {
                 )
                 .child(RuedaSuave::nueva("rueda_submenu_listas", scroll_rueda)),
         );
-        panel
-            .with_animation(
-                SharedString::from(format!("submenu_listas_anim_{generacion}")),
-                Animation::new(Duration::from_millis(MS_ANIMACION_MENU))
-                    .with_easing(ease_out_quint()),
-                move |el, progreso| el.opacity(progreso),
-            )
-            .into_any_element()
+        let panel = div()
+            .occlude()
+            .absolute()
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(borde_c)
+            .bg(fondo_panel)
+            .shadow(sombra_menu())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(contenido);
+        panel_desplegable(
+            panel,
+            "submenu_listas_anim",
+            "submenu_listas",
+            generacion,
+            false,
+            CajaDespliegue {
+                izquierda: izquierda_sub,
+                arriba: arriba_sub,
+                ancho: ANCHO_SUBMENU,
+                alto_estimado: alto_sub,
+                borde: 1.0,
+                esquina: if abre_derecha {
+                    EsquinaDespliegue::ArribaIzquierda
+                } else {
+                    EsquinaDespliegue::ArribaDerecha
+                },
+            },
+            window,
+            cx,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1867,6 +1903,7 @@ impl Raiz {
         arriba: f32,
         ancho_px: f32,
         alto_px: f32,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tenue = color(texto_tenue());
@@ -1874,7 +1911,8 @@ impl Raiz {
         let fondo_panel = color(panel());
         let debil = cx.entity().downgrade();
         let ancho_sub = ANCHO_SUBMENU;
-        let izquierda_sub = if izquierda + ancho_padre + 6.0 + ancho_sub <= ancho_px - 8.0 {
+        let abre_derecha = izquierda + ancho_padre + 6.0 + ancho_sub <= ancho_px - 8.0;
+        let izquierda_sub = if abre_derecha {
             izquierda + ancho_padre + 6.0
         } else {
             (izquierda - ancho_sub - 6.0).max(MARGEN_MENU)
@@ -1882,39 +1920,29 @@ impl Raiz {
         let alto = alto_menu(items.len(), false).max(ALTO_ITEM_MENU);
         let arriba_sub = arriba.min(alto_px - alto - MARGEN_MENU).max(MARGEN_MENU);
 
-        let mut panel = div()
+        let mut contenido = div()
             .id("submenu_cola")
-            .occlude()
-            .absolute()
-            .left(px(izquierda_sub))
-            .top(px(arriba_sub))
-            .w(px(ancho_sub))
-            .rounded(px(6.0))
-            .border_1()
-            .border_color(borde_c)
-            .bg(fondo_panel)
-            .px(px(PADDING_PANEL_H))
-            .py(px(PADDING_PANEL_V))
             .flex()
             .flex_col()
+            .flex_shrink_0()
+            .w(px(ancho_sub - 2.0))
+            .px(px(PADDING_PANEL_H))
+            .py(px(PADDING_PANEL_V))
             .gap(px(SEPARACION_PANEL))
-            .shadow(sombra_menu())
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .px(px(8.0))
-                    .py(px(6.0))
+                    .px(px(ESPACIO_S))
+                    .py(px(ESPACIO_S))
                     .text_size(px(11.0))
                     .text_color(tenue)
                     .font_family(familia_ui())
                     .child(cadena(Clave::MenuAnadirCola)),
             )
-            .child(div().h(px(1.0)).mx(px(4.0)).mb(px(2.0)).bg(borde_c));
+            .child(div().h(px(1.0)).mx(px(ESPACIO_S)).mb(px(ESPACIO_S)).bg(borde_c));
         for (indice, item) in items.iter().enumerate() {
             let activo = submenu_hover == Some(indice) || submenu_foco == Some(indice);
             let enfocado = self.modo_teclado && submenu_foco == Some(indice);
-            panel = panel.child(item_menu_visual(
+            contenido = contenido.child(item_menu_visual(
                 SharedString::from(format!("submenu_cola_item_{indice}")),
                 item.icono,
                 item.etiqueta.clone(),
@@ -1949,14 +1977,38 @@ impl Raiz {
                 },
             ));
         }
-        panel
-            .with_animation(
-                SharedString::from(format!("submenu_cola_anim_{generacion}")),
-                Animation::new(Duration::from_millis(MS_ANIMACION_MENU))
-                    .with_easing(ease_out_quint()),
-                move |el, progreso| el.opacity(progreso),
-            )
-            .into_any_element()
+        let panel = div()
+            .occlude()
+            .absolute()
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(borde_c)
+            .bg(fondo_panel)
+            .shadow(sombra_menu())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(contenido);
+        panel_desplegable(
+            panel,
+            "submenu_cola_anim",
+            "submenu_cola",
+            generacion,
+            false,
+            CajaDespliegue {
+                izquierda: izquierda_sub,
+                arriba: arriba_sub,
+                ancho: ancho_sub,
+                alto_estimado: alto,
+                borde: 1.0,
+                esquina: if abre_derecha {
+                    EsquinaDespliegue::ArribaIzquierda
+                } else {
+                    EsquinaDespliegue::ArribaDerecha
+                },
+            },
+            window,
+            cx,
+        )
     }
 
     // -----------------------------------------------------------------
@@ -2005,7 +2057,7 @@ impl Raiz {
             cx.spawn(async move |this, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(
-                        MS_ANIMACION_MENU + MS_MARGEN_CIERRE_MENU,
+                        MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
                     ))
                     .await;
                 this.update(cx, |this, cx| {
@@ -2046,24 +2098,26 @@ impl Raiz {
         let ancho_px = f32::from(viewport.width);
         let alto_px = f32::from(viewport.height);
         let items = self.items_menu_album(&menu);
-        let alto = alto_menu(items.len(), false);
-        let izquierda = if bounds.size.width > px(0.0) {
-            (f32::from(bounds.origin.x + bounds.size.width) - ANCHO_MENU_ALBUM)
-                .max(MARGEN_MENU)
-                .min(ancho_px - ANCHO_MENU_ALBUM - MARGEN_MENU)
+        let alto = alto_menu_sin_cabecera(items.len());
+        let valido = bounds.size.width > px(0.0) && bounds.size.height > px(0.0);
+        let derecha = if valido {
+            f32::from(bounds.origin.x + bounds.size.width)
         } else {
-            (ancho_px - ANCHO_MENU_ALBUM - 12.0).max(MARGEN_MENU)
+            ancho_px - 12.0
         };
-        let arriba_bruto = if bounds.size.width > px(0.0) {
+        let izquierda = (derecha - ANCHO_MENU_ALBUM)
+            .max(MARGEN_MENU)
+            .min(ancho_px - ANCHO_MENU_ALBUM - MARGEN_MENU);
+        let debajo = if valido {
             f32::from(bounds.origin.y + bounds.size.height) + 6.0
         } else {
             44.0
         };
-        let direccion_arriba = arriba_bruto + alto + MARGEN_MENU > alto_px;
+        let direccion_arriba = valido && debajo + alto + MARGEN_MENU > alto_px;
         let arriba = if direccion_arriba {
             (f32::from(bounds.origin.y) - alto - 6.0).max(MARGEN_MENU)
         } else {
-            arriba_bruto.min(alto_px - alto - MARGEN_MENU).max(MARGEN_MENU)
+            debajo
         };
 
         let mut columna = div().flex().flex_col().w_full();
@@ -2143,39 +2197,52 @@ impl Raiz {
                         .ok();
                 }
             });
-        let panel = div()
+        let contenido = div()
             .id("menu_album")
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .w(px(ANCHO_MENU_ALBUM - 2.0))
+            .px(px(PADDING_PANEL_H))
+            .py(px(PADDING_PANEL_V))
+            .gap(px(SEPARACION_PANEL))
+            .child(columna)
+            .child(crate::comps::scroll::bloqueo_rueda("rueda_menu_album"));
+        let panel = div()
             .occlude()
             .absolute()
-            .left(px(izquierda))
-            .top(px(arriba))
-            .w(px(ANCHO_MENU_ALBUM))
             .rounded(px(6.0))
             .border_1()
             .border_color(borde_c)
             .bg(fondo_panel)
-            .px(px(PADDING_PANEL_H))
-            .py(px(PADDING_PANEL_V))
-            .flex()
-            .flex_col()
-            .gap(px(SEPARACION_PANEL))
             .shadow(sombra_menu())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .child(columna)
-            .child(crate::comps::scroll::bloqueo_rueda("rueda_menu_album"));
+            .child(contenido);
         let generacion = self.generacion_menu_album;
-        let cerrando = menu.cerrando;
-        let animado = panel.with_animation(
-            SharedString::from(format!("menu_album_anim_{generacion}")),
-            Animation::new(Duration::from_millis(MS_ANIMACION_MENU))
-                .with_easing(ease_out_quint()),
-            move |el, progreso| {
-                let avance = if cerrando { 1.0 - progreso } else { progreso };
-                let desplazamiento = DESPLAZAMIENTO_MENU * (1.0 - avance)
-                    * if direccion_arriba { 1.0 } else { -1.0 };
-                el.opacity(avance).top(px(arriba + desplazamiento))
+        let desde_derecha = (izquierda + ANCHO_MENU_ALBUM - derecha).abs() < 0.5;
+        let esquina = match (desde_derecha, direccion_arriba) {
+            (false, false) => EsquinaDespliegue::ArribaIzquierda,
+            (true, false) => EsquinaDespliegue::ArribaDerecha,
+            (false, true) => EsquinaDespliegue::AbajoIzquierda,
+            (true, true) => EsquinaDespliegue::AbajoDerecha,
+        };
+        let animado = panel_desplegable(
+            panel,
+            "menu_album_anim",
+            "menu_album",
+            generacion,
+            menu.cerrando,
+            CajaDespliegue {
+                izquierda,
+                arriba,
+                ancho: ANCHO_MENU_ALBUM,
+                alto_estimado: alto,
+                borde: 1.0,
+                esquina,
             },
+            window,
+            cx,
         );
         let mut raiz = div()
             .absolute()
@@ -2230,6 +2297,7 @@ impl Raiz {
                 arriba,
                 ancho_px,
                 alto_px,
+                window,
                 cx,
             ));
         } else if menu.submenu == SubmenuGpui::Cola {
@@ -2245,6 +2313,7 @@ impl Raiz {
                 arriba,
                 ancho_px,
                 alto_px,
+                window,
                 cx,
             ));
         }
@@ -2292,7 +2361,7 @@ impl Raiz {
             cx.spawn(async move |this, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(
-                        MS_ANIMACION_MENU + MS_MARGEN_CIERRE_MENU,
+                        MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
                     ))
                     .await;
                 this.update(cx, |this, cx| {
@@ -2404,9 +2473,7 @@ impl Raiz {
         let bounds = self.bounds_opciones_lista.get();
         let ancho = 200.0;
         let opciones = 4.0;
-        let alto = PADDING_PANEL_V * 2.0
-            + opciones * ALTO_ITEM_MENU
-            + (opciones - 1.0) * SEPARACION_PANEL;
+        let alto = alto_menu_sin_cabecera(opciones as usize);
         let derecha = f32::from(bounds.origin.x + bounds.size.width);
         let izquierda = (derecha - ancho).max(8.0).min(ancho_px - ancho - 8.0);
         let debajo = f32::from(bounds.origin.y + bounds.size.height) + 6.0;
@@ -2496,40 +2563,52 @@ impl Raiz {
                 },
             ));
         }
-        let panel = div()
+        let contenido = div()
             .id("menu_lista")
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .w(px(ancho - 2.0))
+            .px(px(PADDING_PANEL_H))
+            .py(px(PADDING_PANEL_V))
+            .gap(px(SEPARACION_PANEL))
+            .child(columna)
+            .child(crate::comps::scroll::bloqueo_rueda("rueda_menu_lista"));
+        let panel = div()
             .occlude()
             .absolute()
-            .left(px(izquierda))
-            .top(px(arriba))
-            .w(px(ancho))
             .rounded(px(6.0))
             .bg(fondo_c)
             .border_1()
             .border_color(borde_c)
             .shadow(sombra_menu())
-            .px(px(PADDING_PANEL_H))
-            .py(px(PADDING_PANEL_V))
-            .flex()
-            .flex_col()
-            .gap(px(SEPARACION_PANEL))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .child(columna)
-            .child(crate::comps::scroll::bloqueo_rueda("rueda_menu_lista"));
+            .child(contenido);
         let generacion = self.generacion_menu_lista;
-        let cerrando = menu.cerrando;
-        let animado = panel.with_animation(
-            SharedString::from(format!("menu_lista_anim_{generacion}")),
-            Animation::new(Duration::from_millis(MS_ANIMACION_MENU))
-                .with_easing(ease_out_quint()),
-            move |el, progreso| {
-                let avance = if cerrando { 1.0 - progreso } else { progreso };
-                let desplazamiento = DESPLAZAMIENTO_MENU
-                    * (1.0 - avance)
-                    * if direccion_arriba { 1.0 } else { -1.0 };
-                el.opacity(avance).top(px(arriba + desplazamiento))
+        let desde_derecha = (izquierda + ancho - derecha).abs() < 0.5;
+        let esquina = match (desde_derecha, direccion_arriba) {
+            (false, false) => EsquinaDespliegue::ArribaIzquierda,
+            (true, false) => EsquinaDespliegue::ArribaDerecha,
+            (false, true) => EsquinaDespliegue::AbajoIzquierda,
+            (true, true) => EsquinaDespliegue::AbajoDerecha,
+        };
+        let animado = panel_desplegable(
+            panel,
+            "menu_lista_anim",
+            "menu_lista",
+            generacion,
+            menu.cerrando,
+            CajaDespliegue {
+                izquierda,
+                arriba,
+                ancho,
+                alto_estimado: alto,
+                borde: 1.0,
+                esquina,
             },
+            window,
+            cx,
         );
         Some(
             div()
@@ -2679,7 +2758,7 @@ fn item_menu_visual(
         .gap(px(SEPARACION_ICONO_TEXTO))
         .h(px(ALTO_ITEM_MENU))
         .w_full()
-        .px(px(6.0))
+        .px(px(ESPACIO_S))
         .border_2()
         .border_color(color_borde_item)
         .rounded(px(4.0))
@@ -2706,7 +2785,7 @@ fn item_menu_visual(
         // El borde izquierdo opaco de 4 px marca la opción con submenú; se
         // compensa con 4 px de relleno para alinear el contenido con el resto
         // (4 de borde + 4 de relleno = 2 + 6 de las opciones normales).
-        item = item.border_l_4().pl(px(4.0));
+        item = item.border_l_4().pl(px(ESPACIO_S));
     }
     item = item
         .on_hover(move |hovered, window, cx| al_hover(*hovered, window, cx))

@@ -8,11 +8,11 @@ Punto de entrada del proyecto: **qué** se construye, **cómo** está organizado
 | Documento | Contiene |
 |---|---|
 | `AGENTS.md` (este) | objetivo, arquitectura, funcionalidad, pulido, reglas y convenciones |
-| `api_ui.md` | API y pitfalls de GPUI/`gpui-base`/`rodio`/`lofty`, componentes de `comps/`, notas de implementación y empaquetado |
+| `documentado.md` | API y pitfalls de GPUI/`gpui-base`/`rodio`/`lofty`, componentes de `comps/`, notas de implementación y empaquetado |
 | `README.md` | producto, tecnologías usadas, cómo ejecutar y notas de Linux/WSL |
 
-**Regla de oro:** toda firma, componente, medida o pitfall vive en `api_ui.md`;
-aquí solo se referencia (`ver api_ui §X`). No dupliques detalle técnico.
+**Regla de oro:** toda firma, componente, medida o pitfall vive en `documentado.md`;
+aquí solo se referencia (`ver documentado §X`). No dupliques detalle técnico.
 
 ---
 
@@ -31,7 +31,7 @@ marquesina, scroll suave, mini, Snap Layouts, Mica Alt) son trabajo de
 ## 🧱 Principios de diseño
 
 1. **Simplicidad**: compila, reproduce y se ve bien; nada de features no pedidas.
-2. **Separación estricta**: `coleccion` (datos), `play` (audio), `gpui`/`comps`
+2. **Separación estricta**: `coleccion` (datos), `play` (audio), `ui`/`comps`
    (UI GPUI), `ajustes`/`sesion` (persistencia). La UI no habla con `rodio`: pasa
    por `play::motor`.
 3. **Estética centralizada**: colores, tipografía y medidas salen de
@@ -61,10 +61,11 @@ Linux en WSL (WSLg).
   hace en ambos detrás de la misma función pública; si un SO no la ofrece, se
   degrada con una pieza por SO o un `no-op` documentado. No dejes un `#[cfg]` sin
   contraparte.
-- **`utils/` es la frontera**: ahí viven todos los `#[cfg]`, rutas de sistema y
-  llamadas nativas, con `no-op` documentado en el otro SO. Nunca se reparten por
-  `gpui`, `comps`, `coleccion` ni `play`. Ejemplos: `ventana`, `controles_media`/
-  `mpris`, `instancia`, `asociaciones`, `barra_tareas`, `enlace`, `carpeta`.
+- **`utils/` es la frontera**: ahí viven las rutas de sistema y llamadas nativas,
+  con `no-op` documentado en el otro SO. Hay `#[cfg]` de plataforma también en
+  `ajustes`, `arranque`, `play::motor` y `ui` donde el comportamiento difiere.
+  Ejemplos: `ventana`, `controles_media`/`mpris`, `instancia`, `asociaciones`,
+  `barra_tareas`, `enlace`, `carpeta`.
 - **Dependencias por plataforma** en `[target.'cfg(...)'.dependencies]`; el
   código compartido solo usa dependencias comunes.
 - **No supongas gestor de ventanas**: barra, arrastre, «siempre encima», foco y
@@ -75,7 +76,7 @@ Linux en WSL (WSLg).
   o sistema de archivos), escribe ambas piezas y deja `//NoRevisadoLinux` en el
   punto Linux o potencialmente variable. No lo pongas en código nuevo genérico ni
   en código existente; retíralo solo cuando se verifique en Linux.
-- **Notas de Linux/WSL**: entorno, WSLg y scripts viven en `README.md` y api_ui
+- **Notas de Linux/WSL**: entorno, WSLg y scripts viven en `README.md` y documentado
   §7. No las dupliques aquí.
 
 ---
@@ -121,13 +122,13 @@ src/
   `cx.background_spawn(...)` + `cx.notify()`.
 - **Persistencia**: `config.json`, `sesion.json`, `listas.json`,
   `favoritos.m3u8` y `letras.json` (pines) en datos; `coleccion.json` (índice),
-  carátulas y `letras/` en caché. Escrituras atómicas y agrupadas (api_ui §5.2).
+  carátulas y `letras/` en caché. Escrituras atómicas y agrupadas (documentado §5.2).
 - **Vista inmersiva**: overlay animado sobre el layout, que **sigue montado**;
   su estado (`Cerrada/Abriendo/Abierta/Cerrando`) y la generación de transición
   viven en `Raiz`.
 - **Instancia única**: las aperturas siguientes reenvían rutas por pipe/socket.
   `main.rs` abre la principal oculta si hay archivo y abre la mini; la cola temporal
-  no se persiste y conserva la sesión anterior (api_ui §1, §5.1).
+  no se persiste y conserva la sesión anterior (documentado §1, §5.1).
 - **Vendoreados**: `vendor/gpui_platform` y `vendor/gpui-base` están fijados en
   `[patch.crates-io]` solo para desactivar `windows-manifest` (duplicaría el
   `.res` de `build.rs`, LNK1241). Revisar si upstream lo permite antes de volver
@@ -139,7 +140,7 @@ src/
 
 La interfaz se tiñe con la paleta de la carátula. Todo color sale de
 `src/tema.rs`, `src/comps/tokens.rs` o de una `PaletaAlbum`
-(`src/paleta_album.rs` / `ui/tema.rs`). La mecánica está en api_ui §4.
+(`src/paleta_album.rs` / `ui/tema.rs`). La mecánica está en documentado §4.
 
 **Prioridad (`Raiz::paleta_interfaz(cx)`):**
 
@@ -246,6 +247,7 @@ paleta completa del álbum.
 | `ureq` | Búsqueda de letras en LRCLib (`src/letras`) |
 | `trash` | Mover archivos a la papelera |
 | `serde`, `serde_json` | Configuración, sesión, listas, letras e idioma |
+| `sha2` | Verificación SHA-256 de la actualización (`SHA256SUMS.txt`) |
 | `sys-locale` | Idioma del sistema para `Auto` |
 | `dirs` | Rutas estándar de datos/caché/música |
 | `raw-window-handle` | Acceso a la ventana nativa (`HWND` en Windows) |
@@ -268,10 +270,10 @@ Reglas:
   defecto que lo activan). **El único `.res` del binario lo crea `build.rs`**
   (manifiesto + iconos); si se actualizan esos crates, comprobar que no vuelva
   a activarse `windows-manifest` o el enlace falla con LNK1241.
-- `trash` con `coinit_multithreaded` y `catch_unwind` (api_ui §3.1).
+- `trash` con `coinit_multithreaded` y `catch_unwind` (documentado §3.1).
 - `ureq` con rustls/ring/gzip + `json`, sin `platform-verifier`, `native-tls` ni
-  `aws-lc` (api_ui §5.5).
-- `build.rs` combina los `.ico` y el manifiesto en un único `.res` ID 1.
+  `aws-lc` (documentado §5.5).
+- `build.rs` combina los `.ico` y el manifiesto en un único `.res` (ID 1 app, ID 2 tipo de archivo).
   `.cargo/config.toml` fija `+crt-static` en MSVC.
 
 ---
@@ -294,7 +296,7 @@ Reglas:
 
 ## 🧩 Funcionalidad por área
 
-> El *cómo* técnico vive en `api_ui.md` o en el código. Aquí solo el inventario.
+> El *cómo* técnico vive en `documentado.md` o en el código. Aquí solo el inventario.
 > ✅ implementado · ⏳ pendiente.
 
 ### Colección y datos
@@ -305,15 +307,18 @@ Reglas:
   (`GENRE`/`TCON`, sin repetir) en la pista y unidos en el álbum, visibles en la
   cabecera y en la info técnica; artista del álbum inferido de `TrackArtist`.
 - [x] Índice persistido para arranque instantáneo; escaneo incremental por
-  tamaño + `mtime` (v6). `Reescanear` es completo; cambiar carpeta reindexa; una
-  raíz desconectada conserva la colección y retira de la cola las pistas que ya
-  no existen; una colección confirmada vacía borra el índice. Un solo escaneo a
-  la vez con generación y comprobación pendiente: cargas viejas no pisan una
-  colección recién reiniciada. Con índice, la colección se pinta al instante y
-  el incremental corre en silencio (sin cambios no toca la UI).
+  tamaño + `mtime` (v6). `Reescanear` es completo y relee todos los archivos,
+  pero conserva las pistas de raíces ausentes o subcarpetas ilegibles; cambiar
+  carpeta reindexa; una colección confirmada vacía borra el índice. Un solo
+  escaneo a la vez con generación, tarea cancelable y comprobación pendiente:
+  cargas viejas no pisan una colección recién reiniciada. Con índice, la
+  colección se pinta al instante y el incremental corre en silencio (sin
+  cambios no toca la UI). El sondeo de respaldo de montajes degradados es cada
+  30 s.
 - [x] Primer escaneo (colección vacía) progresivo en vivo: `escanear_incremental_con_progreso`
   emite cada pista leída y `Raiz` agrupa por lotes (~150 ms) con
-  `agrupar_progresivo`, que conserva el orden de aparición. Durante el escaneo
+  `AgrupadorProgresivo`, que actualiza solo los álbumes tocados y conserva el
+  orden de aparición. Durante el escaneo
   solo se ven Álbumes, Canciones, Listas y Cola (Artistas/Favoritos y recuentos
   del sidebar ocultos), el contador va en el mensaje de carga y en la píldora de
   escaneo, «Ordenar» queda oculto, los álbumes/canciones se añaden al final sin
@@ -333,7 +338,8 @@ Reglas:
   más de una pista): edición masiva de datos compartidos (álbum, artista, artista
   del álbum, género y año) sin tocar título ni número de pista, «Añadir a la
   Lista» y «Añadir a la Cola» con sus submenús para todas las pistas del álbum,
-  y borrado del álbum completo con confirmación de papelera y respaldo permanente. Al editar se
+  y borrado del álbum completo con confirmación única (papelera por defecto o
+  borrado permanente mediante casilla, que pinta el botón en rojo) y respaldo permanente. Al editar se
   actualizan las entradas de la cola, los metadatos publicados en el sistema y
   las pistas hermanas si se vacía `AlbumArtist`. Al borrar pistas se limpian las
   cachés de letras y carátulas huérfanas y los pines afectados.
@@ -371,7 +377,9 @@ Reglas:
   suena.
 - [x] Seek y volumen arrastrables con rueda/trackpad, porcentaje editable, mute,
   info técnica y `ATAJOS`; línea de seek/duración integrada siempre visible sobre
-  el transporte; carril vertical de volumen en la barra con animación y cierre
+  el transporte, que tiene alto fijo y no se mueve cuando la fila de seek se
+  despliega encima; rellenos simétricos de 6 px en sidebar y barra; carril
+  vertical de volumen en la barra con animación y cierre
   por clic fuera; volumen cuantizado al 1 %; pulso de reproducción en el grupo
   derecho.
 - [x] Persistencia de cola, pista en curso, volumen y tamaño/maximizado; reloj
@@ -391,7 +399,15 @@ Reglas:
 - [x] Casete: fórmula de inclinación/parallax con zona fantasma de 20 px, caja
   transformada (`CajaGpui`), etiqueta sin marquesina con sus medidas, icono de
   curvas sin carátula, cruz de brillo, sacudida al pulsar siguiente/anterior y
-  placas/cinta rasterizadas en segundo plano.
+  placas/cinta rasterizadas en segundo plano al ancho mostrado (bucket 64 px,
+  tope 1792; un solo trabajo en vuelo con generación) con caché de actual y
+  anterior que suelta la antepasada (`CachePlacasCasete`). La paleta de la
+  inmersiva se asienta 260 ms tras el último cambio de pista antes de aplicar
+  fondo, acento y placas (`paleta_pantalla_aplicada`), para no marear ni
+  rasterizar en cadena con «Siguiente» rápido. La portada grande conserva
+  actual y anterior y libera la antepasada (`CacheCaratulas::eliminar`); solo
+  se precarga si la principal está visible o la inmersiva abierta (en modo
+  mini-only no se decodifica).
 - [x] Casetera con marco de acento, radios concéntricos, resplandor de vúmetro
   detrás del panel, velo/ojo de hover al 50 % con el radio de la carátula, texto
   de 28/13 px y «—». Los carretes (anillo, punteado de tres puntos y punto
@@ -410,6 +426,7 @@ Reglas:
 - [x] Pestañas `SINCRONIZADAS` → `DEL ARCHIVO` (abre en `SINCRONIZADAS`),
   búsqueda automática en LRCLib al abrir, cambiar de pestaña o de pista, y
   búsqueda en cascada (artista+título+álbum → sin álbum → nombre de archivo).
+- [x] Letras con espaciado `ESPACIO_S` entre líneas y en el relleno de cada una.
 - [x] Karaoke con línea activa en píldora de acento, centrado suave,
   deslizamiento por frame y salto al pulsar una línea; scroll manual pausa el
   seguimiento 4 s y botón flotante `subir`/`bajar` para recentrar; navegación de
@@ -440,7 +457,11 @@ Reglas:
 ### Interfaz y estética
 
 - [x] Sidebar colapsable con recuentos, rótulo `RETROLY`, plegado animado por
-  frame, hover/accento y foco de teclado; `ATAJOS` (F1) y `AJUSTES` (F2).
+  frame, hover/accento y foco de teclado; filas a 6 px del borde y relleno
+  simétrico de 6 px; contraído a 50 px; `ATAJOS` (F1) y `AJUSTES` (F2).
+- [x] Espaciados estándar S/M/L (`tema::ESPACIO_S/M/L`) en toda la interfaz:
+  sidebar, barra del reproductor, mini, menús, modales, listas, letras, edición
+  y ajustes.
 - [x] Tarjeta principal con esquinas izquierdas redondeadas a escala de
   dispositivo, borde y máscara opaca en las cuñas; vidrio del sidebar en toda la
   fila; Mica Alt en caliente claro/oscuro en Windows.
@@ -469,8 +490,11 @@ Reglas:
   cola y listas.
 - [x] Menús contextuales y submenús con anclaje al puntero/fila/botón, marquesina
   al hover/foco, opciones con marco de 2 px y compensación del borde izquierdo de
-  4 px en las que abren submenú, hover animado (~200 ms), scroll interno, teclado
-  completo y bloqueo de rueda de detrás. Buscador y orden son excluyentes.
+  4 px en las que abren submenú, hover animado (~200 ms), despliegue por máscara
+  fluida desde la esquina anclada (200 ms, cierre 120 ms) con el contenido a
+  tamaño fijo ya en su sitio y la sombra en la caja exterior, scroll interno,
+  teclado completo y bloqueo de rueda de detrás. Buscador y orden son
+  excluyentes.
 - [x] Modales con silueta pixelada, resalte de acento, entrada/salida 160 ms
   (`ease_out_quint`, respeta `reduce_motion`), foco atrapado con `Tab`, X como
   último tab stop, «Esc» junto a la X, Cancelar con icono y confirmar destructivo
@@ -503,21 +527,26 @@ Reglas:
   `↑`/`↓` salen del campo en los `InputState` de una línea con modo teclado
   activo (el resto de flechas edita el texto),
   acciones de cabecera enfocables, `Retroceso`/botón atrás del ratón y atajos
-  globales (`Ctrl+F`, `Ctrl+O`, `Ctrl+Tab`, F1/F2, etc.). Ver api_ui §1.
+  globales (`Ctrl+F`, `Ctrl+O`, `Ctrl+Tab`, F1/F2, etc.). Ver documentado §1.
 - [x] Mini horizontal 360×160 fija: marco propio, carátula al 25 %, isotipo en
   topbar arrastrable, chincheta, minimizar solo si no hay barra nativa, X con
   tooltip «Volver a la app» e icono `maxi` al hover, carril izquierdo con
-  transportes o volumen desplegable (no ambos), seek/tiempos al pie, edición de
-  porcentaje y teclado completo; recuerda monitor y posición, y al cerrar vuelve
-  la principal.
+  transportes o volumen desplegable (no ambos), relleno simétrico de 6 px en el
+  carril y botones algo mayores que los grandes de la barra, topbar con
+  chincheta/minimizar/volver del tamaño y espaciado de los botones de ventana
+  de la barra de título, seek/tiempos al pie, edición de porcentaje y teclado
+  completo; recuerda monitor y posición, y al cerrar vuelve la principal.
 - [x] Apertura inmersiva desde pista en curso (primera suena, segunda abre) y
   overlay animado por frame; cabecera con minimizar/bajar/X/columna de arrastre;
-  filas seek/transporte/volumen con medidas propias; letras y casetera.
+  filas seek/transporte/volumen con medidas propias; anterior/play/siguiente
+  del mismo tamaño que en la barra y animados con rebote entre barra e
+  inmersiva al abrir/cerrar; letras y casetera.
 
 ### Ventanas, escritorio y archivos
 
 - [x] Instancia única Windows (mutex + named pipe) y Linux (socket Unix); reenvío
-  de archivos, traer al frente la ventana correcta, restaurar y mover al
+  de archivos en bytes nativos separados por NUL (nombres no UTF-8 y saltos de
+  línea intactos), traer al frente la ventana correcta, restaurar y mover al
   escritorio virtual actual en Windows.
 - [x] Recuerda tamaño, posición, monitor y maximizado de la principal y monitor
   de la mini; respeta tamaño mínimo (760×600); ventana principal oculta con
@@ -562,8 +591,10 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 - [x] Pestañas `General` y `Carpetas`; rutas en borrador (`Aplicar`/`Cancelar`,
   hasta tres carpetas y categoría inicial). Sin carpeta válida, la bienvenida a
   pantalla completa sustituye el layout y bloquea la app hasta `Aplicar` o
-  `Salir`; detiene la reproducción y descarta índice/carátulas sin tocar ajustes,
-  pines, favoritos ni listas. La bienvenida muestra arriba las mismas tarjetas
+  `Salir`; al arrancar con carpetas configuradas ausentes las muestra prefijadas
+  y conserva ajustes e índice hasta que el usuario decida; al quedarse sin
+  carpetas desde Ajustes detiene la reproducción y descarta índice/carátulas sin
+  tocar ajustes, pines, favoritos ni listas. La bienvenida muestra arriba las mismas tarjetas
   de Tema (Claro/Oscuro/Sistema) e Idioma (desplegable AUTO/ESPAÑOL/ENGLISH/中文)
   que Ajustes, seguidas de una tarjeta «Carpetas» con el selector; el saludo
   «Personalicemos tu Retroly» va bajo el título y tema e idioma se previsualizan
@@ -581,10 +612,11 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   en Carpetas. La sección de carpetas (Ajustes y Bienvenida) tiene fila
   de «Añadir carpeta»/«Carpeta del usuario», ayuda debajo y pie
   Cancelar/Aplicar alineado a la derecha.
-- [x] `Restablecer`/`Resetear` con respaldo previo de favoritos/listas;
+- [x] `Restablecer`/`Resetear` con respaldo previo de favoritos/listas (si el
+  respaldo falla no se avanza al diálogo destructivo);
   `Restablecer` reaplica volumen, Mica, observador, idioma y textos del sistema;
   `Borrar caché y letras` limpia memoria, pines y disco, y reinicia sin tocar
-  ajustes, favoritos ni listas. Los cambios de idioma refrescan tooltips del
+  ajustes, favoritos ni listas (volcando antes los ajustes pendientes). Los cambios de idioma refrescan tooltips del
   sistema y re-registran asociaciones.
 - [x] Créditos con isotipo de 54 px animado (cinta 250/1000 ms), versión,
   licencia `AGPL-3.0`, enlaces a desarrollador/privacidad con icono de enlace,
@@ -687,7 +719,7 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   (MSI por usuario en Windows; reemplazo del AppImage o guardado en Descargas en
   Linux) y al reiniciar muestra una vez el modal «Actualizado». La versión MSIX
   de Microsoft Store no tiene controles: en Ajustes muestra «Actualizaciones a
-  través Microsoft Store». `sha2` añadido y `LICENCIA_TERCEROS.md` regenerado.
+  través Microsoft Store».
 
 ### Pendientes funcionales fuera de pulido
 
@@ -715,7 +747,7 @@ añádelo a esta tabla. No crees abstracciones de un solo uso.
 | `comps/controles.rs` | Botones, interruptor, tooltip anclado y foco visual. | `BotonRetro`, `BotonPixelado`, `Interruptor`, `ColoresBoton`, `BurbujaTooltip`, `TooltipAnclado`, `TooltipsRoot`, `con_tooltip_div`, `ocultar_tooltips` |
 | `comps/campo.rs` | Campo de texto sobre `InputState`/`InputBase`; `campo_texto_sin_marco` para envoltorios con marco propio. | `nuevo_estado`, `campo_texto`, `campo_texto_sin_marco`, `enfocar_al_final`, `fijar_seleccion_input` |
 | `comps/deslizador.rs` | Carril y thumb pixelados, arrastre global, rueda/trackpad, foco y globo de atajo. | `Deslizador` (`nuevo`, `vertical`, `foco`, `relleno`, `carril_paleta`, `mediano`, `resalte_foco`, `ayuda_a_la_derecha`), `lineas_desde_delta`, `delta_progreso_rueda`, `pasos_rueda_acumulados` |
-| `comps/overlays.rs` | Animación y chrome de modales, confirmación y título parallax. | `modal_animado`, `espera_animacion_modal`, `panel_modal`, `panel_modal_con_acento`, `alto_modal`, `cabecera_modal`, `titulo_modal`, `caja_cierre_modal`, `boton_cerrar_modal`, `boton_cancelar`, `boton_primario`, `acciones_modal`, `TituloParallaxGpui`, `mover_seleccion` |
+| `comps/overlays.rs` | Animación y chrome de modales, confirmación y título parallax; despliegue por máscara de paneles. | `modal_animado`, `espera_animacion_modal`, `panel_modal`, `panel_modal_con_acento`, `alto_modal`, `cabecera_modal`, `titulo_modal`, `caja_cierre_modal`, `boton_cerrar_modal`, `boton_cancelar`, `boton_primario`, `acciones_modal`, `TituloParallaxGpui`, `mover_seleccion`, `panel_desplegable`, `CajaDespliegue`, `EsquinaDespliegue`, `avance_despliegue` |
 | `comps/scroll.rs` | Lista virtual, rueda suave, barra de scroll, sombras y bloqueo de rueda. | `RuedaSuave`, `BarraScroll`, `VisibilidadBarra`, `lista_virtual`, `lista_virtual_con_tope`, `sombras_scroll_dinamicas_inset`, `sombra_superior_bajo_barra`, `bloqueo_rueda`, `fijar_rueda_excluida`, `muestreo_scroll` |
 | `comps/interaccion.rs` | Marquesina de una línea y avisos flotantes. | `Marquesina` (`nueva`, `hasta`, `activar`), `Aviso`, `AvisoEscaneo` |
 | `comps/foco.rs` | Modo teclado global, cursor por secciones, foco circular y seguimiento del foco. | `modo_teclado`, `fijar_modo`, `marcar_teclado`, `marcar_raton`, `modo_cursor_teclado`, `guarda_raton`, `foco_circular`, `observar_foco`, `seguir_foco_modal`, `desplazamiento_a_visible`, `AreaSiguiente`, `AreaAnterior` |
@@ -737,7 +769,9 @@ Reglas:
   `Raiz` o en la vista dueña.
 - **Menús y desplegables**: `bloqueo_rueda` para clic fuera/rueda; `RuedaSuave`
   para scroll interno; hover animado con muelle; no usar `.cursor_pointer()` en
-  filas/botones.
+  filas/botones. Los paneles usan `panel_desplegable` para abrir con máscara
+  desde su esquina: sombra/fondo/borde en la caja exterior y contenido fijo
+  dentro.
 - **Textos**: toda cadena visible pasa por `idioma::texto(Clave::...)` /
   `idioma::texto_con(..)`; los literales permitidos son separadores, marcas
   (`RETROLY`), combinaciones de teclas, `Esc` e ids. Usa los helpers de
@@ -771,10 +805,11 @@ Reglas:
 6. **La estética pasa por `tema.rs`**, `comps/tokens.rs` y `paleta_album.rs`;
    cero colores/espaciados hardcodeados.
 7. **Al terminar una tarea**, actualizar el inventario de funcionalidad de este
-   archivo y, si cambia una API/pitfall, `api_ui.md`.
-8. **Toolchain MSVC** (`rust-toolchain.toml`); el `windows-gnu` de esta máquina
-   no tiene `dlltool` y falla con `windows-sys`.
-9. **Documenta en `api_ui.md`** toda API o pitfall; no dupliques ese detalle en
+   archivo y, si cambia una API/pitfall, `documentado.md`.
+8. **Toolchain MSVC en Windows** (`rust-toolchain.toml` fija `stable` sin triple
+   y rustup resuelve el host); el `windows-gnu` de esta máquina no tiene
+   `dlltool` y falla con `windows-sys`.
+9. **Documenta en `documentado.md`** toda API o pitfall; no dupliques ese detalle en
    `AGENTS.md`.
 10. **`README.md` bajo demanda**: describe producto y tecnologías, nunca
     implementación. No añadas funciones por iniciativa propia.
@@ -784,9 +819,9 @@ Reglas:
 12. **Licencias**: al añadir o cambiar dependencias, regenera
     `LICENCIA_TERCEROS.md` con `cargo about` y verifica `about.toml`; nada
     incompatible con `AGPL-3.0-only` + comercial.
-13. **Compatibilidad dual por diseño**: no dejes un `#[cfg]` sin contraparte ni
-    una API nativa fuera de `utils/`; si no aplica en un SO, devuelve un `no-op`
-    documentado. Escribe ambas piezas aunque no compiles en Linux. Si el código
+13. **Compatibilidad dual por diseño**: no dejes un `#[cfg]` sin contraparte; las
+    APIs nativas nuevas van en `utils/` (si no aplica en un SO, `no-op`
+    documentado). Escribe ambas piezas aunque no compiles en Linux. Si el código
     nuevo es potencialmente variable entre SO, márcalo con `//NoRevisadoLinux`
     solo en ese punto.
 14. **Reutiliza los componentes compartidos** antes de crear filas, tarjetas,
@@ -794,7 +829,7 @@ Reglas:
 15. **Rueda suave en todo scroll** (ver §Componentes compartidos).
 16. **Ahorro de tokens**: no encadenes compilaciones. Describe los archivos y el
     cambio, edita, haz como mucho un `cargo check`/`cargo test` y deja que el
-    usuario pruebe con `cargo run`. No dupliques detalle técnico de `api_ui.md`.
+    usuario pruebe con `cargo run`. No dupliques detalle técnico de `documentado.md`.
 
 ---
 
@@ -804,7 +839,7 @@ La plataforma activa de desarrollo es **Windows** (toolchain MSVC). Un cambio
 está terminado cuando compila y sus pruebas pasan en Windows. La prueba visual de
 la app con `cargo run` corresponde al desarrollador; los agentes no la ejecutan.
 En Linux/WSL los agentes pueden sincronizar con WSL y ejecutar pruebas no
-visuales (`cargo check`/`cargo test`), no `cargo run` (ver api_ui §7).
+visuales (`cargo check`/`cargo test`), no `cargo run` (ver documentado §7).
 
 ```bash
 cargo check   # compilar (más rápido)

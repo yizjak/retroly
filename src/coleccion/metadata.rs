@@ -110,6 +110,12 @@ pub fn leer_pista(ruta: &Path) -> Pista {
 /// responde): el escáner no guarda la huella y así reintenta en el siguiente
 /// escaneo. Solo una lectura correcta se cachea.
 pub fn leer_pista_con_estado(ruta: &Path) -> (Pista, bool) {
+    leer_pista_con_agregado(ruta, fecha_agregado(ruta))
+}
+
+/// Como [`leer_pista_con_estado`], reutilizando la fecha de agregado ya leída
+/// de los metadatos del archivo para no consultar el disco otra vez.
+pub fn leer_pista_con_agregado(ruta: &Path, agregado: u64) -> (Pista, bool) {
     let nombre = ruta
         .file_stem()
         .map(|s| s.to_string_lossy().trim().to_string())
@@ -136,7 +142,7 @@ pub fn leer_pista_con_estado(ruta: &Path) -> (Pista, bool) {
         album_artista_tag: String::new(),
         numero: 0,
         duracion: Duration::ZERO,
-        agregado: fecha_agregado(ruta),
+        agregado,
         anio: None,
         generos: Vec::new(),
         formato,
@@ -213,16 +219,24 @@ pub fn leer_pista_con_estado(ruta: &Path) -> (Pista, bool) {
     (pista, true)
 }
 
-/// Fecha de creación del archivo en segundos Unix.
+/// Fecha de creación del archivo en segundos Unix a partir de sus metadatos.
 ///
 /// Se prefiere la fecha de creación (es lo más parecido a «cuándo se añadió»)
 /// y se cae a la de modificación en los sistemas que no la exponen.
-fn fecha_agregado(ruta: &Path) -> u64 {
-    std::fs::metadata(ruta)
-        .and_then(|metadatos| metadatos.created().or_else(|_| metadatos.modified()))
+pub fn agregado_de_metadatos(metadatos: &std::fs::Metadata) -> u64 {
+    metadatos
+        .created()
+        .or_else(|_| metadatos.modified())
         .ok()
         .and_then(|fecha| fecha.duration_since(UNIX_EPOCH).ok())
         .map(|transcurrido| transcurrido.as_secs())
+        .unwrap_or(0)
+}
+
+/// Fecha de creación del archivo en segundos Unix.
+fn fecha_agregado(ruta: &Path) -> u64 {
+    std::fs::metadata(ruta)
+        .map(|metadatos| agregado_de_metadatos(&metadatos))
         .unwrap_or(0)
 }
 
@@ -262,10 +276,17 @@ fn tiene_letra_en_tag(tag: &Tag) -> bool {
 /// ID3v2.4) o separados por `;` o por el nulo de ID3 dentro de una sola. No se
 /// parte por `/`: hay géneros que lo llevan en el nombre (`R&B/Soul`).
 fn generos_en_tag(tag: &Tag) -> Vec<String> {
+    generos_unicos(tag.get_strings(ItemKey::Genre), &[';', '\0'])
+}
+
+fn generos_unicos<'a>(
+    valores: impl Iterator<Item = &'a str>,
+    separadores: &[char],
+) -> Vec<String> {
     let mut generos: Vec<String> = Vec::new();
 
-    for valor in tag.get_strings(ItemKey::Genre) {
-        for genero in valor.split([';', '\0']) {
+    for valor in valores {
+        for genero in valor.split(separadores) {
             let genero = genero.trim();
             if !genero.is_empty()
                 && !generos
@@ -285,20 +306,7 @@ fn generos_en_tag(tag: &Tag) -> Vec<String> {
 /// Acepta el separador con el que la interfaz los muestra (`·`) y el que usan
 /// los tags (`;`).
 pub fn generos_desde_texto(texto: &str) -> Vec<String> {
-    let mut generos: Vec<String> = Vec::new();
-
-    for genero in texto.split(['·', ';']) {
-        let genero = genero.trim();
-        if !genero.is_empty()
-            && !generos
-                .iter()
-                .any(|previo| previo.eq_ignore_ascii_case(genero))
-        {
-            generos.push(genero.to_string());
-        }
-    }
-
-    generos
+    generos_unicos(std::iter::once(texto), &['·', ';'])
 }
 
 /// Escribe los metadatos editables en el archivo de audio.
@@ -903,7 +911,7 @@ mod pruebas {
                 titulo: "Canción".to_string(),
                 artista: "Artista propio".to_string(),
                 // Nombres cortos: el tag debe crecer al fusionar para que el
-                // FLAC sintético (sin audio) no se trunque (api_ui §3).
+                // FLAC sintético (sin audio) no se trunque (documentado §3).
                 album: "Álbum".to_string(),
                 album_artista: "Artista".to_string(),
                 numero: 3,
@@ -919,7 +927,7 @@ mod pruebas {
                 album: "Álbum destino".to_string(),
                 album_artista: "Artista del destino".to_string(),
                 // El FLAC sintético no tiene audio: un tag más corto lo trunca
-                // (api_ui §3). La carátula se prueba en memoria.
+                // (documentado §3). La carátula se prueba en memoria.
                 caratula: None,
             },
         )
@@ -1208,7 +1216,7 @@ mod pruebas {
         assert_eq!(tag.pictures()[0].data(), jpg.as_slice());
 
         // «Quitar» se comprueba sobre el tag en memoria: reescribir el FLAC
-        // sintético sin audio con un tag más corto lo trunca (api_ui §3).
+        // sintético sin audio con un tag más corto lo trunca (documentado §3).
         let mut tag = Tag::new(lofty::tag::TagType::VorbisComments);
         let portada = Picture::unchecked(jpg.clone())
             .pic_type(PictureType::CoverFront)

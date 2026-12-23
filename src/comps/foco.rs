@@ -38,7 +38,7 @@ pub fn evento_tab(atras: bool) -> KeyDownEvent {
 static MODO_TECLADO: AtomicBool = AtomicBool::new(false);
 
 /// Margen que se deja entre el control enfocado y el borde del cuerpo.
-const MARGEN_FOCO_SCROLL: f32 = 12.0;
+const MARGEN_FOCO_SCROLL: f32 = crate::tema::ESPACIO_M;
 
 thread_local! {
     /// Último control enfocado observado y sus bounds en la ventana.

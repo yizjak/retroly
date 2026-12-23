@@ -1,5 +1,6 @@
 //! Mini reproductor independiente (4.38).
 
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -18,6 +19,7 @@ use crate::comps::controles::{BotonPixelado, TooltipAnclado};
 use crate::comps::deslizador::Deslizador as CarrilDeslizador;
 use crate::comps::foco::marcar_teclado;
 use crate::comps::interaccion::Marquesina;
+use crate::ui::barra_titulo::SEPARACION_BARRA_TITULO;
 use crate::ui::caratulas::{animacion_fundido, id_fundido};
 use crate::ui::raiz::Raiz;
 use crate::ui::reproductor::barra_play::{ancho_tiempo, campo_porcentaje_gpui, con_tooltip_gpui};
@@ -31,17 +33,26 @@ use crate::recursos::{
     RUTA_ISO_CINTA, RUTA_ISO_FONDO,
 };
 use crate::tema::{
-    FAMILIA_FUENTE, FAMILIA_UI, LADO_BOTON_ICONO_PEQUENO, borde, panel,
+    ALTO_BARRA_TITULO, FAMILIA_FUENTE, FAMILIA_UI, LADO_BOTON_ICONO_GRANDE, LADO_ICONO,
+    LADO_ICONO_GRANDE, LADO_ICONO_VENTANA, PADDING_BARRA_TITULO, borde, panel,
     texto as texto_color, texto_tenue,
 };
 
 pub const ANCHO_MINI: f32 = 360.0;
 pub const ALTO_MINI: f32 = 160.0;
-const ANCHO_COLUMNA_VOLUMEN: f32 = 56.0;
+/// Relleno del carril izquierdo (izquierda, derecha, arriba y abajo
+/// simétricos): fija su ancho junto al del botón más ancho.
+const RELLENO_COLUMNA_MINI: f32 = ESPACIO_S;
+/// Botones del carril un poco mayores que los grandes de la barra.
+const AMPLIAR_TRANSPORTE_MINI: f32 = 3.0;
+const AMPLIAR_BOCINA_MINI: f32 = 2.0;
+const LADO_ICONO_TRANSPORTE_MINI: f32 = LADO_ICONO_GRANDE + 2.0;
+const LADO_ICONO_BOCINA_MINI: f32 = LADO_ICONO + 1.0;
+const GAP_TRANSPORTE_MINI: f32 = ESPACIO_S;
+const LADO_TRANSPORTE_MINI: f32 = LADO_BOTON_ICONO_GRANDE + AMPLIAR_TRANSPORTE_MINI;
+const ANCHO_COLUMNA_VOLUMEN: f32 = LADO_TRANSPORTE_MINI + RELLENO_COLUMNA_MINI * 2.0;
 const MS_POPUP_VOLUMEN: u64 = 180;
-const MARGEN_MINI: f32 = 8.0;
-/// Topbar centrada con el mismo margen arriba que deja el pie de la tarjeta.
-const ALTO_TOPBAR_MINI: f32 = LADO_BOTON_ICONO_PEQUENO + MARGEN_MINI * 2.0;
+const MARGEN_MINI: f32 = ESPACIO_S;
 
 pub struct MiniGpui {
     raiz: gpui::Entity<Raiz>,
@@ -548,6 +559,8 @@ impl Render for MiniGpui {
             },
         )
         .grande()
+        .ampliar(AMPLIAR_TRANSPORTE_MINI)
+        .glifo(LADO_ICONO_TRANSPORTE_MINI)
         .secundario()
         .icono_acento()
         .atenuar_deshabilitado()
@@ -575,6 +588,8 @@ impl Render for MiniGpui {
             cadena(Clave::ComunReproducir)
         })
         .grande()
+        .ampliar(AMPLIAR_TRANSPORTE_MINI)
+        .glifo(LADO_ICONO_TRANSPORTE_MINI)
         .foco(self.foco_play.clone());
         let debil_next = debil.clone();
         let boton_next = BotonPixelado::nuevo(
@@ -590,6 +605,8 @@ impl Render for MiniGpui {
             },
         )
         .grande()
+        .ampliar(AMPLIAR_TRANSPORTE_MINI)
+        .glifo(LADO_ICONO_TRANSPORTE_MINI)
         .secundario()
         .icono_acento()
         .atenuar_deshabilitado()
@@ -664,6 +681,8 @@ impl Render for MiniGpui {
                 }
             },
         )
+        .ampliar(AMPLIAR_BOCINA_MINI)
+        .glifo(LADO_ICONO_BOCINA_MINI)
         .icono_acento()
         .paleta(paleta)
         .etiqueta(cadena(Clave::CarrilVolumen))
@@ -763,7 +782,7 @@ impl Render for MiniGpui {
                     .ok();
             },
         )
-        .pequeno()
+        .glifo(LADO_ICONO_VENTANA)
         .paleta(paleta)
         .etiqueta(cadena(Clave::MiniSiempreVisible))
         .foco(self.foco_pin.clone());
@@ -795,7 +814,7 @@ impl Render for MiniGpui {
                     .ok();
             },
         )
-        .pequeno()
+        .glifo(LADO_ICONO_VENTANA)
         .paleta(paleta)
         .etiqueta(cadena(Clave::MiniVolver))
         .foco(self.foco_cerrar.clone());
@@ -868,7 +887,7 @@ impl Render for MiniGpui {
                         window.minimize_window();
                     },
                 )
-                .pequeno()
+                .glifo(LADO_ICONO_VENTANA)
                 .paleta(paleta)
                 .etiqueta(cadena(Clave::ComunMinimizar))
                 .foco(self.foco_minimizar.clone()),
@@ -882,8 +901,8 @@ impl Render for MiniGpui {
             .top_0()
             .left_0()
             .right_0()
-            .h(px(ALTO_TOPBAR_MINI))
-            .px(px(12.0))
+            .h(px(ALTO_BARRA_TITULO))
+            .px(px(PADDING_BARRA_TITULO))
             .flex()
             .items_center()
             .justify_between()
@@ -902,7 +921,7 @@ impl Render for MiniGpui {
                 let mut acciones = div()
                     .flex()
                     .items_center()
-                    .gap(px(2.0))
+                    .gap(px(SEPARACION_BARRA_TITULO))
                     .child(boton_pin);
                 // En Linux la X y minimizar los pone el marco nativo de la
                 // ventana; la topbar deja solo la chincheta.
@@ -919,7 +938,7 @@ impl Render for MiniGpui {
             titulo
         };
         let subtitulo = if vacio { String::new() } else { artista };
-        let ancho_texto_mini = ANCHO_MINI - ANCHO_COLUMNA_VOLUMEN - 24.0;
+        let ancho_texto_mini = ANCHO_MINI - ANCHO_COLUMNA_VOLUMEN - 2.0 * ESPACIO_M;
         let zona_texto = div()
             .flex()
             .flex_col()
@@ -951,7 +970,7 @@ impl Render for MiniGpui {
         let seek_row = div()
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(ESPACIO_S))
             .w_full()
             .child(
                 div()
@@ -981,8 +1000,8 @@ impl Render for MiniGpui {
             .flex_1()
             .min_w(px(0.0))
             .h_full()
-            .px(px(12.0))
-            .pt(px(26.0))
+            .px(px(ESPACIO_M))
+            .pt(px(ESPACIO_L))
             .pb(px(MARGEN_MINI))
             .child(
                 div()
@@ -1026,7 +1045,7 @@ impl Render for MiniGpui {
                 .justify_between()
                 .flex_1()
                 .w_full()
-                .gap(px(6.0))
+                .gap(px(ESPACIO_S))
                 .child(
                     div()
                         .flex_1()
@@ -1050,7 +1069,7 @@ impl Render for MiniGpui {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(px(6.0))
+                .gap(px(GAP_TRANSPORTE_MINI))
                 .child(boton_prev)
                 .child(boton_next)
                 .child(boton_play)
@@ -1070,7 +1089,7 @@ impl Render for MiniGpui {
             .flex_col()
             .items_center()
             .justify_between()
-            .py(px(MARGEN_MINI))
+            .py(px(RELLENO_COLUMNA_MINI))
             .flex_shrink_0()
             .child(
                 canvas(
@@ -1581,13 +1600,30 @@ const _: fn() -> Ajustes = Ajustes::default;
 
 #[cfg(test)]
 mod pruebas {
-    use super::{ALTO_MINI, ANCHO_MINI, origen_mini_en_area};
+    use super::{
+        ALTO_MINI, AMPLIAR_BOCINA_MINI, AMPLIAR_TRANSPORTE_MINI, ANCHO_COLUMNA_VOLUMEN,
+        ANCHO_MINI, GAP_TRANSPORTE_MINI, LADO_TRANSPORTE_MINI, RELLENO_COLUMNA_MINI,
+        origen_mini_en_area,
+    };
+    use crate::tema::{LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE};
     use gpui::{Bounds, point, px, size};
 
     #[test]
     fn la_mini_tiene_tamano_fijo() {
         assert_eq!(ANCHO_MINI, 360.0);
         assert_eq!(ALTO_MINI, 160.0);
+    }
+
+    #[test]
+    fn el_carril_de_la_mini_tiene_relleno_simetrico_y_cabe_en_alto() {
+        assert_eq!(LADO_TRANSPORTE_MINI, LADO_BOTON_ICONO_GRANDE + AMPLIAR_TRANSPORTE_MINI);
+        assert_eq!(
+            ANCHO_COLUMNA_VOLUMEN,
+            LADO_TRANSPORTE_MINI + RELLENO_COLUMNA_MINI * 2.0
+        );
+        let bocina = LADO_BOTON_ICONO + AMPLIAR_BOCINA_MINI;
+        let transportes = LADO_TRANSPORTE_MINI * 3.0 + GAP_TRANSPORTE_MINI * 2.0;
+        assert!(bocina + transportes <= ALTO_MINI - RELLENO_COLUMNA_MINI * 2.0);
     }
 
     #[test]

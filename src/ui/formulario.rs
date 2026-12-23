@@ -1,5 +1,6 @@
 //! Formulario de lista y carátula editable compartida (4.19/4.31).
 
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::*;
@@ -27,9 +28,7 @@ use crate::recursos::{
     RUTA_ICONO_EDITAR, RUTA_ICONO_ELIMINAR, RUTA_ICONO_GUARDAR, RUTA_ICONO_MAS,
     RUTA_ICONO_REESTABLECER,
 };
-use crate::tema::{
-    borde, panel_alt, texto as texto_color, texto_tenue,
-};
+use crate::tema::{borde, panel_alt, texto_tenue};
 
 pub const LADO_CARATULA_EDITOR: f32 = 104.0;
 
@@ -521,7 +520,6 @@ impl Raiz {
         let borde_c = color(borde());
         let panel_alt_c = color(panel_alt());
         let peligro_c = color(crate::tema::peligro());
-        let texto_c = color(texto_color());
         let panel_c = color(crate::tema::panel());
 
         let debil = cx.entity().downgrade();
@@ -530,7 +528,6 @@ impl Raiz {
         let debil_guardar = debil.clone();
         let debil_cambiar = debil.clone();
         let debil_quitar = debil.clone();
-        let debil_guardar_enter = debil.clone();
         let cerrar = boton_cerrar_modal(
             "formulario_lista_cerrar",
             cadena(Clave::ComunCerrar),
@@ -636,8 +633,8 @@ impl Raiz {
             .items_center()
             .justify_center()
             .w_full()
-            .px(px(20.0))
-            .gap(px(12.0))
+            .px(px(ESPACIO_L))
+            .gap(px(ESPACIO_M))
             .child(
                 div()
                     .relative()
@@ -656,7 +653,7 @@ impl Raiz {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(6.0))
+                    .gap(px(ESPACIO_S))
                     .child(cambiar)
                     .child(quitar),
             );
@@ -664,9 +661,9 @@ impl Raiz {
         let campo = div()
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(px(ESPACIO_S))
             .w_full()
-            .px(px(20.0))
+            .px(px(ESPACIO_L))
             .child(
                 div()
                     .text_size(px(11.0))
@@ -752,7 +749,6 @@ impl Raiz {
                     )),
             )
             .child(acciones_modal().child(cancelar).child(guardar));
-        let _ = (borde_c, texto_c, debil_guardar_enter);
 
         let overlay = modal_animado(
             SharedString::from(format!("formulario_lista_{generacion}")),

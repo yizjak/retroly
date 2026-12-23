@@ -1,6 +1,7 @@
 //! Barra de título propia del shell GPUI: logo, título, buscador, orden y
 //! botones de ventana.
 
+use crate::tema::{ESPACIO_S};
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -40,7 +41,7 @@ const ANCHO_NUMERO_BARRA: f32 = 48.0;
 /// Ancho reservado para «BUCLE» + interruptor en la barra de la cola.
 const RESERVA_ACCIONES_BUCLE: f32 = 88.0;
 /// Separación entre hijos de la barra de título.
-const SEPARACION_BARRA_TITULO: f32 = 4.0;
+pub(crate) const SEPARACION_BARRA_TITULO: f32 = ESPACIO_S;
 /// Duración de la apertura/cierre animados del buscador.
 pub(super) const MS_ABRIR_BUSCADOR: u64 = 220;
 /// Duración de la entrada/salida animadas del botón de volver.
@@ -49,7 +50,7 @@ pub(super) const MS_ABRIR_ATRAS: u64 = 220;
 const ANCHO_ATRAS_BARRA: f32 = LADO_BOTON_ICONO + SEPARACION_BARRA_TITULO;
 pub(super) const ALTO_ISO: f32 = 15.6;
 pub(super) const ANCHO_ISO: f32 = ALTO_ISO * 956.0 / 657.25;
-const SEPARACION_ISO: f32 = 8.0;
+const SEPARACION_ISO: f32 = ESPACIO_S;
 const FACTOR_BRILLO: f32 = 0.8;
 const ISO_FONDO_SVG: u32 = 0x9f_d63a;
 const ISO_CINTA_SVG: u32 = 0x17_3e00;
@@ -452,7 +453,7 @@ impl Raiz {
             .h_full()
             .flex()
             .items_center()
-            .gap(px(4.0));
+            .gap(px(ESPACIO_S));
 
         if buscador_en_barra {
             if self.buscador_abierto || self.buscador_cerrando {
@@ -524,7 +525,7 @@ impl Raiz {
             let bloque = div()
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(px(ESPACIO_S))
                 .flex_shrink_0()
                 .child(
                     div()
@@ -671,8 +672,8 @@ impl Raiz {
             .h_full()
             .w_full()
             .min_w(px(0.0))
-            .px(px(4.0))
-            .gap(px(8.0))
+            .px(px(ESPACIO_S))
+            .gap(px(ESPACIO_S))
             .cursor(CursorStyle::IBeam)
             .child(
                 svg()
