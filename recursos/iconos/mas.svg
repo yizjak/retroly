@@ -2,6 +2,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>mas.svg</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M10 0h4v10h-4Z M0 10h24v4h-24Z M10 14h4v10h-4Z" fill="#000000"/>
+    <path d="M10.286 0 L13.714 0 L13.714 24 L10.286 24 Z M0 10.286 L24 10.286 L24 13.714 L0 13.714 Z" fill="#000000"/>
   </g>
 </svg>

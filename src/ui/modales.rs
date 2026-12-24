@@ -349,7 +349,13 @@ impl Raiz {
             self.info_pista_modal = None;
             return None;
         };
-        let paleta = self.paleta_modal(cx);
+        let paleta = if self.estado_pantalla
+            == crate::ui::reproductor::pantalla_completa::EstadoPantallaGpui::Cerrada
+        {
+            self.paleta_reproduccion(cx)
+        } else {
+            self.paleta_modal(cx)
+        };
         let acento = color(paleta.acento);
         let texto_c = color(texto_color());
         let tenue_c = color(texto_tenue());

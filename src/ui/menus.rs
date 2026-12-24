@@ -19,6 +19,7 @@ use crate::comps::scroll::RuedaSuave;
 use crate::comps::tokens::{
     MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, SEPARACION_ICONO_TEXTO, familia_ui, sombra_menu,
 };
+use crate::paleta_album::PaletaAlbum;
 use crate::tema::{
     LADO_ICONO, acento, anillo_foco, borde, panel, panel_alt, texto, texto_tenue,
 };
@@ -64,6 +65,17 @@ pub(super) enum SubmenuGpui {
     Cola,
 }
 
+/// Colores del menú de pista: los de la interfaz o, con la vista inmersiva
+/// abierta, los de su paleta (como el modal de información).
+#[derive(Debug, Clone, Copy)]
+struct ColoresMenuGpui {
+    acento: Hsla,
+    tenue: Hsla,
+    panel: Hsla,
+    borde: Hsla,
+    hover: Hsla,
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct MenuCancionGpui {
     pub ruta: PathBuf,
@@ -83,6 +95,7 @@ pub(super) struct MenuCancionGpui {
     pub submenu_hover: Option<usize>,
     pub submenu_foco: Option<usize>,
     pub cerrando: bool,
+    colores: ColoresMenuGpui,
 }
 
 #[derive(Debug, Clone)]
@@ -199,6 +212,7 @@ impl Raiz {
         self.scroll_menu.set_offset(Point::default());
         self.scroll_submenu_listas.set_offset(Point::default());
         self.scroll_submenu_cola.set_offset(Point::default());
+        let colores = self.colores_menu_cancion(origen, cx);
         self.menu_cancion = Some(MenuCancionGpui {
             ruta,
             titulo,
@@ -215,6 +229,7 @@ impl Raiz {
             submenu_hover: None,
             submenu_foco: None,
             cerrando: false,
+            colores,
         });
         self.menu_album = None;
         self.orden_abierto = false;
@@ -726,6 +741,40 @@ impl Raiz {
     // Construcción de opciones
     // -----------------------------------------------------------------
 
+    fn colores_menu_interfaz(&self) -> ColoresMenuGpui {
+        let paleta = self.paleta_interfaz_estatica();
+        ColoresMenuGpui {
+            acento: color(paleta.acento),
+            tenue: color(texto_tenue()),
+            panel: color(panel()),
+            borde: color(borde()),
+            hover: color(panel_alt()),
+        }
+    }
+
+    fn colores_menu_cancion(
+        &mut self,
+        origen: OrigenCancionGpui,
+        cx: &mut Context<Self>,
+    ) -> ColoresMenuGpui {
+        let en_inmersiva = self.estado_pantalla
+            != crate::ui::reproductor::pantalla_completa::EstadoPantallaGpui::Cerrada;
+        let paleta: PaletaAlbum = if en_inmersiva {
+            self.paleta_modal(cx)
+        } else if origen == OrigenCancionGpui::Reproductor {
+            self.paleta_reproduccion(cx)
+        } else {
+            return self.colores_menu_interfaz();
+        };
+        ColoresMenuGpui {
+            acento: color(paleta.acento),
+            tenue: color(paleta.texto_tenue),
+            panel: color(paleta.panel),
+            borde: color(paleta.borde),
+            hover: color(paleta.hover()),
+        }
+    }
+
     fn puede_ir_al_album(&self, menu: &MenuCancionGpui) -> bool {
         let compacto = menu.origen == OrigenCancionGpui::Reproductor;
         let Some(pista) = self.pista_por_ruta_ref(&menu.ruta) else {
@@ -745,9 +794,8 @@ impl Raiz {
     }
 
     fn items_menu_principal(&self, menu: &MenuCancionGpui) -> Vec<ItemMenuGpui> {
-        let paleta = self.paleta_interfaz_estatica();
-        let acento_c = color(paleta.acento);
-        let tenue = color(texto_tenue());
+        let acento_c = menu.colores.acento;
+        let tenue = menu.colores.tenue;
         let peligro_c = color(self.peligro_hex());
         let mut items = Vec::new();
 
@@ -1056,10 +1104,10 @@ impl Raiz {
         rutas: &[PathBuf],
         grupo: bool,
         lista_id: Option<u64>,
+        colores: ColoresMenuGpui,
     ) -> Vec<ItemMenuGpui> {
-        let paleta = self.paleta_interfaz_estatica();
-        let acento_c = color(paleta.acento);
-        let tenue = color(texto_tenue());
+        let acento_c = colores.acento;
+        let tenue = colores.tenue;
         let mut items = vec![ItemMenuGpui {
             accion: AccionMenu::CrearLista,
             icono: RUTA_ICONO_MAS,
@@ -1108,16 +1156,16 @@ impl Raiz {
         } else {
             std::slice::from_ref(&menu.ruta)
         };
-        self.items_submenu_listas_para(rutas, grupo, menu.lista_id)
+        self.items_submenu_listas_para(rutas, grupo, menu.lista_id, menu.colores)
     }
 
     fn items_submenu_listas_album(&self, menu: &MenuAlbumGpui) -> Vec<ItemMenuGpui> {
         let rutas = self.rutas_album(menu.album);
-        self.items_submenu_listas_para(&rutas, true, None)
+        self.items_submenu_listas_para(&rutas, true, None, self.colores_menu_interfaz())
     }
 
-    fn items_submenu_cola_para(&self, rutas: &[PathBuf]) -> Vec<ItemMenuGpui> {
-        let tenue = color(texto_tenue());
+    fn items_submenu_cola_para(&self, rutas: &[PathBuf], colores: ColoresMenuGpui) -> Vec<ItemMenuGpui> {
+        let tenue = colores.tenue;
         let es_actual = rutas.len() == 1
             && self
                 .cola
@@ -1165,15 +1213,15 @@ impl Raiz {
 
     fn items_submenu_cola(&self, menu: &MenuCancionGpui) -> Vec<ItemMenuGpui> {
         if menu.seleccion.is_empty() {
-            self.items_submenu_cola_para(std::slice::from_ref(&menu.ruta))
+            self.items_submenu_cola_para(std::slice::from_ref(&menu.ruta), menu.colores)
         } else {
-            self.items_submenu_cola_para(&menu.seleccion)
+            self.items_submenu_cola_para(&menu.seleccion, menu.colores)
         }
     }
 
     fn items_submenu_cola_album(&self, menu: &MenuAlbumGpui) -> Vec<ItemMenuGpui> {
         let rutas = self.rutas_album(menu.album);
-        self.items_submenu_cola_para(&rutas)
+        self.items_submenu_cola_para(&rutas, self.colores_menu_interfaz())
     }
 
     fn ejecutar_accion_submenu_album(
@@ -1386,11 +1434,11 @@ impl Raiz {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let menu = self.menu_cancion.clone()?;
-        let paleta = self.paleta_interfaz_estatica();
-        let acento_c = color(paleta.acento);
-        let tenue = color(texto_tenue());
-        let fondo_panel = color(panel());
-        let borde_c = color(borde());
+        let colores = menu.colores;
+        let acento_c = colores.acento;
+        let tenue = colores.tenue;
+        let fondo_panel = colores.panel;
+        let borde_c = colores.borde;
         let debil = cx.entity().downgrade();
         let viewport = window.viewport_size();
         let ancho_px = f32::from(viewport.width);
@@ -1450,6 +1498,7 @@ impl Raiz {
                 enfocado,
                 item.con_submenu,
                 ANCHO_ETIQUETA,
+                colores,
                 {
                     let debil = debil.clone();
                     move |_, window, cx| {
@@ -1650,6 +1699,7 @@ impl Raiz {
                 arriba,
                 ancho_px,
                 alto_px,
+                colores,
                 window,
                 cx,
             ));
@@ -1666,6 +1716,7 @@ impl Raiz {
                 arriba,
                 ancho_px,
                 alto_px,
+                colores,
                 window,
                 cx,
             ));
@@ -1726,14 +1777,14 @@ impl Raiz {
         arriba: f32,
         ancho_px: f32,
         alto_px: f32,
+        colores: ColoresMenuGpui,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let paleta = self.paleta_interfaz_estatica();
-        let acento_c = color(paleta.acento);
-        let tenue = color(texto_tenue());
-        let borde_c = color(borde());
-        let fondo_panel = color(panel());
+        let acento_c = colores.acento;
+        let tenue = colores.tenue;
+        let borde_c = colores.borde;
+        let fondo_panel = colores.panel;
         let debil = cx.entity().downgrade();
         let sin_listas = self.listas.listas.is_empty();
         let abre_derecha =
@@ -1790,6 +1841,7 @@ impl Raiz {
                 enfocado,
                 false,
                 ANCHO_ETIQUETA_SUBMENU,
+                colores,
                 {
                     let debil = debil.clone();
                     move |_, window, cx| {
@@ -1903,12 +1955,13 @@ impl Raiz {
         arriba: f32,
         ancho_px: f32,
         alto_px: f32,
+        colores: ColoresMenuGpui,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tenue = color(texto_tenue());
-        let borde_c = color(borde());
-        let fondo_panel = color(panel());
+        let tenue = colores.tenue;
+        let borde_c = colores.borde;
+        let fondo_panel = colores.panel;
         let debil = cx.entity().downgrade();
         let ancho_sub = ANCHO_SUBMENU;
         let abre_derecha = izquierda + ancho_padre + 6.0 + ancho_sub <= ancho_px - 8.0;
@@ -1951,6 +2004,7 @@ impl Raiz {
                 enfocado,
                 false,
                 ANCHO_ETIQUETA_SUBMENU,
+                colores,
                 {
                     let debil = debil.clone();
                     move |_, window, cx| {
@@ -2090,8 +2144,9 @@ impl Raiz {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let menu = self.menu_album.clone()?;
-        let borde_c = color(borde());
-        let fondo_panel = color(panel());
+        let colores = self.colores_menu_interfaz();
+        let borde_c = colores.borde;
+        let fondo_panel = colores.panel;
         let debil = cx.entity().downgrade();
         let bounds = self.bounds_opciones_album.get();
         let viewport = window.viewport_size();
@@ -2140,6 +2195,7 @@ impl Raiz {
                 enfocado,
                 item.con_submenu,
                 ANCHO_ETIQUETA,
+                colores,
                 {
                     let debil = debil.clone();
                     move |_, window, cx| {
@@ -2297,6 +2353,7 @@ impl Raiz {
                 arriba,
                 ancho_px,
                 alto_px,
+                colores,
                 window,
                 cx,
             ));
@@ -2313,6 +2370,7 @@ impl Raiz {
                 arriba,
                 ancho_px,
                 alto_px,
+                colores,
                 window,
                 cx,
             ));
@@ -2460,12 +2518,12 @@ impl Raiz {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let menu = self.menu_lista.clone()?;
-        let paleta = self.paleta_interfaz_estatica();
-        let acento_c = color(paleta.acento);
-        let tenue = color(texto_tenue());
+        let colores = self.colores_menu_interfaz();
+        let acento_c = colores.acento;
+        let tenue = colores.tenue;
         let peligro_c = color(crate::tema::peligro());
-        let borde_c = color(borde());
-        let fondo_c = color(panel());
+        let borde_c = colores.borde;
+        let fondo_c = colores.panel;
         let debil = cx.entity().downgrade();
         let viewport = window.viewport_size();
         let ancho_px = f32::from(viewport.width);
@@ -2528,6 +2586,7 @@ impl Raiz {
                 enfocado,
                 false,
                 ANCHO_ETIQUETA_MENU_LISTA,
+                colores,
                 {
                     let debil = debil.clone();
                     move |_, window, cx| {
@@ -2734,6 +2793,7 @@ fn item_menu_visual(
     enfocado: bool,
     con_submenu: bool,
     ancho_label: f32,
+    colores: ColoresMenuGpui,
     al_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     al_hover: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -2745,7 +2805,7 @@ fn item_menu_visual(
     let color_borde_item = if enfocado {
         color(anillo_foco())
     } else if con_submenu {
-        color(borde())
+        colores.borde
     } else {
         Hsla::transparent_black()
     };
@@ -2790,7 +2850,7 @@ fn item_menu_visual(
     item = item
         .on_hover(move |hovered, window, cx| al_hover(*hovered, window, cx))
         .on_click(move |evento, window, cx| al_click(evento, window, cx));
-    fondo_hover_menu(item, id_hover, activo, enfocado, color(panel_alt()))
+    fondo_hover_menu(item, id_hover, activo, enfocado, colores.hover)
 }
 
 // Evita avisos por imports usados solo en tipos de la API pública del módulo.

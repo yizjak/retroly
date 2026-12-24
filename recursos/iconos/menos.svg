@@ -2,6 +2,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>menos.svg</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M0 10h24v4h-24Z" fill="#000000"/>
+    <path d="M0 10.286 L24 10.286 L24 13.714 L0 13.714 Z" fill="#000000"/>
   </g>
 </svg>

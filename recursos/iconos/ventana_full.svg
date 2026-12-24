@@ -2,6 +2,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>ventana_full.svg</title>
   <g id="Layer_1" data-name="Layer 1">
-    <path d="M0 0h24v2h-24Z M0 2h2v20h-2Z M22 2h2v20h-2Z M0 22h24v2h-24Z" fill="#000000"/>
+    <path d="M0 0 L24 0 L24 1.714 L0 1.714 Z M0 1.714 L24 1.714 L24 3.428 L0 3.428 Z M0 1.714 L1.714 1.714 L1.714 22.286 L0 22.286 Z M1.714 1.714 L3.428 1.714 L3.428 22.286 L1.714 22.286 Z M20.572 1.714 L22.286 1.714 L22.286 22.286 L20.572 22.286 Z M22.286 1.714 L24 1.714 L24 22.286 L22.286 22.286 Z M0 22.286 L24 22.286 L24 24 L0 24 Z M0 20.572 L24 20.572 L24 22.286 L0 22.286 Z" fill="#000000"/>
   </g>
 </svg>

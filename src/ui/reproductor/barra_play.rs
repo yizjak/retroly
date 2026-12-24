@@ -208,7 +208,10 @@ impl Raiz {
         if !self.ajustes.usa_colores_reproduccion() {
             return self.paleta_interfaz(cx);
         }
-        let caratula = self.cola.actual().and_then(|pista| pista.caratula.clone());
+        let caratula = match self.cola.actual() {
+            Some(pista) => pista.caratula.clone(),
+            None => return self.paleta_interfaz(cx),
+        };
         if caratula.is_some() {
             self.paleta_pantalla(caratula.as_ref(), cx)
         } else {

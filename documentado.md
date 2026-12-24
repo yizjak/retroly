@@ -841,7 +841,11 @@ firma, componente, medida o pitfall va en este archivo.
   `paleta_interfaz` con la vista inmersiva cerrada y la paleta de la pista en
   curso (`paleta_pantalla`, respetando «Colores en reproducción» y
   «Fondos de color») cuando la inmersiva está abierta; la usan Atajos,
-  Información, Letras encontradas, editores, fusión, formulario y confirmación.
+  Información, Letras encontradas, editores, fusión, formulario, confirmación y
+  el menú de opciones de la pista (`ColoresMenuGpui`: panel, borde, texto, acento y
+  hover `paleta.hover()`). Con la inmersiva cerrada, el menú de pista abierto
+  desde la barra (`OrigenCancionGpui::Reproductor`) y el modal de información de
+  la barra usan `paleta_reproduccion`.
   `panel_modal_con_acento(Hsla)` pinta el
   resalte con el acento de la vista (Ajustes sigue en tema); `panel_modal` usa
   `max_h_full`/`min_w` y `alto_modal(window, tope)` calcula el tope (680
@@ -1496,10 +1500,12 @@ no recibe paleta usa los tokens de `comps::tokens` o del tema activo.
   `PaletaAlbum::del_tema_con_superficies` (panel, panel alternativo, acento,
   sobre-acento y borde de la pista, con fondo y textos del tema). Es la misma base
   que usan la barra del reproductor y la casetera. `Raiz::paleta_modal` usa
-  `paleta_pantalla` si `estado_pantalla != Cerrada` (modales abiertos sobre la
-  inmersiva) y `paleta_interfaz` si no. La página del detalle del
-  álbum (y la de la lista cuando tiene portada) también la lee; sin pista o sin
-  paleta, `PaletaAlbum::del_tema()`. El texto sobre un fondo de acento usa
+  `paleta_pantalla` si `estado_pantalla != Cerrada` (modales y menú de pista
+  abiertos sobre la inmersiva) y `paleta_interfaz` si no; la barra y lo que
+  abre en ella (menú de pista e información) usan `paleta_reproduccion`, que sin
+  pista devuelve `paleta_interfaz()` y con pista sin paleta `PaletaAlbum::del_tema()`.
+  La página del detalle del álbum (y la de la lista cuando tiene portada) también
+  la lee. El texto sobre un fondo de acento usa
   `paleta.sobre_acento` (el `on_primary` de Material), no `tema::fondo()`.
   `comps::tokens::mezclar_hsla` interpola colores en RGB (no en HSL) y lo usan
   los fundidos y el latido de los carretes.
@@ -1527,8 +1533,9 @@ no recibe paleta usa los tokens de `comps::tokens` o del tema activo.
   (`Ajustes::nivel_legado`, `skip_serializing`): `Neutro`/`Colorido` fijan los
   interruptores y `Personalizado` los conserva; no se vuelve a escribir.
   `colores_reproduccion` hace que `paleta_reproduccion()` vuelva a
-  `paleta_interfaz()` (o al tema sin pista) y que la inmersiva y la mini usen
-  `PaletaAlbum::del_tema()`; `colores_album` apaga la página del álbum y su
+  `paleta_interfaz()` (también sin pista, para seguir a la página principal) y
+  que la inmersiva y la mini usen `PaletaAlbum::del_tema()`; `colores_album`
+  apaga la página del álbum y su
   cromo. El panel dibuja el nivel como tres tarjetas seleccionables; solo en
   `Personalizado` se muestran las cuatro tarjetas de área, montadas dentro de un
   contenedor con `overflow_hidden` cuyo alto anima entre 0 y `ALTO_TARJETAS`

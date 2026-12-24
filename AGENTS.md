@@ -193,12 +193,17 @@ detalle y en el cromo de la pista con el que garantiza Material.
 inmersiva (casetera y letras) siguen a la pista en curso, no a
 `paleta_interfaz()`; apagado, la casetera, las letras y la mini usan el tema y la
 barra usa `paleta_interfaz()`. Con «Colores en reproducción» activo y sin pista,
-`Raiz::paleta_reproduccion()` devuelve `PaletaAlbum::del_tema()`. El fondo
+`Raiz::paleta_reproduccion()` sigue la paleta de la página principal
+(`paleta_interfaz()`); con pista sin carátula mantiene `PaletaAlbum::del_tema()`.
+El fondo
 inmersivo funde al cambiar de pista (`TransicionFondoGpui`, 360 ms) y solo se
 anima con «Colores en reproducción» y «Fondos de color». Los modales abiertos
 sobre la vista inmersiva (Información, Letras encontradas, Atajos, editores,
-fusión, formulario y confirmaciones) usan `Raiz::paleta_modal`: siguen la paleta
-de la pista en curso de la inmersiva, no la de la página que queda detrás.
+fusión, formulario y confirmaciones) y el menú de opciones de la pista usan
+`Raiz::paleta_modal`: siguen la paleta de la pista en curso de la inmersiva, no
+la de la página que queda detrás. Con la inmersiva minimizada en la barra, el
+menú de opciones de la barra y el modal de información usan
+`Raiz::paleta_reproduccion` (la pista en curso con «Colores en reproducción»).
 
 **Ajustes de color:** el nivel `Colores de la Interfaz` se deriva de los
 interruptores guardados.
