@@ -19,7 +19,8 @@ use crate::comps::controles::{
 };
 use crate::comps::overlays::{
     acciones_modal, alto_modal, boton_cancelar, boton_cerrar_modal, boton_primario,
-    cabecera_modal, espera_animacion_modal, modal_animado, panel_modal_con_acento, titulo_modal,
+    cabecera_modal, espera_animacion_modal, modal_animado_con_fondo, panel_modal_con_acento,
+    titulo_modal, FondoModal,
 };
 use crate::comps::foco::anillo_visible;
 use crate::comps::pintura::{anillo_foco_pixelado, marco_pixelado};
@@ -33,8 +34,8 @@ use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena, texto_con};
 use crate::recursos::{
-    RUTA_ICONO_BUSCAR, RUTA_ICONO_EDITAR, RUTA_ICONO_ELIMINAR, RUTA_ICONO_GUARDAR,
-    RUTA_ICONO_MEZCLAR, RUTA_ICONO_REESTABLECER, RUTA_ICONO_SELECCIONAR,
+    RUTA_ICONO_BUSCAR, RUTA_ICONO_COMBINAR, RUTA_ICONO_EDITAR, RUTA_ICONO_ELIMINAR,
+    RUTA_ICONO_GUARDAR, RUTA_ICONO_RESTABLECER, RUTA_ICONO_SELECCIONAR,
     RUTA_ICONO_SELECCIONAR_LLENO,
 };
 use crate::tema::{
@@ -71,6 +72,7 @@ pub(super) struct EditorPistaGpui {
 }
 
 pub(super) struct EditorAlbumGpui {
+    pub album: Album,
     pub rutas: Vec<PathBuf>,
     pub campos: Vec<Entity<InputState>>,
     pub etiquetas: Vec<&'static str>,
@@ -85,8 +87,10 @@ pub(super) struct EditorAlbumGpui {
     pub foco_cambiar: FocusHandle,
     pub foco_quitar: FocusHandle,
     pub foco_cerrar: FocusHandle,
+    pub foco_fusionar: FocusHandle,
     pub scroll: gpui::ScrollHandle,
     pub cerrando: bool,
+    pub velo_fijo: bool,
     pub generacion: u64,
     pub _subs: Vec<Subscription>,
 }
@@ -113,6 +117,9 @@ pub(super) struct FusionGpui {
     pub foco_destino: FocusHandle,
     pub foco_cancelar: FocusHandle,
     pub foco_aceptar: FocusHandle,
+    pub esperando_editor: bool,
+    pub velo_fijo: bool,
+    pub foco_inicial_pendiente: bool,
     pub cerrando: bool,
     pub generacion: u64,
     pub _sub: Subscription,
@@ -303,15 +310,18 @@ impl Raiz {
         let foco_cambiar = cx.focus_handle().tab_stop(true);
         let foco_quitar = cx.focus_handle().tab_stop(true);
         let foco_cerrar = cx.focus_handle().tab_stop(true);
+        let foco_fusionar = cx.focus_handle().tab_stop(true);
         let rutas = album.pistas.iter().map(|p| p.ruta.clone()).collect();
+        let caratula = album.caratula.clone();
         self.editor_metadatos = Some(EditorGpui::Album(EditorAlbumGpui {
+            album,
             rutas,
             campos,
             etiquetas,
             ids,
             originales,
             artista_original: artista,
-            caratula: CaratulaEditorGpui::nuevo(album.caratula.clone()),
+            caratula: CaratulaEditorGpui::nuevo(caratula),
             guardando: false,
             foco_panel,
             foco_cancelar,
@@ -319,8 +329,10 @@ impl Raiz {
             foco_cambiar,
             foco_quitar,
             foco_cerrar,
+            foco_fusionar,
             scroll: gpui::ScrollHandle::new(),
             cerrando: false,
+            velo_fijo: false,
             generacion: self.generacion_menu_album.wrapping_add(1),
             _subs: subs,
         }));
@@ -563,15 +575,29 @@ impl Raiz {
     // Fusión
     // -----------------------------------------------------------------
 
-    pub(super) fn abrir_fusion(
+    /// Abre la fusión desde el pie del editor de álbum: el editor se cierra
+    /// conservando el velo y la fusión entra cuando ya no queda su panel, sin
+    /// doble fondo oscuro.
+    pub(super) fn fusionar_album_desde_editor(
         &mut self,
-        origen: Album,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.fusion.is_some() {
             return;
         }
+        let Some(EditorGpui::Album(editor)) = self.editor_metadatos.as_mut() else {
+            return;
+        };
+        if editor.guardando || editor.cerrando {
+            return;
+        }
+        let origen = editor.album.clone();
+        editor.velo_fijo = true;
+        editor.cerrando = true;
+        editor.generacion = editor.generacion.wrapping_add(1);
+        let generacion = editor.generacion;
+
         let input = nuevo_estado(window, cx, "", cadena(Clave::FusionBuscar));
         let input_sub = input.clone();
         let sub = cx.subscribe(&input_sub, move |this, _input, evento: &InputEvent, cx| {
@@ -585,9 +611,9 @@ impl Raiz {
                 .unwrap_or_default();
             this.actualizar_busqueda_fusion(texto, cx);
         });
-        let fusion = FusionGpui {
+        self.fusion = Some(FusionGpui {
             origen,
-            input: input.clone(),
+            input,
             busqueda: String::new(),
             candidato: None,
             cursor: None,
@@ -601,14 +627,38 @@ impl Raiz {
             foco_destino: cx.focus_handle().tab_stop(true),
             foco_cancelar: cx.focus_handle().tab_stop(true),
             foco_aceptar: cx.focus_handle().tab_stop(true),
+            esperando_editor: true,
+            velo_fijo: true,
+            foco_inicial_pendiente: true,
             cerrando: false,
             generacion: self.generacion_menu_album.wrapping_add(1),
             _sub: sub,
-        };
-        self.fusion = Some(fusion);
-        enfocar_al_final(&input, "", window, cx);
-        self.cerrar_menu_album(cx);
-        self.orden_abierto = false;
+        });
+        let espera = espera_animacion_modal(cx.reduce_motion());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(espera).await;
+            this.update(cx, |this, cx| {
+                let listo = this
+                    .editor_metadatos
+                    .as_ref()
+                    .is_some_and(|editor| match editor {
+                        EditorGpui::Album(e) => e.cerrando && e.generacion == generacion,
+                        EditorGpui::Pista(_) => false,
+                    });
+                if !listo {
+                    return;
+                }
+                if let Some(mut editor) = this.editor_metadatos.take() {
+                    editor.descartar_caratula();
+                }
+                if let Some(fusion) = this.fusion.as_mut() {
+                    fusion.esperando_editor = false;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
         cx.notify();
     }
 
@@ -921,6 +971,7 @@ impl Raiz {
                 vec![
                     e.foco_cambiar.clone(),
                     e.foco_quitar.clone(),
+                    e.foco_fusionar.clone(),
                     e.foco_cancelar.clone(),
                     e.foco_guardar.clone(),
                     e.foco_cerrar.clone(),
@@ -1005,7 +1056,7 @@ impl Raiz {
             let Some(editor) = self.editor_metadatos.as_ref() else {
                 return true;
             };
-            let (foco_cancelar, foco_guardar, foco_cambiar, foco_quitar, foco_cerrar) =
+            let (foco_cancelar, foco_guardar, foco_cambiar, foco_quitar, foco_cerrar, foco_fusionar) =
                 match editor {
                     EditorGpui::Pista(e) => (
                         e.foco_cancelar.clone(),
@@ -1013,6 +1064,7 @@ impl Raiz {
                         e.foco_cambiar.clone(),
                         e.foco_quitar.clone(),
                         e.foco_cerrar.clone(),
+                        None,
                     ),
                     EditorGpui::Album(e) => (
                         e.foco_cancelar.clone(),
@@ -1020,10 +1072,16 @@ impl Raiz {
                         e.foco_cambiar.clone(),
                         e.foco_quitar.clone(),
                         e.foco_cerrar.clone(),
+                        Some(e.foco_fusionar.clone()),
                     ),
                 };
             if foco_cerrar.is_focused(window) {
                 self.cerrar_editor_metadatos(cx);
+            } else if foco_fusionar
+                .as_ref()
+                .is_some_and(|foco| foco.is_focused(window))
+            {
+                self.fusionar_album_desde_editor(window, cx);
             } else if foco_cancelar.is_focused(window) {
                 self.cerrar_editor_metadatos(cx);
             } else if foco_cambiar.is_focused(window) {
@@ -1255,7 +1313,7 @@ impl Raiz {
         };
         let sin_cambios_global = !editor.hay_cambios(cx);
         let scroll_handle = editor.scroll();
-        let (titulo, subtitulo, guardando, sin_cambios, cerrando, generacion, campos, etiquetas, ids, caratula, quitada_caratula, tiene_caratula, foco_panel, foco_cancelar, foco_guardar, foco_cambiar, foco_quitar, foco_cerrar, es_album) =
+        let (titulo, subtitulo, guardando, sin_cambios, cerrando, generacion, campos, etiquetas, ids, caratula, quitada_caratula, tiene_caratula, foco_panel, foco_cancelar, foco_guardar, foco_cambiar, foco_quitar, foco_cerrar, es_album, foco_fusionar, velo_fijo) =
             match editor {
                 EditorGpui::Pista(e) => (
                     cadena(Clave::EditorTitulo).to_string(),
@@ -1276,6 +1334,8 @@ impl Raiz {
                     e.foco_cambiar.clone(),
                     e.foco_quitar.clone(),
                     e.foco_cerrar.clone(),
+                    false,
+                    None,
                     false,
                 ),
                 EditorGpui::Album(e) => (
@@ -1302,6 +1362,8 @@ impl Raiz {
                     e.foco_quitar.clone(),
                     e.foco_cerrar.clone(),
                     true,
+                    Some(e.foco_fusionar.clone()),
+                    e.velo_fijo,
                 ),
             };
         let acento = color(paleta.acento);
@@ -1316,6 +1378,7 @@ impl Raiz {
         let debil_guardar = debil.clone();
         let debil_cambiar = debil.clone();
         let debil_quitar = debil.clone();
+        let debil_fusionar = debil.clone();
         let cerrar_boton = boton_cerrar_modal(
             "editor_cerrar",
             cadena(Clave::ComunCerrar),
@@ -1356,6 +1419,20 @@ impl Raiz {
         )
         .icono(RUTA_ICONO_GUARDAR)
         .deshabilitado(guardando || sin_cambios);
+
+        let fusionar = foco_fusionar.map(|foco_fusionar| {
+            BotonRetro::nuevo("editor_fusionar", cadena(Clave::ComunFusionar))
+                .tamano(TamanoBoton::Sm)
+                .icono(RUTA_ICONO_COMBINAR)
+                .colores(ColoresBoton::secundario())
+                .foco(foco_fusionar)
+                .deshabilitado(guardando)
+                .on_click(move |_, window, cx| {
+                    debil_fusionar
+                        .update(cx, |this, cx| this.fusionar_album_desde_editor(window, cx))
+                        .ok();
+                })
+        });
 
         let mut formulario = div()
             .flex()
@@ -1428,7 +1505,7 @@ impl Raiz {
 
         let deshabilitado_quitar = !tiene_caratula && !quitada_caratula;
         let quitar_icono = if quitada_caratula {
-            RUTA_ICONO_REESTABLECER
+            RUTA_ICONO_RESTABLECER
         } else {
             RUTA_ICONO_ELIMINAR
         };
@@ -1506,7 +1583,11 @@ impl Raiz {
             )
             .child(div().flex().flex_col().gap(px(ESPACIO_S)).child(cambiar).child(quitar));
 
-        let pie = acciones_modal().child(cancelar).child(guardar);
+        let mut pie = acciones_modal();
+        if let Some(fusionar) = fusionar {
+            pie = pie.child(fusionar).child(div().flex_1());
+        }
+        let pie = pie.child(cancelar).child(guardar);
 
         let panel = panel_modal_con_acento(acento)
             .w(px(430.0))
@@ -1563,9 +1644,15 @@ impl Raiz {
                     ))
             })
             .child(pie);
-        let overlay = modal_animado(
+        let fondo = if cerrando && velo_fijo {
+            FondoModal::Fijo
+        } else {
+            FondoModal::Animado
+        };
+        let overlay = modal_animado_con_fondo(
             SharedString::from(format!("editor_metadatos_{generacion}")),
             cerrando,
+            fondo,
             panel,
             window,
             cx,
@@ -1575,6 +1662,25 @@ impl Raiz {
     }
 
     pub(super) fn render_fusion(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self
+            .fusion
+            .as_ref()
+            .is_some_and(|fusion| fusion.esperando_editor)
+        {
+            return None;
+        }
+        if self
+            .fusion
+            .as_ref()
+            .is_some_and(|fusion| fusion.foco_inicial_pendiente)
+        {
+            let input = self.fusion.as_ref().map(|fusion| fusion.input.clone())?;
+            let valor = input.read(cx).value().to_string();
+            if let Some(fusion) = self.fusion.as_mut() {
+                fusion.foco_inicial_pendiente = false;
+            }
+            enfocar_al_final(&input, &valor, window, cx);
+        }
         let paleta = self.paleta_modal(cx);
         let Some(fusion) = self.fusion.as_ref() else {
             return None;
@@ -1587,6 +1693,7 @@ impl Raiz {
         let visibles = self.fusion_visibles_internos();
         let input = fusion.input.clone();
         let cerrando = fusion.cerrando;
+        let velo_fijo = fusion.velo_fijo;
         let generacion = fusion.generacion;
         let enfocada_origen = anillo_visible(Some(&fusion.foco_origen), window);
         let enfocada_destino = anillo_visible(Some(&fusion.foco_destino), window);
@@ -1884,7 +1991,7 @@ impl Raiz {
                     .ok();
             },
         )
-        .icono(RUTA_ICONO_MEZCLAR)
+        .icono(RUTA_ICONO_COMBINAR)
         .deshabilitado(candidato.is_none() || self.fusion_guardando);
 
         let panel = panel_modal_con_acento(acento)
@@ -1897,7 +2004,20 @@ impl Raiz {
                     .flex_col()
                     .gap(px(ESPACIO_S))
                     .min_w(px(0.0))
-                    .child(titulo_modal(cadena(Clave::FusionTitulo), acento))
+                    .child(titulo_modal(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(ESPACIO_S))
+                            .child(
+                                gpui::svg()
+                                    .path(RUTA_ICONO_COMBINAR)
+                                    .size(px(LADO_ICONO))
+                                    .text_color(acento),
+                            )
+                            .child(cadena(Clave::FusionTitulo)),
+                        acento,
+                    ))
                     .child(
                         div()
                             .text_size(px(11.0))
@@ -1937,9 +2057,15 @@ impl Raiz {
                 contenedor
             })
             .child(acciones_modal().child(cancelar).child(aceptar));
-        let overlay = modal_animado(
+        let fondo = if velo_fijo && !cerrando {
+            FondoModal::Fijo
+        } else {
+            FondoModal::Animado
+        };
+        let overlay = modal_animado_con_fondo(
             SharedString::from(format!("fusion_{generacion}")),
             cerrando,
+            fondo,
             panel,
             window,
             cx,

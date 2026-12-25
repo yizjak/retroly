@@ -107,6 +107,22 @@ firma, componente, medida o pitfall va en este archivo.
   anclado. `BotonPixelado::giro(0.5)` gira el glifo
   180° (usado en contraer/expandir). `F1`/`F2` y las filas ATAJOS/AJUSTES
   llaman a `abrir_atajos`/`abrir_ajustes`.
+- **Cambio de categoría animado**: `Raiz::fijar_categoria` no aplica el cambio
+  al instante; `pagina_con_transicion_categoria` (en `Raiz::vista`, alrededor
+  de `render_vista`) envuelve el contenido con `with_animation`:
+  - Salida (`categoria_salida_{generacion}`, 80 ms, ease-in cuadrático):
+    opacidad `1→0` y `relative().top(-8·dir·p)`.
+  - Entrada (`categoria_entrada_{generacion}`, 140 ms, ease-out cúbico):
+    opacidad `0→1` y `top(+8·dir·(1-p))`.
+  `dir` = +1 si el destino está más abajo en `CATEGORIAS_SIDEBAR` y -1 si está
+  arriba. Un clic en otra categoría durante la salida conserva `generacion` (el
+  fundido no se reinicia), actualiza `destino`/`direccion` y aplaza el cambio
+  con `generacion_espera_categoria`; el temporizador aplica la categoría con
+  `aplicar_categoria` y pasa a la fase de entrada con el mismo `generacion`.
+  `reduce_motion` aplica el cambio al instante (GPUI pinta la entrada en su
+  estado final). `transicion_categoria` empieza en `None`: el arranque no anima
+  ni envuelve la página; tras el primer cambio el envoltorio permanece con el
+  id de entrada estable (animación terminada, sin coste).
 - **Cuadro de orden**: el botón captura su rectángulo con un `canvas` en
   `bounds_orden` y el panel se ancla ahí; despliegue por máscara de 200 ms y
   cierre con fundido de 120 ms + 20 ms de margen (`panel_desplegable`), con id
@@ -230,7 +246,10 @@ firma, componente, medida o pitfall va en este archivo.
   foco sustituye el color del marco sin mover la opción. Las etiquetas largas usan
   `Marquesina` al hover/foco. El menú
   se ancla al punto del clic o al origen de la fila del cursor
-  (`bounds_fila_cursor`) y se coloca/clampa en el viewport; los submenús abren a
+  (`bounds_fila_cursor`) y se coloca/clampa en el viewport; en la pantalla
+  completa el ancla es el borde derecho del botón de opciones (`posicion.x` con
+  `MenuCancionGpui::anclar_derecha`) para que el panel quede alineado a la
+  derecha y su máscara crezca desde `ArribaDerecha`; los submenús abren a
   izquierda o derecha según espacio. El teclado se gestiona en el `capture_key_down`
   raíz con `foco`/`submenu_foco` (flechas y `Tab` recorren, `Enter`/`Espacio`
   activan/abren, `Esc` cierra primero el submenú devolviendo el foco lógico a su
@@ -292,10 +311,13 @@ firma, componente, medida o pitfall va en este archivo.
 - **Cola (4.22–4.24)**: la página de cola conserva las filas virtualizadas,
   número de posición, resaltado de pista actual, selección, menú Cola y asa. El
   control `BUCLE` sale de la barra del reproductor y vive en la barra de título
-  solo en `VistaGpui::Principal` + categoría `ColaActual`: etiqueta tenue +
-  `Interruptor` teñido con la paleta activa, `foco_bucle_barra`, `Enter`/
-  `Espacio` alternan y `alternar_bucle` persiste la sesión; su ancho se resta
-  del título con `RESERVA_ACCIONES_BUCLE`. Los submenús de cola mantienen las
+  solo en `VistaGpui::Principal` + categoría `ColaActual`: chip con fondo
+  `paleta.panel` (hover `paleta.hover()`) que comparte etiqueta tenue +
+  `Interruptor` teñido con la paleta activa; el clic en el chip o en el
+  interruptor alterna (el `Interruptor` corta la propagación para no duplicar),
+  `foco_bucle_barra`, `Enter`/`Espacio` alternan y `alternar_bucle` persiste la
+  sesión; su ancho se resta del título con `RESERVA_ACCIONES_BUCLE`. Los
+  submenús de cola mantienen las
   reglas de disponibilidad de 4.24 y los avisos «Hecho».
 - **Base de modales (4.25)**: `comps/overlays.rs` y los estados de cada modal
   usan `with_animation` de 160 ms para apertura/cierre por opacidad; el velo
@@ -316,7 +338,12 @@ firma, componente, medida o pitfall va en este archivo.
   bienvenida usa su propio estado/focos (`bienvenida_desplegable_*`,
   `foco_bienvenida_idioma`, `focos_bienvenida_idioma_opcion`) y su overlay se
   monta en la raíz de `render` (coordenadas de ventana). El mensaje
-  `BienvenidaMensaje` va bajo el título de bienvenida; las rutas, acciones y
+  `BienvenidaMensaje` va solo bajo el título de bienvenida; la tarjeta de
+  Carpetas de Ajustes usa el mismo título icono + `AjustesPestanaCarpetas` que la
+  bienvenida. Tema, Idioma, Categoría al abrir y Detectar cambios
+  automáticamente van sin línea
+  de ayuda; la tarjeta de asociaciones omite la cabecera «Asociaciones» y su
+  interruptor lleva «Asociar archivos» con la ayuda debajo. Las rutas, acciones y
   ayuda viven en una tarjeta `tarjeta_ajuste` «Carpetas» (icono y
   `AjustesPestanaCarpetas`, como la de Idioma) y el pie Salir/Aplicar queda
   fuera. Al arrancar sin ninguna carpeta accesible se abre con las carpetas
@@ -348,7 +375,9 @@ firma, componente, medida o pitfall va en este archivo.
   por campo, `Tab` entre campos/botones, Guardar deshabilitado sin cambios,
   escritura en `background_spawn` y reconstrucción de colección), la carátula
   editable compartida y el selector de fusión con buscador, opciones de carátula
-  origen/destino, cursor de lista y confirmación no destructiva; `fusionar_albumes_gpui`
+  origen/destino, cursor de lista y confirmación no destructiva; «Fusionar con…»
+  vive en el pie izquierdo del editor de álbum y encadena ambos modales con un
+  solo velo (`FondoModal`), y `fusionar_albumes_gpui`
   ejecuta `escribir_metadatos_fusion`/`escribir_metadatos_fusion_destino` y deja
   la vista en el álbum destino, avisando éxito/error. Los menús abren «Editar»,
   «Editar álbum» y «Crear lista» con `window`.
@@ -559,7 +588,11 @@ firma, componente, medida o pitfall va en este archivo.
   fundido y cuadro con opacidad + escala 0.8↔1 aproximada escalando su hueco
   natural con `ease_out_quint`), `espera_animacion_modal(reduce)`
   (0 ms con movimiento reducido) y `caja_cierre_modal(cierre)` (pista «Esc» +
-  X). `panel_modal()` pinta ahora `silueta_pixelada(panel, RECORTE_MODAL)` y
+  X). `modal_animado_con_fondo(id, cerrando, FondoModal::{Animado, Fijo}, panel,
+  window, cx)` permite clavar el velo a plena opacidad para relevar un modal por
+  otro sin doble fondo: «Editar álbum» lo usa al cerrarse hacia «Fusionar con…»
+  (`FusionGpui::esperando_editor`/`velo_fijo`) y la fusión al entrar con
+  `FondoModal::Fijo`. `panel_modal()` pinta ahora `silueta_pixelada(panel, RECORTE_MODAL)` y
   un resalte superior de 2 px del acento al 50 % (`resalte_modal`), sin
   `rounded`/`border_1`; conserva la sombra suave. `boton_cerrar_modal` ya no
   envuelve la X en tooltip (sí conserva `aria_label`), `boton_cancelar` lleva
@@ -638,7 +671,11 @@ firma, componente, medida o pitfall va en este archivo.
   sin bucles locales; `Enter`/`Espacio` aplican el nivel con
   `fijar_nivel_colores`; los cuatro interruptores de área (`Interruptor` con
   `enfocable(personalizado)`) se añaden al recorrido de foco y se alternan con
-  `Enter`/`Espacio` solo cuando Personalizado está activo.
+  `Enter`/`Espacio` solo cuando Personalizado está activo. Toda la tarjeta
+  horizontal de cada ajuste con interruptor alterna con el mismo `on_click`
+  (enfocando su `Interruptor`), y `Interruptor` detiene la propagación al
+  pulsarse para no alternar dos veces; los botones dentro de una tarjeta con
+  interruptor (asociar, buscar actualización) cortan su clic.
 - **Pestañas de Ajustes**: `General` y `Carpetas` usan el diseño de pestañas de
   letras (fila centrada, padding 14×8, gap 6, borde inferior de 2 px, texto 12
   px medium, hover/foco opaco y anillo de foco pixelado en modo teclado).
@@ -878,7 +915,14 @@ firma, componente, medida o pitfall va en este archivo.
   6/4 px como los menús de pista/álbum; los paneles de menús, submenús, orden,
   opciones y los desplegables de Ajustes comparten `sombra_menu()`. Los
   desplegables de Ajustes actualizan `desplegable_resaltado` al hover y animan el
-  fondo con el mismo resorte.
+  fondo con el mismo resorte. `ColoresMenuGpui` de la interfaz toma panel, borde
+  y hover de `paleta_interfaz_estatica()` (`paleta.panel_menu()`,
+  `paleta.borde`, `paleta.hover()`), igual que `colores_menu_cancion` en
+  reproductor/inmersiva; `PaletaAlbum::panel_menu()` mezcla el panel de la paleta
+  al 50 % con `tema::panel()` para atenuar el tinte. El cuadro de orden usa
+  `paleta_interfaz` para el panel/borde y el hover de sus opciones, y los
+  desplegables de Ajustes/Bienvenida usan `PaletaAlbum::del_tema().hover()` para
+  el hover de opciones y disparadores.
 - **Despliegue por máscara**: `comps::overlays::panel_desplegable(panel, id,
   clave_medida, generacion, cerrando, CajaDespliegue, window, cx)` abre el panel
   con una máscara que crece desde `CajaDespliegue.esquina`; `avance_despliegue`
@@ -927,8 +971,11 @@ firma, componente, medida o pitfall va en este archivo.
   animan su alto 0 ↔ `ALTO_TARJETAS` (4×84 + 3×6) en 200 ms con
   `ease_out_quint` y `generacion_tarjetas`. `BotonRetro::icono_derecha` añade
   el icono de enlace (`RUTA_ICONO_ENLACE`) usado en créditos. `Interruptor`
-  usa `tema::borde()` apagado y `tema::panel()` como bolita por defecto; el
-  `BUCLE` pasa los colores `paleta.panel_alt`/`paleta.panel`.
+  usa `tema::borde()` apagado, `tema::panel()` como bolita encendida y un marco
+  pixelado de 2 px con `pista_activa` (acento) y 2 px de holgura interior
+  respecto a cada extremo; la bolita mantiene su tamaño y solo cambia de color:
+  apagada usa `pista_activa` y encendida `thumb`; el `BUCLE` pasa los colores `paleta.panel_alt`/`paleta.panel` y vive en un chip
+  con fondo `paleta.panel` (hover `paleta.hover()`).
 - **Alineado de botones**: `BotonRetro` baja la etiqueta con
   `desfase_vertical_optico_texto` (0,05 em en Kode Mono: GPUI centra la caja de
   línea y deja la altura de mayúscula algo alta). Si la etiqueta está vacía no

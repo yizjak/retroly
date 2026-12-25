@@ -25,9 +25,9 @@ use crate::idioma::Clave;
 use crate::idioma::texto as cadena;
 use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{
-    RUTA_ICONO_ARRIBA_ABAJO, RUTA_ICONO_ORDENAR, RUTA_ICONO_REESTABLECER,
+    RUTA_ICONO_ARRIBA_ABAJO, RUTA_ICONO_ORDENAR, RUTA_ICONO_RESTABLECER,
 };
-use crate::tema::{anillo_foco, borde, panel, panel_alt, peligro, texto, texto_tenue};
+use crate::tema::{anillo_foco, peligro, texto, texto_tenue};
 
 const ANCHO_POPUP: f32 = 210.0;
 const ALTO_ITEM: f32 = 34.0;
@@ -442,7 +442,7 @@ impl Raiz {
         );
         let boton_reset = boton_encabezado_orden(
             "reset_orden",
-            RUTA_ICONO_REESTABLECER,
+            RUTA_ICONO_RESTABLECER,
             color(peligro()).opacity(0.14),
             color(peligro()),
             color(peligro()).opacity(0.24),
@@ -516,8 +516,8 @@ impl Raiz {
             .absolute()
             .rounded(px(6.0))
             .border_1()
-            .border_color(color(borde()))
-            .bg(color(panel()))
+            .border_color(color(paleta.borde))
+            .bg(color(paleta.panel_menu()))
             .shadow(sombra_menu())
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 debil_panel
@@ -670,12 +670,12 @@ fn opcion_orden(
     let fondo = if activa {
         color(paleta.acento)
     } else {
-        color(panel())
+        color(paleta.panel_menu())
     };
     let fondo_hover = if activa {
         color(paleta.acento).opacity(0.9)
     } else {
-        color(panel_alt())
+        color(paleta.hover())
     };
     let bordes = if enfocada {
         color(anillo_foco())

@@ -747,6 +747,7 @@ impl Raiz {
                                     );
                                     if let Some(menu) = this.menu_cancion.as_mut() {
                                         menu.anclar_arriba = true;
+                                        menu.anclar_derecha = true;
                                     }
                                 })
                                 .ok();

@@ -100,6 +100,12 @@ impl PaletaAlbum {
         paleta
     }
 
+    /// Fondo de menús y desplegables: el panel de la paleta atenuado hacia el
+    /// del tema para que el tinte de la carátula no sature el panel flotante.
+    pub fn panel_menu(&self) -> u32 {
+        mezclar_rgb(self.panel, tema::panel(), 0.5)
+    }
+
     /// Fondo de hover opaco: la superficie alternativa con un toque del acento.
     ///
     /// Sustituye al gris de `panel_alt` en las zonas hover de la interfaz
@@ -323,6 +329,19 @@ mod pruebas {
 
         assert_eq!(paletas.oscura.fondo, rgb_de_argb(paletas.oscura.fondo));
         assert_eq!(paletas.clara.fondo, rgb_de_argb(paletas.clara.fondo));
+    }
+
+    #[test]
+    fn el_panel_de_menu_atenua_el_tinte_hacia_el_tema() {
+        let tema = PaletaAlbum::del_tema();
+        assert_eq!(tema.panel_menu(), tema.panel);
+
+        let paletas = PaletasCaratula::desde_pixeles(&[0xFFFF0000; 64]).expect("paletas");
+        let paleta = paletas.oscura;
+        assert_eq!(
+            paleta.panel_menu(),
+            mezclar_rgb(paleta.panel, tema.panel, 0.5)
+        );
     }
 }
 

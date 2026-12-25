@@ -970,12 +970,15 @@ impl Raiz {
                         move |_, _, cx| {
                             let rect = bounds_menu.get();
                             let posicion = if f32::from(rect.size.width) > 0.5 {
+                                // El borde derecho del botón es el ancla: el
+                                // menú queda alineado a la derecha y su máscara
+                                // crece desde esa esquina.
                                 Point::new(
-                                    px((f32::from(rect.right()) - 232.0).max(8.0)),
+                                    px(f32::from(rect.right())),
                                     px(f32::from(rect.bottom()) + 4.0),
                                 )
                             } else {
-                                Point::new(px(ancho_ventana - 220.0), px(48.0))
+                                Point::new(px(ancho_ventana - 8.0), px(48.0))
                             };
                             debil_menu
                                 .update(cx, |this, cx| {
@@ -989,6 +992,9 @@ impl Raiz {
                                         posicion,
                                         cx,
                                     );
+                                    if let Some(menu) = this.menu_cancion.as_mut() {
+                                        menu.anclar_derecha = true;
+                                    }
                                 })
                                 .ok();
                         },

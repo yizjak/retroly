@@ -127,7 +127,7 @@ fn ancho_texto_estimado(tamano_fuente: f32, etiqueta: &str) -> f32 {
 /// Desfase óptico vertical del texto: GPUI centra la caja de línea
 /// (ascendente + descendente), pero la altura de mayúscula de Kode Mono
 /// sobresale ~0,05 em por arriba. Este desfase la baja al centro exacto.
-fn desfase_vertical_optico_texto(
+pub(crate) fn desfase_vertical_optico_texto(
     window: &Window,
     tamano_fuente: f32,
     etiqueta: &str,
@@ -811,9 +811,8 @@ impl RenderOnce for BotonPixelado {
 // Medidas del interruptor.
 const ANCHO_INTERRUPTOR: f32 = 30.0;
 const ALTO_INTERRUPTOR: f32 = 15.0;
-const THUMB_APAGADO: f32 = 9.0;
-const THUMB_ENCENDIDO: f32 = 12.0;
-const MARGEN_INTERRUPTOR: f32 = 2.0;
+const THUMB: f32 = 9.0;
+const MARGEN_INTERRUPTOR: f32 = 4.0;
 const RECORTE_ESCALON: f32 = 4.0;
 const RECORTE_THUMB: f32 = 2.0;
 const MS_DESLIZAR: u64 = 150;
@@ -821,10 +820,9 @@ const MS_DESLIZAR: u64 = 150;
 /// Posición y tamaño del thumb del interruptor para un avance `0..=1`.
 pub(crate) fn thumb_en(avance: f32) -> (f32, f32, f32) {
     let t = avance.clamp(0.0, 1.0);
-    let lado = THUMB_APAGADO + (THUMB_ENCENDIDO - THUMB_APAGADO) * t;
-    let x_final = ANCHO_INTERRUPTOR - THUMB_ENCENDIDO - MARGEN_INTERRUPTOR;
+    let x_final = ANCHO_INTERRUPTOR - THUMB - MARGEN_INTERRUPTOR;
     let x = MARGEN_INTERRUPTOR + (x_final - MARGEN_INTERRUPTOR) * t;
-    ((ALTO_INTERRUPTOR - lado) / 2.0, x, lado)
+    ((ALTO_INTERRUPTOR - THUMB) / 2.0, x, THUMB)
 }
 
 /// Interruptor retro de 30 × 15 px con thumb deslizante animado.
@@ -904,6 +902,11 @@ impl RenderOnce for Interruptor {
         } else {
             self.pista_apagada
         };
+        let bolita = if self.activo {
+            self.thumb
+        } else {
+            self.pista_activa
+        };
 
         let mut cont = div()
             .id(self.id.clone())
@@ -912,6 +915,11 @@ impl RenderOnce for Interruptor {
             .h(px(ALTO_INTERRUPTOR))
             .flex_shrink_0()
             .child(silueta_pixelada(crate::ui::tema::color(pista), RECORTE_ESCALON))
+            .child(marco_pixelado(
+                crate::ui::tema::color(self.pista_activa),
+                RECORTE_ESCALON,
+                2.0,
+            ))
             .child(
                 div()
                     .absolute()
@@ -920,7 +928,7 @@ impl RenderOnce for Interruptor {
                     .w(px(lado))
                     .h(px(lado))
                     .rounded(px(RECORTE_THUMB))
-                    .bg(crate::ui::tema::color(self.thumb)),
+                    .bg(crate::ui::tema::color(bolita)),
             );
 
         if let Some(foco) = self.foco.as_ref() {
@@ -942,6 +950,9 @@ impl RenderOnce for Interruptor {
                     foco.focus(window, cx);
                 }
                 al_cambiar(nuevo, window, cx);
+                // Evita que una tarjeta o fila contenedora vuelva a alternar en
+                // el mismo clic (burbuja).
+                cx.stop_propagation();
             });
         }
         if !self.enfocable {
@@ -1113,7 +1124,7 @@ pub fn con_tooltip_div(
 
 #[cfg(test)]
 mod pruebas {
-    use super::{desfase_vertical_optico, thumb_en, THUMB_APAGADO, THUMB_ENCENDIDO};
+    use super::{desfase_vertical_optico, thumb_en, MARGEN_INTERRUPTOR, THUMB};
 
     #[test]
     fn el_texto_se_centra_por_la_altura_de_mayuscula() {
@@ -1125,14 +1136,14 @@ mod pruebas {
     #[test]
     fn el_thumb_del_interruptor_llega_a_los_dos_extremos() {
         let (y_off, x_off, lado_off) = thumb_en(0.0);
-        assert_eq!(lado_off, THUMB_APAGADO);
-        assert_eq!(x_off, 2.0);
-        assert!((y_off - (15.0 - THUMB_APAGADO) / 2.0).abs() < 1e-4);
+        assert_eq!(lado_off, THUMB);
+        assert_eq!(x_off, MARGEN_INTERRUPTOR);
+        assert!((y_off - (15.0 - THUMB) / 2.0).abs() < 1e-4);
 
         let (y_on, x_on, lado_on) = thumb_en(1.0);
-        assert_eq!(lado_on, THUMB_ENCENDIDO);
-        assert_eq!(x_on, 30.0 - THUMB_ENCENDIDO - 2.0);
-        assert!((y_on - (15.0 - THUMB_ENCENDIDO) / 2.0).abs() < 1e-4);
+        assert_eq!(lado_on, THUMB);
+        assert_eq!(x_on, 30.0 - THUMB - MARGEN_INTERRUPTOR);
+        assert!((y_on - (15.0 - THUMB) / 2.0).abs() < 1e-4);
 
         assert_eq!(thumb_en(-2.0), thumb_en(0.0));
         assert_eq!(thumb_en(4.0), thumb_en(1.0));

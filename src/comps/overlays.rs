@@ -375,6 +375,16 @@ pub fn alto_modal(window: &Window, tope: f32) -> gpui::Pixels {
     px(disponible.min(tope))
 }
 
+/// Comportamiento del velo de un modal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FondoModal {
+    /// Fundido de entrada y salida junto al panel.
+    Animado,
+    /// Velo a plena opacidad: permite relevar un modal por otro sin que el
+    /// fondo parpadee ni se oscurezca dos veces.
+    Fijo,
+}
+
 /// Overlay absoluto de un modal con velo y panel fundidos en 160 ms.
 ///
 /// `id` debe incluir la generación de la animación para que GPUI la reinicie
@@ -385,6 +395,18 @@ pub fn alto_modal(window: &Window, tope: f32) -> gpui::Pixels {
 pub fn modal_animado(
     id: impl Into<SharedString>,
     cerrando: bool,
+    panel: impl IntoElement + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    modal_animado_con_fondo(id, cerrando, FondoModal::Animado, panel, window, cx)
+}
+
+/// Como [`modal_animado`], con control del velo para encadenar modales.
+pub fn modal_animado_con_fondo(
+    id: impl Into<SharedString>,
+    cerrando: bool,
+    fondo: FondoModal,
     panel: impl IntoElement + 'static,
     window: &mut Window,
     cx: &mut App,
@@ -406,20 +428,30 @@ pub fn modal_animado(
     let duracion = Animation::new(Duration::from_millis(MS_ANIMACION_MODAL))
         .with_easing(ease_out_quint());
     let duracion_escala = duracion.clone();
-    let velo = div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .bg(velo_modal())
-        .with_animation(
-            SharedString::from(format!("{id}:velo")),
-            duracion.clone(),
-            move |el, progreso| {
-                let factor = if cerrando { 1.0 - progreso } else { progreso };
-                el.opacity(factor)
-            },
-        );
+    let velo: AnyElement = match fondo {
+        FondoModal::Animado => div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .bg(velo_modal())
+            .with_animation(
+                SharedString::from(format!("{id}:velo")),
+                duracion.clone(),
+                move |el, progreso| {
+                    let factor = if cerrando { 1.0 - progreso } else { progreso };
+                    el.opacity(factor)
+                },
+            )
+            .into_any_element(),
+        FondoModal::Fijo => div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .bg(velo_modal())
+            .into_any_element(),
+    };
     let cuadro = div()
         .size_full()
         .min_h(px(0.0))

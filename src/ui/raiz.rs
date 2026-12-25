@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, FocusHandle, Focusable, Hsla, IntoElement,
-    KeyDownEvent, KeyUpEvent, MouseButton, Pixels, Point, Render, SharedString, Styled,
-    Subscription, UniformListScrollHandle, Window, div, point, px,
+    Animation, AnimationExt as _, AnyElement, App, Bounds, Context, Entity, FocusHandle,
+    Focusable, Hsla, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, Pixels, Point, Render,
+    SharedString, Styled, Subscription, UniformListScrollHandle, Window, div, point, px,
 };
 use gpui_base::input::{InputEvent, InputState};
 
@@ -294,6 +294,40 @@ pub(super) const CATEGORIAS_SIDEBAR: [CategoriaColeccion; 6] = [
     CategoriaColeccion::ColaActual,
 ];
 
+/// Transición entre categorías: la página actual sale (80 ms, fundido y
+/// 8 px en el sentido del sidebar) y la nueva entra (140 ms).
+const MS_SALIDA_CATEGORIA: u64 = 80;
+const MS_ENTRADA_CATEGORIA: u64 = 140;
+const DESPLAZAMIENTO_CATEGORIA: f32 = 8.0;
+
+/// Estado de la transición animada al cambiar de categoría en el sidebar.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TransicionCategoriaGpui {
+    generacion: u64,
+    /// +1 si el destino está más abajo en el sidebar, -1 si está más arriba.
+    direccion: f32,
+    /// Categoría pendiente mientras la página actual sale; `None` cuando ya
+    /// se mostró el destino (fase de entrada).
+    destino: Option<CategoriaColeccion>,
+}
+
+/// Sentido del desplazamiento entre dos categorías según su orden en el
+/// sidebar: bajar (+1) hace salir la página hacia arriba y entrar la nueva
+/// desde abajo; subir (-1), al revés.
+fn direccion_categoria(actual: CategoriaColeccion, destino: CategoriaColeccion) -> f32 {
+    let posicion = |categoria| {
+        CATEGORIAS_SIDEBAR
+            .iter()
+            .position(|c| *c == categoria)
+            .unwrap_or(0)
+    };
+    if posicion(destino) >= posicion(actual) {
+        1.0
+    } else {
+        -1.0
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ClaveVisibles {
     coleccion: u64,
@@ -329,6 +363,11 @@ pub struct Raiz {
     pub(super) listas: Listas,
 
     pub(super) categoria: CategoriaColeccion,
+    /// Transición animada entre categorías del sidebar (`None` hasta el
+    /// primer cambio; después queda en fase de entrada estable).
+    pub(super) transicion_categoria: Option<TransicionCategoriaGpui>,
+    /// Token de la espera de salida: invalida temporizadores anteriores.
+    generacion_espera_categoria: u64,
     pub(super) vista: VistaGpui,
     pub(super) busqueda: String,
     pub(super) placeholder_busqueda: &'static str,
@@ -798,6 +837,8 @@ impl Raiz {
             favoritos,
             listas,
             categoria,
+            transicion_categoria: None,
+            generacion_espera_categoria: 0,
             vista: VistaGpui::Principal,
             busqueda: String::new(),
             buscador_abierto: false,
@@ -2785,6 +2826,8 @@ impl Raiz {
     // Navegación y acciones de vista
     // -----------------------------------------------------------------
 
+    /// Cambia de categoría con la transición del sidebar: la página actual
+    /// sale 80 ms y la nueva entra 140 ms (ver `pagina_con_transicion_categoria`).
     pub(super) fn fijar_categoria(
         &mut self,
         categoria: CategoriaColeccion,
@@ -2793,6 +2836,97 @@ impl Raiz {
         if !self.categoria_visible(categoria) {
             return;
         }
+        let en_salida = self
+            .transicion_categoria
+            .as_ref()
+            .is_some_and(|t| t.destino.is_some());
+        if categoria == self.categoria {
+            if en_salida {
+                // Cancelar un salto pendiente: se queda la página actual.
+                self.generacion_espera_categoria =
+                    self.generacion_espera_categoria.wrapping_add(1);
+                self.transicion_categoria = None;
+            }
+            self.aplicar_categoria(categoria, cx);
+            return;
+        }
+        if self
+            .transicion_categoria
+            .as_ref()
+            .is_some_and(|t| t.destino == Some(categoria))
+        {
+            return;
+        }
+        let siguiente = self
+            .transicion_categoria
+            .as_ref()
+            .map_or(1, |t| t.generacion.wrapping_add(1));
+        let actual = self
+            .transicion_categoria
+            .as_ref()
+            .and_then(|t| t.destino)
+            .unwrap_or(self.categoria);
+        let direccion = direccion_categoria(actual, categoria);
+        self.generacion_espera_categoria = self.generacion_espera_categoria.wrapping_add(1);
+        if cx.reduce_motion() {
+            // Sin animación: GPUI pinta la entrada en su estado final.
+            self.aplicar_categoria(categoria, cx);
+            self.transicion_categoria = Some(TransicionCategoriaGpui {
+                generacion: siguiente,
+                direccion,
+                destino: None,
+            });
+            cx.notify();
+            return;
+        }
+        // Con una salida ya en curso (clic rápido en otra categoría) se
+        // conserva la generación: el fundido no se reinicia, solo cambia el
+        // destino y el cambio se aplaza 80 ms desde el último clic.
+        let generacion = if en_salida {
+            self.transicion_categoria
+                .as_ref()
+                .map_or(siguiente, |t| t.generacion)
+        } else {
+            siguiente
+        };
+        self.transicion_categoria = Some(TransicionCategoriaGpui {
+            generacion,
+            direccion,
+            destino: Some(categoria),
+        });
+        let espera = self.generacion_espera_categoria;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(MS_SALIDA_CATEGORIA))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.generacion_espera_categoria != espera {
+                    return;
+                }
+                let Some(t) = this.transicion_categoria.as_ref() else {
+                    return;
+                };
+                if t.generacion != generacion {
+                    return;
+                }
+                let Some(destino) = t.destino else {
+                    return;
+                };
+                this.aplicar_categoria(destino, cx);
+                if let Some(t) = this.transicion_categoria.as_mut()
+                    && t.generacion == generacion
+                {
+                    t.destino = None;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn aplicar_categoria(&mut self, categoria: CategoriaColeccion, cx: &mut Context<Self>) {
         self.categoria = categoria;
         self.vista = VistaGpui::Principal;
         self.ocultar_buscador_si_vacio(cx);
@@ -5320,10 +5454,59 @@ impl Raiz {
     // -----------------------------------------------------------------
 
 
+    /// Envuelve el contenido en la animación de cambio de categoría: la
+    /// página sale hacia arriba/abajo 8 px mientras se desvanece y la nueva
+    /// entra desde el lado contrario. Sin transición devuelve el contenido tal
+    /// cual (no envuelve nada al arrancar).
+    fn pagina_con_transicion_categoria(&self, contenido: AnyElement) -> AnyElement {
+        let Some(transicion) = self.transicion_categoria.as_ref() else {
+            return contenido;
+        };
+        let generacion = transicion.generacion;
+        let direccion = transicion.direccion;
+        let pagina = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .min_w(px(0.0))
+            .w_full()
+            .child(contenido);
+        if transicion.destino.is_some() {
+            pagina
+                .with_animation(
+                    SharedString::from(format!("categoria_salida_{generacion}")),
+                    Animation::new(Duration::from_millis(MS_SALIDA_CATEGORIA))
+                        .with_easing(|t| t * t),
+                    move |el, progreso| {
+                        el.opacity(1.0 - progreso).relative().top(px(
+                            -DESPLAZAMIENTO_CATEGORIA * direccion * progreso,
+                        ))
+                    },
+                )
+                .into_any_element()
+        } else {
+            pagina
+                .with_animation(
+                    SharedString::from(format!("categoria_entrada_{generacion}")),
+                    Animation::new(Duration::from_millis(MS_ENTRADA_CATEGORIA))
+                        .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
+                    move |el, progreso| {
+                        el.opacity(progreso).relative().top(px(
+                            DESPLAZAMIENTO_CATEGORIA * direccion * (1.0 - progreso),
+                        ))
+                    },
+                )
+                .into_any_element()
+        }
+    }
+
     fn vista(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let debil = cx.entity().downgrade();
         let debil_raiz = debil.clone();
         let contenido = self.render_vista(window, cx);
+        let contenido = self.pagina_con_transicion_categoria(contenido);
         let paleta = self.paleta_interfaz(cx);
         let usa_mica = cfg!(windows) && self.ajustes.efecto_mica;
         let fondo_cuerpo = if usa_mica {
@@ -6081,6 +6264,22 @@ fn mascara_esquinas_tarjeta(radio: f32, fondo: Hsla) -> AnyElement {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn la_direccion_de_categoria_sigue_el_orden_del_sidebar() {
+        assert_eq!(
+            direccion_categoria(CategoriaColeccion::Albumes, CategoriaColeccion::Canciones),
+            1.0
+        );
+        assert_eq!(
+            direccion_categoria(CategoriaColeccion::Listas, CategoriaColeccion::Artistas),
+            -1.0
+        );
+        assert_eq!(
+            direccion_categoria(CategoriaColeccion::Favoritos, CategoriaColeccion::Favoritos),
+            1.0
+        );
+    }
 
     #[test]
     fn el_reloj_no_pide_frames_en_pausa_ni_oculta() {

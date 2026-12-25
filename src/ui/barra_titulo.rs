@@ -15,8 +15,8 @@ use gpui_base::input::{Input, InputBase};
 
 use crate::comps::controles::{BotonPixelado, Interruptor, TooltipAnclado};
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, LADO_BOTON_ICONO, LADO_ICONO, LADO_ICONO_VENTANA,
-    PADDING_BARRA_TITULO, con_alfa, familia_ui,
+    ALTO_BARRA_TITULO, ALTO_BOTON_TEXTO_COMPACTO, LADO_BOTON_ICONO, LADO_ICONO,
+    LADO_ICONO_VENTANA, PADDING_BARRA_TITULO, con_alfa, familia_ui,
 };
 use crate::ui::raiz::{Raiz, VistaGpui};
 use crate::ui::tema::color;
@@ -38,7 +38,7 @@ const ANCHO_BUSCADOR_MIN: f32 = 140.0;
 const MIN_CARACTERES_TITULO_BARRA: usize = 4;
 /// Coste del recuento de la categoría (número + separación con el isotipo).
 const ANCHO_NUMERO_BARRA: f32 = 48.0;
-/// Ancho reservado para «BUCLE» + interruptor en la barra de la cola.
+/// Ancho reservado para el chip «BUCLE» + interruptor en la barra de la cola.
 const RESERVA_ACCIONES_BUCLE: f32 = 88.0;
 /// Separación entre hijos de la barra de título.
 pub(crate) const SEPARACION_BARRA_TITULO: f32 = ESPACIO_S;
@@ -512,28 +512,54 @@ impl Raiz {
 
         if mostrar_bucle {
             let debil_bucle = debil.clone();
+            let debil_bucle_chip = debil.clone();
             let etiqueta = cadena(Clave::ComunBucle);
+            let foco = self.foco_bucle_barra.clone();
+            let foco_chip = self.foco_bucle_barra.clone();
             let interruptor = Interruptor::nuevo("barra_bucle", self.bucle)
                 .etiqueta(etiqueta)
                 .colores(paleta.acento, paleta.panel_alt, paleta.panel)
-                .foco(self.foco_bucle_barra.clone())
+                .foco(foco)
                 .on_change(move |_valor, _window, cx| {
                     debil_bucle
                         .update(cx, |this, cx| this.alternar_bucle(cx))
                         .ok();
                 });
+            let color_bucle = color(paleta.acento);
+            let desfase_bucle = crate::comps::controles::desfase_vertical_optico_texto(
+                window,
+                11.0,
+                etiqueta.as_ref(),
+                color_bucle,
+            );
             let bloque = div()
+                .id("barra_bucle_chip")
                 .flex()
                 .items_center()
                 .gap(px(ESPACIO_S))
+                .h(px(ALTO_BOTON_TEXTO_COMPACTO))
+                .px(px(ESPACIO_S))
+                .rounded(px(6.0))
+                .bg(color(paleta.panel))
+                .hover(move |estilo| estilo.bg(color(paleta.hover())))
                 .flex_shrink_0()
                 .child(
                     div()
+                        .relative()
+                        .top(px(desfase_bucle))
+                        .flex()
+                        .items_center()
                         .text_size(px(11.0))
-                        .text_color(color(paleta.texto_tenue))
+                        .text_color(color_bucle)
                         .child(etiqueta),
                 )
-                .child(interruptor);
+                .child(interruptor)
+                .on_click(move |_, window, cx| {
+                    foco_chip.focus(window, cx);
+                    debil_bucle_chip
+                        .update(cx, |this, cx| this.alternar_bucle(cx))
+                        .ok();
+                });
             acciones = acciones.child(bloque);
         }
 

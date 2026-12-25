@@ -26,7 +26,7 @@ use crate::ui::tema::color;
 use crate::idioma::{Clave, texto as cadena};
 use crate::recursos::{
     RUTA_ICONO_EDITAR, RUTA_ICONO_ELIMINAR, RUTA_ICONO_GUARDAR, RUTA_ICONO_MAS,
-    RUTA_ICONO_REESTABLECER,
+    RUTA_ICONO_RESTABLECER,
 };
 use crate::tema::{borde, panel_alt, texto_tenue};
 
@@ -599,7 +599,7 @@ impl Raiz {
             });
         let deshabilitado_quitar = !tiene && !quitada;
         let (icono_quitar, etiqueta_quitar) = if quitada {
-            (RUTA_ICONO_REESTABLECER, cadena(Clave::CaratulaRestablecer))
+            (RUTA_ICONO_RESTABLECER, cadena(Clave::CaratulaRestablecer))
         } else {
             (RUTA_ICONO_ELIMINAR, cadena(Clave::CaratulaQuitar))
         };

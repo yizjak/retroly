@@ -67,6 +67,8 @@ pub const RUTA_ICONO_COLA: &str = "iconos/cola.svg";
 pub const RUTA_ICONO_CONTRAER: &str = "iconos/contraer.svg";
 /// Flechas cruzadas: reproducir en aleatorio / barajar un álbum.
 pub const RUTA_ICONO_MEZCLAR: &str = "iconos/mezclar.svg";
+/// Dos piezas que se combinan: fusionar un álbum con otro.
+pub const RUTA_ICONO_COMBINAR: &str = "iconos/combinar.svg";
 /// Barras de orden: abrir el cuadro de orden.
 pub const RUTA_ICONO_ORDENAR: &str = "iconos/ordenar.svg";
 /// Flechas opuestas: invertir el orden del listado.
@@ -91,7 +93,7 @@ pub const RUTA_ICONO_LETRAS: &str = "iconos/letras.svg";
 pub const RUTA_ICONO_REPETIR: &str = "iconos/repetir.svg";
 /// Flecha de deshacer: restablecer la carátula quitada en el borrador y
 /// «Resetear» del cuadro de orden.
-pub const RUTA_ICONO_REESTABLECER: &str = "iconos/reestablecer.svg";
+pub const RUTA_ICONO_RESTABLECER: &str = "iconos/restablecer.svg";
 /// Teclado pixelado: abrir el modal con los atajos.
 pub const RUTA_ICONO_TECLADO: &str = "iconos/teclado.svg";
 /// Curvas: icono del respaldo de un álbum sin carátula.
@@ -193,6 +195,7 @@ const ICONO_FAVORITO_LLENO: &[u8] = include_bytes!("../recursos/iconos/fav_lleno
 const ICONO_COLA: &[u8] = include_bytes!("../recursos/iconos/cola.svg");
 const ICONO_CONTRAER: &[u8] = include_bytes!("../recursos/iconos/contraer.svg");
 const ICONO_MEZCLAR: &[u8] = include_bytes!("../recursos/iconos/mezclar.svg");
+const ICONO_COMBINAR: &[u8] = include_bytes!("../recursos/iconos/combinar.svg");
 const ICONO_ORDENAR: &[u8] = include_bytes!("../recursos/iconos/ordenar.svg");
 const ICONO_ARRIBA_ABAJO: &[u8] = include_bytes!("../recursos/iconos/arriba_abajo.svg");
 const ICONO_CORA: &[u8] = include_bytes!("../recursos/iconos/cora.svg");
@@ -204,7 +207,7 @@ const ICONO_EDITAR: &[u8] = include_bytes!("../recursos/iconos/editar.svg");
 const ICONO_ELIMINAR: &[u8] = include_bytes!("../recursos/iconos/eliminar.svg");
 const ICONO_LETRAS: &[u8] = include_bytes!("../recursos/iconos/letras.svg");
 const ICONO_REPETIR: &[u8] = include_bytes!("../recursos/iconos/repetir.svg");
-const ICONO_REESTABLECER: &[u8] = include_bytes!("../recursos/iconos/reestablecer.svg");
+const ICONO_RESTABLECER: &[u8] = include_bytes!("../recursos/iconos/restablecer.svg");
 const ICONO_TECLADO: &[u8] = include_bytes!("../recursos/iconos/teclado.svg");
 const ICONO_CURVAS: &[u8] = include_bytes!("../recursos/iconos/curvas.svg");
 const ICONO_OJO: &[u8] = include_bytes!("../recursos/iconos/ojo.svg");
@@ -259,6 +262,7 @@ pub fn cargar(ruta: &str) -> Result<Option<Cow<'static, [u8]>>> {
             RUTA_ICONO_COLA => Some(ICONO_COLA),
             RUTA_ICONO_CONTRAER => Some(ICONO_CONTRAER),
             RUTA_ICONO_MEZCLAR => Some(ICONO_MEZCLAR),
+            RUTA_ICONO_COMBINAR => Some(ICONO_COMBINAR),
             RUTA_ICONO_ORDENAR => Some(ICONO_ORDENAR),
             RUTA_ICONO_ARRIBA_ABAJO => Some(ICONO_ARRIBA_ABAJO),
             RUTA_ICONO_CORA => Some(ICONO_CORA),
@@ -270,7 +274,7 @@ pub fn cargar(ruta: &str) -> Result<Option<Cow<'static, [u8]>>> {
             RUTA_ICONO_ELIMINAR => Some(ICONO_ELIMINAR),
             RUTA_ICONO_LETRAS => Some(ICONO_LETRAS),
             RUTA_ICONO_REPETIR => Some(ICONO_REPETIR),
-            RUTA_ICONO_REESTABLECER => Some(ICONO_REESTABLECER),
+            RUTA_ICONO_RESTABLECER => Some(ICONO_RESTABLECER),
             RUTA_ICONO_TECLADO => Some(ICONO_TECLADO),
             RUTA_ICONO_CURVAS => Some(ICONO_CURVAS),
             RUTA_ICONO_OJO => Some(ICONO_OJO),

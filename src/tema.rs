@@ -138,10 +138,10 @@ pub const PALETA_OSCURA: Paleta = Paleta {
 
 pub const PALETA_CLARA: Paleta = Paleta {
     fondo: 0xf5f5f5,
-    panel: 0xe9e5d8,
-    panel_alt: 0xdcd7c7,
+    panel: 0xe5e5e5,
+    panel_alt: 0xd8d8d8,
     texto: 0x1a1a1a,
-    texto_tenue: 0x5f5c54,
+    texto_tenue: 0x5c5c5c,
     acento: 0x246200,
     borde: 0xc3c3c3,
     peligro: 0xb3261e,

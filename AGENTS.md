@@ -353,7 +353,10 @@ Reglas:
   hasta 2000 px, recorte cuadrado centrado y JPEG 1000 px en borrador; al
   guardar se incrusta o se quitan todas las imágenes; Guardar deshabilitado hasta
   que cambia algo (al crear una lista sigue activo).
-- [x] «Fusionar con…» en el menú «Opciones» del álbum: selector con buscador de
+- [x] «Fusionar con…» como botón izquierdo del pie de «Editar álbum» (ya no
+  está en el menú «Opciones»): al pulsarlo el editor se cierra manteniendo el
+  velo y la fusión entra cuando el panel del editor desaparece, sin doble fondo
+  oscuro; selector con buscador de
   todos los demás álbumes, selección única con check, opciones de carátula
   origen/destino enfocables con anillo, confirmación previa, búsqueda sin doble
   borde, rueda suave y teclado en capas (`Tab` enfoca el cuadro de la lista,
@@ -464,6 +467,10 @@ Reglas:
 - [x] Sidebar colapsable con recuentos, rótulo `RETROLY`, plegado animado por
   frame, hover/accento y foco de teclado; filas a 6 px del borde y relleno
   simétrico de 6 px; contraído a 50 px; `ATAJOS` (F1) y `AJUSTES` (F2).
+- [x] Cambio de categoría animado: la página actual sale 80 ms (fundido y 8 px
+  hacia arriba/abajo según el orden del sidebar) y la nueva entra en 140 ms;
+  clics rápidos durante la salida conservan el fundido y solo cambian el
+  destino; `reduce_motion` cambia al instante.
 - [x] Espaciados estándar S/M/L (`tema::ESPACIO_S/M/L`) en toda la interfaz:
   sidebar, barra del reproductor, mini, menús, modales, listas, letras, edición
   y ajustes.
@@ -499,7 +506,10 @@ Reglas:
   fluida desde la esquina anclada (200 ms, cierre 120 ms) con el contenido a
   tamaño fijo ya en su sitio y la sombra en la caja exterior, scroll interno,
   teclado completo y bloqueo de rueda de detrás. Buscador y orden son
-  excluyentes.
+  excluyentes. El panel sale de `PaletaAlbum::panel_menu()` (panel de la
+  paleta mezclado al 50 % con el del tema) y el borde/hover de la paleta
+  (`borde`/`hover()`), igual que el menú del reproductor; el cuadro de orden y
+  los desplegables de Ajustes/Bienvenida usan la misma fórmula con su paleta.
 - [x] Modales con silueta pixelada, resalte de acento, entrada/salida 160 ms
   (`ease_out_quint`, respeta `reduce_motion`), foco atrapado con `Tab`, X como
   último tab stop, «Esc» junto a la X, Cancelar con icono y confirmar destructivo
@@ -524,7 +534,8 @@ Reglas:
 - [x] Tooltip/botones/controles con iconografía homologada, medidas normales/
   pequeñas/grandes, `BotonRetro`/`BotonPixelado` con plástica (brillo y sombra),
   texto e iconos centrados ópticamente (incluidos botones de solo icono),
-  interruptor 30×15 con bolita animada y foco visible.
+  interruptor 30×15 con bolita de tamaño fijo (de acento apagada), borde
+  pixelado de acento y foco visible.
 - [x] Modo teclado explícito (`Tab` puro fuera de campos; `Ctrl+Enter` alterna
   la inmersiva sin encenderlo), clic o rueda lo apagan sin aviso,
   `globo de atajo` en carriles, `Espacio` solo
@@ -609,14 +620,23 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   sin título/buscador/orden, fondo del tema y contenido centrado.
 - [x] Nivel `Colores de la Interfaz` derivado de cuatro interruptores, tarjetas
   animadas y persistencia del nivel/estado tal como describe la sección de color.
+- [x] Interruptores de Ajustes: toda la tarjeta horizontal del ajuste alterna al
+  pulsarse en cualquier punto (enfocando su interruptor); los botones internos
+  de una tarjeta no tocan el interruptor y el clic en el propio `Interruptor`
+  corta la propagación para no alternar dos veces. El `BUCLE` de la barra de
+  título comparte un chip con fondo `panel` (hover de la paleta) con su etiqueta
+  y se alterna pulsando el chip o el interruptor.
 - [x] Cada ajuste en su tarjeta: interruptores con `panel_alt` y borde; filas
   sin interruptor solo con borde; interruptor para asociar archivos (oculto en
   MSIX) y botón de aplicaciones predeterminadas dentro de asociaciones
   (Windows abre `ms-settings`, Linux usa `xdg-mime`; Mica solo en Windows);
-  «Quita mis ajustes» dentro de `Zona de peligro`. «Detectar cambios» vive solo
-  en Carpetas. La sección de carpetas (Ajustes y Bienvenida) tiene fila
-  de «Añadir carpeta»/«Carpeta del usuario», ayuda debajo y pie
-  Cancelar/Aplicar alineado a la derecha.
+  «Quitar mis ajustes» dentro de `Zona de peligro`. Tema, Idioma, Categoría al
+  abrir y Detectar cambios automáticamente van sin línea de ayuda; Asociar archivos no lleva
+  cabecera «Asociaciones»; la tarjeta de Carpetas de Ajustes usa icono +
+  «Carpetas» y «Personalicemos tu Retroly» es solo subtítulo de la bienvenida.
+  «Detectar cambios automáticamente» vive solo en Carpetas. La sección de carpetas (Ajustes y
+  Bienvenida) tiene fila de «Añadir carpeta»/«Carpeta del usuario», ayuda debajo
+  y pie Cancelar/Aplicar alineado a la derecha.
 - [x] `Restablecer`/`Resetear` con respaldo previo de favoritos/listas (si el
   respaldo falla no se avanza al diálogo destructivo);
   `Restablecer` reaplica volumen, Mica, observador, idioma y textos del sistema;

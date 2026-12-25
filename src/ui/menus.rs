@@ -21,7 +21,7 @@ use crate::comps::tokens::{
 };
 use crate::paleta_album::PaletaAlbum;
 use crate::tema::{
-    LADO_ICONO, acento, anillo_foco, borde, panel, panel_alt, texto, texto_tenue,
+    LADO_ICONO, acento, anillo_foco, texto, texto_tenue,
 };
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
@@ -29,7 +29,7 @@ use crate::idioma::{Clave, texto as cadena, texto_con};
 use crate::recursos::{
     RUTA_ICONO_ALBUMES, RUTA_ICONO_CARPETA_ABIERTA, RUTA_ICONO_COLA, RUTA_ICONO_EDITAR,
     RUTA_ICONO_ELIMINAR, RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS, RUTA_ICONO_GUARDAR,
-    RUTA_ICONO_IMPORTAR, RUTA_ICONO_LISTA_REP, RUTA_ICONO_MAS, RUTA_ICONO_MEZCLAR,
+    RUTA_ICONO_IMPORTAR, RUTA_ICONO_LISTA_REP, RUTA_ICONO_MAS,
     RUTA_ICONO_PLAY,
     RUTA_ICONO_QUITAR, RUTA_ICONO_SELECCION_MULTIPLE, RUTA_ICONO_SIGUIENTE,
 };
@@ -87,6 +87,8 @@ pub(super) struct MenuCancionGpui {
     /// El menú crece hacia arriba y se alinea por la derecha con `posicion`
     /// (puntos suspensivos de la barra del reproductor, abajo).
     pub anclar_arriba: bool,
+    /// `posicion.x` es el borde derecho del elemento que ancla el menú.
+    pub anclar_derecha: bool,
     pub seleccion: Vec<PathBuf>,
     pub submenu: SubmenuGpui,
     pub submenu_padre: Option<usize>,
@@ -140,7 +142,6 @@ enum AccionMenu {
     ColaAlFinal,
     ColaDespuesActual,
     ReproducirNuevaCola,
-    FusionarAlbum,
     BorrarAlbum,
 }
 
@@ -221,6 +222,7 @@ impl Raiz {
             lista_id,
             posicion,
             anclar_arriba: false,
+            anclar_derecha: false,
             seleccion: Vec::new(),
             submenu: SubmenuGpui::Ninguno,
             submenu_padre: None,
@@ -660,11 +662,6 @@ impl Raiz {
         self.cerrar_menu_album(cx);
         match item.accion {
             AccionMenu::Editar => self.abrir_editor_album(menu.album, window, cx),
-            AccionMenu::FusionarAlbum => {
-                if let Some(album) = self.coleccion.albums.get(menu.album).cloned() {
-                    self.abrir_fusion(album, window, cx);
-                }
-            }
             AccionMenu::BorrarAlbum => {
                 self.abrir_confirmacion_borrar_album(menu.album, cx)
             }
@@ -746,9 +743,9 @@ impl Raiz {
         ColoresMenuGpui {
             acento: color(paleta.acento),
             tenue: color(texto_tenue()),
-            panel: color(panel()),
-            borde: color(borde()),
-            hover: color(panel_alt()),
+            panel: color(paleta.panel_menu()),
+            borde: color(paleta.borde),
+            hover: color(paleta.hover()),
         }
     }
 
@@ -769,7 +766,7 @@ impl Raiz {
         ColoresMenuGpui {
             acento: color(paleta.acento),
             tenue: color(paleta.texto_tenue),
-            panel: color(paleta.panel),
+            panel: color(paleta.panel_menu()),
             borde: color(paleta.borde),
             hover: color(paleta.hover()),
         }
@@ -1068,15 +1065,6 @@ impl Raiz {
                 color: tenue,
                 color_hover: acento_c,
                 con_submenu: true,
-                divisor_antes: false,
-            },
-            ItemMenuGpui {
-                accion: AccionMenu::FusionarAlbum,
-                icono: RUTA_ICONO_MEZCLAR,
-                etiqueta: cadena(Clave::ComunFusionar).into(),
-                color: tenue,
-                color_hover: acento_c,
-                con_submenu: false,
                 divisor_antes: false,
             },
             ItemMenuGpui {
@@ -1419,7 +1407,6 @@ impl Raiz {
             }
             AccionMenu::AnadirLista
             | AccionMenu::AnadirCola
-            | AccionMenu::FusionarAlbum
             | AccionMenu::BorrarAlbum => {}
         }
     }
@@ -1450,7 +1437,7 @@ impl Raiz {
         let alto_items = (alto_px - 76.0).max(120.0);
         let alto_estimado = alto_menu(opciones, con_divisor).min(alto_items + 64.0);
         let arriba_ancla = menu.anclar_arriba;
-        let izquierda = if arriba_ancla {
+        let izquierda = if arriba_ancla || menu.anclar_derecha {
             // `posicion.x` es el borde derecho del botón que ancla el menú.
             (f32::from(menu.posicion.x) - ANCHO_MENU)
                 .min(ancho_px - ANCHO_MENU - MARGEN_MENU)
@@ -2183,7 +2170,6 @@ impl Raiz {
                 AccionMenu::Editar => "opcion_editar_album",
                 AccionMenu::AnadirLista => "opcion_anadir_lista_album",
                 AccionMenu::AnadirCola => "opcion_anadir_cola_album",
-                AccionMenu::FusionarAlbum => "opcion_fusionar_album",
                 _ => "opcion_borrar_album",
             };
             columna = columna.child(item_menu_visual(
