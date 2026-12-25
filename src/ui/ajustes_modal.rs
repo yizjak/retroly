@@ -1,5 +1,9 @@
-//! Modal de ajustes (4.27/4.28).
+//! Modal de ajustes.
 
+use crate::tema::{
+    ALTO_DESPLEGABLE, ALTO_ISO_CREDITOS, ALTO_TITULO_PARALLAX, ANCHO_ISO_CREDITOS, ICONO_L,
+    ICONO_M, ICONO_S, LADO_BOTON_QUITAR, TEXTO_L, TEXTO_M, TEXTO_S,
+};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -7,21 +11,21 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Bounds, Context, CursorStyle, Div,
+    Animation, AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, Div,
     FocusHandle, Font, FontStyle, Hsla, IntoElement, MouseButton, ParentElement, Pixels,
-    SharedString, Styled, TextRun, Window, canvas, div, ease_out_quint, px, svg,
+    SharedString, Stateful, Styled, TextRun, Window, canvas, div, ease_out_quint, px, svg,
 };
 use crate::ajustes::{
     self, Ajustes, CategoriaColeccion, IdiomaPreferido, ModoColores, TemaAplicacion,
 };
 use crate::coleccion::escaner;
 use crate::comps::controles::{BotonRetro, ColoresBoton, Interruptor, TamanoBoton};
-use crate::ui::actualizacion::FaseActualizacionGpui;
+use crate::ui::actualizacion::FaseActualizacion;
 use crate::comps::overlays::{
     CajaDespliegue, EsquinaDespliegue, acciones_modal, alto_modal, boton_cancelar,
     boton_cerrar_modal, boton_primario, cabecera_modal, caja_cierre_modal,
     espera_animacion_modal, modal_animado, mover_seleccion, panel_desplegable, panel_modal,
-    titulo_modal, TituloParallaxGpui, ALTO_TITULO_PARALLAX,
+    titulo_modal, TituloParallax,
 };
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, muestreo_scroll, sombras_scroll_dinamicas_inset,
@@ -44,7 +48,7 @@ use crate::tema::{
 };
 
 /// Alto de cada tarjeta del grupo de áreas de color y separación entre ellas
-/// (mismas medidas que Ajustes de Kael para que el despliegue mida su alto).
+/// para que el despliegue mida su alto.
 const ALTO_TARJETA_COLOR: f32 = 84.0;
 const SEPARACION_TARJETAS: f32 = ESPACIO_S;
 const ALTO_TARJETAS: f32 = 4.0 * ALTO_TARJETA_COLOR + 3.0 * SEPARACION_TARJETAS;
@@ -54,17 +58,17 @@ const MS_TARJETAS: u64 = 200;
 const ENLACE_WEB: &str = "https://yizjak.com";
 const ENLACE_PRIVACIDAD: &str = "http://yizjak.com/retroly_doc";
 
-/// Medidas de los desplegables de Ajustes (`main:src/ui/desplegable.rs`).
+/// Medidas de los desplegables de Ajustes.
 const ALTO_OPCION_DESPLEGABLE: f32 = 28.0;
 const MARGEN_PANEL_DESPLEGABLE: f32 = ESPACIO_S;
 const PADDING_LATERAL_OPCION: f32 = ESPACIO_S;
 const PADDING_PANEL_DESPLEGABLE: f32 = ESPACIO_S;
-const ANCHO_FLECHA_DESPLEGABLE: f32 = 16.0;
+const ANCHO_FLECHA_DESPLEGABLE: f32 = ICONO_M;
 const SEPARACION_TRIGGER_DESPLEGABLE: f32 = ESPACIO_S;
 const BORDE_DESPLEGABLE: f32 = 2.0;
 pub(super) const ETIQUETAS_IDIOMA: [&str; 4] = ["AUTO", "ESPAÑOL", "ENGLISH", "中文"];
 
-/// Ancho real del texto de una opción del desplegable (14 px fuente UI).
+/// Ancho real del texto de una opción del desplegable (fuente UI, `TEXTO_M`).
 fn ancho_texto_desplegable(texto: &str, window: &Window) -> f32 {
     let run = TextRun {
         len: texto.len(),
@@ -82,7 +86,7 @@ fn ancho_texto_desplegable(texto: &str, window: &Window) -> f32 {
     };
     let layout = window.text_system().layout_line(
         texto,
-        px(14.0),
+        px(TEXTO_M),
         std::slice::from_ref(&run),
         None,
     );
@@ -128,7 +132,7 @@ pub(super) enum SiguienteDialogoAjustes {
 }
 
 #[derive(Debug, Clone)]
-pub(super) enum DialogoAjustesGpui {
+pub(super) enum DialogoAjustes {
     Respaldo {
         respaldos: Vec<(String, Vec<PathBuf>)>,
         siguiente: SiguienteDialogoAjustes,
@@ -141,7 +145,7 @@ pub(super) enum DialogoAjustesGpui {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) enum FaseCintaIsoGpui {
+pub(super) enum FaseCintaIso {
     #[default]
     Visible,
     Ocultando,
@@ -158,16 +162,16 @@ pub(super) const MS_MARGEN_FASE_CINTA_ISO: u64 = 30;
 
 /// Siguiente paso de la máquina de estados de la cinta: fase y espera en ms.
 pub(super) fn siguiente_fase_cinta_iso(
-    fase: FaseCintaIsoGpui,
-) -> Option<(FaseCintaIsoGpui, u64)> {
+    fase: FaseCintaIso,
+) -> Option<(FaseCintaIso, u64)> {
     match fase {
-        FaseCintaIsoGpui::Visible => None,
-        FaseCintaIsoGpui::Ocultando => {
-            Some((FaseCintaIsoGpui::Oculta, MS_FUNDIDO_CINTA_ISO + MS_MARGEN_FASE_CINTA_ISO))
+        FaseCintaIso::Visible => None,
+        FaseCintaIso::Ocultando => {
+            Some((FaseCintaIso::Oculta, MS_FUNDIDO_CINTA_ISO + MS_MARGEN_FASE_CINTA_ISO))
         }
-        FaseCintaIsoGpui::Oculta => Some((FaseCintaIsoGpui::Mostrando, MS_CINTA_ISO_OCULTA)),
-        FaseCintaIsoGpui::Mostrando => {
-            Some((FaseCintaIsoGpui::Visible, MS_FUNDIDO_CINTA_ISO + MS_MARGEN_FASE_CINTA_ISO))
+        FaseCintaIso::Oculta => Some((FaseCintaIso::Mostrando, MS_CINTA_ISO_OCULTA)),
+        FaseCintaIso::Mostrando => {
+            Some((FaseCintaIso::Visible, MS_FUNDIDO_CINTA_ISO + MS_MARGEN_FASE_CINTA_ISO))
         }
     }
 }
@@ -265,11 +269,11 @@ fn aplicar_opcion_desplegable(
     }
 }
 
-pub(super) struct EstadoAjustesGpui {
+pub(super) struct EstadoAjustes {
     pub pestana: PestanaAjustes,
     pub carpetas_borrador: Vec<PathBuf>,
     pub nivel_colores: ModoColores,
-    pub dialogo: Option<DialogoAjustesGpui>,
+    pub dialogo: Option<DialogoAjustes>,
     pub scroll: gpui::ScrollHandle,
     pub foco_panel: FocusHandle,
     pub foco_cerrar: FocusHandle,
@@ -307,7 +311,7 @@ pub(super) struct EstadoAjustesGpui {
     pub foco_dialogo_cancelar: FocusHandle,
     pub foco_dialogo_confirmar: FocusHandle,
     pub foco_dialogo_cerrar: FocusHandle,
-    pub titulo_parallax: TituloParallaxGpui,
+    pub titulo_parallax: TituloParallax,
     /// Generación de la animación de alto de las tarjetas de áreas; 0 = sin animar.
     pub generacion_tarjetas: u64,
     pub foco_inicial_pendiente: bool,
@@ -317,7 +321,7 @@ pub(super) struct EstadoAjustesGpui {
     pub generacion: u64,
 }
 
-impl EstadoAjustesGpui {
+impl EstadoAjustes {
     fn nuevo(ajustes: &Ajustes, generacion: u64, cx: &mut Context<Raiz>) -> Self {
         let tab = || cx.focus_handle().tab_stop(true);
         Self {
@@ -362,7 +366,7 @@ impl EstadoAjustesGpui {
             foco_dialogo_cancelar: tab(),
             foco_dialogo_confirmar: tab(),
             foco_dialogo_cerrar: tab(),
-            titulo_parallax: TituloParallaxGpui::default(),
+            titulo_parallax: TituloParallax::default(),
             generacion_tarjetas: 0,
             foco_inicial_pendiente: true,
             foco_previo: None,
@@ -378,7 +382,7 @@ impl Raiz {
         if self.ajustes_modal.is_some() {
             return;
         }
-        let estado = EstadoAjustesGpui::nuevo(
+        let estado = EstadoAjustes::nuevo(
             &self.ajustes,
             self.generacion_menu_cancion.wrapping_add(1),
             cx,
@@ -400,7 +404,7 @@ impl Raiz {
         }
         modal.cerrando = true;
         modal.generacion = modal.generacion.wrapping_add(1);
-        self.cinta_iso = FaseCintaIsoGpui::Visible;
+        self.cinta_iso = FaseCintaIso::Visible;
         self.generacion_cinta_iso = self.generacion_cinta_iso.wrapping_add(1);
         let generacion = modal.generacion;
         let espera = espera_animacion_modal(cx.reduce_motion());
@@ -422,7 +426,7 @@ impl Raiz {
         cx.notify();
     }
 
-    fn aplicar_tema_gpui(
+    fn aplicar_tema(
         &mut self,
         tema: TemaAplicacion,
         window: &mut Window,
@@ -507,10 +511,10 @@ impl Raiz {
             let respaldos = self.respaldos_de_favoritos_y_listas();
             if respaldos.is_empty() {
                 if let Some(modal) = self.ajustes_modal.as_mut() {
-                    modal.dialogo = Some(DialogoAjustesGpui::ConfirmarSinCarpetas);
+                    modal.dialogo = Some(DialogoAjustes::ConfirmarSinCarpetas);
                 }
             } else if let Some(modal) = self.ajustes_modal.as_mut() {
-                modal.dialogo = Some(DialogoAjustesGpui::Respaldo {
+                modal.dialogo = Some(DialogoAjustes::Respaldo {
                     respaldos,
                     siguiente: SiguienteDialogoAjustes::SinCarpetas,
                 });
@@ -527,7 +531,7 @@ impl Raiz {
     pub(super) fn reiniciar_coleccion_y_escanear(&mut self, cx: &mut Context<Self>) {
         self.detener_audio_conservando_cola(cx);
         self.tarea_escaneo = None;
-        self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
+        self.generacion_escaneo = self.generacion_escaneo.wrapping_add(1);
         self.escaneando = true;
         self.estado = crate::ui::raiz::EstadoCarga::Escaneando;
         self.coleccion = std::sync::Arc::new(crate::coleccion::models::Coleccion::default());
@@ -537,18 +541,18 @@ impl Raiz {
         self.paletas_pendientes.clear();
         self.ultima_paleta_interfaz = None;
         self.iniciar_carga_tras_limpiar_cache(cx);
-        self.reiniciar_observador_gpui(cx);
+        self.reiniciar_observador(cx);
     }
 
     fn iniciar_carga_tras_limpiar_cache(&mut self, cx: &mut Context<Self>) {
-        let generacion = self.generacion_escaneo_gpui;
+        let generacion = self.generacion_escaneo;
         cx.spawn(async move |this, cx| {
             cx.background_spawn(async {
                 crate::utils::persistencia::limpiar_cache();
             })
             .await;
             this.update(cx, |this, cx| {
-                if this.generacion_escaneo_gpui != generacion {
+                if this.generacion_escaneo != generacion {
                     return;
                 }
                 this.iniciar_carga(cx);
@@ -573,8 +577,8 @@ impl Raiz {
         self.escaneando = true;
         self.comprobacion_pendiente = false;
         self.ultima_comprobacion = Some(std::time::Instant::now());
-        self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
-        let generacion = self.generacion_escaneo_gpui;
+        self.generacion_escaneo = self.generacion_escaneo.wrapping_add(1);
+        let generacion = self.generacion_escaneo;
         self.escaneo_segundo_plano = true;
         let previa = std::sync::Arc::clone(&self.coleccion);
         let huellas = std::sync::Arc::clone(&self.huellas);
@@ -586,7 +590,7 @@ impl Raiz {
                 })
                 .await;
             this.update(cx, |this, cx| {
-                if this.generacion_escaneo_gpui != generacion {
+                if this.generacion_escaneo != generacion {
                     return;
                 }
                 if !resultado.abortado {
@@ -594,14 +598,14 @@ impl Raiz {
                     this.huellas = std::sync::Arc::new(resultado.huellas);
                     this.reemplazar_coleccion(coleccion, cx);
                     this.reconciliar_cola(cx);
-                    this.guardar_indice_gpui(cx);
+                    this.guardar_indice(cx);
                 }
                 this.estado = if this.coleccion.albums.is_empty() {
                     crate::ui::raiz::EstadoCarga::Vacio
                 } else {
                     crate::ui::raiz::EstadoCarga::Listo
                 };
-                this.terminar_escaneo_gpui(cx);
+                this.terminar_escaneo(cx);
             })
             .ok();
         }));
@@ -613,11 +617,11 @@ impl Raiz {
         if activo {
             self.reindexar_completo(cx);
         }
-        self.reiniciar_observador_gpui(cx);
+        self.reiniciar_observador(cx);
         cx.notify();
     }
 
-    fn cambiar_idioma_gpui(&mut self, pref: IdiomaPreferido, cx: &mut Context<Self>) {
+    fn cambiar_idioma(&mut self, pref: IdiomaPreferido, cx: &mut Context<Self>) {
         if self.ajustes.idioma == pref {
             return;
         }
@@ -633,7 +637,7 @@ impl Raiz {
         self.persistir_ajustes(cx);
     }
 
-    fn alternar_asociar_archivos_gpui(&mut self, activo: bool, cx: &mut Context<Self>) {
+    fn alternar_asociar_archivos(&mut self, activo: bool, cx: &mut Context<Self>) {
         self.ajustes.asociar_archivos = activo;
         if activo {
             if let Err(error) = crate::utils::asociaciones::registrar() {
@@ -646,7 +650,7 @@ impl Raiz {
         cx.notify();
     }
 
-    fn asociar_archivos_gpui(&mut self, cx: &mut Context<Self>) {
+    fn asociar_archivos(&mut self, cx: &mut Context<Self>) {
         match crate::utils::asociaciones::registrar() {
             Ok(()) => {
                 crate::utils::asociaciones::notificar_cambio();
@@ -687,7 +691,7 @@ impl Raiz {
         cx.notify();
     }
 
-    fn restablecer_ajustes_gpui(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn restablecer_ajustes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let anteriores = self.ajustes.clone();
         let mut nuevos = Ajustes::default();
         nuevos.tamano_ventana = anteriores.tamano_ventana;
@@ -709,17 +713,17 @@ impl Raiz {
         self.fijar_volumen(volumen, cx);
         if cambio_tema {
             let tema = self.ajustes.tema;
-            self.aplicar_tema_gpui(tema, window, cx);
+            self.aplicar_tema(tema, window, cx);
         } else if cambio_mica {
             crate::ui::arranque::fijar_mica_ventana(window, self.ajustes.efecto_mica);
             cx.refresh_windows();
         }
         if cambio_idioma {
             let idioma = self.ajustes.idioma;
-            self.cambiar_idioma_gpui(idioma, cx);
+            self.cambiar_idioma(idioma, cx);
         }
         self.categoria = categoria;
-        self.vista = crate::ui::raiz::VistaGpui::Principal;
+        self.vista = crate::ui::raiz::Vista::Principal;
         self.barra_lateral_contraida = self.ajustes.barra_lateral_contraida;
         self.ancho_lateral = if self.barra_lateral_contraida {
             crate::tema::ANCHO_LATERAL_CONTRAIDO
@@ -740,7 +744,7 @@ impl Raiz {
         if cambio_ruta {
             self.reiniciar_coleccion_y_escanear(cx);
         } else if cambio_deteccion {
-            self.reiniciar_observador_gpui(cx);
+            self.reiniciar_observador(cx);
             if self.ajustes.detectar_cambios {
                 self.reindexar_completo(cx);
             }
@@ -753,7 +757,7 @@ impl Raiz {
         cx.notify();
     }
 
-    fn limpiar_cache_letras_gpui(&mut self, cx: &mut Context<Self>) {
+    fn limpiar_cache_letras(&mut self, cx: &mut Context<Self>) {
         self.detener_audio_conservando_cola(cx);
         self.cola = crate::play::cola::Cola::default();
         self.origen_cola = crate::sesion::OrigenCola::Ninguno;
@@ -782,7 +786,7 @@ impl Raiz {
         cx.restart();
     }
 
-    fn resetear_aplicacion_gpui(&mut self, cx: &mut Context<Self>) {
+    fn resetear_aplicacion(&mut self, cx: &mut Context<Self>) {
         if let Err(error) = crate::utils::persistencia::pedir_reseteo() {
             crate::utils::diagnostico::anotar(&format!("reset: {error:#}"));
         }
@@ -793,9 +797,9 @@ impl Raiz {
         let respaldos = self.respaldos_de_favoritos_y_listas();
         if let Some(modal) = self.ajustes_modal.as_mut() {
             if respaldos.is_empty() {
-                modal.dialogo = Some(DialogoAjustesGpui::ConfirmarReset { con_riesgo: false });
+                modal.dialogo = Some(DialogoAjustes::ConfirmarReset { con_riesgo: false });
             } else {
-                modal.dialogo = Some(DialogoAjustesGpui::Respaldo {
+                modal.dialogo = Some(DialogoAjustes::Respaldo {
                     respaldos,
                     siguiente: SiguienteDialogoAjustes::Resetear,
                 });
@@ -809,7 +813,7 @@ impl Raiz {
             return;
         };
         match dialogo {
-            DialogoAjustesGpui::Respaldo {
+            DialogoAjustes::Respaldo {
                 respaldos,
                 siguiente,
             } => {
@@ -849,7 +853,7 @@ impl Raiz {
                             // Sin respaldo no se avanza a la acción destructiva;
                             // el usuario puede reintentar o cancelar.
                             if let Some(modal) = &mut this.ajustes_modal {
-                                modal.dialogo = Some(DialogoAjustesGpui::Respaldo {
+                                modal.dialogo = Some(DialogoAjustes::Respaldo {
                                     respaldos: respaldos_dialogo,
                                     siguiente: siguiente_dialogo,
                                 });
@@ -860,10 +864,10 @@ impl Raiz {
                         if let Some(modal) = &mut this.ajustes_modal {
                             modal.dialogo = Some(match siguiente {
                                 SiguienteDialogoAjustes::Resetear => {
-                                    DialogoAjustesGpui::ConfirmarReset { con_riesgo: true }
+                                    DialogoAjustes::ConfirmarReset { con_riesgo: true }
                                 }
                                 SiguienteDialogoAjustes::SinCarpetas => {
-                                    DialogoAjustesGpui::ConfirmarSinCarpetas
+                                    DialogoAjustes::ConfirmarSinCarpetas
                                 }
                             });
                         }
@@ -874,18 +878,18 @@ impl Raiz {
                 .detach();
                 cx.notify();
             }
-            DialogoAjustesGpui::ConfirmarReset { .. } => {
-                self.resetear_aplicacion_gpui(cx);
+            DialogoAjustes::ConfirmarReset { .. } => {
+                self.resetear_aplicacion(cx);
             }
-            DialogoAjustesGpui::ConfirmarSinCarpetas => {
+            DialogoAjustes::ConfirmarSinCarpetas => {
                 self.ajustes.reemplazar_carpetas(Vec::new());
                 self.persistir_ajustes(cx);
                 self.ajustes_modal = None;
                 self.abrir_bienvenida(cx);
                 cx.notify();
             }
-            DialogoAjustesGpui::ConfirmarCache => {
-                self.limpiar_cache_letras_gpui(cx);
+            DialogoAjustes::ConfirmarCache => {
+                self.limpiar_cache_letras(cx);
             }
         }
     }
@@ -896,13 +900,13 @@ impl Raiz {
         };
         if let Some(modal) = &mut self.ajustes_modal {
             match dialogo {
-                DialogoAjustesGpui::Respaldo { siguiente, .. } => {
+                DialogoAjustes::Respaldo { siguiente, .. } => {
                     modal.dialogo = Some(match siguiente {
                         SiguienteDialogoAjustes::Resetear => {
-                            DialogoAjustesGpui::ConfirmarReset { con_riesgo: true }
+                            DialogoAjustes::ConfirmarReset { con_riesgo: true }
                         }
                         SiguienteDialogoAjustes::SinCarpetas => {
-                            DialogoAjustesGpui::ConfirmarSinCarpetas
+                            DialogoAjustes::ConfirmarSinCarpetas
                         }
                     });
                 }
@@ -1058,7 +1062,7 @@ impl Raiz {
             self.cambiar_pestana_ajustes(PestanaAjustes::Carpetas, cx);
         } else if let Some(indice) = modal.focos_tema.iter().position(|f| f.is_focused(window)) {
             let tema = [TemaAplicacion::Claro, TemaAplicacion::Oscuro, TemaAplicacion::Sistema][indice];
-            self.aplicar_tema_gpui(tema, window, cx);
+            self.aplicar_tema(tema, window, cx);
         } else if modal.foco_idioma.is_focused(window) {
             let indice = indice_idioma(self.ajustes.idioma);
             self.abrir_desplegable_ajustes(DesplegableAjustes::Idioma, cx);
@@ -1097,9 +1101,9 @@ impl Raiz {
             cx.notify();
         } else if modal.foco_asociar_interruptor.is_focused(window) {
             let activo = !self.ajustes.asociar_archivos;
-            self.alternar_asociar_archivos_gpui(activo, cx);
+            self.alternar_asociar_archivos(activo, cx);
         } else if modal.foco_asociar.is_focused(window) {
-            self.asociar_archivos_gpui(cx);
+            self.asociar_archivos(cx);
         } else if let Some(indice) = modal.focos_nivel.iter().position(|f| f.is_focused(window)) {
             let nivel = [ModoColores::Neutro, ModoColores::Colorido, ModoColores::Personalizado][indice];
             self.fijar_nivel_colores(nivel, cx);
@@ -1115,11 +1119,11 @@ impl Raiz {
             cx.notify();
         } else if modal.foco_cache.is_focused(window) {
             if let Some(modal) = self.ajustes_modal.as_mut() {
-                modal.dialogo = Some(DialogoAjustesGpui::ConfirmarCache);
+                modal.dialogo = Some(DialogoAjustes::ConfirmarCache);
             }
             cx.notify();
         } else if modal.foco_restablecer.is_focused(window) {
-            self.restablecer_ajustes_gpui(window, cx);
+            self.restablecer_ajustes(window, cx);
         } else if modal.foco_resetear.is_focused(window) {
             self.iniciar_resetear_ajustes(cx);
         } else if modal.foco_autoactualizar.is_focused(window) {
@@ -1128,7 +1132,7 @@ impl Raiz {
             cx.notify();
         } else if modal.foco_buscar_actualizacion.is_focused(window) {
             if self.actualizacion.fase.lista() {
-                self.instalar_actualizacion_gpui(cx);
+                self.instalar_actualizacion(cx);
             } else {
                 self.comprobar_actualizacion(true, cx);
             }
@@ -1280,7 +1284,6 @@ impl Raiz {
         let acento = color(acento_tema());
         let borde_c = color(borde_tema());
         let panel_c = color(panel_tema());
-        let panel_alt_c = color(panel_alt_tema());
         let texto_c = color(texto_tema());
         let tenue_c = color(texto_tenue_tema());
         let peligro_c = color(peligro_tema());
@@ -1322,7 +1325,7 @@ impl Raiz {
                 .py(px(ESPACIO_S))
                 .border_b_2()
                 .border_color(if activa { acento } else { borde_c })
-                .text_size(px(12.0))
+                .text_size(px(TEXTO_M))
                 .text_color(if activa { acento } else { tenue_c })
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .when(!activa, move |el| {
@@ -1373,7 +1376,7 @@ impl Raiz {
         let _ = &mut cuerpo;
 
         let grande = titulo_parallax.grande(cadena(Clave::AjustesTitulo), acento);
-        let rotulo = titulo_parallax.rotulo("ajustes", cadena(Clave::AjustesTitulo), acento, 20.0);
+        let rotulo = titulo_parallax.rotulo("ajustes", cadena(Clave::AjustesTitulo), acento, TEXTO_L);
         let scroll = div()
             .id("ajustes_scroll")
             .relative()
@@ -1479,28 +1482,28 @@ impl Raiz {
                 },
             );
             let (titulo, descripcion, extra, cancelar_txt, confirmar_txt) = match &dialogo {
-                DialogoAjustesGpui::Respaldo { .. } => (
+                DialogoAjustes::Respaldo { .. } => (
                     cadena(Clave::AjustesRespaldo).to_string(),
                     cadena(Clave::AjustesRespaldoTitulo).to_string(),
                     Some(cadena(Clave::AjustesRespaldoDetalle).to_string()),
                     cadena(Clave::AjustesRespaldoQuitar).to_string(),
                     cadena(Clave::AjustesRespaldoGuardar).to_string(),
                 ),
-                DialogoAjustesGpui::ConfirmarReset { con_riesgo } => (
+                DialogoAjustes::ConfirmarReset { con_riesgo } => (
                     cadena(Clave::AjustesConfirmarReset).to_string(),
                     cadena(Clave::AjustesConfirmarResetDetalle).to_string(),
                     con_riesgo.then(|| cadena(Clave::AjustesConfirmarResetRiesgo).to_string()),
                     cadena(Clave::ComunNo).to_string(),
                     cadena(Clave::ComunSi).to_string(),
                 ),
-                DialogoAjustesGpui::ConfirmarSinCarpetas => (
+                DialogoAjustes::ConfirmarSinCarpetas => (
                     cadena(Clave::AjustesConfirmarSinCarpetas).to_string(),
                     cadena(Clave::AjustesConfirmarSinCarpetasDetalle).to_string(),
                     None,
                     cadena(Clave::ComunNo).to_string(),
                     cadena(Clave::ComunSi).to_string(),
                 ),
-                DialogoAjustesGpui::ConfirmarCache => (
+                DialogoAjustes::ConfirmarCache => (
                     cadena(Clave::AjustesConfirmarCache).to_string(),
                     cadena(Clave::AjustesConfirmarCacheDetalle).to_string(),
                     None,
@@ -1521,7 +1524,7 @@ impl Raiz {
             let confirmar = boton_primario(
                 "ajustes_dialogo_confirmar",
                 confirmar_txt,
-                !matches!(dialogo, DialogoAjustesGpui::Respaldo { .. }),
+                !matches!(dialogo, DialogoAjustes::Respaldo { .. }),
                 &paleta_tema,
                 Some(foco_dialogo_confirmar),
                 move |_, _, cx| {
@@ -1536,13 +1539,13 @@ impl Raiz {
                 .flex()
                 .flex_col()
                 .gap(px(ESPACIO_S))
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(tenue_c)
                 .child(descripcion);
             if let Some(extra) = extra {
                 mensaje = mensaje.child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(tenue_c)
                         .child(extra),
                 );
@@ -1552,7 +1555,7 @@ impl Raiz {
                 .child(cabecera_modal(
                     titulo_modal(
                         titulo,
-                        if matches!(dialogo, DialogoAjustesGpui::Respaldo { .. }) {
+                        if matches!(dialogo, DialogoAjustes::Respaldo { .. }) {
                             acento
                         } else {
                             peligro_c
@@ -1694,7 +1697,7 @@ impl Raiz {
                         .h(px(ALTO_OPCION_DESPLEGABLE))
                         .px(px(ESPACIO_S))
                         .rounded(px(4.0))
-                        .text_size(px(14.0))
+                        .text_size(px(TEXTO_M))
                         .font_weight(if resaltada || seleccionada {
                             gpui::FontWeight::MEDIUM
                         } else {
@@ -1737,7 +1740,7 @@ impl Raiz {
                             id_fila,
                             resaltada || seleccionada,
                             enfocada,
-                            panel_alt_c,
+                            color(paleta_tema.hover()),
                         ),
                     );
                 }
@@ -1781,15 +1784,15 @@ impl Raiz {
             }
         }
 
-        let _ = (panel_c, panel_alt_c, texto_c, tenue_c, peligro_c, acento, borde_c);
+        let _ = (panel_c, texto_c, tenue_c, peligro_c, acento, borde_c);
         Some(overlay.into_any_element())
     }
 
-    pub(super) fn clic_cinta_iso_gpui(&mut self, cx: &mut Context<Self>) {
-        if self.cinta_iso != FaseCintaIsoGpui::Visible {
+    pub(super) fn clic_cinta_iso(&mut self, cx: &mut Context<Self>) {
+        if self.cinta_iso != FaseCintaIso::Visible {
             return;
         }
-        self.cinta_iso = FaseCintaIsoGpui::Ocultando;
+        self.cinta_iso = FaseCintaIso::Ocultando;
         self.generacion_cinta_iso = self.generacion_cinta_iso.wrapping_add(1);
         let generacion = self.generacion_cinta_iso;
         cx.notify();
@@ -1813,7 +1816,7 @@ impl Raiz {
                     true
                 })
                 .unwrap_or(false);
-            if !sigue || siguiente == FaseCintaIsoGpui::Visible {
+            if !sigue || siguiente == FaseCintaIso::Visible {
                 break;
             }
         })
@@ -1889,7 +1892,7 @@ impl Raiz {
     ) {
         if matches!(campo, DesplegableAjustes::Idioma) {
             let idioma = idioma_desde_indice(indice);
-            self.cambiar_idioma_gpui(idioma, cx);
+            self.cambiar_idioma(idioma, cx);
         } else {
             aplicar_opcion_desplegable(&mut self.ajustes, campo, indice);
             self.persistir_ajustes(cx);
@@ -1930,87 +1933,6 @@ impl Raiz {
 
         let ancho_idioma = ancho_trigger_desplegable(DesplegableAjustes::Idioma, window);
         let ancho_categoria = ancho_trigger_desplegable(DesplegableAjustes::Categoria, window);
-        let trigger_desplegable = |id: &'static str,
-                                   etiqueta: SharedString,
-                                   ancho: f32,
-                                   abierto: bool,
-                                   foco: FocusHandle,
-                                   bounds: Rc<Cell<Bounds<Pixels>>>,
-                                   debil: gpui::WeakEntity<Raiz>,
-                                   campo: DesplegableAjustes,
-                                   window: &Window| {
-            let enfocado = crate::comps::foco::anillo_visible(Some(&foco), window);
-            let foco_clic = foco.clone();
-            let mut boton = div()
-                .id(id)
-                .relative()
-                .track_focus(&foco)
-                .focusable()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(ESPACIO_S))
-                .h(px(28.0))
-                .w(px(ancho))
-                .px(px(ESPACIO_S))
-                .rounded(px(6.0))
-                .bg(panel_alt_c)
-                .border_1()
-                .border_color(if abierto { acento } else { borde_c })
-                .text_size(px(14.0))
-                .text_color(texto_c)
-                .cursor(CursorStyle::PointingHand)
-                .hover(|estilo| estilo.bg(panel_c))
-                .on_click(move |_, window, cx| {
-                    let foco_trigger = foco_clic.clone();
-                    debil
-                        .update(cx, |this, cx| {
-                            let ya_abierto = this.ajustes_modal.as_ref().is_some_and(|m| {
-                                m.desplegable_abierto == Some(campo)
-                                    && !m.desplegable_cerrando
-                            });
-                            if ya_abierto {
-                                this.cerrar_desplegable_ajustes(cx);
-                            } else {
-                                this.abrir_desplegable_ajustes(campo, cx);
-                            }
-                        })
-                        .ok();
-                    window.focus(&foco_trigger, cx);
-                })
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .truncate()
-                        .child(etiqueta),
-                );
-            let flecha = svg()
-                .path(RUTA_ICONO_FLECHA_ABAJO)
-                .size(px(16.0))
-                .text_color(tenue_c);
-            boton = boton.child(if abierto {
-                flecha
-                    .with_transformation(gpui::Transformation::rotate(gpui::radians(
-                        std::f32::consts::PI,
-                    )))
-                    .into_any_element()
-            } else {
-                flecha.into_any_element()
-            });
-            if enfocado {
-                boton = boton.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
-            }
-            boton
-                .child(
-                    canvas(move |rect, _, _| bounds.set(rect), |_, _, _, _| {})
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                )
-                .child(crate::comps::foco::observar_foco(foco.clone()))
-        };
 
         // Idioma
         let abierto_idioma = modal.desplegable_abierto == Some(DesplegableAjustes::Idioma);
@@ -2036,6 +1958,34 @@ impl Raiz {
         let categoria_indice = indice_categoria(categoria_actual);
         let abierto_categoria =
             modal.desplegable_abierto == Some(DesplegableAjustes::Categoria);
+        let debil_categoria = debil.clone();
+        let foco_categoria_clic = modal.foco_categoria.clone();
+        let boton_categoria = trigger_desplegable(
+            "desplegable_categoria",
+            cadena(claves_categoria[categoria_indice]).into(),
+            ancho_categoria,
+            abierto_categoria,
+            modal.foco_categoria.clone(),
+            Rc::clone(&modal.bounds_categoria),
+            move |_, window, cx| {
+                let foco_trigger = foco_categoria_clic.clone();
+                debil_categoria
+                    .update(cx, |this, cx| {
+                        let ya_abierto = this.ajustes_modal.as_ref().is_some_and(|m| {
+                            m.desplegable_abierto == Some(DesplegableAjustes::Categoria)
+                                && !m.desplegable_cerrando
+                        });
+                        if ya_abierto {
+                            this.cerrar_desplegable_ajustes(cx);
+                        } else {
+                            this.abrir_desplegable_ajustes(DesplegableAjustes::Categoria, cx);
+                        }
+                    })
+                    .ok();
+                window.focus(&foco_trigger, cx);
+            },
+            window,
+        );
         tarjetas.push(
             tarjeta_ajuste(
                 div()
@@ -2052,27 +2002,11 @@ impl Raiz {
                             .gap(px(ESPACIO_L))
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(texto_c)
                                     .child(cadena(Clave::AjustesCategoria)),
                             )
-                            .child(trigger_desplegable(
-                                "desplegable_categoria",
-                                cadena(claves_categoria[categoria_indice]).into(),
-                                ancho_categoria,
-                                abierto_categoria,
-                                modal.foco_categoria.clone(),
-                                Rc::clone(&modal.bounds_categoria),
-                                debil.clone(),
-                                DesplegableAjustes::Categoria,
-                                window,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(tenue_c)
-                            .child(cadena(Clave::AjustesCategoriaAyuda)),
+                            .child(boton_categoria),
                     )
                     .into_any_element(),
                 false,
@@ -2082,7 +2016,7 @@ impl Raiz {
             .into_any_element(),
         );
 
-        // Colores de la interfaz (mismo diseño que Kael): tres tarjetas con
+        // Colores de la interfaz: tres tarjetas con
         // check arriba y nombre centrado; la descripción del nivel activo va
         // debajo, centrada en una sola línea.
         let mut bloque_colores = div()
@@ -2092,7 +2026,7 @@ impl Raiz {
             .w_full()
             .child(
                 div()
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(cadena(Clave::AjustesColoresInterfaz)),
             );
@@ -2138,7 +2072,7 @@ impl Raiz {
                 .flex_1()
                 .min_w(px(0.0))
                 .rounded(px(crate::tema::RADIO_TARJETA))
-                .border_1()
+                .border_2()
                 .border_color(if activo { acento } else { borde_c })
                 .bg(if activo { tinte_modos } else { panel_c })
                 .hover(move |estilo| {
@@ -2159,12 +2093,12 @@ impl Raiz {
                         } else {
                             crate::recursos::RUTA_ICONO_SELECCIONAR
                         })
-                        .size(px(crate::tema::LADO_ICONO_GRANDE))
+                        .size(px(ICONO_L))
                         .text_color(if activo { acento } else { tenue_c }),
                 )
                 .child(
                     div()
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(if activo { acento } else { texto_c })
                         .child(cadena(*titulo)),
                 );
@@ -2185,7 +2119,7 @@ impl Raiz {
                 div().w_full().flex().justify_center().child(
                     div()
                         .whitespace_nowrap()
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(tenue_c)
                         .child(cadena(descripcion_nivel)),
                 ),
@@ -2225,69 +2159,80 @@ impl Raiz {
         for (indice, (id, titulo, ayuda, activo)) in areas.iter().enumerate() {
             let debil_area = debil.clone();
             let foco = modal.focos_areas[indice].clone();
-            areas_col = areas_col.child(
-                tarjeta_ajuste(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(ESPACIO_M))
-                        .w_full()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(ESPACIO_S))
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .child(
-                                    div()
-                                        .text_size(px(12.0))
-                                        .text_color(texto_c)
-                                        .child(cadena(*titulo)),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(10.0))
-                                        .text_color(tenue_c)
-                                        .child(cadena(*ayuda)),
-                                ),
-                        )
-                        .child(
-                            Interruptor::nuevo(*id, *activo)
-                                .etiqueta(cadena(*titulo))
-                                .enfocable(personalizado)
-                                .foco(foco.clone())
-                                .on_change(move |valor, _, cx| {
-                                    debil_area
-                                        .update(cx, |this, cx| {
-                                            match indice {
-                                                0 => this.ajustes.interfaz_colorida = valor,
-                                                1 => this.ajustes.colores_reproduccion = valor,
-                                                2 => this.ajustes.colores_album = valor,
-                                                3 => this.ajustes.fondos_color = valor,
-                                                _ => {}
-                                            }
-                                            this.persistir_ajustes(cx);
-                                            cx.notify();
-                                        })
-                                        .ok();
-                                }),
-                        )
-                        .into_any_element(),
-                    true,
-                    borde_c,
-                    panel_alt_c,
-                )
-                .h(px(ALTO_TARJETA_COLOR))
-                .flex()
-                .items_center()
-                .into_any_element(),
-            );
+            let aplicar: Rc<dyn Fn(bool, &mut App)> = Rc::new(move |valor, cx| {
+                debil_area
+                    .update(cx, |this, cx| {
+                        match indice {
+                            0 => this.ajustes.interfaz_colorida = valor,
+                            1 => this.ajustes.colores_reproduccion = valor,
+                            2 => this.ajustes.colores_album = valor,
+                            3 => this.ajustes.fondos_color = valor,
+                            _ => {}
+                        }
+                        this.persistir_ajustes(cx);
+                        cx.notify();
+                    })
+                    .ok();
+            });
+            let aplicar_interruptor = aplicar.clone();
+            let aplicar_tarjeta = aplicar;
+            let foco_interruptor = foco.clone();
+            let foco_tarjeta = foco;
+            let activo_actual = *activo;
+            let tarjeta = tarjeta_ajuste(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(ESPACIO_M))
+                    .w_full()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(ESPACIO_S))
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(
+                                div()
+                                    .text_size(px(TEXTO_M))
+                                    .text_color(texto_c)
+                                    .child(cadena(*titulo)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(TEXTO_S))
+                                    .text_color(tenue_c)
+                                    .child(cadena(*ayuda)),
+                            ),
+                    )
+                    .child(
+                        Interruptor::nuevo(*id, activo_actual)
+                            .etiqueta(cadena(*titulo))
+                            .enfocable(personalizado)
+                            .foco(foco_interruptor)
+                            .on_change(move |valor, _, cx| {
+                                aplicar_interruptor(valor, cx);
+                            }),
+                    )
+                    .into_any_element(),
+                true,
+                borde_c,
+                panel_alt_c,
+            )
+            .id(SharedString::from(format!("tarjeta_{}", id)))
+            .h(px(ALTO_TARJETA_COLOR))
+            .flex()
+            .items_center()
+            .on_click(move |_, window, cx| {
+                foco_tarjeta.focus(window, cx);
+                aplicar_tarjeta(!activo_actual, cx);
+            });
+            areas_col = areas_col.child(tarjeta.into_any_element());
         }
         // El grupo de áreas siempre está montado: al entrar o salir de
-        // Personalizado se despliega con la misma animación de alto de 200 ms
-        // que Ajustes de Kael; la primera vez se monta en su estado.
+        // Personalizado se despliega con la animación de alto de 200 ms;
+        // la primera vez se monta en su estado.
         let generacion = modal.generacion_tarjetas;
         let tarjetas_areas: AnyElement = if generacion == 0 {
             let alto = if personalizado { ALTO_TARJETAS } else { 0.0 };
@@ -2331,6 +2276,37 @@ impl Raiz {
                                 texto_c: Hsla,
                                 tenue_c: Hsla| {
             let debil_c = debil.clone();
+            let aplicar: Rc<dyn Fn(bool, &mut Window, &mut App)> = Rc::new(
+                move |valor, window, cx| {
+                    debil_c
+                        .update(cx, |this, cx| {
+                            match accion {
+                                1 => this.alternar_deteccion(valor, cx),
+                                2 => {
+                                    this.ajustes.efecto_resplandor = valor;
+                                    this.persistir_ajustes(cx);
+                                    cx.notify();
+                                }
+                                3 => {
+                                    this.ajustes.efecto_mica = valor;
+                                    crate::ui::arranque::fijar_mica_ventana(
+                                        window, valor,
+                                    );
+                                    cx.refresh_windows();
+                                    this.persistir_ajustes(cx);
+                                    cx.notify();
+                                }
+                                _ => {}
+                            }
+                        })
+                        .ok();
+                },
+            );
+            let aplicar_interruptor = aplicar.clone();
+            let aplicar_tarjeta = aplicar;
+            let foco_interruptor = foco.clone();
+            let foco_tarjeta = foco;
+            let alternar = !activo;
             tarjeta_ajuste(
                 div()
                     .flex()
@@ -2347,13 +2323,13 @@ impl Raiz {
                             .min_w(px(0.0))
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(texto_c)
                                     .child(titulo),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.0))
+                                    .text_size(px(TEXTO_S))
                                     .text_color(tenue_c)
                                     .child(ayuda),
                             ),
@@ -2361,30 +2337,9 @@ impl Raiz {
                     .child(
                         Interruptor::nuevo(id, activo)
                             .etiqueta(titulo)
-                            .foco(foco)
+                            .foco(foco_interruptor)
                             .on_change(move |valor, window, cx| {
-                                debil_c
-                                    .update(cx, |this, cx| {
-                                        match accion {
-                                            1 => this.alternar_deteccion(valor, cx),
-                                            2 => {
-                                                this.ajustes.efecto_resplandor = valor;
-                                                this.persistir_ajustes(cx);
-                                                cx.notify();
-                                            }
-                                            3 => {
-                                                this.ajustes.efecto_mica = valor;
-                                                crate::ui::arranque::fijar_mica_ventana(
-                                                    window, valor,
-                                                );
-                                                cx.refresh_windows();
-                                                this.persistir_ajustes(cx);
-                                                cx.notify();
-                                            }
-                                            _ => {}
-                                        }
-                                    })
-                                    .ok();
+                                aplicar_interruptor(valor, window, cx);
                             }),
                     )
                     .into_any_element(),
@@ -2392,6 +2347,11 @@ impl Raiz {
                 borde_c,
                 panel_alt_c,
             )
+            .id(SharedString::from(format!("tarjeta_{id}")))
+            .on_click(move |_, window, cx| {
+                foco_tarjeta.focus(window, cx);
+                aplicar_tarjeta(alternar, window, cx);
+            })
             .into_any_element()
         };
         tarjetas.push(interruptor_fila(
@@ -2431,22 +2391,40 @@ impl Raiz {
             .foco(modal.foco_asociar.clone())
             .on_click(move |_, _, cx| {
                 debil_asoc
-                    .update(cx, |this, cx| this.asociar_archivos_gpui(cx))
+                    .update(cx, |this, cx| this.asociar_archivos(cx))
                     .ok();
             });
+        let asociar = div()
+            .id("ajustes_asociar_wrap")
+            .flex()
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(asociar);
+        let empaquetado = crate::utils::asociaciones::empaquetado();
+        let mut aplicar_asociar: Option<Rc<dyn Fn(bool, &mut App)>> = None;
         let mut tarjeta_asociaciones = div()
             .flex()
             .flex_col()
             .gap(px(ESPACIO_S))
-            .w_full()
-            .child(
+            .w_full();
+        if empaquetado {
+            tarjeta_asociaciones = tarjeta_asociaciones.child(
                 div()
-                    .text_size(px(13.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(texto_c)
-                    .child(cadena(Clave::AjustesAsociaciones)),
+                    .child(cadena(Clave::AjustesAsociar)),
             );
-        if !crate::utils::asociaciones::empaquetado() {
-            let debil_asoc_toggle = debil.clone();
+        }
+        if !empaquetado {
+            let debil_aplicar = debil.clone();
+            let aplicar: Rc<dyn Fn(bool, &mut App)> = Rc::new(move |valor, cx| {
+                debil_aplicar
+                    .update(cx, |this, cx| {
+                        this.alternar_asociar_archivos(valor, cx)
+                    })
+                    .ok();
+            });
+            let aplicar_interruptor = aplicar.clone();
+            aplicar_asociar = Some(aplicar);
             let foco_asoc_toggle = modal.foco_asociar_interruptor.clone();
             tarjeta_asociaciones = tarjeta_asociaciones.child(
                 div()
@@ -2464,13 +2442,13 @@ impl Raiz {
                             .min_w(px(0.0))
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(texto_c)
                                     .child(cadena(Clave::AjustesAsociar)),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.0))
+                                    .text_size(px(TEXTO_S))
                                     .text_color(tenue_c)
                                     .child(cadena(Clave::AjustesAsociarAyuda)),
                             ),
@@ -2483,11 +2461,7 @@ impl Raiz {
                         .etiqueta(cadena(Clave::AjustesAsociar))
                         .foco(foco_asoc_toggle)
                         .on_change(move |valor, _, cx| {
-                            debil_asoc_toggle
-                                .update(cx, |this, cx| {
-                                    this.alternar_asociar_archivos_gpui(valor, cx)
-                                })
-                                .ok();
+                            aplicar_interruptor(valor, cx);
                         }),
                     ),
             );
@@ -2503,7 +2477,7 @@ impl Raiz {
                     div()
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(tenue_c)
                         .child(if cfg!(windows) {
                             cadena(Clave::AjustesPredeterminadaAyuda)
@@ -2513,15 +2487,22 @@ impl Raiz {
                 )
                 .child(asociar),
         );
-        tarjetas.push(
-            tarjeta_ajuste(
-                tarjeta_asociaciones.into_any_element(),
-                false,
-                borde_c,
-                panel_c,
-            )
-            .into_any_element(),
-        );
+        let mut tarjeta = tarjeta_ajuste(
+            tarjeta_asociaciones.into_any_element(),
+            false,
+            borde_c,
+            panel_c,
+        )
+        .id("tarjeta_asociaciones");
+        if let Some(aplicar) = aplicar_asociar {
+            let foco_card = modal.foco_asociar_interruptor.clone();
+            let alternar = !self.ajustes.asociar_archivos;
+            tarjeta = tarjeta.on_click(move |_, window, cx| {
+                foco_card.focus(window, cx);
+                aplicar(alternar, cx);
+            });
+        }
+        tarjetas.push(tarjeta.into_any_element());
 
         // Zona de peligro
         let debil_cache = debil.clone();
@@ -2535,7 +2516,7 @@ impl Raiz {
                 debil_cache
                     .update(cx, |this, cx| {
                         if let Some(modal) = this.ajustes_modal.as_mut() {
-                            modal.dialogo = Some(DialogoAjustesGpui::ConfirmarCache);
+                            modal.dialogo = Some(DialogoAjustes::ConfirmarCache);
                         }
                         cx.notify();
                     })
@@ -2548,7 +2529,7 @@ impl Raiz {
                 .foco(modal.foco_restablecer.clone())
                 .on_click(move |_, window, cx| {
                     debil_rest
-                        .update(cx, |this, cx| this.restablecer_ajustes_gpui(window, cx))
+                        .update(cx, |this, cx| this.restablecer_ajustes(window, cx))
                         .ok();
                 });
         let resetear = BotonRetro::nuevo("resetear_aplicacion", cadena(Clave::AjustesResetear))
@@ -2567,7 +2548,7 @@ impl Raiz {
             .w_full()
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue_c)
                     .child(cadena(Clave::AjustesZonaPeligro)),
             )
@@ -2588,13 +2569,13 @@ impl Raiz {
                                 .min_w(px(0.0))
                                 .child(
                                     div()
-                                        .text_size(px(13.0))
+                                        .text_size(px(TEXTO_M))
                                         .text_color(texto_c)
                                         .child(cadena(Clave::AjustesCache)),
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(11.0))
+                                        .text_size(px(TEXTO_S))
                                         .text_color(tenue_c)
                                         .child(cadena(Clave::AjustesCacheAyuda)),
                                 ),
@@ -2618,7 +2599,7 @@ impl Raiz {
                         .child(
                             div()
                                 .flex_1()
-                                .text_size(px(11.0))
+                                .text_size(px(TEXTO_S))
                                 .text_color(tenue_c)
                                 .child(cadena(Clave::AjustesRestablecerAyuda)),
                         )
@@ -2641,7 +2622,7 @@ impl Raiz {
                         .child(
                             div()
                                 .flex_1()
-                                .text_size(px(11.0))
+                                .text_size(px(TEXTO_S))
                                 .text_color(tenue_c)
                                 .child(cadena(Clave::AjustesResetearAyuda)),
                         )
@@ -2663,7 +2644,7 @@ impl Raiz {
                 tarjeta_ajuste(
                     div()
                         .w_full()
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(tenue_c)
                         .child(cadena(Clave::AjustesActualizacionesTienda))
                         .into_any_element(),
@@ -2675,31 +2656,32 @@ impl Raiz {
             );
         } else {
             let debil_auto = debil.clone();
+            let debil_auto_card = debil.clone();
             let debil_buscar = debil.clone();
             let fase = self.actualizacion.fase.clone();
             let (etiqueta_boton, boton_deshabilitado): (SharedString, bool) = match &fase {
-                FaseActualizacionGpui::Buscando => {
+                FaseActualizacion::Buscando => {
                     (cadena(Clave::AjustesActualizacionBuscando).into(), true)
                 }
-                FaseActualizacionGpui::Descargando => {
+                FaseActualizacion::Descargando => {
                     (cadena(Clave::AjustesActualizacionDescargando).into(), true)
                 }
-                FaseActualizacionGpui::Lista { .. } => {
+                FaseActualizacion::Lista { .. } => {
                     (cadena(Clave::AjustesActualizacionInstalar).into(), false)
                 }
-                FaseActualizacionGpui::Instalando => {
+                FaseActualizacion::Instalando => {
                     (cadena(Clave::AjustesActualizacionInstalando).into(), true)
                 }
                 _ => (cadena(Clave::AjustesBuscarActualizacion).into(), false),
             };
             let estado_texto: SharedString = match &fase {
-                FaseActualizacionGpui::AlDia => {
+                FaseActualizacion::AlDia => {
                     cadena(Clave::AjustesActualizacionAlDia).into()
                 }
-                FaseActualizacionGpui::Error => {
+                FaseActualizacion::Error => {
                     cadena(Clave::AjustesActualizacionError).into()
                 }
-                FaseActualizacionGpui::Lista { version, .. } => texto_con(
+                FaseActualizacion::Lista { version, .. } => texto_con(
                     Clave::AjustesActualizacionDisponible,
                     &[("{version}", version)],
                 )
@@ -2729,60 +2711,76 @@ impl Raiz {
                     debil_buscar
                         .update(cx, |this, cx| {
                             if this.actualizacion.fase.lista() {
-                                this.instalar_actualizacion_gpui(cx);
+                                this.instalar_actualizacion(cx);
                             } else {
                                 this.comprobar_actualizacion(true, cx);
                             }
                         })
                         .ok();
                 });
-            tarjetas.push(
-                tarjeta_ajuste(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(ESPACIO_M))
-                        .w_full()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(ESPACIO_M))
-                                .w_full()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .text_size(px(13.0))
-                                        .text_color(texto_c)
-                                        .child(cadena(Clave::AjustesActualizacionesAutomaticas)),
-                                )
-                                .child(interruptor),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(ESPACIO_M))
-                                .w_full()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .text_size(px(11.0))
-                                        .text_color(tenue_c)
-                                        .child(estado_texto),
-                                )
-                                .child(boton),
-                        )
-                        .into_any_element(),
-                    false,
-                    borde_c,
-                    panel_c,
-                )
-                .into_any_element(),
-            );
+            let boton = div()
+                .id("buscar_actualizacion_wrap")
+                .flex()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(boton);
+            let mut tarjeta = tarjeta_ajuste(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(ESPACIO_M))
+                    .w_full()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(ESPACIO_M))
+                            .w_full()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(TEXTO_M))
+                                    .text_color(texto_c)
+                                    .child(cadena(Clave::AjustesActualizacionesAutomaticas)),
+                            )
+                            .child(interruptor),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(ESPACIO_M))
+                            .w_full()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .text_size(px(TEXTO_S))
+                                    .text_color(tenue_c)
+                                    .child(estado_texto),
+                            )
+                            .child(boton),
+                    )
+                    .into_any_element(),
+                false,
+                borde_c,
+                panel_c,
+            )
+            .id("tarjeta_actualizacion");
+            let foco_card = modal.foco_autoactualizar.clone();
+            let alternar = !self.ajustes.actualizacion_automatica;
+            tarjeta = tarjeta.on_click(move |_, window, cx| {
+                foco_card.focus(window, cx);
+                debil_auto_card
+                    .update(cx, |this, cx| {
+                        this.ajustes.actualizacion_automatica = alternar;
+                        this.persistir_ajustes(cx);
+                        cx.notify();
+                    })
+                    .ok();
+            });
+            tarjetas.push(tarjeta.into_any_element());
         }
 
         // Créditos
@@ -2795,7 +2793,7 @@ impl Raiz {
         let fase_cinta = self.cinta_iso;
         let generacion_cinta = self.generacion_cinta_iso;
         let cinta: Option<AnyElement> = match fase_cinta {
-            FaseCintaIsoGpui::Visible => Some(
+            FaseCintaIso::Visible => Some(
                 svg()
                     .path(RUTA_ISO_CINTA)
                     .absolute()
@@ -2804,7 +2802,7 @@ impl Raiz {
                     .text_color(color(cinta_iso))
                     .into_any_element(),
             ),
-            FaseCintaIsoGpui::Ocultando => Some(
+            FaseCintaIso::Ocultando => Some(
                 svg()
                     .path(RUTA_ISO_CINTA)
                     .absolute()
@@ -2819,8 +2817,8 @@ impl Raiz {
                     )
                     .into_any_element(),
             ),
-            FaseCintaIsoGpui::Oculta => None,
-            FaseCintaIsoGpui::Mostrando => Some(
+            FaseCintaIso::Oculta => None,
+            FaseCintaIso::Mostrando => Some(
                 svg()
                     .path(RUTA_ISO_CINTA)
                     .absolute()
@@ -2840,8 +2838,8 @@ impl Raiz {
             .id("creditos_isotipo")
             .relative()
             .flex_shrink_0()
-            .h(px(54.0))
-            .w(px(54.0 * 956.0 / 657.25))
+            .h(px(ALTO_ISO_CREDITOS))
+            .w(px(ANCHO_ISO_CREDITOS))
             .child(
                 svg()
                     .path(RUTA_ISO_FONDO)
@@ -2863,7 +2861,7 @@ impl Raiz {
         }
         isotipo_el = isotipo_el.on_click(move |_, _, cx| {
             debil_iso
-                .update(cx, |this, cx| this.clic_cinta_iso_gpui(cx))
+                .update(cx, |this, cx| this.clic_cinta_iso(cx))
                 .ok();
         });
         let dev = BotonRetro::nuevo("creditos_desarrollador", cadena(Clave::AjustesDesarrollador))
@@ -2918,14 +2916,14 @@ impl Raiz {
                     .child(
                         div()
                             .font_family(familia_titulo())
-                            .text_size(px(20.0))
+                            .text_size(px(TEXTO_L))
                             .text_color(acento)
                             .child(cadena(Clave::SidebarMarca)),
                     )
                     .child(
                         div()
                             .font_family(familia_titulo())
-                            .text_size(px(20.0))
+                            .text_size(px(TEXTO_L))
                             .text_color(tenue_c)
                             .child(env!("CARGO_PKG_VERSION")),
                     ),
@@ -2937,19 +2935,19 @@ impl Raiz {
                     .gap(px(ESPACIO_S))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(tenue_c)
                             .child(cadena(Clave::AjustesHechoEn)),
                     )
                     .child(
                         svg()
                             .path(RUTA_ICONO_CORA)
-                            .size(px(11.0))
+                            .size(px(ICONO_S))
                             .text_color(acento),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(tenue_c)
                             .child(cadena(Clave::AjustesPor)),
                     )
@@ -2957,7 +2955,7 @@ impl Raiz {
             )
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue_c)
                     .child(cadena(Clave::AjustesLicencia)),
             )
@@ -3008,7 +3006,7 @@ impl Raiz {
                     .child(
                         svg()
                             .path(RUTA_ICONO_CARPETA)
-                            .size(px(16.0))
+                            .size(px(ICONO_M))
                             .flex_shrink_0()
                             .text_color(tenue_c),
                     )
@@ -3017,14 +3015,14 @@ impl Raiz {
                             .flex_1()
                             .min_w(px(0.0))
                             .truncate()
-                            .text_size(px(12.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(acento_c)
                             .child(ruta.display().to_string()),
                     )
                     .child(
                         div()
                             .id(SharedString::from(format!("ajustes_carpeta_x_{indice}")))
-                            .size(px(28.0))
+                            .size(px(LADO_BOTON_QUITAR))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -3045,7 +3043,7 @@ impl Raiz {
                             .child(
                                 svg()
                                     .path(RUTA_ICONO_QUITAR)
-                                    .size(px(12.0))
+                                    .size(px(ICONO_S))
                                     .text_color(tenue_c),
                             ),
                     )
@@ -3067,7 +3065,7 @@ impl Raiz {
         if carpetas.is_empty() {
             lista = lista.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue_c)
                     .child(cadena(Clave::BienvenidaSinCarpetas)),
             );
@@ -3140,7 +3138,7 @@ impl Raiz {
 
         let ayuda = div()
             .w_full()
-            .text_size(px(11.0))
+            .text_size(px(TEXTO_S))
             .text_color(tenue_c)
             .child(if eligiendo {
                 cadena(Clave::AjustesAbriendoExplorador)
@@ -3194,6 +3192,7 @@ impl Raiz {
                 .ok();
         });
         let debil_detectar = debil.clone();
+        let debil_detectar_card = debil.clone();
         let detectar = Interruptor::nuevo("toggle_detectar_cambios_carpetas", self.ajustes.detectar_cambios)
             .etiqueta(cadena(Clave::AjustesDeteccion))
             .foco(modal.foco_detectar.clone())
@@ -3202,6 +3201,8 @@ impl Raiz {
                     .update(cx, |this, cx| this.alternar_deteccion(valor, cx))
                     .ok();
             });
+        let foco_detectar_card = modal.foco_detectar.clone();
+        let alternar_detectar = !self.ajustes.detectar_cambios;
         let _ = pestana_carpetas;
 
         div()
@@ -3218,9 +3219,18 @@ impl Raiz {
                         .w_full()
                         .child(
                             div()
-                                .text_size(px(13.0))
-                                .text_color(tenue_c)
-                                .child(cadena(Clave::BienvenidaMensaje)),
+                                .flex()
+                                .items_center()
+                                .gap(px(ESPACIO_S))
+                                .text_size(px(TEXTO_M))
+                                .text_color(texto_c)
+                                .child(
+                                    svg()
+                                        .path(RUTA_ICONO_CARPETA)
+                                        .size(px(ICONO_M))
+                                        .text_color(tenue_c),
+                                )
+                                .child(cadena(Clave::AjustesPestanaCarpetas)),
                         )
                         .child(seccion_carpetas)
                         .into_any_element(),
@@ -3247,15 +3257,9 @@ impl Raiz {
                                 .min_w(px(0.0))
                                 .child(
                                     div()
-                                        .text_size(px(13.0))
+                                        .text_size(px(TEXTO_M))
                                         .text_color(texto_c)
                                         .child(cadena(Clave::AjustesDeteccion)),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(11.0))
-                                        .text_color(tenue_c)
-                                        .child(cadena(Clave::AjustesDeteccionAyuda)),
                                 ),
                         )
                         .child(detectar)
@@ -3264,6 +3268,15 @@ impl Raiz {
                     borde_c,
                     panel_alt_c,
                 )
+                .id("tarjeta_detectar")
+                .on_click(move |_, window, cx| {
+                    foco_detectar_card.focus(window, cx);
+                    debil_detectar_card
+                        .update(cx, |this, cx| {
+                            this.alternar_deteccion(alternar_detectar, cx)
+                        })
+                        .ok();
+                })
                 .into_any_element(),
             )
             .child(
@@ -3283,13 +3296,13 @@ impl Raiz {
                                 .min_w(px(0.0))
                                 .child(
                                     div()
-                                        .text_size(px(13.0))
+                                        .text_size(px(TEXTO_M))
                                         .text_color(texto_c)
                                         .child(cadena(Clave::AjustesReindexar)),
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(11.0))
+                                        .text_size(px(TEXTO_S))
                                         .text_color(tenue_c)
                                         .child(cadena(Clave::AjustesReindexarAyuda)),
                                 ),
@@ -3306,7 +3319,7 @@ impl Raiz {
     }
 }
 
-impl EstadoAjustesGpui {
+impl EstadoAjustes {
     fn eligiendo_borrador_no_aplica(&self) -> bool {
         false
     }
@@ -3322,7 +3335,6 @@ pub(super) fn render_tarjeta_tema(
     let borde_c = color(borde_tema());
     let panel_c = color(panel_tema());
     let texto_c = color(texto_tema());
-    let tenue_c = color(texto_tenue_tema());
 
     let chip = |id: &'static str,
                 etiqueta: &'static str,
@@ -3344,7 +3356,7 @@ pub(super) fn render_tarjeta_tema(
                         if en_bienvenida {
                             this.fijar_tema_bienvenida(valor, window, cx);
                         } else {
-                            this.aplicar_tema_gpui(valor, window, cx);
+                            this.aplicar_tema(valor, window, cx);
                         }
                     })
                     .ok();
@@ -3367,15 +3379,9 @@ pub(super) fn render_tarjeta_tema(
                     .min_w(px(0.0))
                     .child(
                         div()
-                            .text_size(px(13.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(texto_c)
                             .child(cadena(Clave::AjustesTema)),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(tenue_c)
-                            .child(cadena(Clave::AjustesTemaAyuda)),
                     ),
             )
             .child(
@@ -3412,29 +3418,28 @@ pub(super) fn render_tarjeta_tema(
     .into_any_element()
 }
 
-/// Tarjeta de idioma idéntica en Ajustes y en la bienvenida.
+/// Disparador de desplegable de Ajustes y Bienvenida: caja con etiqueta,
+/// flecha que gira, foco y canvas de anclaje.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn render_tarjeta_idioma(
-    idioma_actual: IdiomaPreferido,
-    abierto: bool,
+fn trigger_desplegable(
+    id: &'static str,
+    etiqueta: SharedString,
     ancho: f32,
+    abierto: bool,
     foco: FocusHandle,
     bounds: Rc<Cell<Bounds<Pixels>>>,
-    debil: gpui::WeakEntity<Raiz>,
-    en_bienvenida: bool,
+    al_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     window: &Window,
-) -> AnyElement {
+) -> Stateful<Div> {
     let acento = color(acento_tema());
     let borde_c = color(borde_tema());
-    let panel_c = color(panel_tema());
     let panel_alt_c = color(panel_alt_tema());
+    let hover_desplegable = color(PaletaAlbum::del_tema().hover());
     let texto_c = color(texto_tema());
     let tenue_c = color(texto_tenue_tema());
-    let idioma_indice = indice_idioma(idioma_actual);
     let enfocado = crate::comps::foco::anillo_visible(Some(&foco), window);
-    let foco_clic = foco.clone();
     let mut boton = div()
-        .id("desplegable_idioma")
+        .id(id)
         .relative()
         .track_focus(&foco)
         .focusable()
@@ -3442,34 +3447,28 @@ pub(super) fn render_tarjeta_idioma(
         .items_center()
         .justify_between()
         .gap(px(ESPACIO_S))
-        .h(px(28.0))
+        .h(px(ALTO_DESPLEGABLE))
         .w(px(ancho))
         .px(px(ESPACIO_S))
         .rounded(px(6.0))
         .bg(panel_alt_c)
         .border_1()
         .border_color(if abierto { acento } else { borde_c })
-        .text_size(px(14.0))
+        .text_size(px(TEXTO_M))
         .text_color(texto_c)
         .cursor(CursorStyle::PointingHand)
-        .hover(|estilo| estilo.bg(panel_c))
-        .on_click(move |_, window, cx| {
-            let foco_trigger = foco_clic.clone();
-            debil
-                .update(cx, |this, cx| this.alternar_desplegable_idioma(en_bienvenida, cx))
-                .ok();
-            window.focus(&foco_trigger, cx);
-        })
+        .hover(|estilo| estilo.bg(hover_desplegable))
+        .on_click(al_click)
         .child(
             div()
                 .flex_1()
                 .min_w(px(0.0))
                 .truncate()
-                .child(SharedString::from(ETIQUETAS_IDIOMA[idioma_indice])),
+                .child(etiqueta),
         );
     let flecha = svg()
         .path(RUTA_ICONO_FLECHA_ABAJO)
-        .size(px(16.0))
+        .size(px(ICONO_M))
         .text_color(tenue_c);
     boton = boton.child(if abierto {
         flecha
@@ -3483,7 +3482,7 @@ pub(super) fn render_tarjeta_idioma(
     if enfocado {
         boton = boton.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
     }
-    let boton = boton
+    boton
         .child(
             canvas(move |rect, _, _| bounds.set(rect), |_, _, _, _| {})
                 .absolute()
@@ -3491,7 +3490,44 @@ pub(super) fn render_tarjeta_idioma(
                 .left_0()
                 .size_full(),
         )
-        .child(crate::comps::foco::observar_foco(foco));
+        .child(crate::comps::foco::observar_foco(foco))
+}
+
+/// Tarjeta de idioma idéntica en Ajustes y en la bienvenida.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_tarjeta_idioma(
+    idioma_actual: IdiomaPreferido,
+    abierto: bool,
+    ancho: f32,
+    foco: FocusHandle,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    debil: gpui::WeakEntity<Raiz>,
+    en_bienvenida: bool,
+    window: &Window,
+) -> AnyElement {
+    let borde_c = color(borde_tema());
+    let panel_c = color(panel_tema());
+    let texto_c = color(texto_tema());
+    let tenue_c = color(texto_tenue_tema());
+    let idioma_indice = indice_idioma(idioma_actual);
+    let debil_clic = debil.clone();
+    let foco_clic = foco.clone();
+    let boton = trigger_desplegable(
+        "desplegable_idioma",
+        SharedString::from(ETIQUETAS_IDIOMA[idioma_indice]),
+        ancho,
+        abierto,
+        foco,
+        bounds,
+        move |_, window, cx| {
+            let foco_trigger = foco_clic.clone();
+            debil_clic
+                .update(cx, |this, cx| this.alternar_desplegable_idioma(en_bienvenida, cx))
+                .ok();
+            window.focus(&foco_trigger, cx);
+        },
+        window,
+    );
 
     tarjeta_ajuste(
         div()
@@ -3511,23 +3547,17 @@ pub(super) fn render_tarjeta_idioma(
                             .flex()
                             .items_center()
                             .gap(px(ESPACIO_S))
-                            .text_size(px(13.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(texto_c)
                             .child(
                                 svg()
                                     .path(RUTA_ICONO_TRADUCIR)
-                                    .size(px(14.0))
+                                    .size(px(ICONO_M))
                                     .text_color(tenue_c),
                             )
                             .child(cadena(Clave::AjustesIdioma)),
                     )
                     .child(boton),
-            )
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .text_color(tenue_c)
-                    .child(cadena(Clave::AjustesIdiomaDescripcion)),
             )
             .into_any_element(),
         false,
@@ -3684,7 +3714,6 @@ impl Raiz {
         let acento = color(acento_tema());
         let borde_c = color(borde_tema());
         let panel_c = color(panel_tema());
-        let panel_alt_c = color(panel_alt_tema());
         let texto_c = color(texto_tema());
         let opciones: Vec<SharedString> = ETIQUETAS_IDIOMA
             .into_iter()
@@ -3770,7 +3799,7 @@ impl Raiz {
                 .h(px(ALTO_OPCION_DESPLEGABLE))
                 .px(px(ESPACIO_S))
                 .rounded(px(4.0))
-                .text_size(px(14.0))
+                .text_size(px(TEXTO_M))
                 .font_weight(if resaltada || seleccionada {
                     gpui::FontWeight::MEDIUM
                 } else {
@@ -3807,7 +3836,7 @@ impl Raiz {
                 id_fila,
                 resaltada || seleccionada,
                 enfocada,
-                panel_alt_c,
+                color(PaletaAlbum::del_tema().hover()),
             ));
         }
         let panel = div()
@@ -3880,7 +3909,7 @@ pub(super) fn tarjeta_ajuste(
 mod pruebas {
     use super::{
         aplicar_opcion_desplegable, categoria_desde_indice, idioma_desde_indice,
-        indice_categoria, indice_idioma, DesplegableAjustes, FaseCintaIsoGpui,
+        indice_categoria, indice_idioma, DesplegableAjustes, FaseCintaIso,
         MS_CINTA_ISO_OCULTA, MS_FUNDIDO_CINTA_ISO, MS_MARGEN_FASE_CINTA_ISO,
         siguiente_fase_cinta_iso,
     };
@@ -3930,22 +3959,22 @@ mod pruebas {
 
     #[test]
     fn la_cinta_del_isotipo_recorre_sus_fases_con_los_tiempos() {
-        assert_eq!(siguiente_fase_cinta_iso(FaseCintaIsoGpui::Visible), None);
+        assert_eq!(siguiente_fase_cinta_iso(FaseCintaIso::Visible), None);
         assert_eq!(
-            siguiente_fase_cinta_iso(FaseCintaIsoGpui::Ocultando),
+            siguiente_fase_cinta_iso(FaseCintaIso::Ocultando),
             Some((
-                FaseCintaIsoGpui::Oculta,
+                FaseCintaIso::Oculta,
                 MS_FUNDIDO_CINTA_ISO + MS_MARGEN_FASE_CINTA_ISO
             ))
         );
         assert_eq!(
-            siguiente_fase_cinta_iso(FaseCintaIsoGpui::Oculta),
-            Some((FaseCintaIsoGpui::Mostrando, MS_CINTA_ISO_OCULTA))
+            siguiente_fase_cinta_iso(FaseCintaIso::Oculta),
+            Some((FaseCintaIso::Mostrando, MS_CINTA_ISO_OCULTA))
         );
         assert_eq!(
-            siguiente_fase_cinta_iso(FaseCintaIsoGpui::Mostrando),
+            siguiente_fase_cinta_iso(FaseCintaIso::Mostrando),
             Some((
-                FaseCintaIsoGpui::Visible,
+                FaseCintaIso::Visible,
                 MS_FUNDIDO_CINTA_ISO + MS_MARGEN_FASE_CINTA_ISO
             ))
         );

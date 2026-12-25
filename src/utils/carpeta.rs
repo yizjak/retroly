@@ -52,7 +52,7 @@ pub fn elegir_carpeta(carpeta_actual: &Path, dueno: Option<isize>) -> Option<Pat
 /// En Windows se parte de `SHOpenFolderAndSelectItems` y en Linux de
 /// `FileManager1.ShowItems` (D-Bus), que abren la carpeta con el archivo
 /// seleccionado. Se lanza en un hilo aparte: en Windows el shell puede bombear
-/// mensajes y reentrar la UI de kael, y en Linux los lanzadores tardan en
+/// mensajes y reentrar la UI, y en Linux los lanzadores tardan en
 /// volver.
 pub fn abrir_contenedor(ruta: &Path) {
     let ruta = ruta.to_path_buf();

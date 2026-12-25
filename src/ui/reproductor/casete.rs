@@ -1,5 +1,9 @@
-//! Casete 2.5D y casetera para la vista inmersiva (4.39).
+//! Casete 2.5D y casetera para la vista inmersiva.
 
+use crate::tema::{
+    FAMILIA_FUENTE, ICONO_L, INTERLINEADO_ETIQUETA_CASETE, INTERLINEADO_TEXTO, TEXTO_L,
+    TEXTO_M, alto_linea,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,8 +24,6 @@ use crate::recursos::{
     RUTA_CASETE_MEDIO1, RUTA_CASETE_MEDIO2, RUTA_ICONO_CURVAS, RUTA_PUNTEADO, SVG_CASETE_MEDIO1,
     SVG_CASETE_MEDIO2,
 };
-use crate::tema::FAMILIA_FUENTE;
-
 /// Dimensiones canónicas del casete.
 const ANCHO: f32 = 890.0;
 const ALTO: f32 = 564.0;
@@ -43,7 +45,7 @@ const CINTA_MARGEN_ABAJO: f32 = 12.0;
 /// Parallax máximo por capa, en píxeles de pantalla.
 const MAX_PARALLAX: f32 = 10.0;
 
-/// Margen de la zona fantasma alrededor del casete (igual que Kael).
+/// Margen de la zona fantasma alrededor del casete.
 pub(crate) const ZONA_FANTASMA: f32 = 20.0;
 /// Duración del retorno suave al estado normal.
 pub(crate) const MS_ASENTAR: u64 = 280;
@@ -96,7 +98,7 @@ const MS_LATIDO_CARRETE: u64 = 280;
 const NIVEL_PISO_DB: f32 = -45.0;
 const NIVEL_TECHO_DB: f32 = -3.0;
 const ALFA_VIDRIO_CASETERA: u8 = 160;
-/// Radio del panel de la casetera (`rounded_2xl` de Kael = 16 px).
+/// Radio del panel de la casetera.
 pub(crate) const RADIO_CASETERA: f32 = 16.0;
 const RELLENO_RELATIVO: f32 = 0.08;
 const RELLENO_MIN: f32 = 14.0;
@@ -113,14 +115,14 @@ const CAPAS: [(&str, f32, f32, f32, f32, f32); 4] = [
 
 /// Inclinación suavizada del casete.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub(crate) struct InclinacionGpui {
+pub(crate) struct Inclinacion {
     pub x: f32,
     pub y: f32,
     pub cercania: f32,
 }
 
 /// Datos de la etiqueta pegada al casete.
-pub(crate) struct EtiquetaCaseteGpui<'a> {
+pub(crate) struct EtiquetaCasete<'a> {
     pub caratula: Option<&'a PathBuf>,
     pub artista: String,
     pub titulo: String,
@@ -148,7 +150,7 @@ pub(crate) fn intensidad_vu(nivel: f32) -> f32 {
 }
 
 /// Resplandor del vúmetro con el acento de la paleta.
-pub(crate) fn sombra_audio_gpui(intensidad: f32, acento: Hsla) -> Vec<BoxShadow> {
+pub(crate) fn sombra_audio(intensidad: f32, acento: Hsla) -> Vec<BoxShadow> {
     let intensidad = intensidad.clamp(0.0, 1.0);
     if intensidad <= 0.0 {
         return Vec::new();
@@ -179,17 +181,16 @@ pub(crate) fn sombra_audio_gpui(intensidad: f32, acento: Hsla) -> Vec<BoxShadow>
 
 /// Inclinación objetivo a partir del rectángulo del casete y el puntero.
 ///
-/// Misma fórmula que `inclinacion::calcular_objetivo` de Kael: `x`/`y` van de
-/// -1 a 1 dentro del casete y `cercania` cae de 1 a 0 en la zona fantasma de
+/// `x`/`y` van de -1 a 1 dentro del casete y `cercania` cae de 1 a 0 en la zona fantasma de
 /// `ZONA_FANTASMA` píxeles que lo rodea.
 pub(crate) fn inclinacion_desde_puntero(
     rect: Bounds<gpui::Pixels>,
     posicion: Point<gpui::Pixels>,
-) -> InclinacionGpui {
+) -> Inclinacion {
     let ancho = f32::from(rect.size.width);
     let alto = f32::from(rect.size.height);
     if ancho <= 0.0 || alto <= 0.0 {
-        return InclinacionGpui::default();
+        return Inclinacion::default();
     }
     let centro = rect.center();
     let mitad_ancho = ancho * 0.5;
@@ -202,10 +203,10 @@ pub(crate) fn inclinacion_desde_puntero(
     let fuera_y = (dy.abs() - mitad_alto).max(0.0);
     let distancia = (fuera_x * fuera_x + fuera_y * fuera_y).sqrt();
     let cercania = (1.0 - distancia / ZONA_FANTASMA).clamp(0.0, 1.0);
-    InclinacionGpui { x, y, cercania }
+    Inclinacion { x, y, cercania }
 }
 
-fn parallax(profundidad: f32, inclinacion: InclinacionGpui) -> (f32, f32) {
+fn parallax(profundidad: f32, inclinacion: Inclinacion) -> (f32, f32) {
     let fuerza = inclinacion.cercania.clamp(0.0, 1.0);
     // 0 (atrás) → -1, 1 (frente) → +1: el interior se mueve al revés que el frente.
     let factor = profundidad * 2.0 - 1.0;
@@ -215,15 +216,15 @@ fn parallax(profundidad: f32, inclinacion: InclinacionGpui) -> (f32, f32) {
     )
 }
 
-/// Transformación afín de la caja completa del casete (paridad con `aplicar`
-/// de Kael: traslación, escala con origen 0.5/0.65, sesgo y giro).
+/// Transformación afín de la caja completa del casete:
+/// traslación, escala con origen 0.5/0.65, sesgo y giro.
 ///
 /// GPUI 0.3 no aplica transformaciones a `div`/imágenes, así que se usa para
 /// recolocar y escalar cada capa (su centro sigue la matriz exacta). El sesgo y
 /// el giro no deforman el mapa de bits; se aproximan moviendo el centro de cada
 /// capa y sumando el giro a las piezas vectoriales.
 #[derive(Debug, Clone, Copy)]
-struct CajaGpui {
+struct Caja {
     origen_x: f32,
     origen_y: f32,
     escala: f32,
@@ -234,8 +235,8 @@ struct CajaGpui {
     skew_y: f32,
 }
 
-impl CajaGpui {
-    fn nueva(ancho: f32, alto: f32, inclinacion: InclinacionGpui) -> Self {
+impl Caja {
+    fn nueva(ancho: f32, alto: f32, inclinacion: Inclinacion) -> Self {
         let fuerza = inclinacion.cercania.clamp(0.0, 1.0);
         let nx = inclinacion.x * fuerza;
         let ny = inclinacion.y * fuerza;
@@ -251,7 +252,7 @@ impl CajaGpui {
         }
     }
 
-    /// Orden de Kael: sesgo → giro → escala → traslación, alrededor del origen.
+    /// Sesgo → giro → escala → traslación, alrededor del origen.
     fn punto(&self, x: f32, y: f32) -> (f32, f32) {
         let dx = x - self.origen_x;
         let dy = y - self.origen_y;
@@ -279,11 +280,11 @@ impl CajaGpui {
     }
 }
 
-fn placa_gpui(
+fn placa(
     capa: &(&str, f32, f32, f32, f32, f32),
     s: f32,
-    inclinacion: InclinacionGpui,
-    caja: CajaGpui,
+    inclinacion: Inclinacion,
+    caja: Caja,
     atras: f32,
 ) -> AnyElement {
     let (ruta, ancho, alto, off_x, off_y, profundidad) = *capa;
@@ -424,11 +425,11 @@ pub(crate) fn preparar_placas_casete(
 }
 
 /// Placa interior ya teñida y rasterizada (sin SVG en vivo).
-fn placa_imagen_gpui(
+fn placa_imagen(
     capa: &(&str, f32, f32, f32, f32, f32),
     s: f32,
-    inclinacion: InclinacionGpui,
-    caja: CajaGpui,
+    inclinacion: Inclinacion,
+    caja: Caja,
     imagen: Arc<RenderImage>,
 ) -> AnyElement {
     let (_ruta, ancho, alto, off_x, off_y, profundidad) = *capa;
@@ -449,29 +450,29 @@ fn placa_imagen_gpui(
 }
 
 /// Respaldo mientras se rasterizan las placas teñidas (sin SVG en vivo).
-fn placa_respaldo_gpui(
+fn placa_respaldo(
     capa: &(&str, f32, f32, f32, f32, f32),
     s: f32,
-    inclinacion: InclinacionGpui,
-    caja: CajaGpui,
+    inclinacion: Inclinacion,
+    caja: Caja,
     opacidad: f32,
 ) -> AnyElement {
-    placa_gpui(capa, s, inclinacion, caja, 1.0 - opacidad)
+    placa(capa, s, inclinacion, caja, 1.0 - opacidad)
 }
 
-/// Geometría de un anillo de cinta en píxeles de pantalla (como Kael).
+/// Geometría de un anillo de cinta en píxeles de pantalla.
 #[derive(Clone, Copy)]
-struct AnilloGpui {
+struct Anillo {
     cx: f32,
     cy: f32,
     d_hub: f32,
     d_out: f32,
 }
 
-fn anillo_gpui(cx: f32, cy: f32, s: f32, llenado: f32) -> AnilloGpui {
+fn anillo(cx: f32, cy: f32, s: f32, llenado: f32) -> Anillo {
     let llenado = llenado.clamp(0.0, 1.0);
     let r_out = RADIO_HUB + (RADIO_LLENADO_MAX - RADIO_HUB) * llenado;
-    AnilloGpui {
+    Anillo {
         cx: cx * s,
         cy: cy * s,
         d_hub: RADIO_HUB * 2.0 * s,
@@ -480,11 +481,11 @@ fn anillo_gpui(cx: f32, cy: f32, s: f32, llenado: f32) -> AnilloGpui {
 }
 
 /// Pinta un anillo (hub fijo, grosor variable) como el borde de un círculo.
-fn pintar_anillo_gpui(
+fn pintar_anillo(
     window: &mut gpui::Window,
     bounds: Bounds<gpui::Pixels>,
-    caja: CajaGpui,
-    anillo: AnilloGpui,
+    caja: Caja,
+    anillo: Anillo,
     color: Hsla,
 ) {
     if anillo.d_out <= anillo.d_hub {
@@ -510,15 +511,15 @@ fn pintar_anillo_gpui(
 
 /// Casete por capas con bobinas giratorias, cinta y etiqueta opcional.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn render_casete_gpui(
+pub(crate) fn render_casete(
     progreso: f32,
     duracion: Duration,
     ancho: f32,
-    inclinacion: InclinacionGpui,
-    inclinacion_caja: InclinacionGpui,
+    inclinacion: Inclinacion,
+    inclinacion_caja: Inclinacion,
     acento: Hsla,
     _texto_color: Hsla,
-    etiqueta: Option<EtiquetaCaseteGpui<'_>>,
+    etiqueta: Option<EtiquetaCasete<'_>>,
     etiqueta_enfocada: bool,
     sin_etiqueta_opacidad: f32,
     cruz: bool,
@@ -526,14 +527,14 @@ pub(crate) fn render_casete_gpui(
 ) -> AnyElement {
     let s = ancho / ANCHO;
     let alto = ALTO * s;
-    let caja = CajaGpui::nueva(ancho, alto, inclinacion_caja);
+    let caja = Caja::nueva(ancho, alto, inclinacion_caja);
     let mut contenedor = div().relative().w(px(ancho)).h(px(alto));
 
     let medio1 = placas.as_ref().map(|(m1, _, _)| m1.clone());
     let medio2 = placas.as_ref().map(|(_, m2, _)| m2.clone());
     let cinta_imagen = placas.map(|(_, _, cinta)| cinta);
     contenedor = contenedor
-        .child(placa_gpui(
+        .child(placa(
             &CAPAS[0],
             s,
             inclinacion,
@@ -541,24 +542,24 @@ pub(crate) fn render_casete_gpui(
             sin_etiqueta_opacidad,
         ))
         .child(match medio1 {
-            Some(imagen) => placa_imagen_gpui(&CAPAS[1], s, inclinacion, caja, imagen),
-            None => placa_respaldo_gpui(&CAPAS[1], s, inclinacion, caja, 0.32),
+            Some(imagen) => placa_imagen(&CAPAS[1], s, inclinacion, caja, imagen),
+            None => placa_respaldo(&CAPAS[1], s, inclinacion, caja, 0.32),
         });
 
     let llenado_max = (duracion.as_secs_f32() / DURACION_TOPE).clamp(0.0, 1.0);
     let progreso = progreso.clamp(0.0, 1.0);
-    let anillo_izq = anillo_gpui(
+    let anillo_izq = anillo(
         CENTRO_IZQ_X,
         CENTRO_Y,
         s,
         (1.0 - progreso) * llenado_max,
     );
-    let anillo_der = anillo_gpui(CENTRO_DER_X, CENTRO_Y, s, progreso * llenado_max);
+    let anillo_der = anillo(CENTRO_DER_X, CENTRO_Y, s, progreso * llenado_max);
     let anillos = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
-            pintar_anillo_gpui(window, bounds, caja, anillo_izq, acento);
-            pintar_anillo_gpui(window, bounds, caja, anillo_der, acento);
+            pintar_anillo(window, bounds, caja, anillo_izq, acento);
+            pintar_anillo(window, bounds, caja, anillo_der, acento);
         },
     )
     .absolute()
@@ -622,24 +623,24 @@ pub(crate) fn render_casete_gpui(
     });
 
     contenedor = contenedor.child(match medio2 {
-        Some(imagen) => placa_imagen_gpui(&CAPAS[2], s, inclinacion, caja, imagen),
-        None => placa_respaldo_gpui(&CAPAS[2], s, inclinacion, caja, 0.22),
+        Some(imagen) => placa_imagen(&CAPAS[2], s, inclinacion, caja, imagen),
+        None => placa_respaldo(&CAPAS[2], s, inclinacion, caja, 0.22),
     });
     if cruz {
         let luz = canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
-                pintar_cruz_gpui(window, bounds, caja, inclinacion, acento);
+                pintar_cruz(window, bounds, caja, inclinacion, acento);
             },
         )
         .absolute()
         .inset_0();
         contenedor = contenedor.child(luz);
     }
-    contenedor = contenedor.child(placa_gpui(&CAPAS[3], s, inclinacion, caja, 0.0));
+    contenedor = contenedor.child(placa(&CAPAS[3], s, inclinacion, caja, 0.0));
 
     if let Some(datos) = etiqueta {
-        // Igual que Kael: la etiqueta se mide en píxeles fijos (no por `s`),
+        // La etiqueta se mide en píxeles fijos (no por `s`),
         // solo la escala de la caja la agranda o encoge al inclinarse.
         let (frente_dx, frente_dy) = parallax(1.0, inclinacion);
         let ancho_etiqueta = (ancho - ETIQUETA_LEFT - ETIQUETA_MARGEN_DERECHO).max(0.0);
@@ -687,7 +688,7 @@ pub(crate) fn render_casete_gpui(
                     .child(
                         svg()
                             .path(RUTA_ICONO_CURVAS)
-                            .size(px(24.0 * k))
+                            .size(px(ICONO_L * k))
                             .text_color(datos.texto),
                     )
                     .into_any_element(),
@@ -702,8 +703,8 @@ pub(crate) fn render_casete_gpui(
                     .px(px(ETIQUETA_TITULO_PADDING * k))
                     .child(
                         div()
-                            .text_size(px(12.0 * k))
-                            .line_height(px(12.0 * 1.4286 * k))
+                            .text_size(px(TEXTO_M * k))
+                            .line_height(px(alto_linea(TEXTO_M * k, INTERLINEADO_TEXTO)))
                             .text_color(datos.texto)
                             .truncate()
                             .child(datos.artista),
@@ -712,16 +713,19 @@ pub(crate) fn render_casete_gpui(
                         div()
                             .font_family(FAMILIA_FUENTE)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(20.0 * k))
-                            .line_height(px(20.0 * 1.4 * k))
+                            .text_size(px(TEXTO_L * k))
+                            .line_height(px(alto_linea(
+                                TEXTO_L * k,
+                                INTERLINEADO_ETIQUETA_CASETE,
+                            )))
                             .text_color(datos.texto)
                             .truncate()
                             .child(datos.titulo),
                     )
                     .child(
                         div()
-                            .text_size(px(12.0 * k))
-                            .line_height(px(12.0 * 1.4286 * k))
+                            .text_size(px(TEXTO_M * k))
+                            .line_height(px(alto_linea(TEXTO_M * k, INTERLINEADO_TEXTO)))
                             .text_color(datos.texto)
                             .truncate()
                             .child(datos.album),
@@ -739,11 +743,11 @@ pub(crate) fn render_casete_gpui(
 }
 
 /// Cruz retro de brillo que sigue al puntero sobre el casete suelto.
-fn pintar_cruz_gpui(
+fn pintar_cruz(
     window: &mut gpui::Window,
     bounds: Bounds<gpui::Pixels>,
-    caja: CajaGpui,
-    inclinacion: InclinacionGpui,
+    caja: Caja,
+    inclinacion: Inclinacion,
     acento: Hsla,
 ) {
     let cercania = inclinacion.cercania.clamp(0.0, 1.0);
@@ -899,7 +903,7 @@ fn pintar_cruz_gpui(
 }
 
 /// Opacidad del carrete: base en pausa y sube con la intensidad de la pista
-/// mientras suena (misma fórmula que Kael).
+/// mientras suena.
 fn opacidad_carrete(intensidad: f32) -> f32 {
     OPACIDAD_CARRETE_BASE
         + (1.0 - OPACIDAD_CARRETE_BASE) * intensidad.clamp(0.0, 1.0)
@@ -917,7 +921,7 @@ fn factor_latido(reproduciendo: bool, progreso: f32) -> f32 {
 }
 
 /// Carrete giratorio de la casetera.
-pub(crate) fn render_carrete_gpui(
+pub(crate) fn render_carrete(
     progreso: f32,
     duracion: Duration,
     reproduciendo: bool,
@@ -989,8 +993,8 @@ pub(crate) fn render_carrete_gpui(
             },
         );
 
-    // Opacidad compartida sobre el conjunto (como `.opacity(opacidad)` de
-    // Kael): sigue la intensidad de la canción y se funde al pausar.
+    // Opacidad compartida sobre el conjunto:
+    // sigue la intensidad de la canción y se funde al pausar.
     div()
         .relative()
         .size(px(tamano))
@@ -1025,7 +1029,7 @@ mod pruebas {
 
     #[test]
     fn el_parallax_separa_las_capas_y_usa_la_cercania() {
-        let inclinacion = InclinacionGpui {
+        let inclinacion = Inclinacion {
             x: 1.0,
             y: -1.0,
             cercania: 1.0,
@@ -1037,7 +1041,7 @@ mod pruebas {
         assert!(atras_x > 0.0 && atras_y < 0.0);
         let (sin_cercania_x, sin_cercania_y) = parallax(
             1.0,
-            InclinacionGpui {
+            Inclinacion {
                 cercania: 0.0,
                 ..inclinacion
             },
@@ -1074,9 +1078,9 @@ mod pruebas {
 
     #[test]
     fn el_anillo_crece_desde_el_hub() {
-        let vacio = anillo_gpui(0.0, 0.0, 1.0, 0.0);
+        let vacio = anillo(0.0, 0.0, 1.0, 0.0);
         assert_eq!(vacio.d_out, vacio.d_hub);
-        let lleno = anillo_gpui(0.0, 0.0, 1.0, 1.0);
+        let lleno = anillo(0.0, 0.0, 1.0, 1.0);
         assert!((lleno.d_out - RADIO_LLENADO_MAX * 2.0).abs() < 1e-4);
         assert!((lleno.d_hub - RADIO_HUB * 2.0).abs() < 1e-4);
     }
@@ -1085,10 +1089,10 @@ mod pruebas {
     fn la_caja_mantiene_el_origen_y_aplica_sesgo_y_escala() {
         let ancho = 890.0;
         let alto = 564.0;
-        let caja = CajaGpui::nueva(
+        let caja = Caja::nueva(
             ancho,
             alto,
-            InclinacionGpui {
+            Inclinacion {
                 x: 1.0,
                 y: 0.0,
                 cercania: 1.0,

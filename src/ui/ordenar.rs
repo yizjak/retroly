@@ -1,5 +1,6 @@
 //! Cuadro de orden de la barra de título en el shell GPUI.
 
+use crate::tema::TEXTO_M;
 use crate::tema::{ESPACIO_S};
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use crate::comps::controles::{BotonPixelado, TooltipAnclado};
 use crate::comps::foco::modo_teclado;
 use crate::comps::overlays::{CajaDespliegue, EsquinaDespliegue, panel_desplegable};
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, LADO_ICONO, MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, familia_ui,
+    ALTO_BARRA_TITULO, ICONO_M, MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, familia_ui,
     sombra_menu,
 };
 use crate::ui::raiz::Raiz;
@@ -25,9 +26,9 @@ use crate::idioma::Clave;
 use crate::idioma::texto as cadena;
 use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{
-    RUTA_ICONO_ARRIBA_ABAJO, RUTA_ICONO_ORDENAR, RUTA_ICONO_REESTABLECER,
+    RUTA_ICONO_ARRIBA_ABAJO, RUTA_ICONO_ORDENAR, RUTA_ICONO_RESTABLECER,
 };
-use crate::tema::{anillo_foco, borde, panel, panel_alt, peligro, texto, texto_tenue};
+use crate::tema::{anillo_foco, peligro, texto, texto_tenue};
 
 const ANCHO_POPUP: f32 = 210.0;
 const ALTO_ITEM: f32 = 34.0;
@@ -107,6 +108,7 @@ impl Raiz {
             },
         )
         .paleta(paleta)
+        .glifo(ICONO_M)
         .foco(self.foco_boton_ordenar.clone())
         .etiqueta(cadena(Clave::ComunOrdenarMayus));
         if activo {
@@ -442,7 +444,7 @@ impl Raiz {
         );
         let boton_reset = boton_encabezado_orden(
             "reset_orden",
-            RUTA_ICONO_REESTABLECER,
+            RUTA_ICONO_RESTABLECER,
             color(peligro()).opacity(0.14),
             color(peligro()),
             color(peligro()).opacity(0.24),
@@ -462,7 +464,7 @@ impl Raiz {
             .pb(px(ESPACIO_S))
             .child(
                 div()
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(color(texto_tenue()))
                     .font_family(familia_ui())
                     .child(cadena(Clave::OrdenarPor)),
@@ -516,8 +518,8 @@ impl Raiz {
             .absolute()
             .rounded(px(6.0))
             .border_1()
-            .border_color(color(borde()))
-            .bg(color(panel()))
+            .border_color(color(paleta.borde))
+            .bg(color(paleta.panel_menu()))
             .shadow(sombra_menu())
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 debil_panel
@@ -670,12 +672,12 @@ fn opcion_orden(
     let fondo = if activa {
         color(paleta.acento)
     } else {
-        color(panel())
+        color(paleta.panel_menu())
     };
     let fondo_hover = if activa {
         color(paleta.acento).opacity(0.9)
     } else {
-        color(panel_alt())
+        color(paleta.hover())
     };
     let bordes = if enfocada {
         color(anillo_foco())
@@ -695,7 +697,7 @@ fn opcion_orden(
         .rounded(px(6.0))
         .bg(fondo)
         .hover(move |s| s.bg(fondo_hover))
-        .text_size(px(14.0))
+        .text_size(px(TEXTO_M))
         .text_color(color_texto)
         .font_family(familia_ui())
         .child(etiqueta)
@@ -754,7 +756,7 @@ fn boton_encabezado_orden(
         .child(
             svg()
                 .path(icono)
-                .size(px(LADO_ICONO))
+                .size(px(ICONO_M))
                 .text_color(color_icono),
         );
     if habilitado {

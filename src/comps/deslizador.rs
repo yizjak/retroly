@@ -5,10 +5,10 @@
 //! `lineas_rueda` para que dos dedos arriba retroceda y abajo avance.
 //!
 //! El arrastre lo sigue el propio carril mediante `on_drag_move` de GPUI, que
-//! entrega los movimientos aunque el puntero salga del control (la misma
-//! robustez que busca `ui/reproductor/deslizador.rs` en Kael). Los bounds se
+//! entrega los movimientos aunque el puntero salga del control. Los bounds se
 //! guardan en una celda compartida que actualiza el `canvas` de prepaint.
 
+use crate::tema::TEXTO_M;
 use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -25,7 +25,7 @@ use crate::comps::tokens::{
     acento, borde as borde_tema, familia_ui, panel as panel_tema, panel_alt,
     texto as texto_tema,
 };
-/// Alto del globo de atajo y separación respecto al carril (Kael).
+/// Alto del globo de atajo y separación respecto al carril.
 const ALTO_AYUDA: f32 = 26.0;
 const SEPARACION_AYUDA: f32 = ESPACIO_S;
 
@@ -50,10 +50,10 @@ pub const LARGO_CARRIL_VERTICAL: f32 = 84.0;
 const RECORTE_THUMB: f32 = 4.0;
 /// Crecimiento al pasar el puntero sobre el carril.
 const ESCALA_HOVER_THUMB: f32 = 1.15;
-/// Alfa del arranque del relleno (el mismo del carril de Kael: `0x66`).
+/// Alfa del arranque del relleno (`0x66`).
 const ALFA_LLENADO_INICIO: f32 = 0x66 as f32 / 255.0;
 
-/// Tamaños de carril/thumb equivalentes a `SliderSize` de Kael.
+/// Tamaños de carril/thumb.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TamanoDeslizador {
     Sm,
@@ -170,7 +170,7 @@ fn fraccion_vertical_en(bounds: Bounds<Pixels>, posicion_y: f32) -> f32 {
     )
 }
 
-/// Mezcla RGB de dos colores opacos (como `mezclar_rgb` de Kael).
+/// Mezcla RGB de dos colores opacos.
 fn mezclar_rgb(desde: Hsla, hacia: Hsla, t: f32) -> Hsla {
     let a = desde.to_rgb();
     let b = hacia.to_rgb();
@@ -339,7 +339,7 @@ impl RenderOnce for Deslizador {
         // al pulsar con el ratón se apaga el modo y se repinta en la raíz.
         let enfocado = crate::comps::foco::modo_teclado()
             && self.foco.as_ref().is_some_and(|foco| foco.is_focused(window));
-        // Mismo resalte que Kael: `paleta.hover()`, sin borde ni
+        // Resalte `paleta.hover()`, sin borde ni
         // desplazamiento del carril.
         let resalte_foco = self.resalte_foco.unwrap_or_else(panel_alt);
         let alto_carril = if vertical.is_some() {
@@ -518,7 +518,7 @@ impl RenderOnce for Deslizador {
                     .border_color(borde_tema())
                     .bg(panel_tema())
                     .font_family(familia_ui())
-                    .text_size(px(14.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(texto_tema())
                     .child(etiqueta);
                 let ayuda = if vertical.is_some() {
@@ -556,7 +556,7 @@ impl RenderOnce for Deslizador {
 }
 
 /// Thumb del deslizador: tecla achatada y alargada en el acento, silueta
-/// pixelada y brillo superior (sin borde ni sombra, como Kael), con
+/// pixelada y brillo superior (sin borde ni sombra), con
 /// crecimiento al hover centrado sobre el carril sin mover el layout.
 #[allow(clippy::too_many_arguments)]
 fn thumb_pixelado(

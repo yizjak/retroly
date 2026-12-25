@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="24" height="24" viewBox="0 0 24 24">
   <title>pause.svg</title>
-  <g id="Layer_1" data-name="Layer 1">
-    <path d="M10.5 24 L1.5 24 L1.5 0 L10.5 0 Z M22.5 0 L22.5 24 L13.5 24 L13.5 0 Z M16.5 3 L16.5 21 L19.5 21 L19.5 3 Z M4.5 21 L7.5 21 L7.5 3 L4.5 3 Z" fill="#000000"/>
-  </g>
+  <path d="M1.714 1.714 L1.714 0 L10.286 0 L10.286 24 L1.714 24 L1.714 22.286 L0 22.286 L0 1.714 Z M13.714 0 L22.286 0 L22.286 1.714 L24 1.714 L24 22.286 L22.286 22.286 L22.286 24 L13.714 24 Z M3.429 1.714 L3.429 22.286 L6.857 22.286 L6.857 1.714 Z M17.143 1.714 L17.143 22.286 L20.571 22.286 L20.571 1.714 Z" fill="#000000"/>
 </svg>

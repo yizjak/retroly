@@ -31,10 +31,10 @@ pub fn iniciar(cx: &mut App, proceso: Proceso) {
     arranque::preparar_almacenamiento();
 
     gpui_base::init(cx);
-    // Igual que Kael: espera antes de mostrar cada tooltip y ocultación
+    // Espera antes de mostrar cada tooltip y ocultación
     // inmediata al salir del elemento, de modo que al saltar de un control a
     // otro el anterior desaparece y el siguiente vuelve a esperar su turno.
-    // Mismo retardo que `Tooltip::new` de kael_ui (500 ms).
+    // Retardo de 500 ms.
     gpui_base::TooltipDefaults::new()
         .with_show_delay(Duration::from_millis(500))
         .with_grace_period(Duration::ZERO)
@@ -189,7 +189,7 @@ pub fn iniciar(cx: &mut App, proceso: Proceso) {
                 #[cfg(target_os = "linux")]
                 ventana::ocultar_ventana(window);
                 window.defer(cx, move |window, cx| {
-                    raiz_mini.update(cx, |raiz, cx| raiz.abrir_mini_gpui(window, cx));
+                    raiz_mini.update(cx, |raiz, cx| raiz.abrir_mini(window, cx));
                 });
             }
             root

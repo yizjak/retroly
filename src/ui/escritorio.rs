@@ -1,4 +1,4 @@
-//! Integración de escritorio del shell GPUI (4.46): instancia única, archivos
+//! Integración de escritorio del shell GPUI: instancia única, archivos
 //! externos con cola temporal, observador de carpetas y controles del sistema.
 
 use std::path::PathBuf;
@@ -49,7 +49,7 @@ impl Raiz {
                     this.update(cx, |this, cx| {
                         this.activar_ventana_adecuada(cx);
                         if !rutas.is_empty() {
-                            this.abrir_archivos_gpui(rutas, cx);
+                            this.abrir_archivos(rutas, cx);
                         }
                     })
                     .is_ok()
@@ -93,7 +93,7 @@ impl Raiz {
     // Cola temporal de archivos externos
     // -----------------------------------------------------------------
 
-    pub(super) fn abrir_archivos_gpui(
+    pub(super) fn abrir_archivos(
         &mut self,
         rutas: Vec<PathBuf>,
         cx: &mut Context<Self>,
@@ -135,7 +135,7 @@ impl Raiz {
                     return;
                 }
                 if let Some((album, pista)) = indices[0] {
-                    self.salir_cola_temporal_gpui();
+                    self.salir_cola_temporal();
                     self.reproducir_pista(album, pista, cx);
                     return;
                 }
@@ -152,7 +152,7 @@ impl Raiz {
                     })
                     .collect();
                 if !pistas.is_empty() {
-                    self.salir_cola_temporal_gpui();
+                    self.salir_cola_temporal();
                     self.origen_cola = OrigenCola::Ninguno;
                     self.cola = Cola::nueva(pistas);
                     self.cola.ir_a(0);
@@ -192,7 +192,7 @@ impl Raiz {
         }
         if externas.is_empty() {
             let pistas = resueltas.into_iter().flatten().collect();
-            self.establecer_cola_temporal_gpui(pistas, cx);
+            self.establecer_cola_temporal(pistas, cx);
             return;
         }
         cx.spawn(async move |this, cx| {
@@ -209,14 +209,14 @@ impl Raiz {
                     resueltas[indice] = Some(pista);
                 }
                 let pistas = resueltas.into_iter().flatten().collect();
-                this.establecer_cola_temporal_gpui(pistas, cx);
+                this.establecer_cola_temporal(pistas, cx);
             })
             .ok();
         })
         .detach();
     }
 
-    fn establecer_cola_temporal_gpui(&mut self, pistas: Vec<Pista>, cx: &mut Context<Self>) {
+    fn establecer_cola_temporal(&mut self, pistas: Vec<Pista>, cx: &mut Context<Self>) {
         if !self.cola_temporal || pistas.is_empty() {
             return;
         }
@@ -225,7 +225,7 @@ impl Raiz {
         self.reproducir_cola_actual(cx);
     }
 
-    pub(super) fn salir_cola_temporal_gpui(&mut self) {
+    pub(super) fn salir_cola_temporal(&mut self) {
         self.cola_temporal = false;
         if let Some(previa) = self.sesion_temporal.take() {
             self.bucle = previa.bucle;
@@ -233,7 +233,7 @@ impl Raiz {
         }
     }
 
-    pub(super) fn terminar_cola_temporal_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn terminar_cola_temporal(&mut self, cx: &mut Context<Self>) {
         let Some(previa) = self.sesion_temporal.take() else {
             self.cola_temporal = false;
             return;
@@ -251,7 +251,7 @@ impl Raiz {
         self.instante_posicion = std::time::Instant::now();
         self.restauracion_pendiente = Some(previa);
         self.restaurar_cola(cx);
-        self.sincronizar_sistemas_gpui();
+        self.sincronizar_sistemas();
         cx.notify();
     }
 
@@ -259,7 +259,7 @@ impl Raiz {
     // Observador de carpetas
     // -----------------------------------------------------------------
 
-    pub(super) fn reiniciar_observador_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn reiniciar_observador(&mut self, cx: &mut Context<Self>) {
         self.observador_carpetas = None;
         self.generacion_observador = self.generacion_observador.wrapping_add(1);
         if !self.ajustes.detectar_cambios {
@@ -292,7 +292,7 @@ impl Raiz {
                             if this.generacion_observador != generacion {
                                 return false;
                             }
-                            this.comprobar_cambios_gpui(cx);
+                            this.comprobar_cambios(cx);
                             true
                         })
                         .unwrap_or(false);
@@ -319,7 +319,7 @@ impl Raiz {
                             .as_ref()
                             .is_none_or(ObservadorCarpetas::requiere_sondeo);
                         if degradado {
-                            this.comprobar_cambios_gpui(cx);
+                            this.comprobar_cambios(cx);
                         }
                         true
                     })
@@ -334,7 +334,7 @@ impl Raiz {
 
     /// Comprobación incremental silenciosa: refresca la colección sin tapar la
     /// vista con el estado de escaneo (la colección actual sigue visible).
-    pub(super) fn comprobar_cambios_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn comprobar_cambios(&mut self, cx: &mut Context<Self>) {
         if !self.ajustes.detectar_cambios {
             return;
         }
@@ -348,10 +348,10 @@ impl Raiz {
             }
         }
         self.ultima_comprobacion = Some(Instant::now());
-        self.iniciar_comprobacion_gpui(cx);
+        self.iniciar_comprobacion(cx);
     }
 
-    pub(super) fn iniciar_comprobacion_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn iniciar_comprobacion(&mut self, cx: &mut Context<Self>) {
         if !self.ajustes.detectar_cambios {
             return;
         }
@@ -365,8 +365,8 @@ impl Raiz {
         }
         self.escaneando = true;
         self.escaneo_segundo_plano = false;
-        self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
-        let generacion = self.generacion_escaneo_gpui;
+        self.generacion_escaneo = self.generacion_escaneo.wrapping_add(1);
+        let generacion = self.generacion_escaneo;
         let previa = Arc::clone(&self.coleccion);
         let huellas = Arc::clone(&self.huellas);
         // El aviso solo aparece si el escaneo tarda: un cambio suelto no debe
@@ -376,7 +376,7 @@ impl Raiz {
                 .timer(Duration::from_millis(400))
                 .await;
             this.update(cx, |this, cx| {
-                if this.generacion_escaneo_gpui == generacion && this.escaneando {
+                if this.generacion_escaneo == generacion && this.escaneando {
                     this.escaneo_segundo_plano = true;
                     cx.notify();
                 }
@@ -391,7 +391,7 @@ impl Raiz {
                 })
                 .await;
             this.update(cx, |this, cx| {
-                if this.generacion_escaneo_gpui != generacion {
+                if this.generacion_escaneo != generacion {
                     return;
                 }
                 this.escaneo_segundo_plano = false;
@@ -400,7 +400,7 @@ impl Raiz {
                         this.huellas = Arc::new(resultado.huellas);
                         this.reemplazar_coleccion(Arc::new(resultado.coleccion), cx);
                         this.reconciliar_cola(cx);
-                        this.guardar_indice_gpui(cx);
+                        this.guardar_indice(cx);
                     }
                     this.estado = if this.coleccion.albums.is_empty() {
                         EstadoCarga::Vacio
@@ -408,13 +408,13 @@ impl Raiz {
                         EstadoCarga::Listo
                     };
                 }
-                this.terminar_escaneo_gpui(cx);
+                this.terminar_escaneo(cx);
             })
             .ok();
         }));
     }
 
-    pub(super) fn terminar_escaneo_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn terminar_escaneo(&mut self, cx: &mut Context<Self>) {
         self.escaneando = false;
         self.escaneo_segundo_plano = false;
         if let Some(modal) = &mut self.ajustes_modal {
@@ -422,7 +422,7 @@ impl Raiz {
         }
         let pendiente = std::mem::take(&mut self.comprobacion_pendiente);
         if pendiente && self.ajustes.detectar_cambios {
-            self.iniciar_comprobacion_gpui(cx);
+            self.iniciar_comprobacion(cx);
         }
         cx.notify();
     }
@@ -436,8 +436,8 @@ impl Raiz {
     ///
     /// Se invoca desde la principal (`principal = true`) y desde la mini. La
     /// principal tiene prioridad: si la botonera nació en la mini porque arrancó
-    /// oculta, al volver se muda a su botón de la barra de tareas (como Kael).
-    pub(super) fn asegurar_sistemas_gpui(
+    /// oculta, al volver se muda a su botón de la barra de tareas.
+    pub(super) fn asegurar_sistemas(
         &mut self,
         hwnd: Option<isize>,
         principal: bool,
@@ -476,7 +476,7 @@ impl Raiz {
         }
 
         if creado {
-            self.sincronizar_sistemas_gpui();
+            self.sincronizar_sistemas();
         }
 
         let receptor_barra = self.receptor_barra.take();
@@ -507,10 +507,10 @@ impl Raiz {
                 let vivo = this
                     .update(cx, |this, cx| {
                         for evento in eventos_barra {
-                            this.aplicar_evento_barra_gpui(evento, cx);
+                            this.aplicar_evento_barra(evento, cx);
                         }
                         for evento in eventos_media {
-                            this.aplicar_evento_media_gpui(evento, cx);
+                            this.aplicar_evento_media(evento, cx);
                         }
                     })
                     .is_ok();
@@ -520,17 +520,17 @@ impl Raiz {
             }
         })
         .detach();
-        let firma = self.firma_sistemas_gpui();
+        let firma = self.firma_sistemas();
         if !self.sistemas_sincronizados || firma != self.firma_sistemas {
             self.firma_sistemas = firma;
             self.sistemas_sincronizados = true;
-            self.sincronizar_sistemas_gpui();
+            self.sincronizar_sistemas();
         } else {
             self.controles_media.actualizar_posicion(self.posicion);
         }
     }
 
-    fn firma_sistemas_gpui(&self) -> u64 {
+    fn firma_sistemas(&self) -> u64 {
         use std::hash::{Hash, Hasher};
 
         let mut hash = std::collections::hash_map::DefaultHasher::new();
@@ -553,7 +553,7 @@ impl Raiz {
         hash.finish()
     }
 
-    pub(super) fn sincronizar_sistemas_gpui(&mut self) {
+    pub(super) fn sincronizar_sistemas(&mut self) {
         if !self.barra_tareas.activa() && !self.controles_media.activa() {
             return;
         }
@@ -583,25 +583,25 @@ impl Raiz {
             siguiente,
             posicion,
         );
-        self.firma_sistemas = self.firma_sistemas_gpui();
+        self.firma_sistemas = self.firma_sistemas();
         self.sistemas_sincronizados = true;
     }
 
-    fn aplicar_evento_barra_gpui(&mut self, evento: EventoBarra, cx: &mut Context<Self>) {
+    fn aplicar_evento_barra(&mut self, evento: EventoBarra, cx: &mut Context<Self>) {
         match evento {
-            EventoBarra::Anterior => self.anterior_gpui(cx),
+            EventoBarra::Anterior => self.anterior(cx),
             EventoBarra::Alternar => self.alternar_reproduccion(cx),
-            EventoBarra::Siguiente => self.siguiente_gpui(cx),
+            EventoBarra::Siguiente => self.siguiente(cx),
             EventoBarra::Recrear(hwnd) => {
                 if self.barra_tareas.hwnd() == Some(hwnd) {
                     self.barra_tareas.readjuntar();
-                    self.sincronizar_sistemas_gpui();
+                    self.sincronizar_sistemas();
                 }
             }
         }
     }
 
-    fn aplicar_evento_media_gpui(&mut self, evento: EventoMedia, cx: &mut Context<Self>) {
+    fn aplicar_evento_media(&mut self, evento: EventoMedia, cx: &mut Context<Self>) {
         match evento {
             EventoMedia::Reproducir => {
                 if !self.reproduciendo {
@@ -613,8 +613,8 @@ impl Raiz {
                     self.alternar_reproduccion(cx);
                 }
             }
-            EventoMedia::Anterior => self.anterior_gpui(cx),
-            EventoMedia::Siguiente => self.siguiente_gpui(cx),
+            EventoMedia::Anterior => self.anterior(cx),
+            EventoMedia::Siguiente => self.siguiente(cx),
             EventoMedia::Activar => self.activar_ventana_adecuada(cx),
             EventoMedia::Buscar(posicion) => {
                 let Some(total) = self.cola.actual().map(|pista| pista.duracion) else {
@@ -634,7 +634,7 @@ impl Raiz {
     // Persistencia de tamaño, posición y monitor de la ventana
     // -----------------------------------------------------------------
 
-    pub(super) fn registrar_tamano_ventana_gpui(
+    pub(super) fn registrar_tamano_ventana(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,

@@ -3,6 +3,7 @@
 //! Los puntos se animan con la hora real del render (los refresca el reloj de
 //! reproducción), sin pedir frames por su cuenta. En pausa quedan al 25 %.
 
+use crate::tema::{CAJA_ACCION_FILA, ICONO_M, TEXTO_S, TEXTO_M};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -19,7 +20,9 @@ use crate::ui::seleccion::ZonaLista;
 use crate::recursos::{RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_PLAY};
 
 const MS_PULSO: u64 = 900;
-const TAMANO_PUNTO: f32 = 5.0;
+const TAMANO_PUNTO: f32 = 6.0;
+/// Separación entre puntos como fracción de su diámetro.
+const SEPARACION_PUNTO: f32 = 0.4;
 const NUMERO_PUNTOS: usize = 3;
 const RELLENO_RESALTE: f32 = crate::tema::ESPACIO_S;
 
@@ -39,7 +42,7 @@ pub(super) fn titulo_fila(
             .min_w(px(0.0))
             .max_w_full()
             .truncate()
-            .text_size(px(13.0))
+            .text_size(px(TEXTO_M))
             .text_color(color_texto)
             .font_family(familia_ui())
             .child(titulo)
@@ -59,7 +62,7 @@ pub(super) fn titulo_fila(
                 .min_w(px(0.0))
                 .max_w_full()
                 .truncate()
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(sobre_acento)
                 .font_family(familia_ui())
                 .child(titulo),
@@ -71,7 +74,7 @@ pub(super) fn titulo_fila(
 pub(super) fn numero_fila(numero: usize) -> Div {
     div()
         .flex_shrink_0()
-        .text_size(px(11.0))
+        .text_size(px(TEXTO_S))
         .text_color(texto_tenue())
         .font_family(familia_ui())
         .child(format!("{numero:02}"))
@@ -83,13 +86,13 @@ pub(super) fn estrella(color: Hsla) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .w(px(28.0))
-        .h(px(16.0))
+        .w(px(CAJA_ACCION_FILA))
+        .h(px(ICONO_M))
         .flex_shrink_0()
         .child(
             svg()
                 .path(RUTA_ICONO_FAVORITO_LLENO)
-                .size(px(16.0))
+                .size(px(ICONO_M))
                 .text_color(color),
         )
 }
@@ -100,7 +103,7 @@ pub(super) fn casilla_seleccion(seleccionada: bool, acento: Hsla, tenue: Hsla) -
         .flex()
         .items_center()
         .justify_center()
-        .size(px(28.0))
+        .size(px(CAJA_ACCION_FILA))
         .flex_shrink_0()
         .child(
             svg()
@@ -109,7 +112,7 @@ pub(super) fn casilla_seleccion(seleccionada: bool, acento: Hsla, tenue: Hsla) -
                 } else {
                     crate::recursos::RUTA_ICONO_SELECCIONAR
                 })
-                .size(px(16.0))
+                .size(px(ICONO_M))
                 .text_color(if seleccionada { acento } else { tenue }),
         )
 }
@@ -157,7 +160,7 @@ pub(super) fn marca_cursor_fila(
 pub(super) fn duracion_fila(texto: String, color: Hsla) -> Div {
     div()
         .flex_shrink_0()
-        .text_size(px(11.0))
+        .text_size(px(TEXTO_S))
         .text_color(color)
         .font_family(familia_ui())
         .child(texto)
@@ -175,7 +178,7 @@ pub(super) fn brillo_pulso(indice: usize, fase_base: f32) -> f32 {
     1.0 - (2.0 * fase - 1.0).abs()
 }
 
-/// Variante de tamaño para la cabecera inmersiva (4.34/4.37).
+/// Variante de tamaño para la cabecera inmersiva.
 pub(super) fn indicador_reproduccion_lado(activo: bool, color: Hsla, lado: f32) -> AnyElement {
     let fase_base = if activo {
         PULSO_INICIO.elapsed().as_secs_f32() * 1000.0 / MS_PULSO as f32
@@ -200,7 +203,7 @@ pub(super) fn indicador_reproduccion_lado(activo: bool, color: Hsla, lado: f32) 
         .flex()
         .items_center()
         .flex_shrink_0()
-        .gap(px(lado * 0.6))
+        .gap(px(lado * SEPARACION_PUNTO))
         .children(puntos)
         .into_any_element()
 }
@@ -219,7 +222,7 @@ pub(super) fn indicador_o_reproducir(
             .items_center()
             .justify_center()
             .flex_shrink_0()
-            .child(svg().path(RUTA_ICONO_PLAY).size(px(16.0)).text_color(color))
+            .child(svg().path(RUTA_ICONO_PLAY).size(px(ICONO_M)).text_color(color))
             .into_any_element()
     }
 }

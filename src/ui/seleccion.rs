@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use gpui::{Context, Window};
 
 use crate::coleccion::models::Album;
-use crate::ui::raiz::{Raiz, VistaGpui};
+use crate::ui::raiz::{Raiz, Vista};
 use crate::ajustes::CategoriaColeccion;
 
 /// Zona de una lista o cuadrícula con cursor de teclado propio.
@@ -25,7 +25,7 @@ pub(super) enum ZonaLista {
 
 /// Posición del cursor de teclado dentro de una zona.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct CursorListaGpui {
+pub(super) struct CursorLista {
     pub zona: ZonaLista,
     pub indice: usize,
 }
@@ -35,7 +35,7 @@ pub(super) struct CursorListaGpui {
 /// Se identifica por datos estables (título/artista, nombre o id) para que un
 /// reindexado no cambie la selección de lista.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum AmbitoGpui {
+pub(super) enum Ambito {
     Album { titulo: String, artista: String },
     Artista(String),
     Favoritos,
@@ -44,7 +44,7 @@ pub(super) enum AmbitoGpui {
     Cola,
 }
 
-impl AmbitoGpui {
+impl Ambito {
     pub(super) fn de_album(album: &Album) -> Self {
         Self::Album {
             titulo: album.titulo.clone(),
@@ -55,14 +55,14 @@ impl AmbitoGpui {
 
 /// Selección múltiple activa: orden de marcado y ancla para `Shift+clic`.
 #[derive(Debug, Clone)]
-pub(super) struct SeleccionGpui {
-    pub ambito: AmbitoGpui,
+pub(super) struct Seleccion {
+    pub ambito: Ambito,
     pub rutas: Vec<PathBuf>,
     pub ancla: Option<PathBuf>,
 }
 
-impl SeleccionGpui {
-    pub(super) fn nueva(ambito: AmbitoGpui, ruta: &Path) -> Self {
+impl Seleccion {
+    pub(super) fn nueva(ambito: Ambito, ruta: &Path) -> Self {
         let ruta = ruta.to_path_buf();
         Self {
             ambito,
@@ -206,13 +206,13 @@ impl Raiz {
             .map(|cursor| cursor.indice)
     }
 
-    pub(super) fn hay_seleccion(&self, ambito: &AmbitoGpui) -> bool {
+    pub(super) fn hay_seleccion(&self, ambito: &Ambito) -> bool {
         self.seleccion_lista
             .as_ref()
             .is_some_and(|seleccion| &seleccion.ambito == ambito)
     }
 
-    pub(super) fn esta_seleccionada(&self, ambito: &AmbitoGpui, ruta: &Path) -> bool {
+    pub(super) fn esta_seleccionada(&self, ambito: &Ambito, ruta: &Path) -> bool {
         self.seleccion_lista.as_ref().is_some_and(|seleccion| {
             &seleccion.ambito == ambito && seleccion.contiene(ruta)
         })
@@ -220,11 +220,11 @@ impl Raiz {
 
     pub(super) fn iniciar_seleccion(
         &mut self,
-        ambito: &AmbitoGpui,
+        ambito: &Ambito,
         ruta: &Path,
         cx: &mut Context<Self>,
     ) {
-        self.seleccion_lista = Some(SeleccionGpui::nueva(ambito.clone(), ruta));
+        self.seleccion_lista = Some(Seleccion::nueva(ambito.clone(), ruta));
         cx.notify();
     }
 
@@ -232,7 +232,7 @@ impl Raiz {
     /// `true` si el clic ya se atendió (no debe reproducir).
     pub(super) fn clic_seleccion(
         &mut self,
-        ambito: &AmbitoGpui,
+        ambito: &Ambito,
         ruta: &Path,
         orden: &[PathBuf],
         shift: bool,
@@ -267,7 +267,7 @@ impl Raiz {
 
     pub(super) fn alternar_seleccion(
         &mut self,
-        ambito: &AmbitoGpui,
+        ambito: &Ambito,
         ruta: &Path,
         cx: &mut Context<Self>,
     ) {
@@ -289,19 +289,19 @@ impl Raiz {
     }
 
     /// Ámbito del listado visible (detalle o categoría principal).
-    pub(super) fn ambito_seleccion_actual(&self) -> Option<AmbitoGpui> {
+    pub(super) fn ambito_seleccion_actual(&self) -> Option<Ambito> {
         match &self.vista {
-            VistaGpui::Album(indice) => self
+            Vista::Album(indice) => self
                 .coleccion
                 .albums
                 .get(*indice)
-                .map(AmbitoGpui::de_album),
-            VistaGpui::Artista(artista) => Some(AmbitoGpui::Artista(artista.clone())),
-            VistaGpui::Lista(id) => Some(AmbitoGpui::Lista(*id)),
-            VistaGpui::Principal => match self.categoria {
-                CategoriaColeccion::Favoritos => Some(AmbitoGpui::Favoritos),
-                CategoriaColeccion::Canciones => Some(AmbitoGpui::Canciones),
-                CategoriaColeccion::ColaActual => Some(AmbitoGpui::Cola),
+                .map(Ambito::de_album),
+            Vista::Artista(artista) => Some(Ambito::Artista(artista.clone())),
+            Vista::Lista(id) => Some(Ambito::Lista(*id)),
+            Vista::Principal => match self.categoria {
+                CategoriaColeccion::Favoritos => Some(Ambito::Favoritos),
+                CategoriaColeccion::Canciones => Some(Ambito::Canciones),
+                CategoriaColeccion::ColaActual => Some(Ambito::Cola),
                 _ => None,
             },
         }
@@ -333,45 +333,45 @@ impl Raiz {
             return;
         };
         let total = match (&self.vista, cursor.zona) {
-            (VistaGpui::Principal, ZonaLista::Albumes)
+            (Vista::Principal, ZonaLista::Albumes)
                 if self.categoria == CategoriaColeccion::Albumes =>
             {
                 Some(self.indices_visibles().len())
             }
-            (VistaGpui::Principal, ZonaLista::Artistas)
+            (Vista::Principal, ZonaLista::Artistas)
                 if self.categoria == CategoriaColeccion::Artistas =>
             {
                 Some(self.artistas_visibles().len())
             }
-            (VistaGpui::Principal, ZonaLista::Canciones)
+            (Vista::Principal, ZonaLista::Canciones)
                 if self.categoria == CategoriaColeccion::Canciones =>
             {
                 Some(self.canciones_visibles().len())
             }
-            (VistaGpui::Principal, ZonaLista::Favoritos)
+            (Vista::Principal, ZonaLista::Favoritos)
                 if self.categoria == CategoriaColeccion::Favoritos =>
             {
                 Some(self.favoritos_visibles().len())
             }
-            (VistaGpui::Principal, ZonaLista::Cola)
+            (Vista::Principal, ZonaLista::Cola)
                 if self.categoria == CategoriaColeccion::ColaActual =>
             {
                 Some(self.cola.pistas().len())
             }
-            (VistaGpui::Principal, ZonaLista::Listas)
+            (Vista::Principal, ZonaLista::Listas)
                 if self.categoria == CategoriaColeccion::Listas =>
             {
                 Some(self.listas.listas.len())
             }
-            (VistaGpui::Album(indice), ZonaLista::PistasAlbum) => self
+            (Vista::Album(indice), ZonaLista::PistasAlbum) => self
                 .coleccion
                 .albums
                 .get(*indice)
                 .map(|album| self.indices_pistas_album(album).len()),
-            (VistaGpui::Artista(artista), ZonaLista::ArtistaCanciones) => {
+            (Vista::Artista(artista), ZonaLista::ArtistaCanciones) => {
                 Some(self.canciones_de_artista(artista).len())
             }
-            (VistaGpui::Lista(id), ZonaLista::Lista) => {
+            (Vista::Lista(id), ZonaLista::Lista) => {
                 Some(self.pistas_lista_visibles(*id).len())
             }
             _ => None,
@@ -382,7 +382,7 @@ impl Raiz {
         if total == 0 {
             self.cursor_lista = None;
         } else if cursor.indice >= total {
-            self.cursor_lista = Some(CursorListaGpui {
+            self.cursor_lista = Some(CursorLista {
                 zona: cursor.zona,
                 indice: 0,
             });
@@ -394,7 +394,7 @@ impl Raiz {
         let ancho_contenido =
             (f32::from(window.viewport_size().width) - self.ancho_lateral).max(1.0);
         match &self.vista {
-            VistaGpui::Principal => match self.categoria {
+            Vista::Principal => match self.categoria {
                 CategoriaColeccion::Albumes => {
                     let total = self.indices_visibles().len();
                     let ancho = (ancho_contenido - 28.0).max(crate::tema::LADO_PORTADA);
@@ -426,7 +426,7 @@ impl Raiz {
                     Some((ZonaLista::Listas, total, columnas))
                 }
             },
-            VistaGpui::Album(indice) => {
+            Vista::Album(indice) => {
                 let album = self.coleccion.albums.get(*indice)?;
                 Some((
                     ZonaLista::PistasAlbum,
@@ -434,12 +434,12 @@ impl Raiz {
                     1,
                 ))
             }
-            VistaGpui::Artista(artista) => Some((
+            Vista::Artista(artista) => Some((
                 ZonaLista::ArtistaCanciones,
                 self.canciones_de_artista(artista).len(),
                 1,
             )),
-            VistaGpui::Lista(id) => Some((
+            Vista::Lista(id) => Some((
                 ZonaLista::Lista,
                 self.pistas_lista_visibles(*id).len(),
                 1,
@@ -479,7 +479,7 @@ impl Raiz {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{AmbitoGpui, SeleccionGpui, indice_destino_arrastre, mover_cursor};
+    use super::{Ambito, Seleccion, indice_destino_arrastre, mover_cursor};
     use std::collections::HashSet;
     use std::path::PathBuf;
 
@@ -505,8 +505,8 @@ mod pruebas {
     #[test]
     fn la_seleccion_alterna_hace_rango_y_descarta_rutas() {
         let ruta = |n: &str| PathBuf::from(n);
-        let ambito = AmbitoGpui::Canciones;
-        let mut sel = SeleccionGpui::nueva(ambito.clone(), &ruta("b"));
+        let ambito = Ambito::Canciones;
+        let mut sel = Seleccion::nueva(ambito.clone(), &ruta("b"));
         assert!(sel.contiene(&ruta("b")));
         sel.fijar_rango(
             &[ruta("a"), ruta("b"), ruta("c"), ruta("d")],

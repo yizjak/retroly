@@ -1,6 +1,9 @@
 //! Vista inmersiva: overlay animado, fondo con paleta de la pista, casetera /
-//! casete y controles (4.37–4.40).
+//! casete y controles.
 
+use crate::tema::{
+    AUMENTO_BOTON_PLAY, ICONO_M, INTERLINEADO_TEXTO, TEXTO_L, TEXTO_M, TEXTO_TITULO, alto_linea,
+};
 use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -20,15 +23,15 @@ use crate::comps::interaccion::Marquesina;
 use crate::comps::tokens::mezclar_hsla;
 use crate::ui::caratulas::{animacion_fundido, id_fundido};
 use crate::ui::reproductor::casete::{
-    ClavePlacasCasete, EPS_ASENTADO, EtiquetaCaseteGpui, ImagenesCasete, InclinacionGpui,
+    ClavePlacasCasete, EPS_ASENTADO, EtiquetaCasete, ImagenesCasete, Inclinacion,
     MS_ASENTAR, TAU_SUAVIZADO, ZONA_FANTASMA, inclinacion_desde_puntero, intensidad_vu,
-    preparar_placas_casete, render_carrete_gpui, render_casete_gpui, render_panel_casetera,
-    relleno_casetera, relleno_horizontal_casetera, sombra_audio_gpui, soltar_imagenes_casete,
+    preparar_placas_casete, render_carrete, render_casete, render_panel_casetera,
+    relleno_casetera, relleno_horizontal_casetera, sombra_audio, soltar_imagenes_casete,
 };
 use crate::ui::indicador::indicador_reproduccion_lado;
 use crate::ui::raiz::Raiz;
 use crate::ui::reproductor::barra_play::{
-    ancho_tiempo, con_tooltip_gpui, porcentaje_editable_gpui,
+    ancho_tiempo, con_tooltip, porcentaje_editable,
 };
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
@@ -48,12 +51,12 @@ const MS_FUNDIDO_FONDO: u64 = 360;
 /// la inmersiva: con «Siguiente» rápido no se encadenan fondos ni placas.
 const MS_ESPERA_PALETA_PANTALLA: u64 = 260;
 const MS_VELO_CASETERA: u64 = 200;
-/// Duración de la sacudida del casete al cambiar de pista (como Kael).
+/// Duración de la sacudida del casete al cambiar de pista.
 const MS_SACUDIDA_CASETE: u64 = 520;
 /// Amplitud máxima de la inclinación ficticia durante la sacudida.
 const AMPLITUD_SACUDIDA: f32 = 2.0;
 const ESCALA_CASETE: f32 = 1.05;
-const PUNTO_CABECERA: f32 = 6.0;
+const PUNTO_CABECERA: f32 = 7.0;
 const ALTO_CABECERA: f32 = 26.0;
 const SEGUNDOS_ENTRADA_RESPLANDOR: f32 = 3.0;
 const SEGUNDOS_SALIDA_RESPLANDOR: f32 = 3.0;
@@ -63,7 +66,7 @@ const TAU_BAJADA_RESPLANDOR: f32 = 0.18;
 const UMBRAL_RESPLANDOR: f32 = 0.010;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum EstadoPantallaGpui {
+pub(crate) enum EstadoPantalla {
     #[default]
     Cerrada,
     Abriendo,
@@ -72,19 +75,19 @@ pub(crate) enum EstadoPantallaGpui {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct TransicionFondoGpui {
+pub(crate) struct TransicionFondo {
     pub desde: Hsla,
     pub hacia: Hsla,
     pub generacion: u64,
 }
 
 /// Curva de subida del reproductor inmersivo.
-pub(crate) fn ease_out_quint_gpui(t: f32) -> f32 {
+pub(crate) fn ease_out_quint(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(5)
 }
 
 /// Curva con rebote de asiento para el transporte repetido de la inmersiva.
-fn ease_out_back_gpui(t: f32) -> f32 {
+fn ease_out_back(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     const C1: f32 = 1.25;
     const C3: f32 = C1 + 1.0;
@@ -101,27 +104,27 @@ const RETARDO_TRANSPORTE_ABRIR: f32 = 0.03;
 /// lámina (rebote suave y arranque algo retrasado al abrir; al cerrar vuelve
 /// con el mismo rebote hacia la barra).
 pub(crate) fn factor_transporte_pantalla(
-    estado: EstadoPantallaGpui,
+    estado: EstadoPantalla,
     transcurrido: Duration,
 ) -> f32 {
     match estado {
-        EstadoPantallaGpui::Abierta => 1.0,
-        EstadoPantallaGpui::Cerrada => 0.0,
-        EstadoPantallaGpui::Abriendo => {
+        EstadoPantalla::Abierta => 1.0,
+        EstadoPantalla::Cerrada => 0.0,
+        EstadoPantalla::Abriendo => {
             let t = ((transcurrido.as_secs_f32() - RETARDO_TRANSPORTE_ABRIR)
                 / S_TRANSPORTE_ABRIR)
                 .clamp(0.0, 1.0);
-            ease_out_back_gpui(t)
+            ease_out_back(t)
         }
-        EstadoPantallaGpui::Cerrando => {
+        EstadoPantalla::Cerrando => {
             let t = (transcurrido.as_secs_f32() / S_TRANSPORTE_CERRAR).clamp(0.0, 1.0);
-            1.0 - ease_out_back_gpui(t)
+            1.0 - ease_out_back(t)
         }
     }
 }
 
 /// Curva de bajada del reproductor inmersivo.
-pub(crate) fn ease_in_out_gpui(t: f32) -> f32 {
+pub(crate) fn ease_in_out(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     if t < 0.5 {
         2.0 * t * t
@@ -131,7 +134,7 @@ pub(crate) fn ease_in_out_gpui(t: f32) -> f32 {
 }
 
 /// Progreso visual a partir del estado y del tiempo transcurrido.
-pub(crate) fn progreso_pantalla_gpui(
+pub(crate) fn progreso_pantalla(
     abriendo: bool,
     transcurrido: Duration,
 ) -> f32 {
@@ -143,9 +146,9 @@ pub(crate) fn progreso_pantalla_gpui(
         / 1000.0;
     let avance = (transcurrido.as_secs_f32() / duracion).clamp(0.0, 1.0);
     if abriendo {
-        ease_out_quint_gpui(avance)
+        ease_out_quint(avance)
     } else {
-        1.0 - ease_in_out_gpui(avance)
+        1.0 - ease_in_out(avance)
     }
 }
 
@@ -160,7 +163,7 @@ fn envolvente_resplandor(segundos: f32, duracion: Duration) -> f32 {
 }
 
 impl Raiz {
-    pub(crate) fn abrir_pantalla_gpui(
+    pub(crate) fn abrir_pantalla(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -169,7 +172,7 @@ impl Raiz {
         self.volumen_popup_abierto = false;
         if matches!(
             self.estado_pantalla,
-            EstadoPantallaGpui::Abriendo | EstadoPantallaGpui::Abierta
+            EstadoPantalla::Abriendo | EstadoPantalla::Abierta
         ) {
             return;
         }
@@ -195,9 +198,9 @@ impl Raiz {
         self.generacion_pantalla = self.generacion_pantalla.wrapping_add(1);
         let reduce = cx.reduce_motion();
         self.estado_pantalla = if reduce {
-            EstadoPantallaGpui::Abierta
+            EstadoPantalla::Abierta
         } else {
-            EstadoPantallaGpui::Abriendo
+            EstadoPantalla::Abriendo
         };
         self.progreso_pantalla = if reduce { 1.0 } else { 0.0 };
         // El arranque se toma en el primer frame real de la animación: si se
@@ -240,7 +243,7 @@ impl Raiz {
                     let Some(inicio) = this.inicio_pantalla.or_else(|| {
                         matches!(
                             this.estado_pantalla,
-                            EstadoPantallaGpui::Abriendo | EstadoPantallaGpui::Cerrando
+                            EstadoPantalla::Abriendo | EstadoPantalla::Cerrando
                         )
                         .then(Instant::now)
                     }) else {
@@ -266,16 +269,16 @@ impl Raiz {
                     }
                     let reduce = cx.reduce_motion();
                     match this.estado_pantalla {
-                        EstadoPantallaGpui::Abriendo => {
+                        EstadoPantalla::Abriendo => {
                             let progreso = if reduce {
                                 1.0
                             } else {
-                                progreso_pantalla_gpui(true, inicio.elapsed())
+                                progreso_pantalla(true, inicio.elapsed())
                             };
                             this.progreso_pantalla = progreso;
                             cx.notify();
                             if progreso >= 1.0 {
-                                this.estado_pantalla = EstadoPantallaGpui::Abierta;
+                                this.estado_pantalla = EstadoPantalla::Abierta;
                                 this.inicio_pantalla = None;
                                 this.pantalla_frame_activo = false;
                                 cx.notify();
@@ -283,16 +286,16 @@ impl Raiz {
                                 this.encolar_frame_pantalla(window, cx);
                             }
                         }
-                        EstadoPantallaGpui::Cerrando => {
+                        EstadoPantalla::Cerrando => {
                             let progreso = if reduce {
                                 0.0
                             } else {
-                                progreso_pantalla_gpui(false, inicio.elapsed())
+                                progreso_pantalla(false, inicio.elapsed())
                             };
                             this.progreso_pantalla = progreso;
                             cx.notify();
                             if progreso <= 0.0 {
-                                this.estado_pantalla = EstadoPantallaGpui::Cerrada;
+                                this.estado_pantalla = EstadoPantalla::Cerrada;
                                 this.inicio_pantalla = None;
                                 this.pantalla_frame_activo = false;
                                 this.progreso_pantalla = 0.0;
@@ -320,15 +323,15 @@ impl Raiz {
         });
     }
 
-    pub(crate) fn cerrar_pantalla_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn cerrar_pantalla(&mut self, cx: &mut Context<Self>) {
         if matches!(
             self.estado_pantalla,
-            EstadoPantallaGpui::Cerrada | EstadoPantallaGpui::Cerrando
+            EstadoPantalla::Cerrada | EstadoPantalla::Cerrando
         ) {
             return;
         }
         self.generacion_pantalla = self.generacion_pantalla.wrapping_add(1);
-        self.estado_pantalla = EstadoPantallaGpui::Cerrando;
+        self.estado_pantalla = EstadoPantalla::Cerrando;
         self.inicio_pantalla = Some(Instant::now());
         self.pantalla_frame_activo = false;
         self.modal_elegir_letra = None;
@@ -349,8 +352,8 @@ impl Raiz {
         self.generacion_velo_casetera = self.generacion_velo_casetera.wrapping_add(1);
     }
 
-    /// Registra el hover de la carátula de la casetera y funde su velo (200 ms,
-    /// como Kael): así pausar/reproducir no reinicia una animación de entrada.
+    /// Registra el hover de la carátula de la casetera y funde su velo (200 ms):
+    /// así pausar/reproducir no reinicia una animación de entrada.
     pub(crate) fn fijar_hover_portada_casetera(
         &mut self,
         dentro: bool,
@@ -392,12 +395,12 @@ impl Raiz {
         .detach();
     }
 
-    /// Arranca la sacudida del casete al cambiar de pista (como Kael).
+    /// Arranca la sacudida del casete al cambiar de pista.
     ///
     /// Solo con la casetera visible: en el casete suelto el parallax lo
     /// gobierna el puntero.
-    pub(crate) fn sacudir_casete_gpui(&mut self, direccion: f32, cx: &mut Context<Self>) {
-        if self.estado_pantalla != EstadoPantallaGpui::Abierta
+    pub(crate) fn sacudir_casete(&mut self, direccion: f32, cx: &mut Context<Self>) {
+        if self.estado_pantalla != EstadoPantalla::Abierta
             || self.vista_casete_suelto
             || self.letras_visibles
             || cx.reduce_motion()
@@ -409,7 +412,7 @@ impl Raiz {
         cx.notify();
     }
 
-    /// Pulso horizontal de la sacudida del casete (escala de Kael).
+    /// Pulso horizontal de la sacudida del casete.
     fn pulso_sacudida(&self) -> f32 {
         let Some(inicio) = self.sacudida_inicio else {
             return 0.0;
@@ -456,7 +459,7 @@ impl Raiz {
         }
     }
 
-    pub(crate) fn alternar_casete_gpui(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn alternar_casete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.soltar_velo_casetera();
         self.sacudida_inicio = None;
         self.vista_casete_suelto = !self.vista_casete_suelto;
@@ -501,11 +504,11 @@ impl Raiz {
 
     pub(crate) fn fijar_objetivo_inclinacion(
         &mut self,
-        objetivo: InclinacionGpui,
+        objetivo: Inclinacion,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if cx.reduce_motion() || self.estado_pantalla != EstadoPantallaGpui::Abierta {
+        if cx.reduce_motion() || self.estado_pantalla != EstadoPantalla::Abierta {
             return;
         }
         if self.vista_casete_suelto {
@@ -540,7 +543,7 @@ impl Raiz {
                 self.inclinacion_animando = false;
                 return;
             }
-            // Retorno suave de 280 ms con ease-out-quint, como Kael.
+            // Retorno suave de 280 ms con ease-out-quint.
             self.inclinacion_salida =
                 Some((self.inclinacion_x, self.inclinacion_y, self.inclinacion_cercania));
             self.inclinacion_salida_inicio = Some(Instant::now());
@@ -551,7 +554,7 @@ impl Raiz {
 
     fn paso_inclinacion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.vista_casete_suelto
-            || self.estado_pantalla == EstadoPantallaGpui::Cerrada
+            || self.estado_pantalla == EstadoPantalla::Cerrada
         {
             self.inclinacion_animando = false;
             return;
@@ -562,7 +565,7 @@ impl Raiz {
         {
             let duracion = MS_ASENTAR as f32 / 1000.0;
             let avance = (inicio.elapsed().as_secs_f32() / duracion).clamp(0.0, 1.0);
-            let factor = 1.0 - ease_out_quint_gpui(avance);
+            let factor = 1.0 - ease_out_quint(avance);
             self.inclinacion_x = x0 * factor;
             self.inclinacion_y = y0 * factor;
             self.inclinacion_cercania = c0 * factor;
@@ -670,7 +673,7 @@ impl Raiz {
     ) -> bool {
         if matches!(
             self.estado_pantalla,
-            EstadoPantallaGpui::Cerrada | EstadoPantallaGpui::Cerrando
+            EstadoPantalla::Cerrada | EstadoPantalla::Cerrando
         ) {
             return false;
         }
@@ -700,7 +703,7 @@ impl Raiz {
                 } else if self.letras_visibles {
                     self.alternar_letras(cx);
                 } else {
-                    self.cerrar_pantalla_gpui(cx);
+                    self.cerrar_pantalla(cx);
                 }
                 true
             }
@@ -715,7 +718,7 @@ impl Raiz {
                     (Some(i), false) => (i + 1) % focos.len(),
                     (None, _) => 0,
                 };
-                self.activar_modo_teclado_gpui(cx);
+                self.activar_modo_teclado(cx);
                 window.focus(&focos[siguiente], cx);
                 cx.notify();
                 true
@@ -724,7 +727,7 @@ impl Raiz {
                 if self.foco_casetera.is_focused(window)
                     || self.foco_etiqueta_casete.is_focused(window)
                 {
-                    self.alternar_casete_gpui(window, cx);
+                    self.alternar_casete(window, cx);
                     return true;
                 }
                 if self.foco_minimizar_pantalla.is_focused(window) {
@@ -732,11 +735,11 @@ impl Raiz {
                     return true;
                 }
                 if self.foco_bajar_pantalla.is_focused(window) {
-                    self.cerrar_pantalla_gpui(cx);
+                    self.cerrar_pantalla(cx);
                     return true;
                 }
                 if self.foco_bocina_pantalla.is_focused(window) {
-                    self.silenciar_volumen_gpui(cx);
+                    self.alternar_silencio(cx);
                     return true;
                 }
                 if self.foco_porcentaje_pantalla.is_focused(window) {
@@ -789,14 +792,14 @@ impl Raiz {
     ) -> Option<AnyElement> {
         if matches!(
             self.estado_pantalla,
-            EstadoPantallaGpui::Cerrada
+            EstadoPantalla::Cerrada
         ) {
             return None;
         }
         // Si la animación quedó pendiente de ventana, se rearma aquí.
         if matches!(
             self.estado_pantalla,
-            EstadoPantallaGpui::Abriendo | EstadoPantallaGpui::Cerrando
+            EstadoPantalla::Abriendo | EstadoPantalla::Cerrando
         ) && self.inicio_pantalla.is_some()
         {
             self.programar_frame_pantalla(window, cx);
@@ -870,7 +873,7 @@ impl Raiz {
                     self.transicion_fondo = if cx.reduce_motion() {
                         None
                     } else {
-                        Some(TransicionFondoGpui {
+                        Some(TransicionFondo {
                             desde: actual,
                             hacia: fondo_deseado,
                             generacion: self.generacion_fondo_pantalla,
@@ -919,11 +922,12 @@ impl Raiz {
             false,
             move |_, _, cx| {
                 debil_cerrar
-                    .update(cx, |this, cx| this.quitar_cola_gpui(cx))
+                    .update(cx, |this, cx| this.quitar_cola(cx))
                     .ok();
             },
         )
         .paleta(paleta)
+        .glifo(ICONO_M)
         .etiqueta(cadena(Clave::ComunQuitarCola))
         .foco(self.foco_cerrar_pantalla.clone());
         let debil_info = debil.clone();
@@ -938,6 +942,7 @@ impl Raiz {
             },
         )
         .paleta(paleta)
+        .glifo(ICONO_M)
         .etiqueta(cadena(Clave::InfoTitulo))
         .foco(self.foco_info_pantalla.clone());
         let debil_letras = debil.clone();
@@ -952,6 +957,7 @@ impl Raiz {
             },
         )
         .paleta(paleta)
+        .glifo(ICONO_M)
         .etiqueta(cadena(Clave::LetrasPestanaLetras))
         .foco(self.foco_letras_pantalla.clone());
         let bounds_menu = Rc::new(Cell::new(Bounds::<gpui::Pixels>::default()));
@@ -970,30 +976,37 @@ impl Raiz {
                         move |_, _, cx| {
                             let rect = bounds_menu.get();
                             let posicion = if f32::from(rect.size.width) > 0.5 {
+                                // El borde derecho del botón es el ancla: el
+                                // menú queda alineado a la derecha y su máscara
+                                // crece desde esa esquina.
                                 Point::new(
-                                    px((f32::from(rect.right()) - 232.0).max(8.0)),
+                                    px(f32::from(rect.right())),
                                     px(f32::from(rect.bottom()) + 4.0),
                                 )
                             } else {
-                                Point::new(px(ancho_ventana - 220.0), px(48.0))
+                                Point::new(px(ancho_ventana - 8.0), px(48.0))
                             };
                             debil_menu
                                 .update(cx, |this, cx| {
                                     this.abrir_menu_cancion(
                                         ruta_menu.clone(),
                                         titulo_menu.clone(),
-                                        crate::ui::menus::OrigenCancionGpui::Reproductor,
+                                        crate::ui::menus::OrigenCancion::Reproductor,
                                         None,
                                         None,
                                         None,
                                         posicion,
                                         cx,
                                     );
+                                    if let Some(menu) = this.menu_cancion.as_mut() {
+                                        menu.anclar_derecha = true;
+                                    }
                                 })
                                 .ok();
                         },
                     )
                     .paleta(paleta)
+                    .glifo(ICONO_M)
                     .etiqueta(cadena(Clave::ComunOpciones))
                     .foco(self.foco_menu_pantalla.clone()),
                 )
@@ -1007,7 +1020,7 @@ impl Raiz {
                     .left_0()
                     .size_full(),
                 );
-            con_tooltip_gpui(
+            con_tooltip(
                 SharedString::from("tip-pantalla-menu"),
                 cadena(Clave::ComunOpciones),
                 ancla,
@@ -1018,7 +1031,7 @@ impl Raiz {
         };
         let boton_minimizar = if !crate::utils::ventana::barra_nativa(window) {
             //NoRevisadoLinux: en Linux con barra nativa no se pinta.
-            con_tooltip_gpui(
+            con_tooltip(
                 SharedString::from("tip-pantalla-minimizar"),
                 cadena(Clave::ComunMinimizar),
                 BotonPixelado::nuevo(
@@ -1030,6 +1043,7 @@ impl Raiz {
                     },
                 )
                 .paleta(paleta)
+                .glifo(ICONO_M)
                 .etiqueta(cadena(Clave::ComunMinimizar))
                 .foco(self.foco_minimizar_pantalla.clone()),
             )
@@ -1038,7 +1052,7 @@ impl Raiz {
             div().into_any_element()
         };
         let debil_bajar = debil.clone();
-        let boton_bajar = con_tooltip_gpui(
+        let boton_bajar = con_tooltip(
             SharedString::from("tip-pantalla-bajar"),
             cadena(Clave::VistaMinimizar),
             BotonPixelado::nuevo(
@@ -1047,10 +1061,11 @@ impl Raiz {
                 false,
                 move |_, _, cx| {
                     debil_bajar
-                        .update(cx, |this, cx| this.cerrar_pantalla_gpui(cx))
+                        .update(cx, |this, cx| this.cerrar_pantalla(cx))
                         .ok();
                 },
             )
+            .glifo(ICONO_M)
             .paleta(paleta)
             .etiqueta(cadena(Clave::VistaMinimizar))
             .foco(self.foco_bajar_pantalla.clone()),
@@ -1090,12 +1105,12 @@ impl Raiz {
                     .gap(px(ESPACIO_S))
                     .flex_1()
                     .h_full()
-                    .child(con_tooltip_gpui(
+                    .child(con_tooltip(
                         SharedString::from("tip-pantalla-cerrar"),
                         cadena(Clave::ComunQuitarCola),
                         boton_cerrar,
                     ))
-                    .child(con_tooltip_gpui(
+                    .child(con_tooltip(
                         SharedString::from("tip-pantalla-info"),
                         cadena(Clave::InfoTitulo),
                         boton_info,
@@ -1132,7 +1147,7 @@ impl Raiz {
                     .child(
                         div()
                             .font_family(FAMILIA_FUENTE)
-                            .text_size(px(18.0))
+                            .text_size(px(TEXTO_L))
                             .text_color(acento)
                             .child(titulo_pagina),
                     ),
@@ -1155,7 +1170,7 @@ impl Raiz {
                             .occlude()
                             .window_control_area(WindowControlArea::Drag),
                     )
-                    .child(con_tooltip_gpui(
+                    .child(con_tooltip(
                         SharedString::from("tip-pantalla-letras"),
                         cadena(Clave::LetrasPestanaLetras),
                         boton_letras,
@@ -1173,7 +1188,7 @@ impl Raiz {
         let contenido: AnyElement = if self.letras_visibles {
             self.render_lector_letras(paleta, window, cx)
         } else {
-            self.render_casete_gpui(paleta_casetera, window, cx)
+            self.render_casete(paleta_casetera, window, cx)
         };
         if self.sacudida_inicio.is_some() && !self.letras_visibles {
             self.asegurar_frame_sacudida(window, cx);
@@ -1196,8 +1211,8 @@ impl Raiz {
             move |_, window, cx| {
                 debil_mini
                     .update(cx, |this, cx| {
-                        this.cerrar_pantalla_gpui(cx);
-                        this.abrir_mini_gpui(window, cx);
+                        this.cerrar_pantalla(cx);
+                        this.abrir_mini(window, cx);
                     })
                     .ok();
             },
@@ -1212,12 +1227,12 @@ impl Raiz {
             false,
             move |_, _, cx| {
                 debil_anterior
-                    .update(cx, |this, cx| this.anterior_gpui(cx))
+                    .update(cx, |this, cx| this.anterior(cx))
                     .ok();
             },
         )
-        .grande()
-        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
+        .reproduccion()
+        .ampliar(AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(cadena(Clave::SistemaAnterior))
         .foco(self.foco_anterior_pantalla.clone())
@@ -1241,8 +1256,8 @@ impl Raiz {
                     .ok();
             },
         )
-        .grande()
-        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
+        .reproduccion()
+        .ampliar(AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(if reproduciendo {
             cadena(Clave::ComunPausa)
@@ -1257,12 +1272,12 @@ impl Raiz {
             false,
             move |_, _, cx| {
                 debil_siguiente
-                    .update(cx, |this, cx| this.siguiente_gpui(cx))
+                    .update(cx, |this, cx| this.siguiente(cx))
                     .ok();
             },
         )
-        .grande()
-        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
+        .reproduccion()
+        .ampliar(AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(cadena(Clave::SistemaSiguiente))
         .foco(self.foco_siguiente_pantalla.clone())
@@ -1275,7 +1290,7 @@ impl Raiz {
             repetir_actual,
             move |_, _, cx| {
                 debil_repetir
-                    .update(cx, |this, cx| this.alternar_repetir_gpui(cx))
+                    .update(cx, |this, cx| this.alternar_repetir(cx))
                     .ok();
             },
         )
@@ -1288,12 +1303,12 @@ impl Raiz {
         let debil_rueda_seek = debil.clone();
         let bounds_seek = Rc::clone(&self.bounds_progreso_inmersiva);
         let carril_seek = CarrilDeslizador::nuevo(
-            "gpui-progreso-pantalla",
+            "progreso-pantalla",
             fraccion_progreso,
             bounds_seek,
             move |fraccion, _window, cx| {
                 debil_seek
-                    .update(cx, |this, cx| this.buscar_fraccion_gpui(fraccion, cx))
+                    .update(cx, |this, cx| this.buscar_fraccion(fraccion, cx))
                     .ok();
             },
         )
@@ -1305,7 +1320,7 @@ impl Raiz {
         .etiqueta(cadena(Clave::CarrilProgreso))
         .al_rueda(move |evento, _window, cx| {
             debil_rueda_seek
-                .update(cx, |this, cx| this.rueda_progreso_gpui(evento, cx))
+                .update(cx, |this, cx| this.rueda_progreso(evento, cx))
                 .ok();
             cx.stop_propagation();
         });
@@ -1323,7 +1338,7 @@ impl Raiz {
                     .flex_shrink_0()
                     .flex()
                     .justify_end()
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(tiempo_actual),
             )
@@ -1334,7 +1349,7 @@ impl Raiz {
                     .flex_shrink_0()
                     .flex()
                     .justify_start()
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(tiempo_total),
             );
@@ -1356,7 +1371,7 @@ impl Raiz {
             false,
             move |_, _, cx| {
                 debil_bocina
-                    .update(cx, |this, cx| this.silenciar_volumen_gpui(cx))
+                    .update(cx, |this, cx| this.alternar_silencio(cx))
                     .ok();
             },
         )
@@ -1364,12 +1379,12 @@ impl Raiz {
         .etiqueta(cadena(Clave::CarrilVolumen))
         .foco(self.foco_bocina_pantalla.clone());
         let carril_vol = CarrilDeslizador::nuevo(
-            "gpui-volumen-pantalla",
+            "volumen-pantalla",
             self.volumen,
             bounds_vol,
             move |fraccion, _window, cx| {
                 debil_carril_vol
-                    .update(cx, |this, cx| this.fijar_volumen_gpui(fraccion, cx))
+                    .update(cx, |this, cx| this.fijar_volumen(fraccion, cx))
                     .ok();
             },
         )
@@ -1381,17 +1396,17 @@ impl Raiz {
         .etiqueta(cadena(Clave::CarrilVolumen))
         .al_soltar(move |_window, cx| {
             debil_soltar_vol
-                .update(cx, |this, cx| this.guardar_volumen_gpui(cx))
+                .update(cx, |this, cx| this.guardar_volumen(cx))
                 .ok();
         })
         .al_rueda(move |evento, _window, cx| {
             debil_rueda_vol
-                .update(cx, |this, cx| this.rueda_volumen_gpui(evento, cx))
+                .update(cx, |this, cx| this.rueda_volumen(evento, cx))
                 .ok();
             cx.stop_propagation();
         });
-        let porcentaje = porcentaje_editable_gpui(
-            "gpui-porcentaje-pantalla",
+        let porcentaje = porcentaje_editable(
+            "porcentaje-pantalla",
             porcentaje_volumen,
             true,
             self.volumen_editando.as_ref().filter(|ed| ed.en_pantalla),
@@ -1512,7 +1527,7 @@ impl Raiz {
         // id global de sus descendientes y reiniciaba sus estados (el fundido
         // de la carátula de la casetera volvía a empezar: parpadeo).
         let mut overlay = div()
-            .id("gpui-pantalla-inmersiva")
+            .id("pantalla-inmersiva")
             .occlude()
             .track_focus(&self.foco_pantalla)
             .absolute()
@@ -1543,7 +1558,7 @@ impl Raiz {
                             el.bg(mezclar_hsla(
                                 transicion.desde,
                                 transicion.hacia,
-                                ease_in_out_gpui(progreso),
+                                ease_in_out(progreso),
                             ))
                         },
                     ),
@@ -1636,7 +1651,7 @@ impl Raiz {
         .detach();
     }
 
-    fn render_casete_gpui(
+    fn render_casete(
         &mut self,
         paleta: PaletaAlbum,
         window: &mut Window,
@@ -1656,7 +1671,7 @@ impl Raiz {
         let total = pista.as_ref().map(|p| p.duracion).unwrap_or_default();
         let avance = self.posicion.as_secs_f32()
             + if reproduciendo {
-                self.desfase_reloj_gpui()
+                self.desfase_reloj()
             } else {
                 0.0
             };
@@ -1666,9 +1681,9 @@ impl Raiz {
             (avance / total.as_secs_f32()).clamp(0.0, 1.0)
         };
         let inclinacion = if cx.reduce_motion() {
-            InclinacionGpui::default()
+            Inclinacion::default()
         } else {
-            InclinacionGpui {
+            Inclinacion {
                 x: self.inclinacion_x,
                 y: self.inclinacion_y,
                 cercania: self.inclinacion_cercania,
@@ -1698,7 +1713,7 @@ impl Raiz {
             self.ultima_intensidad_carretes
         };
 
-        // Mismas proporciones que la casetera de Kael: la carátula manda el
+        // Proporciones de la casetera: la carátula manda el
         // resto de tamaños y la casetera crece con la ventana.
         let lado_portada_base = (alto_ventana * 0.32).clamp(80.0, 400.0);
         let lado_portada = lado_portada_base * 0.9;
@@ -1723,7 +1738,7 @@ impl Raiz {
             let caratula = pista
                 .as_ref()
                 .and_then(|p| p.caratula.as_ref().or(p.caratula_grande.as_ref()));
-            let etiqueta = pista.as_ref().map(|pista| EtiquetaCaseteGpui {
+            let etiqueta = pista.as_ref().map(|pista| EtiquetaCasete {
                 caratula,
                 artista: artista_visible(&pista.artista).to_string(),
                 titulo: pista.titulo.clone(),
@@ -1733,7 +1748,7 @@ impl Raiz {
             });
             let enfocada = self.modo_teclado
                 && self.foco_etiqueta_casete.is_focused(window);
-            let casete = render_casete_gpui(
+            let casete = render_casete(
                 progreso,
                 total,
                 ancho,
@@ -1757,14 +1772,14 @@ impl Raiz {
             let debil_clic = debil.clone();
             let debil_foco = self.foco_etiqueta_casete.clone();
             let caja = div()
-                .id("gpui-casete-suelto")
+                .id("casete-suelto")
                 .relative()
                 .p(px(ZONA_FANTASMA))
                 .track_focus(&debil_foco)
                 .on_click(move |_, window, cx| {
                     debil_clic
                         .update(cx, |this, cx| {
-                            this.alternar_casete_gpui(window, cx);
+                            this.alternar_casete(window, cx);
                         })
                         .ok();
                 })
@@ -1824,20 +1839,20 @@ impl Raiz {
             self.pulso_sacudida()
         };
         let inclinacion_fondo = if pulso == 0.0 {
-            InclinacionGpui::default()
+            Inclinacion::default()
         } else {
-            InclinacionGpui {
+            Inclinacion {
                 x: pulso.clamp(-1.0, 1.0),
                 y: 0.0,
                 cercania: 1.0,
             }
         };
-        let casete_detras = render_casete_gpui(
+        let casete_detras = render_casete(
             progreso,
             total,
             ancho_casete,
             inclinacion_fondo,
-            InclinacionGpui::default(),
+            Inclinacion::default(),
             acento,
             texto_c,
             None,
@@ -1929,7 +1944,7 @@ impl Raiz {
                 .into_any_element()
         };
         let portada = div()
-            .id("gpui-casetera-portada")
+            .id("casetera-portada")
             .relative()
             .p(px(marco))
             .rounded(px(radio_exterior))
@@ -1944,7 +1959,7 @@ impl Raiz {
             })
             .on_click(move |_, window, cx| {
                 debil_clic
-                    .update(cx, |this, cx| this.alternar_casete_gpui(window, cx))
+                    .update(cx, |this, cx| this.alternar_casete(window, cx))
                     .ok();
             })
             .child(interior_portada)
@@ -1959,7 +1974,7 @@ impl Raiz {
                 )
             });
 
-        let carrete_izq = render_carrete_gpui(
+        let carrete_izq = render_carrete(
             progreso,
             total,
             reproduciendo,
@@ -1969,7 +1984,7 @@ impl Raiz {
             lado_carrete,
             "carrete_izq",
         );
-        let carrete_der = render_carrete_gpui(
+        let carrete_der = render_carrete(
             progreso,
             total,
             reproduciendo,
@@ -1979,7 +1994,8 @@ impl Raiz {
             lado_carrete,
             "carrete_der",
         );
-        let ancho_textos = (ancho_casetera - 40.0).max(80.0);
+        let ancho_textos =
+            (ancho_casetera - 2.0 * crate::tema::ESPACIO_L - crate::tema::ESPACIO_S).max(80.0);
         let textos = match &pista {
             Some(pista) => div()
                 .flex()
@@ -1989,7 +2005,7 @@ impl Raiz {
                 .min_w(px(0.0))
                 .child(
                     Marquesina::nueva(pista.titulo.clone(), acento)
-                        .tamano(28.0)
+                        .tamano(TEXTO_TITULO)
                         .titulo()
                         .centrada()
                         .hasta(ancho_textos),
@@ -1998,8 +2014,8 @@ impl Raiz {
                     div()
                         .max_w(px(ancho_textos))
                         .truncate()
-                        .text_size(px(13.0))
-                        .line_height(px(19.0))
+                        .text_size(px(TEXTO_M))
+                        .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_TEXTO)))
                         .text_color(tenue_c)
                         .child(format!(
                             "{} — {}",
@@ -2009,7 +2025,7 @@ impl Raiz {
                 )
                 .into_any_element(),
             None => div()
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(tenue_c)
                 .child(cadena(Clave::ComunSinReproduccion))
                 .into_any_element(),
@@ -2076,7 +2092,7 @@ impl Raiz {
             casete_detras,
             contenido,
         )
-        .shadow(sombra_audio_gpui(intensidad_visible, acento));
+        .shadow(sombra_audio(intensidad_visible, acento));
         div()
             .flex()
             .items_center()
@@ -2089,8 +2105,8 @@ impl Raiz {
     }
 }
 
-/// Pulso de la sacudida del casete para un avance `0..=1` (misma fórmula que
-/// `pulso_sacudida` de Kael): 1,5 ciclos con caída cuadrática y dirección.
+/// Pulso de la sacudida del casete para un avance `0..=1`:
+/// 1,5 ciclos con caída cuadrática y dirección.
 pub(crate) fn pulso_sacudida_en(t: f32, direccion: f32) -> f32 {
     if !(0.0..1.0).contains(&t) {
         return 0.0;
@@ -2102,7 +2118,7 @@ pub(crate) fn pulso_sacudida_en(t: f32, direccion: f32) -> f32 {
 #[cfg(test)]
 mod pruebas {
     use super::{
-        ease_in_out_gpui, ease_out_quint_gpui, progreso_pantalla_gpui,
+        ease_in_out, ease_out_quint, progreso_pantalla,
         MS_ABRIR_PANTALLA, MS_CERRAR_PANTALLA,
     };
     use crate::comps::tokens::mezclar_hsla;
@@ -2124,46 +2140,46 @@ mod pruebas {
 
     #[test]
     fn las_curvas_de_pantalla_van_de_cero_a_uno() {
-        assert_eq!(ease_out_quint_gpui(0.0), 0.0);
-        assert_eq!(ease_out_quint_gpui(1.0), 1.0);
-        assert_eq!(ease_in_out_gpui(0.0), 0.0);
-        assert_eq!(ease_in_out_gpui(1.0), 1.0);
-        assert!(ease_out_quint_gpui(0.5) > 0.5);
+        assert_eq!(ease_out_quint(0.0), 0.0);
+        assert_eq!(ease_out_quint(1.0), 1.0);
+        assert_eq!(ease_in_out(0.0), 0.0);
+        assert_eq!(ease_in_out(1.0), 1.0);
+        assert!(ease_out_quint(0.5) > 0.5);
     }
 
     #[test]
     fn el_progreso_de_pantalla_respeta_las_duraciones() {
-        assert_eq!(progreso_pantalla_gpui(true, Duration::ZERO), 0.0);
+        assert_eq!(progreso_pantalla(true, Duration::ZERO), 0.0);
         assert_eq!(
-            progreso_pantalla_gpui(true, Duration::from_millis(MS_ABRIR_PANTALLA)),
+            progreso_pantalla(true, Duration::from_millis(MS_ABRIR_PANTALLA)),
             1.0
         );
-        assert_eq!(progreso_pantalla_gpui(false, Duration::ZERO), 1.0);
+        assert_eq!(progreso_pantalla(false, Duration::ZERO), 1.0);
         assert_eq!(
-            progreso_pantalla_gpui(false, Duration::from_millis(MS_CERRAR_PANTALLA)),
+            progreso_pantalla(false, Duration::from_millis(MS_CERRAR_PANTALLA)),
             0.0
         );
     }
 
     #[test]
     fn el_transporte_de_la_inmersiva_se_asienta_con_rebote() {
-        use super::{EstadoPantallaGpui, factor_transporte_pantalla};
+        use super::{EstadoPantalla, factor_transporte_pantalla};
         assert_eq!(
-            factor_transporte_pantalla(EstadoPantallaGpui::Abierta, Duration::ZERO),
+            factor_transporte_pantalla(EstadoPantalla::Abierta, Duration::ZERO),
             1.0
         );
         assert_eq!(
-            factor_transporte_pantalla(EstadoPantallaGpui::Cerrada, Duration::ZERO),
+            factor_transporte_pantalla(EstadoPantalla::Cerrada, Duration::ZERO),
             0.0
         );
         assert_eq!(
-            factor_transporte_pantalla(EstadoPantallaGpui::Abriendo, Duration::ZERO),
+            factor_transporte_pantalla(EstadoPantalla::Abriendo, Duration::ZERO),
             0.0
         );
         let pico = (0..=60)
             .map(|i| {
                 factor_transporte_pantalla(
-                    EstadoPantallaGpui::Abriendo,
+                    EstadoPantalla::Abriendo,
                     Duration::from_millis(i * 10),
                 )
             })
@@ -2171,27 +2187,27 @@ mod pruebas {
         assert!(pico > 1.02, "el transporte debe rebasar su destino y asentarse");
         assert_eq!(
             factor_transporte_pantalla(
-                EstadoPantallaGpui::Abriendo,
+                EstadoPantalla::Abriendo,
                 Duration::from_millis(1000)
             ),
             1.0
         );
         // A los 280 ms de apertura (fin de la lámina) ya está asentado.
         let fin_apertura =
-            factor_transporte_pantalla(EstadoPantallaGpui::Abriendo, Duration::from_millis(280));
+            factor_transporte_pantalla(EstadoPantalla::Abriendo, Duration::from_millis(280));
         assert!((fin_apertura - 1.0).abs() < 1e-4, "sin salto al cerrar la animación");
         assert_eq!(
             factor_transporte_pantalla(
-                EstadoPantallaGpui::Cerrando,
+                EstadoPantalla::Cerrando,
                 Duration::from_millis(1000)
             ),
             0.0
         );
         let fin_cierre =
-            factor_transporte_pantalla(EstadoPantallaGpui::Cerrando, Duration::from_millis(220));
+            factor_transporte_pantalla(EstadoPantalla::Cerrando, Duration::from_millis(220));
         assert!(fin_cierre.abs() < 1e-4, "sin salto al terminar de bajar");
         let medio =
-            factor_transporte_pantalla(EstadoPantallaGpui::Cerrando, Duration::from_millis(150));
+            factor_transporte_pantalla(EstadoPantalla::Cerrando, Duration::from_millis(150));
         assert!(medio < 0.0, "al bajar también rebasa la barra antes de asentarse");
     }
 

@@ -1,8 +1,8 @@
 //! Modo teclado y anillo de foco de los componentes GPUI.
 //!
 //! Solo se pinta el anillo cuando el último evento fue una tecla (`Tab`, flechas
-//! o `Enter`); cualquier clic lo apaga. Vivirá con el resto del foco del shell
-//! cuando se porte la navegación por teclado completa en la fase 4.
+//! o `Enter`); cualquier clic lo apaga. La navegación entre secciones y los
+//! atajos globales se gestionan en `ui/raiz.rs`.
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};

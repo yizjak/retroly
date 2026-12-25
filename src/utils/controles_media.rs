@@ -206,7 +206,7 @@ impl ControlesMedia {
             return Self::vacia();
         };
 
-        // kael inicializa OLE en el hilo de la UI, así que la factoría de WinRT
+        // La UI ya inicializó OLE en su hilo, así que la factoría de WinRT
         // puede activarse directamente.
         let interop: ISystemMediaTransportControlsInterop =
             match factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>() {

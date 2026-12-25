@@ -1,5 +1,6 @@
 //! Selección múltiple, reordenación, marquesina y avisos flotantes.
 
+use crate::tema::{TEXTO_M};
 use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -39,7 +40,7 @@ impl Marquesina {
             texto: texto.into(),
             ancho: None,
             ancho_max: None,
-            tamano: 13.0,
+            tamano: TEXTO_M,
             titulo: false,
             color,
             centrada: false,
@@ -280,7 +281,7 @@ impl RenderOnce for Aviso {
             .border_1()
             .border_color(borde())
             .font_family(familia_ui())
-            .text_size(px(12.0))
+            .text_size(px(TEXTO_M))
             .text_color(texto())
             .child(
                 div()
@@ -359,7 +360,7 @@ impl RenderOnce for AvisoEscaneo {
             .border_1()
             .border_color(borde())
             .font_family(familia_ui())
-            .text_size(px(12.0))
+            .text_size(px(TEXTO_M))
             .text_color(texto())
             .child(
                 div()

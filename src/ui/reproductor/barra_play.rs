@@ -1,6 +1,6 @@
-//! Barra del reproductor completa, popup de volumen y porcentaje editable
-//! (4.34–4.36).
+//! Barra del reproductor completa, popup de volumen y porcentaje editable.
 
+use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -22,7 +22,7 @@ use crate::comps::deslizador::{
 use crate::comps::interaccion::Marquesina;
 use crate::ui::caratulas::portada;
 use crate::ui::indicador::indicador_reproduccion;
-use crate::ui::menus::OrigenCancionGpui;
+use crate::ui::menus::OrigenCancion;
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
@@ -33,17 +33,14 @@ use crate::recursos::{
     RUTA_ICONO_QUITAR, RUTA_ICONO_REPETIR, RUTA_ICONO_SIGUIENTE, RUTA_ICONO_VOLUMEN,
 };
 use crate::tema::{
-    ALFA_VIDRIO, LADO_BOTON_ICONO_PEQUENO, borde, panel, panel_alt, texto as texto_color,
-    texto_tenue,
+    ALFA_VIDRIO, ALTO_CAMPO_COMPACTO, ALTO_SEEK, ANCHO_CAMPO_PORCENTAJE, ANCHO_CARACTER_TIEMPO,
+    ANCHO_TIEMPO_MINIMO, borde, panel, panel_alt, texto as texto_color, texto_tenue,
 };
 
 /// Aire del panel de información de la barra.
 const AIRE_PANEL_INFO: f32 = ESPACIO_S;
 const LADO_PORTADA_BARRA: f32 = 40.0;
 const SEPARACION_PORTADA_TEXTO: f32 = ESPACIO_M;
-/// Alto de la fila de seek: el de sus botones, sin relleno vertical propio
-/// (el aire bajo ella lo pone el transporte).
-const ALTO_SEEK: f32 = LADO_BOTON_ICONO_PEQUENO;
 /// Alto fijo del contenido del transporte: el del panel de información con
 /// portada, para que la barra no cambie de alto al aparecer la pista.
 const ALTO_FILA_TRANSPORTE: f32 = LADO_PORTADA_BARRA + AIRE_PANEL_INFO * 2.0;
@@ -63,7 +60,7 @@ pub(crate) fn ancho_textos_barra(ancho_zona: f32) -> f32 {
 }
 
 /// Edición manual del porcentaje de volumen (doble clic).
-pub(crate) struct EdicionVolumenGpui {
+pub(crate) struct EdicionVolumen {
     pub input: Entity<InputState>,
     pub en_pantalla: bool,
     pub generacion: u64,
@@ -80,10 +77,6 @@ pub(crate) fn porcentaje_desde_texto(texto: &str) -> Option<i32> {
     limpio.parse::<i32>().ok().map(|valor| valor.clamp(0, 100))
 }
 
-/// Ancho mínimo reservado a cada tiempo (como `tiempos::ancho_tiempo` de Kael).
-const ANCHO_TIEMPO_MINIMO: f32 = 26.0;
-const ANCHO_CARACTER_TIEMPO: f32 = 7.0;
-
 /// Hueco estable para los dos tiempos; crece solo si el formato pasa a horas.
 pub(crate) fn ancho_tiempo(transcurrido: &str, total: &str) -> f32 {
     (transcurrido.chars().count().max(total.chars().count()) as f32 * ANCHO_CARACTER_TIEMPO)
@@ -99,7 +92,7 @@ fn doble_clic(evento: &ClickEvent) -> bool {
 }
 
 /// Envuelve un elemento con burbuja de tooltip propia.
-pub(crate) fn con_tooltip_gpui(
+pub(crate) fn con_tooltip(
     id: SharedString,
     etiqueta: impl Into<SharedString>,
     elemento: impl IntoElement,
@@ -113,7 +106,7 @@ pub(crate) fn con_tooltip_gpui(
 }
 
 /// Campo de texto compacto para editar el porcentaje de volumen.
-pub(crate) fn campo_porcentaje_gpui(
+pub(crate) fn campo_porcentaje(
     id: &'static str,
     input: &Entity<InputState>,
     ancho: Option<f32>,
@@ -126,15 +119,16 @@ pub(crate) fn campo_porcentaje_gpui(
     let mut campo = InputBase::new(id)
         .flex()
         .items_center()
-        .h(px(20.0))
+        .h(px(ALTO_CAMPO_COMPACTO))
         .px(px(ESPACIO_S))
         .rounded(px(2.0))
         .border_1()
         .border_color(acento)
         .bg(fondo)
-        .text_size(px(12.0))
+        .text_size(px(TEXTO_M))
         .text_color(texto_c)
         .font_family(crate::comps::tokens::familia_ui());
+    campo = campo.flex_shrink_0();
     campo = match ancho {
         Some(ancho) => campo.w(px(ancho)),
         None => campo.w_full(),
@@ -144,11 +138,11 @@ pub(crate) fn campo_porcentaje_gpui(
 
 /// Texto del porcentaje o su campo editable superpuesto.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn porcentaje_editable_gpui(
+pub(crate) fn porcentaje_editable(
     id: &'static str,
     porcentaje: i32,
     en_pantalla: bool,
-    editando: Option<&EdicionVolumenGpui>,
+    editando: Option<&EdicionVolumen>,
     foco: &FocusHandle,
     texto_c: Hsla,
     acento: Hsla,
@@ -163,10 +157,10 @@ pub(crate) fn porcentaje_editable_gpui(
             .items_center()
             .justify_center()
             .w_full()
-            .child(campo_porcentaje_gpui(
-                "gpui_porcentaje_edicion",
+            .child(campo_porcentaje(
+                "porcentaje_edicion",
                 &edicion.input,
-                None,
+                en_pantalla.then_some(ANCHO_CAMPO_PORCENTAJE),
                 texto_c,
                 color(panel_alt()),
                 acento,
@@ -183,7 +177,7 @@ pub(crate) fn porcentaje_editable_gpui(
         .relative()
         .track_focus(&foco_campo)
         .cursor_text()
-        .text_size(px(12.0))
+        .text_size(px(TEXTO_M))
         .text_color(texto_c)
         .on_click(move |evento: &ClickEvent, window, cx| {
             if doble_clic(evento) {
@@ -208,7 +202,10 @@ impl Raiz {
         if !self.ajustes.usa_colores_reproduccion() {
             return self.paleta_interfaz(cx);
         }
-        let caratula = self.cola.actual().and_then(|pista| pista.caratula.clone());
+        let caratula = match self.cola.actual() {
+            Some(pista) => pista.caratula.clone(),
+            None => return self.paleta_interfaz(cx),
+        };
         if caratula.is_some() {
             self.paleta_pantalla(caratula.as_ref(), cx)
         } else {
@@ -236,7 +233,7 @@ impl Raiz {
         PaletaAlbum::del_tema()
     }
 
-    pub(crate) fn cambiar_tiempo_gpui(&mut self, delta_segundos: f32, cx: &mut Context<Self>) {
+    pub(crate) fn cambiar_tiempo(&mut self, delta_segundos: f32, cx: &mut Context<Self>) {
         let Some(total) = self.cola.actual().map(|pista| pista.duracion) else {
             return;
         };
@@ -260,7 +257,7 @@ impl Raiz {
         cx.notify();
     }
 
-    pub(crate) fn ajustar_volumen_gpui(
+    pub(crate) fn ajustar_volumen(
         &mut self,
         delta: f32,
         guardar: bool,
@@ -272,16 +269,7 @@ impl Raiz {
         }
     }
 
-    /// Silencia el volumen (a 0 %) si había sonido; a 0 % no hace nada.
-    pub(crate) fn silenciar_volumen_gpui(&mut self, cx: &mut Context<Self>) {
-        if self.volumen > 0.0 {
-            self.fijar_volumen_gpui(0.0, cx);
-            self.guardar_volumen_gpui(cx);
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn alternar_silencio_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn alternar_silencio(&mut self, cx: &mut Context<Self>) {
         if self.volumen > 0.0 {
             self.volumen_previo = self.volumen;
             self.fijar_volumen(0.0, cx);
@@ -292,7 +280,7 @@ impl Raiz {
         cx.notify();
     }
 
-    pub(crate) fn alternar_repetir_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn alternar_repetir(&mut self, cx: &mut Context<Self>) {
         if self.cola_temporal {
             return;
         }
@@ -316,11 +304,14 @@ impl Raiz {
         let porcentaje = (self.volumen * 100.0).round() as i32;
         let texto = porcentaje.to_string();
         let input = nuevo_estado(window, cx, texto.clone(), "");
-        if !en_pantalla {
-            input.update(cx, |estado, cx| {
-                estado.set_text_align(gpui::TextAlign::Center, cx);
-            });
-        }
+        let alineacion = if en_pantalla {
+            gpui::TextAlign::Right
+        } else {
+            gpui::TextAlign::Center
+        };
+        input.update(cx, |estado, cx| {
+            estado.set_text_align(alineacion, cx);
+        });
         let sub = cx.subscribe(&input, move |this, _input, evento: &InputEvent, cx| match evento {
             InputEvent::Change => cx.notify(),
             InputEvent::PressEnter { .. } | InputEvent::Blur => {
@@ -335,7 +326,7 @@ impl Raiz {
             _ => {}
         });
         enfocar_al_final(&input, &texto, window, cx);
-        self.volumen_editando = Some(EdicionVolumenGpui {
+        self.volumen_editando = Some(EdicionVolumen {
             input,
             en_pantalla,
             generacion,
@@ -431,19 +422,19 @@ impl Raiz {
         }
     }
 
-    pub(crate) fn quitar_cola_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn quitar_cola(&mut self, cx: &mut Context<Self>) {
         if self.cola_temporal {
-            self.terminar_cola_temporal_gpui(cx);
-            self.cerrar_pantalla_gpui(cx);
+            self.terminar_cola_temporal(cx);
+            self.cerrar_pantalla(cx);
             cx.notify();
         } else {
-            self.detener_todo_gpui(cx);
+            self.detener_todo(cx);
         }
     }
 
     /// Detiene la reproducción y deja la app como al arrancar.
-    pub(crate) fn detener_todo_gpui(&mut self, cx: &mut Context<Self>) {
-        self.salir_cola_temporal_gpui();
+    pub(crate) fn detener_todo(&mut self, cx: &mut Context<Self>) {
+        self.salir_cola_temporal();
         if let Some(motor) = &self.motor {
             motor.detener();
         }
@@ -460,8 +451,8 @@ impl Raiz {
         self.cola_temporal = false;
         self.sesion_temporal = None;
         self.guardar_sesion_actual();
-        self.sincronizar_sistemas_gpui();
-        self.cerrar_pantalla_gpui(cx);
+        self.sincronizar_sistemas();
+        self.cerrar_pantalla(cx);
         cx.notify();
     }
 
@@ -537,20 +528,20 @@ impl Raiz {
                     let color_titulo = if hover_info { acento } else { texto_c };
                     let color_artista = if hover_info { acento } else { tenue_c };
                     let titulo = Marquesina::nueva(pista.titulo.clone(), color_titulo)
-                        .tamano(13.0)
+                        .tamano(TEXTO_M)
                         .hasta(ancho_textos)
                         .activar(hover_info);
                     let artista = Marquesina::nueva(
                         artista_visible(&pista.artista).to_string(),
                         color_artista,
                     )
-                    .tamano(11.0)
+                    .tamano(TEXTO_S)
                     .hasta(ancho_textos)
                     .activar(hover_info);
                     let debil_clic = debil.clone();
                     let debil_hover = debil.clone();
                     div()
-                        .id("gpui-barra-info")
+                        .id("barra-info")
                         .relative()
                         .flex()
                         .min_w(px(0.0))
@@ -574,7 +565,7 @@ impl Raiz {
                         })
                         .on_click(move |_, window, cx| {
                             debil_clic
-                                .update(cx, |this, cx| this.abrir_pantalla_gpui(window, cx))
+                                .update(cx, |this, cx| this.abrir_pantalla(window, cx))
                                 .ok();
                         })
                         .child(portada(pista.caratula.as_ref(), LADO_PORTADA_BARRA, panel_alt_c))
@@ -594,7 +585,7 @@ impl Raiz {
                     .items_center()
                     .px(px(AIRE_PANEL_INFO))
                     .py(px(AIRE_PANEL_INFO))
-                    .text_size(px(13.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(cadena(Clave::ComunSinReproduccion))
                     .into_any_element(),
@@ -615,12 +606,12 @@ impl Raiz {
         let debil_siguiente = debil.clone();
         let debil_anterior = debil.clone();
         let boton_anterior = BotonPixelado::nuevo(
-            "gpui-anterior",
+            "anterior",
             RUTA_ICONO_ANTERIOR,
             false,
             move |_, _, cx| {
                 debil_anterior
-                    .update(cx, |this, cx| this.anterior_gpui(cx))
+                    .update(cx, |this, cx| this.anterior(cx))
                     .ok();
             },
         )
@@ -632,7 +623,7 @@ impl Raiz {
         .atenuar_deshabilitado()
         .deshabilitado(!puede_anterior);
         let boton_play = BotonPixelado::nuevo(
-            "gpui-play",
+            "play",
             icono_play,
             true,
             move |_, _, cx| {
@@ -647,12 +638,12 @@ impl Raiz {
         .grande()
         .ampliar(crate::tema::AUMENTO_BOTON_PLAY);
         let boton_siguiente = BotonPixelado::nuevo(
-            "gpui-siguiente",
+            "siguiente",
             RUTA_ICONO_SIGUIENTE,
             false,
             move |_, _, cx| {
                 debil_siguiente
-                    .update(cx, |this, cx| this.siguiente_gpui(cx))
+                    .update(cx, |this, cx| this.siguiente(cx))
                     .ok();
             },
         )
@@ -717,7 +708,7 @@ impl Raiz {
                 )
                 .child(
                     BotonPixelado::nuevo(
-                        "gpui-menu-pista",
+                        "menu-pista",
                         RUTA_ICONO_MENU,
                         false,
                         move |evento, _window, cx| {
@@ -735,7 +726,7 @@ impl Raiz {
                                     this.abrir_menu_cancion(
                                         ruta_menu.clone(),
                                         titulo_menu.clone(),
-                                        OrigenCancionGpui::Reproductor,
+                                        OrigenCancion::Reproductor,
                                         None,
                                         None,
                                         None,
@@ -744,6 +735,7 @@ impl Raiz {
                                     );
                                     if let Some(menu) = this.menu_cancion.as_mut() {
                                         menu.anclar_arriba = true;
+                                        menu.anclar_derecha = true;
                                     }
                                 })
                                 .ok();
@@ -753,7 +745,7 @@ impl Raiz {
                     .etiqueta(cadena(Clave::ComunOpciones))
                     .foco(self.foco_menu_pista_barra.clone()),
                 );
-            con_tooltip_gpui(
+            con_tooltip(
                 SharedString::from("tip-menu-pista"),
                 cadena(Clave::ComunOpciones),
                 ancla,
@@ -770,8 +762,8 @@ impl Raiz {
         let debil_rueda = debil.clone();
         let debil_soltar = debil.clone();
         let bounds_volumen = Rc::clone(&self.bounds_volumen);
-        let porcentaje_widget = porcentaje_editable_gpui(
-            "gpui-porcentaje-barra",
+        let porcentaje_widget = porcentaje_editable(
+            "porcentaje-barra",
             porcentaje_volumen,
             false,
             self.volumen_editando
@@ -786,7 +778,7 @@ impl Raiz {
             cx,
         );
         let bocina = BotonPixelado::nuevo(
-            "gpui-bocina-barra",
+            "bocina-barra",
             if silenciado {
                 RUTA_ICONO_MUTE
             } else {
@@ -795,7 +787,7 @@ impl Raiz {
             false,
             move |_, _, cx| {
                 debil_bocina
-                    .update(cx, |this, cx| this.alternar_silencio_gpui(cx))
+                    .update(cx, |this, cx| this.alternar_silencio(cx))
                     .ok();
             },
         )
@@ -804,14 +796,14 @@ impl Raiz {
         .foco(self.foco_bocina_barra.clone())
         .icono_acento();
         let carril_volumen = CarrilDeslizador::nuevo(
-            "gpui-volumen-barra",
+            "volumen-barra",
             self.volumen,
             bounds_volumen,
             {
                 let debil = debil.clone();
                 move |fraccion, _window, cx| {
                     debil
-                        .update(cx, |this, cx| this.fijar_volumen_gpui(fraccion, cx))
+                        .update(cx, |this, cx| this.fijar_volumen(fraccion, cx))
                         .ok();
                 }
             },
@@ -839,7 +831,7 @@ impl Raiz {
                 debil_soltar
                     .update(cx, |this, cx| {
                         this.arrastrando_volumen = false;
-                        this.guardar_volumen_gpui(cx);
+                        this.guardar_volumen(cx);
                         if this.volumen_popup_abierto {
                             let popup = this.bounds_popup_volumen.get();
                             let bocina = this.bounds_bocina_barra.get();
@@ -868,14 +860,14 @@ impl Raiz {
             })
             .al_rueda(move |evento, _window, cx| {
                 debil_rueda
-                    .update(cx, |this, cx| this.rueda_volumen_gpui(evento, cx))
+                    .update(cx, |this, cx| this.rueda_volumen(evento, cx))
                     .ok();
                 cx.stop_propagation();
             });
         let bounds_popup_pintura = Rc::clone(&self.bounds_popup_volumen);
         let popup_volumen = if self.volumen_popup_abierto {
             div()
-                .id("gpui-popup-volumen")
+                .id("popup-volumen")
                 .occlude()
                 .absolute()
                 .bottom(px(crate::comps::tokens::LADO_BOTON_ICONO))
@@ -929,7 +921,7 @@ impl Raiz {
             .items_center()
             .child(
                 div()
-                    .id("gpui-bocina-zona")
+                    .id("bocina-zona")
                     .relative()
                     .child(
                         canvas(
@@ -959,19 +951,19 @@ impl Raiz {
         // Botón mini.
         let debil_mini = debil.clone();
         let boton_mini = BotonPixelado::nuevo(
-            "gpui-mini-barra",
+            "mini-barra",
             RUTA_ICONO_MINI,
             false,
             move |_, window, cx| {
                 debil_mini
-                    .update(cx, |this, cx| this.abrir_mini_gpui(window, cx))
+                    .update(cx, |this, cx| this.abrir_mini(window, cx))
                     .ok();
             },
         )
         .paleta(paleta)
         .etiqueta(cadena(Clave::MiniAbrir))
         .foco(self.foco_mini_barra.clone());
-        let boton_mini = con_tooltip_gpui(
+        let boton_mini = con_tooltip(
             SharedString::from("tip-mini-barra"),
             cadena(Clave::MiniAbrir),
             boton_mini,
@@ -992,7 +984,7 @@ impl Raiz {
         // --- Fila de seek: siempre visible con pista, encima del transporte ---
         // La altura se anima de 0 a su alto real: al aparecer la primera pista o
         // cerrar la cola el contenido superior se desplaza suave y la fila se
-        // revela desde detrás del transporte (misma animación que Kael).
+        // revela desde detrás del transporte.
         let foco_seek = self.foco_seek_barra.clone();
         let foco_repetir = self.foco_repetir_barra.clone();
         let foco_cerrar = self.foco_cerrar_cola.clone();
@@ -1019,12 +1011,12 @@ impl Raiz {
             let debil_rueda_progreso = debil.clone();
             let bounds_progreso = Rc::clone(&self.bounds_progreso);
             let deslizador_progreso = CarrilDeslizador::nuevo(
-                "gpui-progreso",
+                "progreso",
                 fraccion_progreso,
                 bounds_progreso,
                 move |fraccion, _window, cx| {
                     debil_progreso
-                        .update(cx, |this, cx| this.buscar_fraccion_gpui(fraccion, cx))
+                        .update(cx, |this, cx| this.buscar_fraccion(fraccion, cx))
                         .ok();
                 },
             )
@@ -1035,17 +1027,17 @@ impl Raiz {
             .etiqueta(cadena(Clave::CarrilProgreso))
             .al_rueda(move |evento, _window, cx| {
                 debil_rueda_progreso
-                    .update(cx, |this, cx| this.rueda_progreso_gpui(evento, cx))
+                    .update(cx, |this, cx| this.rueda_progreso(evento, cx))
                     .ok();
                 cx.stop_propagation();
             });
             let boton_cerrar = BotonPixelado::nuevo(
-                "gpui-cerrar-cola",
+                "cerrar-cola",
                 RUTA_ICONO_QUITAR,
                 false,
                 move |_, _, cx| {
                     debil_cerrar
-                        .update(cx, |this, cx| this.quitar_cola_gpui(cx))
+                        .update(cx, |this, cx| this.quitar_cola(cx))
                         .ok();
                 },
             )
@@ -1053,14 +1045,14 @@ impl Raiz {
             .paleta(paleta)
             .etiqueta(cadena(Clave::ComunQuitarCola))
             .foco(foco_cerrar);
-            let boton_cerrar = con_tooltip_gpui(
+            let boton_cerrar = con_tooltip(
                 SharedString::from("tip-cerrar-cola-barra"),
                 cadena(Clave::ComunQuitarCola),
                 boton_cerrar,
             )
             .into_any_element();
             let boton_info = BotonPixelado::nuevo(
-                "gpui-info-barra",
+                "info-barra",
                 RUTA_ICONO_INFO,
                 false,
                 move |_, _, cx| {
@@ -1073,19 +1065,19 @@ impl Raiz {
             .paleta(paleta)
             .etiqueta(cadena(Clave::InfoTitulo))
             .foco(foco_info);
-            let boton_info = con_tooltip_gpui(
+            let boton_info = con_tooltip(
                 SharedString::from("tip-info-barra"),
                 cadena(Clave::InfoTitulo),
                 boton_info,
             )
             .into_any_element();
             let boton_repetir = BotonPixelado::nuevo(
-                "gpui-repetir-barra",
+                "repetir-barra",
                 RUTA_ICONO_REPETIR,
                 repetir_actual,
                 move |_, _, cx| {
                     debil_repetir
-                        .update(cx, |this, cx| this.alternar_repetir_gpui(cx))
+                        .update(cx, |this, cx| this.alternar_repetir(cx))
                         .ok();
                 },
             )
@@ -1093,19 +1085,19 @@ impl Raiz {
             .paleta(paleta)
             .etiqueta(cadena(Clave::ComunRepetir))
             .foco(foco_repetir);
-            let boton_repetir = con_tooltip_gpui(
+            let boton_repetir = con_tooltip(
                 SharedString::from("tip-repetir-barra"),
                 cadena(Clave::ComunRepetir),
                 boton_repetir,
             )
             .into_any_element();
             let boton_inmersiva = BotonPixelado::nuevo(
-                "gpui-abrir-inmersiva",
+                "abrir-inmersiva",
                 RUTA_ICONO_FLECHA_ABAJO,
                 false,
                 move |_, window, cx| {
                     debil_abrir
-                        .update(cx, |this, cx| this.abrir_pantalla_gpui(window, cx))
+                        .update(cx, |this, cx| this.abrir_pantalla(window, cx))
                         .ok();
                 },
             )
@@ -1114,7 +1106,7 @@ impl Raiz {
             .paleta(paleta)
             .etiqueta(cadena(Clave::VistaMaximizar))
             .foco(foco_inmersiva);
-            let boton_inmersiva = con_tooltip_gpui(
+            let boton_inmersiva = con_tooltip(
                 SharedString::from("tip-maximizar-barra"),
                 cadena(Clave::VistaMaximizar),
                 boton_inmersiva,
@@ -1134,7 +1126,7 @@ impl Raiz {
                         .flex_shrink_0()
                         .flex()
                         .justify_end()
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(tenue_c)
                         .child(tiempo_actual),
                 )
@@ -1150,7 +1142,7 @@ impl Raiz {
                         .flex_shrink_0()
                         .flex()
                         .justify_start()
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(tenue_c)
                         .child(tiempo_total),
                 )
@@ -1197,7 +1189,7 @@ impl Raiz {
         let debil_salida = debil.clone();
         let foco_reproductor = self.foco_area_reproductor.clone();
         div()
-            .id("gpui-barra-reproductor")
+            .id("barra-reproductor")
             .track_focus(&foco_reproductor)
             .relative()
             .flex()
@@ -1239,29 +1231,9 @@ impl Raiz {
 }
 
 impl Raiz {
-    pub(crate) fn anterior_gpui(&mut self, cx: &mut Context<Self>) {
-        self.anterior(cx);
-    }
-
-    pub(crate) fn siguiente_gpui(&mut self, cx: &mut Context<Self>) {
-        self.siguiente(cx);
-    }
-
-    pub(crate) fn buscar_fraccion_gpui(&mut self, fraccion: f32, cx: &mut Context<Self>) {
-        self.buscar_fraccion(fraccion, cx);
-    }
-
-    pub(crate) fn fijar_volumen_gpui(&mut self, fraccion: f32, cx: &mut Context<Self>) {
-        self.fijar_volumen(fraccion, cx);
-    }
-
-    pub(crate) fn guardar_volumen_gpui(&mut self, cx: &mut Context<Self>) {
-        self.guardar_volumen(cx);
-    }
-
     /// Rueda o trackpad sobre el carril de progreso: arriba adelanta y abajo
     /// retrocede; el gesto fraccionario avanza proporcionalmente.
-    pub(crate) fn rueda_progreso_gpui(
+    pub(crate) fn rueda_progreso(
         &mut self,
         evento: &ScrollEvent,
         cx: &mut Context<Self>,
@@ -1271,11 +1243,11 @@ impl Raiz {
             return;
         }
         let delta = delta_progreso_rueda(lineas, rueda_discreta(&evento.delta));
-        self.cambiar_tiempo_gpui(delta, cx);
+        self.cambiar_tiempo(delta, cx);
     }
 
     /// Rueda o trackpad sobre el carril de volumen: arriba sube y abajo baja.
-    pub(crate) fn rueda_volumen_gpui(
+    pub(crate) fn rueda_volumen(
         &mut self,
         evento: &ScrollEvent,
         cx: &mut Context<Self>,
@@ -1293,8 +1265,8 @@ impl Raiz {
             return;
         }
         let nuevo = volumen_al_paso(self.volumen + delta);
-        self.fijar_volumen_gpui(nuevo, cx);
-        self.guardar_volumen_gpui(cx);
+        self.fijar_volumen(nuevo, cx);
+        self.guardar_volumen(cx);
     }
 }
 
@@ -1334,9 +1306,13 @@ mod pruebas {
 
     #[test]
     fn el_hueco_de_los_tiempos_es_estable_y_crece_con_horas() {
-        assert_eq!(ancho_tiempo("2:32", "6:07"), 28.0);
-        assert_eq!(ancho_tiempo("0:01", "0:02"), 28.0);
-        assert_eq!(ancho_tiempo("9:59", "1:02:03"), 49.0);
+        assert!((ancho_tiempo("2:32", "6:07") - 32.8).abs() < 0.01);
+        assert!((ancho_tiempo("0:01", "0:02") - 32.8).abs() < 0.01);
+        assert!((ancho_tiempo("9:59", "1:02:03") - 57.4).abs() < 0.01);
+        assert!(
+            (ancho_tiempo("", "") - crate::tema::ANCHO_TIEMPO_MINIMO).abs() < 0.01,
+            "sin caracteres queda el mínimo derivado de TEXTO_M"
+        );
     }
 
     #[test]

@@ -1,10 +1,10 @@
 //! Botones, interruptor y tooltip de Retroly en GPUI.
 //!
 //! Reutilizan la geometría pixelada de [`crate::comps::pintura`] y los tokens
-//! de [`crate::comps::tokens`]. Conservan la semántica de los controles de
-//! Kael: efecto de tecla de plástico, resalte de hover, atenuación de
-//! deshabilitado y anillo de foco en modo teclado.
+//! de [`crate::comps::tokens`]: efecto de tecla de plástico, resalte de hover,
+//! atenuación de deshabilitado y anillo de foco en modo teclado.
 
+use crate::tema::{INTERLINEADO_TEXTO, TEXTO_M};
 use crate::tema::{ESPACIO_S};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -25,11 +25,11 @@ use crate::comps::pintura::{
     anillo_foco_pixelado, franja_brillo, marco_pixelado, silueta_pixelada, sombra_plastica,
 };
 use crate::comps::tokens::{
-    ALTO_BOTON_TEXTO_COMPACTO, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE,
-    LADO_BOTON_ICONO_PEQUENO, LADO_ICONO, LADO_ICONO_GRANDE, LADO_ICONO_PEQUENO,
-    PADDING_BOTON_TEXTO_COMPACTO, RECORTE_BOTON, RECORTE_BOTON_GRANDE, SEPARACION_ICONO_TEXTO,
-    acento, borde, familia_ui, panel, panel_alt, rojo_peligro, sobre_acento, sobre_rojo_peligro,
-    texto,
+    ALTO_BOTON_MD, ALTO_BOTON_SM, ALTO_BOTON_TEXTO_COMPACTO, ICONO_L, ICONO_M, ICONO_REP,
+    ICONO_S, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE, LADO_BOTON_ICONO_PEQUENO,
+    LADO_BOTON_ICONO_REP, PADDING_BOTON_TEXTO_COMPACTO, RECORTE_BOTON, RECORTE_BOTON_GRANDE,
+    RELLENO_BOTON_MD, RELLENO_BOTON_SM, SEPARACION_ICONO_TEXTO, acento, alto_linea, borde,
+    familia_ui, panel, panel_alt, rojo_peligro, sobre_acento, sobre_rojo_peligro, texto,
 };
 
 /// Colores de una variante de botón de texto.
@@ -79,7 +79,7 @@ impl ColoresBoton {
     }
 }
 
-/// Aclara un color en el tema oscuro y lo oscurece en el claro, como Kael.
+/// Aclara un color en el tema oscuro y lo oscurece en el claro.
 fn aclarar(color: Hsla, cantidad: f32) -> Hsla {
     let l = if crate::tema::oscuro_activo() {
         (color.l + cantidad).min(1.0)
@@ -99,22 +99,29 @@ pub enum TamanoBoton {
 impl TamanoBoton {
     fn fuente(self) -> f32 {
         match self {
-            Self::Sm => 13.0,
-            Self::Md => 14.0,
+            Self::Sm | Self::Md => TEXTO_M,
         }
     }
 
     fn relleno_h(self) -> f32 {
         match self {
-            Self::Sm => 10.0,
-            Self::Md => 12.0,
+            Self::Sm => RELLENO_BOTON_SM,
+            Self::Md => RELLENO_BOTON_MD,
         }
     }
 
     fn alto(self) -> f32 {
         match self {
-            Self::Sm => 28.0,
-            Self::Md => 32.0,
+            Self::Sm => ALTO_BOTON_SM,
+            Self::Md => ALTO_BOTON_MD,
+        }
+    }
+
+    /// Glifo del botón: conserva la escala de iconos al bajar el texto.
+    fn lado_icono(self) -> f32 {
+        match self {
+            Self::Sm => ICONO_M,
+            Self::Md => ICONO_L,
         }
     }
 }
@@ -127,7 +134,7 @@ fn ancho_texto_estimado(tamano_fuente: f32, etiqueta: &str) -> f32 {
 /// Desfase óptico vertical del texto: GPUI centra la caja de línea
 /// (ascendente + descendente), pero la altura de mayúscula de Kode Mono
 /// sobresale ~0,05 em por arriba. Este desfase la baja al centro exacto.
-fn desfase_vertical_optico_texto(
+pub(crate) fn desfase_vertical_optico_texto(
     window: &Window,
     tamano_fuente: f32,
     etiqueta: &str,
@@ -283,18 +290,14 @@ impl RenderOnce for BotonRetro {
             let ancho = ancho_texto_estimado(tamano_fuente, reservada)
                 .max(ancho_texto_estimado(tamano_fuente, &self.etiqueta));
             let ancho_icono = if con_icono {
-                tamano_fuente * 1.2 + SEPARACION_ICONO_TEXTO
+                self.tamano.lado_icono() + SEPARACION_ICONO_TEXTO
             } else {
                 0.0
             };
             px(ancho + ancho_icono + padding_base * 2.0)
         });
 
-        let paso = if self.tamano == TamanoBoton::Sm {
-            RECORTE_BOTON_GRANDE
-        } else {
-            RECORTE_BOTON_GRANDE
-        };
+        let paso = RECORTE_BOTON_GRANDE;
         let alfa = if self.deshabilitado { 0.5 } else { 1.0 };
         let cara_rellena = self.colores.cara_rellena();
 
@@ -351,7 +354,7 @@ impl RenderOnce for BotonRetro {
         }
 
         let color_texto = self.colores.foreground;
-        let lado_icono = px(tamano_fuente * 1.2);
+        let lado_icono = px(self.tamano.lado_icono());
         let separacion = if etiqueta_vacia {
             self.icono.is_some() && self.icono_derecha.is_some()
         } else {
@@ -504,7 +507,7 @@ impl BotonPixelado {
             secundario: false,
             icono_acento: false,
             lado: LADO_BOTON_ICONO,
-            lado_icono: LADO_ICONO,
+            lado_icono: ICONO_M,
             giro: 0.0,
             recorte: RECORTE_BOTON,
             etiqueta: None,
@@ -522,14 +525,22 @@ impl BotonPixelado {
     /// Medida pequeña (botones de ventana y extremos de la línea de seek).
     pub fn pequeno(mut self) -> Self {
         self.lado = LADO_BOTON_ICONO_PEQUENO;
-        self.lado_icono = LADO_ICONO_PEQUENO;
+        self.lado_icono = ICONO_S;
         self
     }
 
-    /// Medida grande (controles de reproducción).
+    /// Medida grande (icono L: sidebar, mini y acciones destacadas).
     pub fn grande(mut self) -> Self {
         self.lado = LADO_BOTON_ICONO_GRANDE;
-        self.lado_icono = LADO_ICONO_GRANDE;
+        self.lado_icono = ICONO_L;
+        self.recorte = RECORTE_BOTON_GRANDE;
+        self
+    }
+
+    /// Controles de reproducción centrales (anterior, play/pausa y siguiente).
+    pub fn reproduccion(mut self) -> Self {
+        self.lado = LADO_BOTON_ICONO_REP;
+        self.lado_icono = ICONO_REP;
         self.recorte = RECORTE_BOTON_GRANDE;
         self
     }
@@ -811,9 +822,8 @@ impl RenderOnce for BotonPixelado {
 // Medidas del interruptor.
 const ANCHO_INTERRUPTOR: f32 = 30.0;
 const ALTO_INTERRUPTOR: f32 = 15.0;
-const THUMB_APAGADO: f32 = 9.0;
-const THUMB_ENCENDIDO: f32 = 12.0;
-const MARGEN_INTERRUPTOR: f32 = 2.0;
+const THUMB: f32 = 9.0;
+const MARGEN_INTERRUPTOR: f32 = 4.0;
 const RECORTE_ESCALON: f32 = 4.0;
 const RECORTE_THUMB: f32 = 2.0;
 const MS_DESLIZAR: u64 = 150;
@@ -821,10 +831,9 @@ const MS_DESLIZAR: u64 = 150;
 /// Posición y tamaño del thumb del interruptor para un avance `0..=1`.
 pub(crate) fn thumb_en(avance: f32) -> (f32, f32, f32) {
     let t = avance.clamp(0.0, 1.0);
-    let lado = THUMB_APAGADO + (THUMB_ENCENDIDO - THUMB_APAGADO) * t;
-    let x_final = ANCHO_INTERRUPTOR - THUMB_ENCENDIDO - MARGEN_INTERRUPTOR;
+    let x_final = ANCHO_INTERRUPTOR - THUMB - MARGEN_INTERRUPTOR;
     let x = MARGEN_INTERRUPTOR + (x_final - MARGEN_INTERRUPTOR) * t;
-    ((ALTO_INTERRUPTOR - lado) / 2.0, x, lado)
+    ((ALTO_INTERRUPTOR - THUMB) / 2.0, x, THUMB)
 }
 
 /// Interruptor retro de 30 × 15 px con thumb deslizante animado.
@@ -852,7 +861,7 @@ impl Interruptor {
             pista_activa: crate::tema::acento(),
             pista_apagada: crate::tema::borde(),
             // La bolita usa el panel del tema: clara en tema claro y oscura
-            // en oscuro, como `tema::panel()` en Kael.
+            // en oscuro.
             thumb: crate::tema::panel(),
             on_change: None,
         }
@@ -904,6 +913,11 @@ impl RenderOnce for Interruptor {
         } else {
             self.pista_apagada
         };
+        let bolita = if self.activo {
+            self.thumb
+        } else {
+            self.pista_activa
+        };
 
         let mut cont = div()
             .id(self.id.clone())
@@ -912,6 +926,11 @@ impl RenderOnce for Interruptor {
             .h(px(ALTO_INTERRUPTOR))
             .flex_shrink_0()
             .child(silueta_pixelada(crate::ui::tema::color(pista), RECORTE_ESCALON))
+            .child(marco_pixelado(
+                crate::ui::tema::color(self.pista_activa),
+                RECORTE_ESCALON,
+                2.0,
+            ))
             .child(
                 div()
                     .absolute()
@@ -920,7 +939,7 @@ impl RenderOnce for Interruptor {
                     .w(px(lado))
                     .h(px(lado))
                     .rounded(px(RECORTE_THUMB))
-                    .bg(crate::ui::tema::color(self.thumb)),
+                    .bg(crate::ui::tema::color(bolita)),
             );
 
         if let Some(foco) = self.foco.as_ref() {
@@ -942,6 +961,9 @@ impl RenderOnce for Interruptor {
                     foco.focus(window, cx);
                 }
                 al_cambiar(nuevo, window, cx);
+                // Evita que una tarjeta o fila contenedora vuelva a alternar en
+                // el mismo clic (burbuja).
+                cx.stop_propagation();
             });
         }
         if !self.enfocable {
@@ -972,8 +994,8 @@ impl Render for BurbujaTooltip {
             .rounded(px(6.0))
             .bg(panel())
             .text_color(texto())
-            .text_size(px(14.0))
-            .line_height(px(20.0))
+            .text_size(px(TEXTO_M))
+            .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_TEXTO)))
             .font_family(familia_ui())
             .child(self.texto.clone())
     }
@@ -1113,7 +1135,7 @@ pub fn con_tooltip_div(
 
 #[cfg(test)]
 mod pruebas {
-    use super::{desfase_vertical_optico, thumb_en, THUMB_APAGADO, THUMB_ENCENDIDO};
+    use super::{desfase_vertical_optico, thumb_en, MARGEN_INTERRUPTOR, THUMB};
 
     #[test]
     fn el_texto_se_centra_por_la_altura_de_mayuscula() {
@@ -1125,14 +1147,14 @@ mod pruebas {
     #[test]
     fn el_thumb_del_interruptor_llega_a_los_dos_extremos() {
         let (y_off, x_off, lado_off) = thumb_en(0.0);
-        assert_eq!(lado_off, THUMB_APAGADO);
-        assert_eq!(x_off, 2.0);
-        assert!((y_off - (15.0 - THUMB_APAGADO) / 2.0).abs() < 1e-4);
+        assert_eq!(lado_off, THUMB);
+        assert_eq!(x_off, MARGEN_INTERRUPTOR);
+        assert!((y_off - (15.0 - THUMB) / 2.0).abs() < 1e-4);
 
         let (y_on, x_on, lado_on) = thumb_en(1.0);
-        assert_eq!(lado_on, THUMB_ENCENDIDO);
-        assert_eq!(x_on, 30.0 - THUMB_ENCENDIDO - 2.0);
-        assert!((y_on - (15.0 - THUMB_ENCENDIDO) / 2.0).abs() < 1e-4);
+        assert_eq!(lado_on, THUMB);
+        assert_eq!(x_on, 30.0 - THUMB - MARGEN_INTERRUPTOR);
+        assert!((y_on - (15.0 - THUMB) / 2.0).abs() < 1e-4);
 
         assert_eq!(thumb_en(-2.0), thumb_en(0.0));
         assert_eq!(thumb_en(4.0), thumb_en(1.0));

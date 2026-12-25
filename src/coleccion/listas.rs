@@ -61,7 +61,7 @@ pub fn carpeta_caratulas_listas() -> Option<PathBuf> {
 /// Copia el borrador a la carpeta de datos y devuelve su nombre de archivo.
 ///
 /// El nombre viene del contenido (`<hash>.jpg`), así que reemplazar una portada
-/// siempre deja una ruta nueva y ninguna textura vieja en la caché de kael.
+/// siempre deja una ruta nueva y ninguna textura vieja en la caché de imágenes.
 pub fn guardar_caratula(origen: &Path) -> Result<String> {
     let carpeta = carpeta_caratulas_listas()
         .ok_or_else(|| anyhow::anyhow!("no hay carpeta de datos"))?;

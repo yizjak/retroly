@@ -25,7 +25,7 @@ const ANCHO_AVISO_LARGO: f32 = 260.0;
 
 /// Datos de una fusión de álbumes en el shell GPUI.
 #[derive(Debug, Clone)]
-pub(super) struct DatosFusionGpui {
+pub(super) struct DatosFusion {
     pub origen: Vec<PathBuf>,
     pub destino: Vec<PathBuf>,
     pub album: String,
@@ -36,14 +36,14 @@ pub(super) struct DatosFusionGpui {
 }
 
 #[derive(Debug, Clone)]
-pub(super) enum AccionConfirmacionGpui {
+pub(super) enum AccionConfirmacion {
     BorrarArchivos(Vec<PathBuf>),
     BorrarLista(u64),
-    FusionarAlbumes(DatosFusionGpui),
+    FusionarAlbumes(DatosFusion),
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct DialogoEliminarGpui {
+pub(super) struct DialogoEliminar {
     pub titulo: SharedString,
     pub descripcion: SharedString,
     pub extra: Option<SharedString>,
@@ -52,7 +52,7 @@ pub(super) struct DialogoEliminarGpui {
     pub destructivo: bool,
     /// Casilla «borrar definitivamente» (borrado de archivos); apagada al abrir.
     pub permanente: bool,
-    pub accion: AccionConfirmacionGpui,
+    pub accion: AccionConfirmacion,
     pub foco_cancelar: FocusHandle,
     pub foco_confirmar: FocusHandle,
     pub foco_checkbox: FocusHandle,
@@ -66,7 +66,7 @@ pub(super) struct DialogoEliminarGpui {
 
 impl Raiz {
     /// Enciende el modo teclado y avisa solo al entrar (idempotente).
-    pub(super) fn activar_modo_teclado_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn activar_modo_teclado(&mut self, cx: &mut Context<Self>) {
         crate::comps::foco::marcar_teclado();
         if !self.modo_teclado {
             self.modo_teclado = true;
@@ -88,7 +88,7 @@ impl Raiz {
         let duracion = if error {
             MS_AVISO_CORTO
         } else {
-            let ancho = mensaje.chars().count() as f32 * 7.0;
+            let ancho = mensaje.chars().count() as f32 * crate::tema::ANCHO_CARACTER_AVISO;
             if ancho > ANCHO_AVISO_LARGO {
                 MS_AVISO_LARGO
             } else {
@@ -113,7 +113,7 @@ impl Raiz {
 
     /// Avisos flotantes de acción y escaneo en segundo plano para la raíz
     /// principal o la vista inmersiva (se montan una sola vez por marco).
-    pub(super) fn render_avisos_gpui(
+    pub(super) fn render_avisos(
         &self,
         paleta: crate::paleta_album::PaletaAlbum,
         debil: gpui::WeakEntity<Raiz>,
@@ -141,7 +141,7 @@ impl Raiz {
             avisos.push(
                 crate::comps::interaccion::AvisoEscaneo::nuevo(
                     texto(Clave::ComunEscaneandoCambios),
-                    self.generacion_escaneo_gpui,
+                    self.generacion_escaneo,
                 )
                 .acento(crate::ui::tema::color(paleta.acento))
                 .into_any_element(),
@@ -153,7 +153,7 @@ impl Raiz {
             avisos.push(
                 crate::comps::interaccion::AvisoEscaneo::nuevo(
                     self.texto_escaneo(),
-                    self.generacion_escaneo_gpui,
+                    self.generacion_escaneo,
                 )
                 .acento(crate::ui::tema::color(paleta.acento))
                 .into_any_element(),
@@ -162,7 +162,7 @@ impl Raiz {
         avisos
     }
 
-    pub(super) fn guardar_favoritos_gpui(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn guardar_favoritos(&mut self, cx: &mut Context<Self>) -> bool {
         match self.favoritos.guardar() {
             Ok(()) => true,
             Err(error) => {
@@ -176,7 +176,7 @@ impl Raiz {
         }
     }
 
-    pub(super) fn guardar_listas_gpui(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn guardar_listas(&mut self, cx: &mut Context<Self>) -> bool {
         match self.listas.guardar() {
             Ok(()) => true,
             Err(error) => {
@@ -192,7 +192,7 @@ impl Raiz {
 
     pub(super) fn alternar_favorito(&mut self, ruta: &std::path::Path, cx: &mut Context<Self>) {
         self.favoritos.alternar(ruta);
-        self.guardar_favoritos_gpui(cx);
+        self.guardar_favoritos(cx);
         cx.notify();
     }
 
@@ -206,12 +206,12 @@ impl Raiz {
             for ruta in rutas {
                 self.favoritos.quitar(ruta);
             }
-            if self.guardar_favoritos_gpui(cx) {
+            if self.guardar_favoritos(cx) {
                 self.mostrar_aviso(texto(Clave::AvisoQuitadoFavoritos), false, cx);
             }
         } else {
             let anadidas = self.favoritos.importar(rutas);
-            if anadidas > 0 && self.guardar_favoritos_gpui(cx) {
+            if anadidas > 0 && self.guardar_favoritos(cx) {
                 let aviso = if anadidas == 1 {
                     texto(Clave::AvisoAnadidoFavoritos).to_string()
                 } else {
@@ -323,7 +323,7 @@ impl Raiz {
                 let anadidas = this.favoritos.importar(&rutas);
                 if anadidas == 0 {
                     this.mostrar_aviso(texto(Clave::AvisoImportadoSinCambios), false, cx);
-                } else if this.guardar_favoritos_gpui(cx) {
+                } else if this.guardar_favoritos(cx) {
                     let aviso = texto_con(
                         Clave::AvisoImportadoFavoritos,
                         &[("{cantidad}", &anadidas.to_string())],
@@ -354,7 +354,7 @@ impl Raiz {
             .unwrap_or_default();
         match self.listas.anadir_muchas(id, rutas) {
             Some(anadidas) if anadidas > 0 => {
-                if self.guardar_listas_gpui(cx) {
+                if self.guardar_listas(cx) {
                     let aviso = if anadidas > 1 {
                         texto_con(
                             Clave::AvisoImportadoLista,
@@ -382,14 +382,14 @@ impl Raiz {
         cx: &mut Context<Self>,
     ) {
         if self.listas.quitar_muchas(id, rutas) > 0 {
-            if self.guardar_listas_gpui(cx) {
+            if self.guardar_listas(cx) {
                 self.mostrar_aviso(texto(Clave::AvisoQuitadoLista), false, cx);
             }
         }
         cx.notify();
     }
 
-    pub(super) fn reordenar_lista_gpui(
+    pub(super) fn reordenar_lista(
         &mut self,
         id: u64,
         desde: usize,
@@ -399,13 +399,13 @@ impl Raiz {
         if !self.listas.mover(id, desde, hacia) {
             return false;
         }
-        self.guardar_listas_gpui(cx);
+        self.guardar_listas(cx);
         cx.notify();
         true
     }
 
     /// Pistas válidas de una lista en su orden manual.
-    pub(super) fn pistas_de_lista_gpui(&self, id: u64) -> Vec<Pista> {
+    pub(super) fn pistas_de_lista(&self, id: u64) -> Vec<Pista> {
         let Some(lista) = self.listas.obtener(id) else {
             return Vec::new();
         };
@@ -416,14 +416,14 @@ impl Raiz {
             .collect()
     }
 
-    pub(super) fn reproducir_lista_gpui(
+    pub(super) fn reproducir_lista(
         &mut self,
         id: u64,
         aleatorio: bool,
         cx: &mut Context<Self>,
     ) {
-        self.salir_cola_temporal_gpui();
-        let pistas = self.pistas_de_lista_gpui(id);
+        self.salir_cola_temporal();
+        let pistas = self.pistas_de_lista(id);
         if pistas.is_empty() {
             return;
         }
@@ -436,11 +436,11 @@ impl Raiz {
         self.reproducir_cola_actual(cx);
     }
 
-    pub(super) fn exportar_lista_gpui(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(super) fn exportar_lista(&mut self, id: u64, cx: &mut Context<Self>) {
         if self.eligiendo_archivo {
             return;
         }
-        let pistas = self.pistas_de_lista_gpui(id);
+        let pistas = self.pistas_de_lista(id);
         let nombre = self
             .listas
             .obtener(id)
@@ -482,7 +482,7 @@ impl Raiz {
         .detach();
     }
 
-    pub(super) fn importar_listas_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn importar_listas(&mut self, cx: &mut Context<Self>) {
         if self.eligiendo_archivo {
             return;
         }
@@ -539,7 +539,7 @@ impl Raiz {
                     }
                 }
                 let total = importadas.len();
-                if this.guardar_listas_gpui(cx) {
+                if this.guardar_listas(cx) {
                     let aviso = texto_con(
                         Clave::AvisoListasImportadas,
                         &[("{cantidad}", &total.to_string())],
@@ -553,7 +553,7 @@ impl Raiz {
         .detach();
     }
 
-    pub(super) fn importar_a_lista_gpui(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(super) fn importar_a_lista(&mut self, id: u64, cx: &mut Context<Self>) {
         if self.eligiendo_archivo {
             return;
         }
@@ -594,7 +594,7 @@ impl Raiz {
                 let anadidas = this.listas.anadir_muchas(id, &rutas).unwrap_or(0);
                 if anadidas == 0 {
                     this.mostrar_aviso(texto(Clave::AvisoImportadoSinCambios), false, cx);
-                } else if this.guardar_listas_gpui(cx) {
+                } else if this.guardar_listas(cx) {
                     let aviso = texto_con(
                         Clave::AvisoImportadoLista,
                         &[
@@ -613,8 +613,8 @@ impl Raiz {
 
     pub(super) fn confirmacion(
         &mut self,
-        mut dialogo: DialogoEliminarGpui,
-    ) -> DialogoEliminarGpui {
+        mut dialogo: DialogoEliminar,
+    ) -> DialogoEliminar {
         self.generacion_confirmacion = self.generacion_confirmacion.wrapping_add(1);
         dialogo.generacion = self.generacion_confirmacion;
         dialogo
@@ -633,7 +633,7 @@ impl Raiz {
             .obtener(id)
             .map(|lista| lista.nombre.clone())
             .unwrap_or_default();
-        self.dialogo_eliminar = Some(self.confirmacion(DialogoEliminarGpui {
+        self.dialogo_eliminar = Some(self.confirmacion(DialogoEliminar {
             titulo: texto(Clave::ListaConfirmarBorrar).into(),
             descripcion: texto_con(
                 Clave::ListaConfirmarBorrarDetalle,
@@ -645,7 +645,7 @@ impl Raiz {
             destructivo: true,
             permanente: false,
             confirmar: texto(Clave::ConfirmarSiBorrar).into(),
-            accion: AccionConfirmacionGpui::BorrarLista(id),
+            accion: AccionConfirmacion::BorrarLista(id),
             foco_cancelar: cx.focus_handle().tab_stop(true),
             foco_confirmar: cx.focus_handle().tab_stop(true),
             foco_checkbox: cx.focus_handle().tab_stop(true),
@@ -657,12 +657,12 @@ impl Raiz {
         cx.notify();
     }
 
-    pub(super) fn borrar_lista_gpui(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(super) fn borrar_lista(&mut self, id: u64, cx: &mut Context<Self>) {
         if self.listas.borrar(id) {
-            let guardado = self.guardar_listas_gpui(cx);
-            if matches!(&self.vista, crate::ui::raiz::VistaGpui::Lista(actual) if *actual == id)
+            let guardado = self.guardar_listas(cx);
+            if matches!(&self.vista, crate::ui::raiz::Vista::Lista(actual) if *actual == id)
             {
-                self.vista = crate::ui::raiz::VistaGpui::Principal;
+                self.vista = crate::ui::raiz::Vista::Principal;
                 self.salida_atras = false;
             }
             if guardado {
@@ -673,7 +673,7 @@ impl Raiz {
     }
 
     /// Aplica la carátula elegida en el formulario de lista.
-    pub(super) fn aplicar_caratula_lista_gpui(
+    pub(super) fn aplicar_caratula_lista(
         &mut self,
         id: u64,
         cambio: Option<Option<PathBuf>>,
@@ -765,12 +765,12 @@ impl Raiz {
             }
         }
         self.reconstruir_coleccion(pistas, cx);
-        self.sincronizar_sistemas_gpui();
+        self.sincronizar_sistemas();
     }
 
-    pub(super) fn fusionar_albumes_gpui(
+    pub(super) fn fusionar_albumes(
         &mut self,
-        datos: DatosFusionGpui,
+        datos: DatosFusion,
         cx: &mut Context<Self>,
     ) {
         if self.fusion_guardando {
@@ -789,7 +789,7 @@ impl Raiz {
             let para_trabajo = datos.clone();
             let resultado = cx
                 .background_spawn(async move {
-                    let DatosFusionGpui {
+                    let DatosFusion {
                         origen,
                         destino,
                         album,
@@ -847,20 +847,20 @@ impl Raiz {
                 })
                 .await;
             this.update(cx, |app, cx| {
-                app.finalizar_fusion_gpui(resultado, datos, cx);
+                app.finalizar_fusion(resultado, datos, cx);
             })
             .ok();
         })
         .detach();
     }
 
-    fn finalizar_fusion_gpui(
+    fn finalizar_fusion(
         &mut self,
         resultado: (
             Vec<(Pista, Option<crate::coleccion::models::HuellaArchivo>)>,
             usize,
         ),
-        datos: DatosFusionGpui,
+        datos: DatosFusion,
         cx: &mut Context<Self>,
     ) {
         let (leidas, fallidas) = resultado;
@@ -873,7 +873,7 @@ impl Raiz {
                 .iter()
                 .any(|pista| rutas_destino.contains(&pista.ruta))
         }) {
-            self.vista = crate::ui::raiz::VistaGpui::Album(indice);
+            self.vista = crate::ui::raiz::Vista::Album(indice);
             self.salida_atras = false;
             self.transicion_caratula = None;
             self.seleccion_lista = None;
@@ -928,13 +928,13 @@ impl Raiz {
         if pistas.is_empty() {
             return;
         }
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         self.origen_cola = OrigenCola::Ninguno;
         self.cola = Cola::nueva(pistas);
         self.reproducir_cola_actual(cx);
     }
 
-    pub(super) fn reordenar_cola_gpui(&mut self, desde: usize, hacia: usize, cx: &mut Context<Self>) {
+    pub(super) fn reordenar_cola(&mut self, desde: usize, hacia: usize, cx: &mut Context<Self>) {
         if !self.cola.mover(desde, hacia) {
             return;
         }
@@ -1015,7 +1015,7 @@ impl Raiz {
         if self.dialogo_eliminar.is_some() {
             return;
         }
-        self.dialogo_eliminar = Some(self.confirmacion(DialogoEliminarGpui {
+        self.dialogo_eliminar = Some(self.confirmacion(DialogoEliminar {
             titulo: texto(Clave::ConfirmarPapelera).into(),
             descripcion: texto_con(
                 Clave::ConfirmarPapeleraDetalle,
@@ -1027,7 +1027,7 @@ impl Raiz {
             destructivo: false,
             permanente: false,
             confirmar: texto(Clave::ConfirmarBorrar).into(),
-            accion: AccionConfirmacionGpui::BorrarArchivos(vec![ruta]),
+            accion: AccionConfirmacion::BorrarArchivos(vec![ruta]),
             foco_cancelar: cx.focus_handle().tab_stop(true),
             foco_confirmar: cx.focus_handle().tab_stop(true),
             foco_checkbox: cx.focus_handle().tab_stop(true),
@@ -1060,7 +1060,7 @@ impl Raiz {
             return;
         }
         let cantidad = rutas.len().to_string();
-        self.dialogo_eliminar = Some(self.confirmacion(DialogoEliminarGpui {
+        self.dialogo_eliminar = Some(self.confirmacion(DialogoEliminar {
             titulo: texto_con(
                 Clave::ConfirmarPapeleraVarias,
                 &[("{cantidad}", &cantidad)],
@@ -1076,7 +1076,7 @@ impl Raiz {
             destructivo: false,
             permanente: false,
             confirmar: texto(Clave::ConfirmarBorrar).into(),
-            accion: AccionConfirmacionGpui::BorrarArchivos(rutas),
+            accion: AccionConfirmacion::BorrarArchivos(rutas),
             foco_cancelar: cx.focus_handle().tab_stop(true),
             foco_confirmar: cx.focus_handle().tab_stop(true),
             foco_checkbox: cx.focus_handle().tab_stop(true),
@@ -1105,7 +1105,7 @@ impl Raiz {
             Clave::PistaSingular,
             Clave::PistaPlural,
         );
-        self.dialogo_eliminar = Some(self.confirmacion(DialogoEliminarGpui {
+        self.dialogo_eliminar = Some(self.confirmacion(DialogoEliminar {
             titulo: texto(Clave::ConfirmarPapeleraAlbum).into(),
             descripcion: texto_con(
                 Clave::ConfirmarPapeleraAlbumDetalle,
@@ -1117,7 +1117,7 @@ impl Raiz {
             destructivo: false,
             permanente: false,
             confirmar: texto(Clave::ConfirmarBorrar).into(),
-            accion: AccionConfirmacionGpui::BorrarArchivos(rutas),
+            accion: AccionConfirmacion::BorrarArchivos(rutas),
             foco_cancelar: cx.focus_handle().tab_stop(true),
             foco_confirmar: cx.focus_handle().tab_stop(true),
             foco_checkbox: cx.focus_handle().tab_stop(true),
@@ -1134,7 +1134,7 @@ impl Raiz {
             return;
         };
         if dialogo.cerrando
-            || !matches!(&dialogo.accion, AccionConfirmacionGpui::BorrarArchivos(_))
+            || !matches!(&dialogo.accion, AccionConfirmacion::BorrarArchivos(_))
         {
             return;
         }
@@ -1206,23 +1206,23 @@ impl Raiz {
 
     fn ejecutar_confirmacion(
         &mut self,
-        accion: AccionConfirmacionGpui,
+        accion: AccionConfirmacion,
         permanente: bool,
         cx: &mut Context<Self>,
     ) {
         match accion {
-            AccionConfirmacionGpui::BorrarArchivos(rutas) => {
+            AccionConfirmacion::BorrarArchivos(rutas) => {
                 if permanente {
                     self.eliminar_varias_permanentemente(rutas, cx);
                 } else {
                     self.enviar_varias_a_papelera(rutas, cx);
                 }
             }
-            AccionConfirmacionGpui::BorrarLista(id) => {
-                self.borrar_lista_gpui(id, cx);
+            AccionConfirmacion::BorrarLista(id) => {
+                self.borrar_lista(id, cx);
             }
-            AccionConfirmacionGpui::FusionarAlbumes(datos) => {
-                self.fusionar_albumes_gpui(datos, cx);
+            AccionConfirmacion::FusionarAlbumes(datos) => {
+                self.fusionar_albumes(datos, cx);
             }
         }
     }
@@ -1383,7 +1383,7 @@ impl Raiz {
             favoritos_cambio |= self.favoritos.quitar(ruta);
         }
         if favoritos_cambio {
-            guardado = self.guardar_favoritos_gpui(cx);
+            guardado = self.guardar_favoritos(cx);
         }
 
         let mut cola_cambio = false;
@@ -1413,7 +1413,7 @@ impl Raiz {
             listas_cambio |= self.listas.quitar_ruta(ruta);
         }
         if listas_cambio {
-            guardado &= self.guardar_listas_gpui(cx);
+            guardado &= self.guardar_listas(cx);
         }
 
         for ruta in rutas {
@@ -1469,7 +1469,7 @@ impl Raiz {
         }
 
         self.reconstruir_coleccion(pistas, cx);
-        self.sincronizar_sistemas_gpui();
+        self.sincronizar_sistemas();
         if continuar_con_siguiente && self.cola.actual().is_some() {
             self.reproducir_cola_actual(cx);
         }
@@ -1485,7 +1485,7 @@ impl Raiz {
         let coleccion = escaner::agrupar(pistas);
         self.reemplazar_coleccion(Arc::new(coleccion), cx);
         self.transicion_caratula = None;
-        self.guardar_indice_gpui(cx);
+        self.guardar_indice(cx);
         cx.notify();
     }
 

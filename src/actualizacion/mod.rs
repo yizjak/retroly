@@ -12,6 +12,7 @@
 pub mod cliente;
 pub mod descarga;
 pub mod modelo;
+pub mod notas;
 
 use std::fs;
 use std::path::PathBuf;

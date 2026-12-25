@@ -1,6 +1,7 @@
 //! Barra de título propia del shell GPUI: logo, título, buscador, orden y
 //! botones de ventana.
 
+use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_S};
 use std::time::Duration;
 
@@ -15,10 +16,10 @@ use gpui_base::input::{Input, InputBase};
 
 use crate::comps::controles::{BotonPixelado, Interruptor, TooltipAnclado};
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, LADO_BOTON_ICONO, LADO_ICONO, LADO_ICONO_VENTANA,
-    PADDING_BARRA_TITULO, con_alfa, familia_ui,
+    ALTO_BARRA_TITULO, ALTO_BOTON_TEXTO_COMPACTO, ALTO_BUSCADOR, ALTO_ISO, ANCHO_ISO, ICONO_M,
+    ICONO_S, LADO_BOTON_ICONO, PADDING_BARRA_TITULO, TEXTO_BUSCADOR, con_alfa, familia_ui,
 };
-use crate::ui::raiz::{Raiz, VistaGpui};
+use crate::ui::raiz::{Raiz, Vista};
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
@@ -38,7 +39,7 @@ const ANCHO_BUSCADOR_MIN: f32 = 140.0;
 const MIN_CARACTERES_TITULO_BARRA: usize = 4;
 /// Coste del recuento de la categoría (número + separación con el isotipo).
 const ANCHO_NUMERO_BARRA: f32 = 48.0;
-/// Ancho reservado para «BUCLE» + interruptor en la barra de la cola.
+/// Ancho reservado para el chip «BUCLE» + interruptor en la barra de la cola.
 const RESERVA_ACCIONES_BUCLE: f32 = 88.0;
 /// Separación entre hijos de la barra de título.
 pub(crate) const SEPARACION_BARRA_TITULO: f32 = ESPACIO_S;
@@ -48,8 +49,6 @@ pub(super) const MS_ABRIR_BUSCADOR: u64 = 220;
 pub(super) const MS_ABRIR_ATRAS: u64 = 220;
 /// Ancho que ocupa el botón de volver y su separación con el isotipo.
 const ANCHO_ATRAS_BARRA: f32 = LADO_BOTON_ICONO + SEPARACION_BARRA_TITULO;
-pub(super) const ALTO_ISO: f32 = 15.6;
-pub(super) const ANCHO_ISO: f32 = ALTO_ISO * 956.0 / 657.25;
 const SEPARACION_ISO: f32 = ESPACIO_S;
 const FACTOR_BRILLO: f32 = 0.8;
 const ISO_FONDO_SVG: u32 = 0x9f_d63a;
@@ -111,7 +110,7 @@ fn recortar_titulo_barra_con(
     }
 }
 
-/// Ancho real de un texto con la fuente del título de la barra (14 px Kode Mono).
+/// Ancho real de un texto con la fuente del título de la barra (`TEXTO_M`).
 fn ancho_texto_titulo(texto: &str, window: &Window) -> f32 {
     let run = TextRun {
         len: texto.len(),
@@ -129,7 +128,7 @@ fn ancho_texto_titulo(texto: &str, window: &Window) -> f32 {
     };
     let layout = window.text_system().layout_line(
         texto,
-        px(14.0),
+        px(TEXTO_M),
         std::slice::from_ref(&run),
         None,
     );
@@ -178,7 +177,7 @@ impl Raiz {
         );
         let debil = cx.entity().downgrade();
         let bloqueado = self.bienvenida_abierta;
-        let con_atras = !bloqueado && !matches!(self.vista, VistaGpui::Principal);
+        let con_atras = !bloqueado && !matches!(self.vista, Vista::Principal);
         let en_salida_atras = !bloqueado && !con_atras && self.salida_atras;
         let mostrar_atras = con_atras || en_salida_atras;
         let adaptada = !bloqueado && self.pagina_con_paleta_adaptada();
@@ -209,10 +208,10 @@ impl Raiz {
 
         if !bloqueado {
             let placeholder = match &self.vista {
-                VistaGpui::Album(_) => cadena(Clave::BuscarAlbum),
-                VistaGpui::Artista(_) => cadena(Clave::BuscarArtista),
-                VistaGpui::Lista(_) => cadena(Clave::BuscarLista),
-                VistaGpui::Principal => cadena(Clave::BuscarAqui),
+                Vista::Album(_) => cadena(Clave::BuscarAlbum),
+                Vista::Artista(_) => cadena(Clave::BuscarArtista),
+                Vista::Lista(_) => cadena(Clave::BuscarLista),
+                Vista::Principal => cadena(Clave::BuscarAqui),
             };
             if self.placeholder_busqueda != placeholder {
                 self.placeholder_busqueda = placeholder;
@@ -227,7 +226,7 @@ impl Raiz {
         let con_orden = !bloqueado && self.permite_ordenar();
         let buscador_en_barra = !bloqueado && self.permite_busqueda();
         let mostrar_bucle = !bloqueado
-            && matches!(self.vista, VistaGpui::Principal)
+            && matches!(self.vista, Vista::Principal)
             && self.categoria == crate::ajustes::CategoriaColeccion::ColaActual;
         let mut otros_acciones = 0.0;
         let mut otros_hijos = 0;
@@ -288,7 +287,7 @@ impl Raiz {
                     texto_categoria(cantidad, singular, plural)
                 }
                 None => match &self.vista {
-                    VistaGpui::Album(indice) => {
+                    Vista::Album(indice) => {
                         let album = self.coleccion.albums.get(*indice);
                         let desplazamiento =
                             f32::from(-self.scroll_unificado.offset().y).max(0.0);
@@ -307,7 +306,7 @@ impl Raiz {
                             cadena(Clave::VistaAlbum).to_string()
                         }
                     }
-                    VistaGpui::Artista(artista) => {
+                    Vista::Artista(artista) => {
                         let desplazamiento =
                             f32::from(-self.scroll_unificado.offset().y).max(0.0);
                         if crate::ui::categorias::detalles::titulo_detalle_en_barra(
@@ -320,7 +319,7 @@ impl Raiz {
                             cadena(Clave::VistaArtista).to_string()
                         }
                     }
-                    VistaGpui::Lista(id) => {
+                    Vista::Lista(id) => {
                         let lista = self.listas.obtener(*id);
                         let desplazamiento =
                             f32::from(-self.scroll_unificado.offset().y).max(0.0);
@@ -338,7 +337,7 @@ impl Raiz {
                             cadena(Clave::VistaLista).to_string()
                         }
                     }
-                    VistaGpui::Principal => String::new(),
+                    Vista::Principal => String::new(),
                 },
             };
             let titulo_recortado =
@@ -373,6 +372,7 @@ impl Raiz {
                 },
             )
             .paleta(paleta)
+            .glifo(ICONO_M)
             .foco(self.foco_boton_atras.clone())
             .etiqueta(cadena(Clave::AtajosAtras));
             let id = if en_salida_atras {
@@ -440,7 +440,7 @@ impl Raiz {
                     .pl(px(SEPARACION_ISO))
                     .overflow_hidden()
                     .font_family(familia_ui())
-                    .text_size(px(14.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(color(paleta.acento))
                     .child(titulo),
             );
@@ -496,6 +496,7 @@ impl Raiz {
                     },
                 )
                 .paleta(paleta)
+                .glifo(ICONO_M)
                 .foco(self.foco_boton_buscar.clone())
                 .etiqueta(cadena(Clave::ComunBuscarMayus));
                 acciones = acciones.child(con_tooltip(
@@ -512,28 +513,54 @@ impl Raiz {
 
         if mostrar_bucle {
             let debil_bucle = debil.clone();
+            let debil_bucle_chip = debil.clone();
             let etiqueta = cadena(Clave::ComunBucle);
+            let foco = self.foco_bucle_barra.clone();
+            let foco_chip = self.foco_bucle_barra.clone();
             let interruptor = Interruptor::nuevo("barra_bucle", self.bucle)
                 .etiqueta(etiqueta)
                 .colores(paleta.acento, paleta.panel_alt, paleta.panel)
-                .foco(self.foco_bucle_barra.clone())
+                .foco(foco)
                 .on_change(move |_valor, _window, cx| {
                     debil_bucle
                         .update(cx, |this, cx| this.alternar_bucle(cx))
                         .ok();
                 });
+            let color_bucle = color(paleta.acento);
+            let desfase_bucle = crate::comps::controles::desfase_vertical_optico_texto(
+                window,
+                TEXTO_S,
+                etiqueta.as_ref(),
+                color_bucle,
+            );
             let bloque = div()
+                .id("barra_bucle_chip")
                 .flex()
                 .items_center()
                 .gap(px(ESPACIO_S))
+                .h(px(ALTO_BOTON_TEXTO_COMPACTO))
+                .px(px(ESPACIO_S))
+                .rounded(px(6.0))
+                .bg(color(paleta.panel))
+                .hover(move |estilo| estilo.bg(color(paleta.hover())))
                 .flex_shrink_0()
                 .child(
                     div()
-                        .text_size(px(11.0))
-                        .text_color(color(paleta.texto_tenue))
+                        .relative()
+                        .top(px(desfase_bucle))
+                        .flex()
+                        .items_center()
+                        .text_size(px(TEXTO_S))
+                        .text_color(color_bucle)
                         .child(etiqueta),
                 )
-                .child(interruptor);
+                .child(interruptor)
+                .on_click(move |_, window, cx| {
+                    foco_chip.focus(window, cx);
+                    debil_bucle_chip
+                        .update(cx, |this, cx| this.alternar_bucle(cx))
+                        .ok();
+                });
             acciones = acciones.child(bloque);
         }
 
@@ -554,7 +581,7 @@ impl Raiz {
                 },
             )
             .paleta(paleta)
-            .glifo(LADO_ICONO_VENTANA)
+            .glifo(ICONO_S)
             .etiqueta(cadena(Clave::ComunMinimizar))
             .foco(self.foco_minimizar_barra.clone());
             let boton_max = BotonPixelado::nuevo(
@@ -570,7 +597,7 @@ impl Raiz {
                 },
             )
             .paleta(paleta)
-            .glifo(LADO_ICONO_VENTANA)
+            .glifo(ICONO_S)
             .etiqueta(if maximizada {
                 cadena(Clave::ComunRestaurar)
             } else {
@@ -584,19 +611,19 @@ impl Raiz {
                 false,
                 move |_, _window, cx| {
                     debil_cerrar
-                        .update(cx, |this, cx| this.salir_gpui(cx))
+                        .update(cx, |this, cx| this.salir(cx))
                         .ok();
                 },
             )
             .paleta(paleta)
-            .glifo(LADO_ICONO_VENTANA)
+            .glifo(ICONO_S)
             .etiqueta(cadena(Clave::ComunCerrar))
             .fondo_hover(ROJO_CERRAR_VENTANA)
             .icono_hover(ICONO_CERRAR_HOVER)
             .foco(self.foco_cerrar_barra.clone());
 
             // Solo maximizar lleva `WindowControlArea::Max` (Snap Layouts);
-            // minimizar y cerrar son botones cliente como en Kael, así Windows
+            // minimizar y cerrar son botones cliente, así Windows
             // no añade su tooltip nativo encima del nuestro. Los tooltips van
             // directamente sobre el botón (sin un div intermedio extra).
             acciones = acciones
@@ -678,7 +705,7 @@ impl Raiz {
             .child(
                 svg()
                     .path(RUTA_ICONO_BUSCAR)
-                    .size(px(LADO_ICONO))
+                    .size(px(ICONO_M))
                     .flex_shrink_0()
                     .text_color(color_lupa),
             )
@@ -688,16 +715,16 @@ impl Raiz {
                     .min_w(px(0.0))
                     .flex()
                     .items_center()
-                    .text_size(px(13.0))
+                    .text_size(px(TEXTO_BUSCADOR))
                     .text_color(color_texto)
                     .child(
-                        InputBase::new("gpui-buscador-campo")
+                        InputBase::new("buscador-campo")
                             .flex()
                             .items_center()
                             .flex_1()
                             .min_w(px(0.0))
-                            .h(px(30.0))
-                            .text_size(px(13.0))
+                            .h(px(ALTO_BUSCADOR))
+                            .text_size(px(TEXTO_BUSCADOR))
                             .text_color(color_texto)
                             .font_family(familia_ui())
                             .child(Input::new(&self.input_busqueda)),
@@ -722,6 +749,7 @@ impl Raiz {
                 },
             )
             .pequeno()
+            .glifo(ICONO_M)
             .paleta(*paleta)
             .etiqueta(cadena(Clave::ComunQuitarBusqueda));
             campo = campo.child(boton_x);

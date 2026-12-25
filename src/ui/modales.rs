@@ -1,5 +1,9 @@
-//! Modales simples (atajos, información de pista) y bienvenida (4.26/4.29/4.30).
+//! Modales simples (atajos, información de pista) y bienvenida.
 
+use crate::tema::{
+    ALTO_TITULO_PARALLAX, ICONO_M, ICONO_S, LADO_BOTON_QUITAR, TEXTO_L, TEXTO_M, TEXTO_S,
+    TEXTO_TITULO, alto_titulo_h4,
+};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use gpui::prelude::*;
 use gpui::{
@@ -12,7 +16,7 @@ use crate::comps::controles::{BotonRetro, ColoresBoton, TamanoBoton};
 use crate::comps::overlays::{
     alto_modal, boton_cerrar_modal, cabecera_modal,
     espera_animacion_modal, modal_animado, mover_seleccion, panel_modal_con_acento, titulo_modal,
-    TituloParallaxGpui, ALTO_TITULO_PARALLAX,
+    TituloParallax,
 };
 use crate::ui::ajustes_modal::{
     ETIQUETAS_IDIOMA, ancho_trigger_desplegable, idioma_desde_indice, indice_idioma,
@@ -32,18 +36,18 @@ use crate::tema::{
 };
 use crate::utils::formatear::{duracion, frecuencia};
 
-pub(super) struct ModalSimpleGpui {
+pub(super) struct ModalSimple {
     pub foco_panel: FocusHandle,
     pub foco_cerrar: FocusHandle,
     pub cerrando: bool,
     pub generacion: u64,
     pub scroll: gpui::ScrollHandle,
-    pub titulo: TituloParallaxGpui,
+    pub titulo: TituloParallax,
     pub foco_inicial_pendiente: bool,
     pub foco_previo: Option<FocusHandle>,
 }
 
-impl ModalSimpleGpui {
+impl ModalSimple {
     fn nuevo(cx: &mut Context<Raiz>, generacion: u64) -> Self {
         Self {
             foco_panel: cx.focus_handle(),
@@ -51,7 +55,7 @@ impl ModalSimpleGpui {
             cerrando: false,
             generacion,
             scroll: gpui::ScrollHandle::new(),
-            titulo: TituloParallaxGpui::default(),
+            titulo: TituloParallax::default(),
             foco_inicial_pendiente: true,
             foco_previo: None,
         }
@@ -109,7 +113,7 @@ impl Raiz {
         if self.atajos_modal.is_some() {
             return;
         }
-        let modal = ModalSimpleGpui::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
+        let modal = ModalSimple::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
         self.atajos_modal = Some(modal);
         self.info_pista_modal = None;
         self.cerrar_menu_cancion_sin_animacion(cx);
@@ -204,7 +208,7 @@ impl Raiz {
             .child(seccion_atajos(cadena(Clave::AtajosInterfaz), &INTERFAZ, acento, texto_c, tenue_c, borde_c, panel_alt_c))
             .child(seccion_atajos(cadena(Clave::AtajosModoTeclado), &MODO_TECLADO, acento, texto_c, tenue_c, borde_c, panel_alt_c));
         let grande = titulo.grande(cadena(Clave::AtajosTitulo), acento);
-        let rotulo = titulo.rotulo("atajos", cadena(Clave::AtajosTitulo), acento, 18.0);
+        let rotulo = titulo.rotulo("atajos", cadena(Clave::AtajosTitulo), acento, TEXTO_L);
         let scroll = div()
             .id("atajos_scroll")
             .relative()
@@ -285,7 +289,7 @@ impl Raiz {
         if self.info_pista_modal.is_some() || self.cola.actual().is_none() {
             return;
         }
-        let modal = ModalSimpleGpui::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
+        let modal = ModalSimple::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
         self.info_pista_modal = Some(modal);
         self.atajos_modal = None;
         self.cerrar_menu_cancion_sin_animacion(cx);
@@ -349,7 +353,13 @@ impl Raiz {
             self.info_pista_modal = None;
             return None;
         };
-        let paleta = self.paleta_modal(cx);
+        let paleta = if self.estado_pantalla
+            == crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada
+        {
+            self.paleta_reproduccion(cx)
+        } else {
+            self.paleta_modal(cx)
+        };
         let acento = color(paleta.acento);
         let texto_c = color(texto_color());
         let tenue_c = color(texto_tenue());
@@ -431,7 +441,7 @@ impl Raiz {
                         div()
                             .w(px(150.0))
                             .flex_shrink_0()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(tenue_c)
                             .child(etiqueta),
                     )
@@ -440,7 +450,7 @@ impl Raiz {
                             .flex_1()
                             .min_w(px(0.0))
                             .truncate()
-                            .text_size(px(13.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(texto_c)
                             .child(valor),
                     ),
@@ -488,7 +498,7 @@ impl Raiz {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(tenue_c)
                             .child(pista.titulo.clone()),
                     ),
@@ -548,7 +558,7 @@ impl Raiz {
         self.info_pista_modal = None;
         self.dialogo_eliminar = None;
         self.detener_audio_conservando_cola(cx);
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         self.cola = crate::play::cola::Cola::default();
         self.origen_cola = crate::sesion::OrigenCola::Ninguno;
         self.guardar_sesion_actual();
@@ -606,7 +616,7 @@ impl Raiz {
             self.reiniciar_coleccion_y_escanear(cx);
         } else {
             self.iniciar_carga(cx);
-            self.reiniciar_observador_gpui(cx);
+            self.reiniciar_observador(cx);
         }
         cx.notify();
     }
@@ -786,7 +796,7 @@ impl Raiz {
                     cx.notify();
                 }
             } else if self.foco_bienvenida_salir.is_focused(window) {
-                self.salir_gpui(cx);
+                self.salir(cx);
             } else if self.foco_bienvenida_aceptar.is_focused(window) {
                 self.aplicar_bienvenida(cx);
             }
@@ -879,7 +889,7 @@ impl Raiz {
         if carpetas.is_empty() {
             lista = lista.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue_c)
                     .child(cadena(Clave::BienvenidaSinCarpetas)),
             );
@@ -900,10 +910,10 @@ impl Raiz {
                     .rounded(px(6.0))
                     .bg(panel_alt_c)
                     .child(
-                        svg()
-                            .path(RUTA_ICONO_CARPETA)
-                            .size(px(16.0))
-                            .flex_shrink_0()
+                            svg()
+                                .path(RUTA_ICONO_CARPETA)
+                                .size(px(ICONO_M))
+                                .flex_shrink_0()
                             .text_color(tenue_c),
                     )
                     .child(
@@ -911,14 +921,14 @@ impl Raiz {
                             .flex_1()
                             .min_w(px(0.0))
                             .truncate()
-                            .text_size(px(12.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(acento)
                             .child(ruta_txt),
                     )
                     .child(
                         div()
                             .id(SharedString::from(format!("bienvenida_quitar_{indice}")))
-                            .size(px(28.0))
+                            .size(px(LADO_BOTON_QUITAR))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -937,7 +947,7 @@ impl Raiz {
                             .child(
                                 svg()
                                     .path(RUTA_ICONO_QUITAR)
-                                    .size(px(12.0))
+                                    .size(px(ICONO_S))
                                     .text_color(tenue_c),
                             ),
                     )
@@ -1013,7 +1023,7 @@ impl Raiz {
         );
         let ayuda = div()
             .w_full()
-            .text_size(px(11.0))
+            .text_size(px(TEXTO_S))
             .text_color(tenue_c)
             .child(if eligiendo {
                 cadena(Clave::AjustesAbriendoExplorador)
@@ -1034,12 +1044,12 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .gap(px(ESPACIO_S))
-                        .text_size(px(13.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(texto_c)
                         .child(
                             svg()
                                 .path(RUTA_ICONO_CARPETA)
-                                .size(px(14.0))
+                                .size(px(ICONO_M))
                                 .text_color(tenue_c),
                         )
                         .child(cadena(Clave::AjustesPestanaCarpetas)),
@@ -1069,7 +1079,7 @@ impl Raiz {
                     .deshabilitado(eligiendo)
                     .on_click(move |_, _window, cx| {
                         debil_salir
-                            .update(cx, |this, cx| this.salir_gpui(cx))
+                            .update(cx, |this, cx| this.salir(cx))
                             .ok();
                     }),
             );
@@ -1126,13 +1136,14 @@ impl Raiz {
                             .child(
                                 div()
                                     .font_family(familia_titulo())
-                                    .text_size(px(28.0))
+                                    .text_size(px(TEXTO_TITULO))
+                                    .line_height(px(alto_titulo_h4()))
                                     .text_color(texto_c)
                                     .child(cadena(Clave::BienvenidaTitulo)),
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(tenue_c)
                                     .child(cadena(Clave::BienvenidaMensaje)),
                             ),
@@ -1148,7 +1159,7 @@ impl Raiz {
                 .ok();
         });
         let debil_aviso = cx.entity().downgrade();
-        for aviso in self.render_avisos_gpui(
+        for aviso in self.render_avisos(
             crate::paleta_album::PaletaAlbum::del_tema(),
             debil_aviso,
         ) {
@@ -1173,7 +1184,7 @@ fn seccion_atajos(
             .flex()
             .justify_center()
             .pb(px(ESPACIO_S))
-            .text_size(px(12.0))
+            .text_size(px(TEXTO_M))
             .text_color(texto)
             .child(titulo),
     );
@@ -1190,7 +1201,7 @@ fn seccion_atajos(
                 div()
                     .flex_1()
                     .min_w(px(0.0))
-                    .text_size(px(13.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue)
                     .child(cadena(*descripcion)),
             )
@@ -1203,7 +1214,7 @@ fn seccion_atajos(
                     .bg(panel_alt)
                     .px(px(ESPACIO_S))
                     .py(px(ESPACIO_S))
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(acento)
                     .child(nombre_tecla(*teclas)),
             );

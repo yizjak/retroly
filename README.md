@@ -17,6 +17,14 @@
 </p>
 
 <p align="center">
+  <sub>Want to support the project?</sub>
+</p>
+
+<p align="center">
+  <a href="https://ko-fi.com/yizjak"><img src="https://img.shields.io/badge/Ko--fi-Donate-FF5E5B?logo=kofi&logoColor=white" alt="Donate on Ko-fi" height="28" /></a>
+</p>
+
+<p align="center">
   <a href="https://apps.microsoft.com/detail/9N2KR0XFXBHP"><img src="recursos/windows/badge_microsoft_store.svg" alt="Get it from Microsoft Store" width="200" height="55" /></a>
 </p>
 
@@ -26,12 +34,18 @@
 
 ## Benchmarks
 
-Indexing 1,007 FLAC songs on the same machine:
+<div align="center">
+
+Indexing 1,007 FLAC songs (23 GB of files, including 369 album covers) on the same machine:
 
 | Player | Time |
 |---|---|
 | Windows Media Player (no covers) | 16.76 s |
 | Retroly (covers included) | 7 s |
+
+**Retroly was 58% faster!**
+
+</div>
 
 ## Features
 

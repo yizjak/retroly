@@ -1,9 +1,10 @@
-//! Detalles de álbum y de artista en el shell GPUI (4.8, 4.9, 4.10, 4.11).
+//! Detalles de álbum y de artista en el shell GPUI.
 //!
 //! Ambos comparten scroll unificado con la cabecera dentro del scroll, el
 //! encogido de la carátula en los primeros 150 px y la sustitución del rótulo
 //! de la barra de título por el nombre cuando la cabecera queda tapada.
 
+use crate::tema::{TEXTO_S, TEXTO_M, TEXTO_TITULO, alto_titulo_h4};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,7 +30,7 @@ use crate::ui::indicador::{
     titulo_fila,
 };
 use crate::ui::raiz::{Raiz};
-use crate::ui::seleccion::{AmbitoGpui, ZonaLista};
+use crate::ui::seleccion::{Ambito, ZonaLista};
 use crate::ui::tema::color;
 use crate::ui::categorias::vistas::{barra_quitar_busqueda_compacta, colores_primario, colores_secundario};
 use crate::idioma::{Clave, artista_visible, texto as cadena};
@@ -49,10 +50,6 @@ const SEPARACION_CABECERA_ALBUM: f32 = 12.0;
 const ALTO_FILA_ALBUM: f32 = 36.0;
 /// Alto de una fila de la página de artista.
 const ALTO_FILA_LISTA: f32 = 52.0;
-/// Tamaño del título grande H4 de los detalles.
-const TAMANO_TITULO_DETALLE: f32 = 26.0;
-/// Alto de una línea del título H4 (la misma proporción que Kael).
-const ALTO_TITULO_H4: f32 = TAMANO_TITULO_DETALLE * 1.25;
 const ANCHO_ALBUM_ARTISTA: f32 = 220.0;
 const MS_ABRIR_CARATULA: u64 = 300;
 
@@ -105,7 +102,7 @@ pub(crate) fn lineas_titulo_detalle(
         };
         let layout = window.text_system().layout_line(
             linea,
-            px(TAMANO_TITULO_DETALLE),
+            px(TEXTO_TITULO),
             std::slice::from_ref(&run),
             None,
         );
@@ -141,7 +138,8 @@ pub(crate) fn titulo_multilinea(lineas: Vec<String>, color_texto: Hsla) -> AnyEl
                 .w_full()
                 .text_center()
                 .font_family(familia_titulo())
-                .text_size(px(TAMANO_TITULO_DETALLE))
+                .text_size(px(TEXTO_TITULO))
+                .line_height(px(alto_titulo_h4()))
                 .font_weight(FontWeight::BOLD)
                 .text_color(color_texto)
                 .child(linea),
@@ -239,7 +237,7 @@ impl Raiz {
             ),
             window,
         );
-        self.alto_titulo_detalle = lineas.len().max(1) as f32 * ALTO_TITULO_H4;
+        self.alto_titulo_detalle = lineas.len().max(1) as f32 * alto_titulo_h4();
 
         let artista = artista_visible(&album.artista).to_string();
         let caratula = album.caratula.clone();
@@ -450,7 +448,7 @@ impl Raiz {
                         div()
                             .w_full()
                             .text_center()
-                            .text_size(px(13.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(color_tenue)
                             .child(artista),
                     )
@@ -458,7 +456,7 @@ impl Raiz {
                         div()
                             .w_full()
                             .text_center()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(acento)
                             .child(meta),
                     ),
@@ -469,7 +467,7 @@ impl Raiz {
         let debil_filas = debil.clone();
         let actual = self.cola.actual().map(|pista| pista.ruta.clone());
         let reproduciendo = self.reproduciendo;
-        let ambito = AmbitoGpui::de_album(&album);
+        let ambito = Ambito::de_album(&album);
         let modo_seleccion = self.hay_seleccion(&ambito);
         let orden_visibles: Vec<PathBuf> = indices
             .iter()
@@ -589,7 +587,7 @@ impl Raiz {
                                     this.abrir_menu_cancion(
                                         ruta_menu.clone(),
                                         titulo_menu.clone(),
-                                        crate::ui::menus::OrigenCancionGpui::General,
+                                        crate::ui::menus::OrigenCancion::General,
                                         None,
                                         None,
                                         None,
@@ -615,7 +613,7 @@ impl Raiz {
             lista_pistas = lista_pistas.child(fila);
         }
         let mut scroll = div()
-            .id("gpui-album-scroll")
+            .id("album-scroll")
             .relative()
             .flex()
             .flex_col()
@@ -803,7 +801,7 @@ impl Raiz {
             ),
             window,
         );
-        self.alto_titulo_detalle = lineas.len().max(1) as f32 * ALTO_TITULO_H4;
+        self.alto_titulo_detalle = lineas.len().max(1) as f32 * alto_titulo_h4();
 
         let origen = OrigenCola::Artista(artista.to_string());
         let (etiqueta_boton, icono_boton, etiqueta_ancho) = self.etiqueta_reproducir(
@@ -883,14 +881,14 @@ impl Raiz {
                 div()
                     .w_full()
                     .text_center()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(acento)
                     .child(plural(total, Clave::CancionSingular, Clave::CancionPlural)),
             )
             .when(total > 0 || self.busqueda_activa(), |el| el.child(acciones));
 
         let handle = self.scroll_unificado.clone();
-        let ambito = AmbitoGpui::Artista(artista.to_string());
+        let ambito = Ambito::Artista(artista.to_string());
         let modo_seleccion = self.hay_seleccion(&ambito);
         let actual = self.cola.actual().map(|pista| pista.ruta.clone());
         let reproduciendo = self.reproduciendo;
@@ -968,7 +966,7 @@ impl Raiz {
                     div()
                         .max_w(px(ANCHO_ALBUM_ARTISTA))
                         .truncate()
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(color_tenue)
                         .child(album_nombre),
                 )
@@ -1019,7 +1017,7 @@ impl Raiz {
                                 this.abrir_menu_cancion(
                                     ruta_menu.clone(),
                                     titulo_menu.clone(),
-                                    crate::ui::menus::OrigenCancionGpui::General,
+                                    crate::ui::menus::OrigenCancion::General,
                                     None,
                                     None,
                                     None,
@@ -1046,7 +1044,7 @@ impl Raiz {
             )
         };
         let mut scroll = div()
-            .id("gpui-artista-scroll")
+            .id("artista-scroll")
             .relative()
             .flex()
             .flex_col()
@@ -1162,14 +1160,14 @@ fn estado_detalle_vacio(
         .gap(px(ESPACIO_S))
         .child(
             div()
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(color_tenue)
                 .child(mensaje),
         )
         .when_some(ayuda, |el, ayuda| {
             el.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(color_tenue)
                     .child(ayuda),
             )

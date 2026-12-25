@@ -18,7 +18,7 @@
 //! las rutas y esta apertura termina; si no, este proceso crea el servicio. Un
 //! socket abandonado por un proceso muerto se descarta al arrancar.
 //!
-//! Se llama antes de inicializar kael: la segunda instancia debe terminar sin
+//! Se llama antes de inicializar la UI: la segunda instancia debe terminar sin
 //! tocar la colección, el audio ni los archivos de configuración.
 
 use std::path::{Path, PathBuf};
