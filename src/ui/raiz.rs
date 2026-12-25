@@ -30,18 +30,18 @@ use crate::coleccion::indice;
 use crate::coleccion::listas::Listas;
 use crate::coleccion::models::{Album, Coleccion, HuellaArchivo, Pista};
 use crate::comps::deslizador::volumen_al_paso;
-use crate::ui::acciones::DialogoEliminarGpui;
+use crate::ui::acciones::DialogoEliminar;
 use crate::ui::caratulas::{CacheCaratulas, rotar_grande};
 use crate::ui::reproductor::casete::{CachePlacasCasete, ClavePlacasCasete};
-use crate::ui::reproductor::pantalla_completa::{EstadoPantallaGpui, TransicionFondoGpui};
-use crate::ui::reproductor::letras::{ElegirLetraGpui, EstadoLetrasGpui};
-use crate::ui::reproductor::barra_play::EdicionVolumenGpui;
+use crate::ui::reproductor::pantalla_completa::{EstadoPantalla, TransicionFondo};
+use crate::ui::reproductor::letras::{ElegirLetra, EstadoLetras};
+use crate::ui::reproductor::barra_play::EdicionVolumen;
 use crate::letras::cache::Pines;
 use crate::letras::modelo::ResultadoBusqueda;
 use crate::ui::menus::{
-    MenuAlbumGpui, MenuCancionGpui, OrigenCancionGpui,
+    MenuAlbum, MenuCancion, OrigenCancion,
 };
-use crate::ui::seleccion::{CursorListaGpui, SeleccionGpui, ZonaLista};
+use crate::ui::seleccion::{CursorLista, Seleccion, ZonaLista};
 use crate::ui::tema::color;
 use crate::idioma::{Clave, texto, texto_con};
 use crate::utils::formatear::{duracion_escaneo, plural};
@@ -56,7 +56,7 @@ use crate::tema::{
 
 /// Transición de vuelo de la carátula de la rejilla al detalle del álbum (4.8).
 #[derive(Debug, Clone)]
-pub(super) struct TransicionCaratulaGpui {
+pub(super) struct TransicionCaratula {
     pub album: usize,
     pub generacion: u64,
     pub origen: Bounds<Pixels>,
@@ -228,7 +228,7 @@ pub(super) struct ArrastreFilaEstado {
 
 /// Payload de `on_drag` para las asas de filas (cola y listas).
 #[derive(Debug, Clone)]
-pub(super) struct ArrastreFilaGpui {
+pub(super) struct ArrastreFila {
     pub tipo: TipoArrastreFila,
     pub indice: usize,
 }
@@ -238,12 +238,12 @@ const MS_RELOJ_PAUSA: u64 = 250;
 const MS_GUARDADO: u64 = 400;
 /// Margen tras un seek para que el reloj no pise el arrastre del usuario.
 const MS_GRACIA_SEEK: u64 = 400;
-/// Tope de extrapolación entre dos lecturas del reloj (como Kael).
+/// Tope de extrapolación entre dos lecturas del reloj.
 const MS_EXTRAPOLACION_POSICION: u64 = 500;
 
 /// Vista activa del shell GPUI.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum VistaGpui {
+pub(super) enum Vista {
     Principal,
     Album(usize),
     Artista(String),
@@ -251,16 +251,16 @@ pub(super) enum VistaGpui {
 }
 
 /// Regiones de la ventana que recorre `Tab` en el shell GPUI, en el mismo
-/// orden que las `tab_index` de Kael: sidebar, contenido, barra y reproductor.
+/// orden: sidebar, contenido, barra y reproductor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SeccionFocoGpui {
+pub(super) enum SeccionFoco {
     Sidebar,
     Contenido,
     BarraTitulo,
     Reproductor,
 }
 
-impl SeccionFocoGpui {
+impl SeccionFoco {
     pub(super) const TODAS: [Self; 4] = [
         Self::Sidebar,
         Self::Contenido,
@@ -303,7 +303,7 @@ const DESPLAZAMIENTO_CATEGORIA: f32 = 8.0;
 
 /// Estado de la transición animada al cambiar de categoría en el sidebar.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct TransicionCategoriaGpui {
+pub(super) struct TransicionCategoria {
     generacion: u64,
     /// +1 si el destino está más abajo en el sidebar, -1 si está más arriba.
     direccion: f32,
@@ -344,7 +344,7 @@ struct EntradaVisibles<T> {
 }
 
 #[derive(Default)]
-pub(super) struct CacheVisiblesGpui {
+pub(super) struct CacheVisibles {
     albumes: Option<EntradaVisibles<Vec<usize>>>,
     artistas: Option<EntradaVisibles<Vec<(String, usize)>>>,
     canciones: Option<EntradaVisibles<Vec<Pista>>>,
@@ -366,10 +366,10 @@ pub struct Raiz {
     pub(super) categoria: CategoriaColeccion,
     /// Transición animada entre categorías del sidebar (`None` hasta el
     /// primer cambio; después queda en fase de entrada estable).
-    pub(super) transicion_categoria: Option<TransicionCategoriaGpui>,
+    pub(super) transicion_categoria: Option<TransicionCategoria>,
     /// Token de la espera de salida: invalida temporizadores anteriores.
     generacion_espera_categoria: u64,
-    pub(super) vista: VistaGpui,
+    pub(super) vista: Vista,
     pub(super) busqueda: String,
     pub(super) placeholder_busqueda: &'static str,
     pub(super) buscador_abierto: bool,
@@ -427,7 +427,7 @@ pub struct Raiz {
     caratula_grande_actual: Option<PathBuf>,
     caratula_grande_anterior: Option<PathBuf>,
     pub(super) ultima_paleta_interfaz: Option<PaletaAlbum>,
-    cache_visibles: RefCell<CacheVisiblesGpui>,
+    cache_visibles: RefCell<CacheVisibles>,
     revision_coleccion: u64,
     ajustes_sucios: bool,
     guardado_programado: bool,
@@ -464,7 +464,7 @@ pub struct Raiz {
     pub(super) scroll_unificado: gpui::ScrollHandle,
     pub(super) alto_titulo_detalle: f32,
     pub(super) bounds_detalle: Rc<Cell<Bounds<Pixels>>>,
-    pub(super) transicion_caratula: Option<TransicionCaratulaGpui>,
+    pub(super) transicion_caratula: Option<TransicionCaratula>,
     pub(super) generacion_transicion_caratula: u64,
     pub(super) album_tarjeta_hover: Option<usize>,
     pub(super) resplandor_album: f32,
@@ -474,13 +474,13 @@ pub struct Raiz {
     pub(super) generacion_fundido_rejilla_albumes: u64,
 
     pub(super) modo_teclado: bool,
-    pub(super) cursor_lista: Option<CursorListaGpui>,
-    pub(super) seleccion_lista: Option<SeleccionGpui>,
+    pub(super) cursor_lista: Option<CursorLista>,
+    pub(super) seleccion_lista: Option<Seleccion>,
     pub(super) bounds_fila_cursor: Rc<Cell<Option<(ZonaLista, usize, Point<Pixels>)>>>,
     pub(super) bounds_cursor_lista: Rc<Cell<Bounds<Pixels>>>,
 
-    pub(super) menu_cancion: Option<MenuCancionGpui>,
-    pub(super) menu_album: Option<MenuAlbumGpui>,
+    pub(super) menu_cancion: Option<MenuCancion>,
+    pub(super) menu_album: Option<MenuAlbum>,
     pub(super) generacion_menu_cancion: u64,
     pub(super) generacion_menu_album: u64,
     pub(super) generacion_submenu_menu: u64,
@@ -489,21 +489,21 @@ pub struct Raiz {
     pub(super) scroll_submenu_cola: gpui::ScrollHandle,
     pub(super) bounds_opciones_album: Rc<Cell<Bounds<Pixels>>>,
     pub(super) bounds_opciones_lista: Rc<Cell<Bounds<Pixels>>>,
-    pub(super) dialogo_eliminar: Option<DialogoEliminarGpui>,
+    pub(super) dialogo_eliminar: Option<DialogoEliminar>,
     pub(super) generacion_confirmacion: u64,
     pub(super) eligiendo_archivo: bool,
     pub(super) eligiendo_carpeta: bool,
 
-    pub(super) menu_lista: Option<crate::ui::menus::MenuListaGpui>,
+    pub(super) menu_lista: Option<crate::ui::menus::MenuLista>,
     pub(super) generacion_menu_lista: u64,
-    pub(super) formulario_lista: Option<crate::ui::formulario::FormularioListaGpui>,
-    pub(super) editor_metadatos: Option<crate::ui::edicion::EditorGpui>,
-    pub(super) fusion: Option<crate::ui::edicion::FusionGpui>,
+    pub(super) formulario_lista: Option<crate::ui::formulario::FormularioLista>,
+    pub(super) editor_metadatos: Option<crate::ui::edicion::Editor>,
+    pub(super) fusion: Option<crate::ui::edicion::Fusion>,
     pub(super) fusion_guardando: bool,
-    pub(super) atajos_modal: Option<crate::ui::modales::ModalSimpleGpui>,
-    pub(super) info_pista_modal: Option<crate::ui::modales::ModalSimpleGpui>,
-    pub(super) ajustes_modal: Option<crate::ui::ajustes_modal::EstadoAjustesGpui>,
-    pub(super) actualizacion: crate::ui::actualizacion::EstadoActualizacionGpui,
+    pub(super) atajos_modal: Option<crate::ui::modales::ModalSimple>,
+    pub(super) info_pista_modal: Option<crate::ui::modales::ModalSimple>,
+    pub(super) ajustes_modal: Option<crate::ui::ajustes_modal::EstadoAjustes>,
+    pub(super) actualizacion: crate::ui::actualizacion::EstadoActualizacion,
     pub(super) bienvenida_abierta: bool,
     pub(super) bienvenida_carpetas: Vec<PathBuf>,
     pub(super) bienvenida_tema: TemaAplicacion,
@@ -521,17 +521,17 @@ pub struct Raiz {
     pub(super) foco_bienvenida_defecto: FocusHandle,
     pub(super) foco_bienvenida_salir: FocusHandle,
     pub(super) foco_bienvenida_aceptar: FocusHandle,
-    pub(super) cinta_iso: crate::ui::ajustes_modal::FaseCintaIsoGpui,
+    pub(super) cinta_iso: crate::ui::ajustes_modal::FaseCintaIso,
     pub(super) generacion_cinta_iso: u64,
 
     pub(super) arrastre_fila: Option<ArrastreFilaEstado>,
     pub(super) bounds_lista_arrastre: Rc<Cell<Bounds<Pixels>>>,
     pub(super) indice_fantasma_arrastre: Rc<Cell<usize>>,
     pub(super) fantasma_fila: Rc<
-        RefCell<Option<gpui::WeakEntity<crate::ui::categorias::vistas::FantasmaFilaGpui>>>,
+        RefCell<Option<gpui::WeakEntity<crate::ui::categorias::vistas::FantasmaFila>>>,
     >,
 
-    // Reproductor, barra, volumen, inmersiva, letras y mini (4.34–4.41).
+    // Reproductor, barra, volumen, inmersiva, letras y mini.
     pub(super) ventana_principal: gpui::AnyWindowHandle,
     pub(super) ventana_visible: bool,
     pub(super) hover_info_barra: bool,
@@ -542,7 +542,7 @@ pub struct Raiz {
     pub(super) hover_bocina: bool,
     pub(super) hover_panel_volumen: bool,
     pub(super) volumen_popup_generacion: u64,
-    pub(super) volumen_editando: Option<EdicionVolumenGpui>,
+    pub(super) volumen_editando: Option<EdicionVolumen>,
     pub(super) volumen_previo: f32,
     pub(super) seek_desde: f32,
     pub(super) seek_hacia: f32,
@@ -571,7 +571,7 @@ pub struct Raiz {
     pub(super) ancho_info_barra: Rc<Cell<f32>>,
     pub(super) acumulador_rueda_volumen: f32,
 
-    pub(super) estado_pantalla: EstadoPantallaGpui,
+    pub(super) estado_pantalla: EstadoPantalla,
     pub(super) progreso_pantalla: f32,
     pub(super) generacion_pantalla: u64,
     pub(super) inicio_pantalla: Option<Instant>,
@@ -615,7 +615,7 @@ pub struct Raiz {
     pub(super) paleta_pantalla_aplicada: Option<PaletaAlbum>,
     pub(super) paleta_pantalla_objetivo: Option<PaletaAlbum>,
     pub(super) generacion_paleta_pantalla: u64,
-    pub(super) transicion_fondo: Option<TransicionFondoGpui>,
+    pub(super) transicion_fondo: Option<TransicionFondo>,
     pub(super) fondo_pantalla: Option<gpui::Hsla>,
     pub(super) generacion_fondo_pantalla: u64,
     pub(super) resplandor_casetera: Rc<Cell<f32>>,
@@ -623,7 +623,7 @@ pub struct Raiz {
     /// Última intensidad de audio de los carretes: al pausar guía el fundido
     /// de opacidad desde ese valor hasta la base.
     pub(super) ultima_intensidad_carretes: f32,
-    /// Velo de hover de la carátula de la casetera (estado explícito, como Kael).
+    /// Velo de hover de la carátula de la casetera (estado explícito).
     pub(super) hover_portada_casetera: bool,
     pub(super) opacidad_velo_casetera: f32,
     pub(super) generacion_velo_casetera: u64,
@@ -638,7 +638,7 @@ pub struct Raiz {
 
     pub(super) letras_visibles: bool,
     pub(super) pestana_letras: PestanaLetras,
-    pub(super) letras_estado: EstadoLetrasGpui,
+    pub(super) letras_estado: EstadoLetras,
     pub(super) letras_generacion: u64,
     pub(super) letras_memoria: HashMap<String, Vec<ResultadoBusqueda>>,
     pub(super) pines_letras: Pines,
@@ -650,7 +650,7 @@ pub struct Raiz {
     pub(super) letras_offset_auto: Point<Pixels>,
     pub(super) letras_offset_esperado: Option<Point<Pixels>>,
     pub(super) letras_cursor: Option<usize>,
-    pub(super) modal_elegir_letra: Option<ElegirLetraGpui>,
+    pub(super) modal_elegir_letra: Option<ElegirLetra>,
     pub(super) foco_tab_archivo: FocusHandle,
     pub(super) foco_tab_sinc: FocusHandle,
     pub(super) foco_buscar_letras: FocusHandle,
@@ -664,17 +664,17 @@ pub struct Raiz {
     pub(super) letras_frame_previo: Option<Instant>,
 
     pub(super) mini_handle: Option<gpui::AnyWindowHandle>,
-    pub(super) mini_entity: Option<Entity<crate::ui::reproductor::mini::MiniGpui>>,
+    pub(super) mini_entity: Option<Entity<crate::ui::reproductor::mini::Mini>>,
     pub(super) cola_temporal: bool,
     pub(super) sesion_temporal: Option<Sesion>,
 
-    // Integración de escritorio (4.46).
+    // Integración de escritorio.
     pub(super) receptor_archivos: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
     pub(super) observador_carpetas: Option<crate::utils::observador::ObservadorCarpetas>,
     pub(super) generacion_observador: u64,
     pub(super) ultima_comprobacion: Option<Instant>,
     pub(super) escaneo_segundo_plano: bool,
-    pub(super) generacion_escaneo_gpui: u64,
+    pub(super) generacion_escaneo: u64,
     pub(super) escaneando: bool,
     pub(super) tarea_escaneo: Option<gpui::Task<()>>,
     pub(super) comprobacion_pendiente: bool,
@@ -840,7 +840,7 @@ impl Raiz {
             categoria,
             transicion_categoria: None,
             generacion_espera_categoria: 0,
-            vista: VistaGpui::Principal,
+            vista: Vista::Principal,
             busqueda: String::new(),
             buscador_abierto: false,
             buscador_cerrando: false,
@@ -890,7 +890,7 @@ impl Raiz {
             caratula_grande_actual: None,
             caratula_grande_anterior: None,
             ultima_paleta_interfaz: None,
-            cache_visibles: RefCell::new(CacheVisiblesGpui::default()),
+            cache_visibles: RefCell::new(CacheVisibles::default()),
             revision_coleccion: 0,
             ajustes_sucios: false,
             guardado_programado: false,
@@ -920,7 +920,7 @@ impl Raiz {
             aviso_error: false,
             aviso_generacion: 0,
             scroll_unificado: gpui::ScrollHandle::new(),
-            alto_titulo_detalle: crate::ui::categorias::detalles::ALTO_TITULO_H4,
+            alto_titulo_detalle: crate::tema::alto_titulo_h4(),
             bounds_detalle: Rc::new(Cell::new(Bounds::default())),
             transicion_caratula: None,
             generacion_transicion_caratula: 0,
@@ -958,7 +958,7 @@ impl Raiz {
             atajos_modal: None,
             info_pista_modal: None,
             ajustes_modal: None,
-            actualizacion: crate::ui::actualizacion::EstadoActualizacionGpui::nueva(),
+            actualizacion: crate::ui::actualizacion::EstadoActualizacion::nueva(),
             bienvenida_abierta,
             bienvenida_carpetas,
             bienvenida_tema,
@@ -976,7 +976,7 @@ impl Raiz {
             foco_bienvenida_defecto,
             foco_bienvenida_salir,
             foco_bienvenida_aceptar,
-            cinta_iso: crate::ui::ajustes_modal::FaseCintaIsoGpui::Visible,
+            cinta_iso: crate::ui::ajustes_modal::FaseCintaIso::Visible,
             generacion_cinta_iso: 0,
             arrastre_fila: None,
             bounds_lista_arrastre: Rc::new(Cell::new(Bounds::default())),
@@ -1018,7 +1018,7 @@ impl Raiz {
             bounds_transporte_pantalla: Rc::new(Cell::new(Bounds::default())),
             ancho_info_barra: Rc::new(Cell::new(0.0)),
             acumulador_rueda_volumen: 0.0,
-            estado_pantalla: EstadoPantallaGpui::Cerrada,
+            estado_pantalla: EstadoPantalla::Cerrada,
             progreso_pantalla: 0.0,
             generacion_pantalla: 0,
             inicio_pantalla: None,
@@ -1076,7 +1076,7 @@ impl Raiz {
             generacion_placas_casete: 0,
             letras_visibles,
             pestana_letras,
-            letras_estado: EstadoLetrasGpui::default(),
+            letras_estado: EstadoLetras::default(),
             letras_generacion: 0,
             letras_memoria: HashMap::new(),
             pines_letras,
@@ -1109,7 +1109,7 @@ impl Raiz {
             generacion_observador: 0,
             ultima_comprobacion: None,
             escaneo_segundo_plano: false,
-            generacion_escaneo_gpui: 0,
+            generacion_escaneo: 0,
             escaneando: false,
             tarea_escaneo: None,
             comprobacion_pendiente: false,
@@ -1128,14 +1128,14 @@ impl Raiz {
         raiz.ajustes.volumen = volumen;
         if !raiz.bienvenida_abierta {
             raiz.iniciar_carga(cx);
-            raiz.reiniciar_observador_gpui(cx);
+            raiz.reiniciar_observador(cx);
         }
         raiz.iniciar_reloj(cx);
         raiz.iniciar_sondeo_archivos(cx);
         raiz.iniciar_actualizacion(cx);
         raiz._obs_ventana = Some(cx.observe_window_bounds(
             window,
-            |this, window, cx| this.registrar_tamano_ventana_gpui(window, cx),
+            |this, window, cx| this.registrar_tamano_ventana(window, cx),
         ));
         if raiz.bienvenida_abierta {
             let foco = raiz.focos_bienvenida_tema[0].clone();
@@ -1156,14 +1156,14 @@ impl Raiz {
         self.caratula_grande_anterior = None;
         let carpetas = self.ajustes.carpetas();
         if carpetas.is_empty() {
-            self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
+            self.generacion_escaneo = self.generacion_escaneo.wrapping_add(1);
             self.escaneando = false;
             self.comprobacion_pendiente = false;
             self.escaneo_segundo_plano = false;
             self.estado = EstadoCarga::Vacio;
             let pendientes = std::mem::take(&mut self.rutas_iniciales_pendientes);
             if !pendientes.is_empty() {
-                self.abrir_archivos_gpui(pendientes, cx);
+                self.abrir_archivos(pendientes, cx);
             }
             cx.notify();
             return;
@@ -1174,8 +1174,8 @@ impl Raiz {
         self.comprobacion_pendiente = false;
         self.escaneo_segundo_plano = false;
         self.ultima_comprobacion = Some(Instant::now());
-        self.generacion_escaneo_gpui = self.generacion_escaneo_gpui.wrapping_add(1);
-        let generacion = self.generacion_escaneo_gpui;
+        self.generacion_escaneo = self.generacion_escaneo.wrapping_add(1);
+        let generacion = self.generacion_escaneo;
         let detectar = self.ajustes.detectar_cambios;
 
         let tarea = cx.spawn(async move |this, cx| {
@@ -1202,7 +1202,7 @@ impl Raiz {
 
                 let sigue = this
                     .update(cx, |this, cx| {
-                        if this.generacion_escaneo_gpui != generacion {
+                        if this.generacion_escaneo != generacion {
                             return false;
                         }
                         this.huellas = huellas;
@@ -1226,12 +1226,12 @@ impl Raiz {
             // local y solo los externos crean cola temporal.
             let sigue = this
                 .update(cx, |this, cx| {
-                    if this.generacion_escaneo_gpui != generacion {
+                    if this.generacion_escaneo != generacion {
                         return false;
                     }
                     let pendientes = std::mem::take(&mut this.rutas_iniciales_pendientes);
                     if !pendientes.is_empty() {
-                        this.abrir_archivos_gpui(pendientes, cx);
+                        this.abrir_archivos(pendientes, cx);
                     }
                     true
                 })
@@ -1266,7 +1266,7 @@ impl Raiz {
                         .timer(Duration::from_millis(MS_LOTE_ESCANEO))
                         .await;
                     let vigente = this
-                        .update(cx, |this, _| this.generacion_escaneo_gpui == generacion)
+                        .update(cx, |this, _| this.generacion_escaneo == generacion)
                         .unwrap_or(false);
                     if !vigente {
                         break;
@@ -1297,7 +1297,7 @@ impl Raiz {
                         });
                         let previa_restaurar = Arc::clone(&previa);
                         let _ = this.update(cx, move |this, cx| {
-                            if this.generacion_escaneo_gpui != generacion {
+                            if this.generacion_escaneo != generacion {
                                 return;
                             }
                             if resultado.abortado {
@@ -1316,7 +1316,7 @@ impl Raiz {
                             } else {
                                 EstadoCarga::Listo
                             };
-                            this.terminar_escaneo_gpui(cx);
+                            this.terminar_escaneo(cx);
                             if let Some(aviso) = aviso_terminado {
                                 this.mostrar_aviso(aviso, false, cx);
                             }
@@ -1326,7 +1326,7 @@ impl Raiz {
                     if llegaron {
                         let lote = std::mem::take(&mut lote);
                         let _ = this.update(cx, |this, cx| {
-                            if this.generacion_escaneo_gpui != generacion {
+                            if this.generacion_escaneo != generacion {
                                 return;
                             }
                             this.actualizar_coleccion_progresiva(lote, &mut agrupador, cx);
@@ -1335,7 +1335,7 @@ impl Raiz {
                     if desconectado {
                         let previa_restaurar = Arc::clone(&previa);
                         let _ = this.update(cx, move |this, cx| {
-                            if this.generacion_escaneo_gpui != generacion {
+                            if this.generacion_escaneo != generacion {
                                 return;
                             }
                             this.reemplazar_coleccion(previa_restaurar, cx);
@@ -1344,7 +1344,7 @@ impl Raiz {
                             } else {
                                 EstadoCarga::Listo
                             };
-                            this.terminar_escaneo_gpui(cx);
+                            this.terminar_escaneo(cx);
                         });
                         break;
                     }
@@ -1355,7 +1355,7 @@ impl Raiz {
 
             if !detectar {
                 let _ = this.update(cx, |this, cx| {
-                    if this.generacion_escaneo_gpui != generacion {
+                    if this.generacion_escaneo != generacion {
                         return;
                     }
                     this.estado = if this.coleccion.albums.is_empty() {
@@ -1363,7 +1363,7 @@ impl Raiz {
                     } else {
                         EstadoCarga::Listo
                     };
-                    this.terminar_escaneo_gpui(cx);
+                    this.terminar_escaneo(cx);
                 });
                 return;
             }
@@ -1375,7 +1375,7 @@ impl Raiz {
                 .await;
 
             let _ = this.update(cx, |this, cx| {
-                if this.generacion_escaneo_gpui != generacion {
+                if this.generacion_escaneo != generacion {
                     return;
                 }
                 if resultado.abortado {
@@ -1397,7 +1397,7 @@ impl Raiz {
                         EstadoCarga::Listo
                     };
                 }
-                this.terminar_escaneo_gpui(cx);
+                this.terminar_escaneo(cx);
             });
         });
         self.tarea_escaneo = Some(tarea);
@@ -1450,7 +1450,7 @@ impl Raiz {
         cx.notify();
     }
 
-    fn guardar_indice(&self, cx: &mut Context<Self>) {
+    pub(super) fn guardar_indice(&self, cx: &mut Context<Self>) {
         let carpetas = self.ajustes.carpetas();
         let coleccion = Arc::clone(&self.coleccion);
         let huellas = Arc::clone(&self.huellas);
@@ -1468,7 +1468,7 @@ impl Raiz {
         self.revision_coleccion = self.revision_coleccion.wrapping_add(1);
         let vista_previa = self.vista.clone();
         let album_previo = match &vista_previa {
-            VistaGpui::Album(indice) => self.coleccion.albums.get(*indice).map(|album| {
+            Vista::Album(indice) => self.coleccion.albums.get(*indice).map(|album| {
                 (
                     album.titulo.clone(),
                     album.artista.clone(),
@@ -1489,8 +1489,8 @@ impl Raiz {
         // Conserva la vista abierta si su identidad sigue existiendo; si el
         // álbum o artista desapareció, vuelve a principal sin pánico.
         match vista_previa {
-            VistaGpui::Principal => {}
-            VistaGpui::Album(_) => {
+            Vista::Principal => {}
+            Vista::Album(_) => {
                 let nueva = album_previo.and_then(|(titulo, artista, ruta_clave)| {
                     self.coleccion
                         .albums
@@ -1509,12 +1509,12 @@ impl Raiz {
                         })
                 });
                 if let Some(indice) = nueva {
-                    self.vista = VistaGpui::Album(indice);
+                    self.vista = Vista::Album(indice);
                 } else {
                     self.volver_principal_tras_reindexar(cx);
                 }
             }
-            VistaGpui::Artista(artista) => {
+            Vista::Artista(artista) => {
                 let sigue = self
                     .coleccion
                     .artistas
@@ -1524,7 +1524,7 @@ impl Raiz {
                     self.volver_principal_tras_reindexar(cx);
                 }
             }
-            VistaGpui::Lista(id) => {
+            Vista::Lista(id) => {
                 if self.listas.obtener(id).is_none() {
                     self.volver_principal_tras_reindexar(cx);
                 }
@@ -1535,7 +1535,7 @@ impl Raiz {
     }
 
     fn volver_principal_tras_reindexar(&mut self, cx: &mut Context<Self>) {
-        self.vista = VistaGpui::Principal;
+        self.vista = Vista::Principal;
         self.salida_atras = false;
         self.seleccion_lista = None;
         self.transicion_caratula = None;
@@ -1552,10 +1552,6 @@ impl Raiz {
             .collect()
     }
 
-    pub(super) fn guardar_indice_gpui(&self, cx: &mut Context<Self>) {
-        self.guardar_indice(cx);
-    }
-
     /// Detiene el audio conservando la cola (pista actual en pausa e inicio).
     pub(super) fn detener_audio_conservando_cola(&mut self, cx: &mut Context<Self>) {
         if let Some(motor) = &self.motor {
@@ -1566,7 +1562,7 @@ impl Raiz {
         self.instante_posicion = Instant::now();
         self.pendiente_reanudar = None;
         self.sincronizar_resplandor(cx);
-        self.sincronizar_sistemas_gpui();
+        self.sincronizar_sistemas();
         cx.notify();
     }
 
@@ -1712,7 +1708,7 @@ impl Raiz {
             self.restauracion_pendiente = None;
         }
         self.guardar_sesion_actual();
-        self.sincronizar_sistemas_gpui();
+        self.sincronizar_sistemas();
     }
 
     pub(super) fn guardar_sesion_actual(&mut self) {
@@ -1757,7 +1753,7 @@ impl Raiz {
                 .await;
             this.update(cx, |this, _cx| {
                 this.guardado_programado = false;
-                this.volcar_ajustes_gpui();
+                this.volcar_ajustes();
             })
             .ok();
         })
@@ -1766,10 +1762,10 @@ impl Raiz {
 
     pub(super) fn volcar_ajustes_ahora(&mut self) {
         self.ajustes_sucios = true;
-        self.volcar_ajustes_gpui();
+        self.volcar_ajustes();
     }
 
-    fn volcar_ajustes_gpui(&mut self) {
+    fn volcar_ajustes(&mut self) {
         if !self.ajustes_sucios {
             return;
         }
@@ -1779,7 +1775,7 @@ impl Raiz {
         }
     }
 
-    pub(super) fn salir_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn salir(&mut self, cx: &mut Context<Self>) {
         self.volcar_ajustes_ahora();
         cx.quit();
     }
@@ -1837,7 +1833,7 @@ impl Raiz {
                                 FinalPista::Avanzar => this.siguiente(cx),
                                 FinalPista::Detener => {
                                     if this.cola_temporal {
-                                        this.terminar_cola_temporal_gpui(cx);
+                                        this.terminar_cola_temporal(cx);
                                     } else {
                                         this.reproduciendo = false;
                                         this.posicion = this
@@ -1846,7 +1842,7 @@ impl Raiz {
                                             .map(|pista| pista.duracion)
                                             .unwrap_or_default();
                                         this.instante_posicion = Instant::now();
-                                        this.sincronizar_sistemas_gpui();
+                                        this.sincronizar_sistemas();
                                         cx.notify();
                                     }
                                 }
@@ -1911,7 +1907,7 @@ impl Raiz {
         // visible o inmersiva abierta); en modo mini-only es un decodificado
         // de ~0,9 MB por pista que nadie pinta.
         let precargar_grande =
-            self.ventana_visible || self.estado_pantalla != EstadoPantallaGpui::Cerrada;
+            self.ventana_visible || self.estado_pantalla != EstadoPantalla::Cerrada;
         let cache = self.cache_caratulas.clone();
         cache.update(cx, |cache, cx| {
             for ruta in &anteriores {
@@ -1969,7 +1965,7 @@ impl Raiz {
             self.posicion = Duration::ZERO;
             self.instante_posicion = Instant::now();
             self.pendiente_reanudar = None;
-            self.sincronizar_sistemas_gpui();
+            self.sincronizar_sistemas();
             cx.notify();
             return;
         }
@@ -1983,7 +1979,7 @@ impl Raiz {
         self.guardar_sesion_actual();
         // Publica el estado de inmediato aunque la principal esté oculta (mini):
         // el panel multimedia necesita saber cuándo puede ofrecer Reproducir.
-        self.sincronizar_sistemas_gpui();
+        self.sincronizar_sistemas();
         self.reiniciar_letras_pista(cx);
         cx.notify();
     }
@@ -2038,7 +2034,7 @@ impl Raiz {
             motor.alternar();
             self.reproduciendo = !motor.esta_pausado();
         }
-        self.sincronizar_sistemas_gpui();
+        self.sincronizar_sistemas();
         cx.notify();
     }
 
@@ -2061,7 +2057,7 @@ impl Raiz {
         if self.cola.siguiente().is_none() {
             return;
         }
-        self.sacudir_casete_gpui(-1.0, cx);
+        self.sacudir_casete(-1.0, cx);
         self.reproducir_cola_actual(cx);
     }
 
@@ -2072,7 +2068,7 @@ impl Raiz {
         if self.cola.anterior().is_none() {
             return;
         }
-        self.sacudir_casete_gpui(1.0, cx);
+        self.sacudir_casete(1.0, cx);
         self.reproducir_cola_actual(cx);
     }
 
@@ -2138,7 +2134,7 @@ impl Raiz {
 
     /// Segundos transcurridos desde la última lectura del reloj, para que las
     /// ruedas giren de forma continua entre ticks (como `App::desfase_reloj`).
-    pub(super) fn desfase_reloj_gpui(&self) -> f32 {
+    pub(super) fn desfase_reloj(&self) -> f32 {
         if self
             .ultimo_seek
             .is_some_and(|instante| instante.elapsed() < Duration::from_millis(MS_GRACIA_SEEK))
@@ -2166,8 +2162,8 @@ impl Raiz {
             return false;
         }
         match &self.vista {
-            VistaGpui::Album(_) => true,
-            VistaGpui::Lista(id) => self
+            Vista::Album(_) => true,
+            Vista::Lista(id) => self
                 .listas
                 .obtener(*id)
                 .is_some_and(|lista| lista.caratula_ruta().is_some()),
@@ -2178,12 +2174,12 @@ impl Raiz {
     pub(super) fn paleta_interfaz(&mut self, cx: &mut Context<Self>) -> PaletaAlbum {
         if self.pagina_con_paleta_adaptada() {
             let caratula = match &self.vista {
-                VistaGpui::Album(indice) => self
+                Vista::Album(indice) => self
                     .coleccion
                     .albums
                     .get(*indice)
                     .and_then(|album| album.caratula.clone()),
-                VistaGpui::Lista(id) => self
+                Vista::Lista(id) => self
                     .listas
                     .obtener(*id)
                     .and_then(|lista| lista.caratula_ruta()),
@@ -2225,7 +2221,7 @@ impl Raiz {
     /// de la pista en curso (la misma que la inmersiva); si no, la de la
     /// interfaz.
     pub(super) fn paleta_modal(&mut self, cx: &mut Context<Self>) -> PaletaAlbum {
-        if self.estado_pantalla == EstadoPantallaGpui::Cerrada {
+        if self.estado_pantalla == EstadoPantalla::Cerrada {
             return self.paleta_interfaz(cx);
         }
         let mut paleta = if self.ajustes.usa_colores_reproduccion() {
@@ -2749,7 +2745,7 @@ impl Raiz {
     pub(super) fn titulo_categoria_actual(
         &self,
     ) -> Option<(usize, &'static str, &'static str)> {
-        if self.vista != VistaGpui::Principal {
+        if self.vista != Vista::Principal {
             return None;
         }
         Some(match self.categoria {
@@ -2793,13 +2789,13 @@ impl Raiz {
         self.permite_ordenar()
             || matches!(
                 self.vista,
-                VistaGpui::Album(_) | VistaGpui::Artista(_) | VistaGpui::Lista(_)
+                Vista::Album(_) | Vista::Artista(_) | Vista::Lista(_)
             )
     }
 
     pub(super) fn permite_ordenar(&self) -> bool {
         self.estado != EstadoCarga::Escaneando
-            && self.vista == VistaGpui::Principal
+            && self.vista == Vista::Principal
             && !matches!(
                 self.categoria,
                 CategoriaColeccion::Listas | CategoriaColeccion::ColaActual
@@ -2810,11 +2806,11 @@ impl Raiz {
     ///
     /// Las categorías con cabecera fija (Canciones, Favoritos y Listas) y sus
     /// acciones dejan la barra transparente; el resto pinta en la barra el
-    /// degradado opaco→`ALFA_BARRA_TITULO` (mismo criterio que Kael).
+    /// degradado opaco→`ALFA_BARRA_TITULO`.
     pub(super) fn vista_sin_cabecera(&self) -> bool {
         match &self.vista {
-            VistaGpui::Album(_) | VistaGpui::Lista(_) | VistaGpui::Artista(_) => true,
-            VistaGpui::Principal => matches!(
+            Vista::Album(_) | Vista::Lista(_) | Vista::Artista(_) => true,
+            Vista::Principal => matches!(
                 self.categoria,
                 CategoriaColeccion::Albumes
                     | CategoriaColeccion::Artistas
@@ -2872,7 +2868,7 @@ impl Raiz {
         if cx.reduce_motion() {
             // Sin animación: GPUI pinta la entrada en su estado final.
             self.aplicar_categoria(categoria, cx);
-            self.transicion_categoria = Some(TransicionCategoriaGpui {
+            self.transicion_categoria = Some(TransicionCategoria {
                 generacion: siguiente,
                 direccion,
                 destino: None,
@@ -2890,7 +2886,7 @@ impl Raiz {
         } else {
             siguiente
         };
-        self.transicion_categoria = Some(TransicionCategoriaGpui {
+        self.transicion_categoria = Some(TransicionCategoria {
             generacion,
             direccion,
             destino: Some(categoria),
@@ -2929,7 +2925,7 @@ impl Raiz {
 
     fn aplicar_categoria(&mut self, categoria: CategoriaColeccion, cx: &mut Context<Self>) {
         self.categoria = categoria;
-        self.vista = VistaGpui::Principal;
+        self.vista = Vista::Principal;
         self.ocultar_buscador_si_vacio(cx);
         self.salida_atras = false;
         self.seleccion_lista = None;
@@ -2966,7 +2962,7 @@ impl Raiz {
         if indice >= self.coleccion.albums.len() {
             return;
         }
-        self.vista = VistaGpui::Album(indice);
+        self.vista = Vista::Album(indice);
         self.ocultar_buscador_si_vacio(cx);
         self.salida_atras = false;
         self.album_tarjeta_hover = None;
@@ -2987,7 +2983,7 @@ impl Raiz {
             self.generacion_transicion_caratula.wrapping_add(1);
         self.transicion_caratula = origen
             .filter(|rect| rect.size.width > px(0.0) && rect.size.height > px(0.0))
-            .map(|origen| TransicionCaratulaGpui {
+            .map(|origen| TransicionCaratula {
                 album: indice,
                 generacion: self.generacion_transicion_caratula,
                 origen,
@@ -2995,7 +2991,7 @@ impl Raiz {
             });
         self.preparar_entrada_acciones();
         if self.modo_teclado && self.foco_accion_contenido_pendiente.is_none() {
-            self.cursor_lista = Some(CursorListaGpui {
+            self.cursor_lista = Some(CursorLista {
                 zona: ZonaLista::PistasAlbum,
                 indice: 0,
             });
@@ -3010,7 +3006,7 @@ impl Raiz {
                     .await;
                 this.update(cx, |this, cx| {
                     if this.generacion_transicion_caratula == generacion
-                        && matches!(this.vista, VistaGpui::Album(actual) if actual == indice)
+                        && matches!(this.vista, Vista::Album(actual) if actual == indice)
                         && this.transicion_caratula.is_some()
                     {
                         this.transicion_caratula = None;
@@ -3025,7 +3021,7 @@ impl Raiz {
     }
 
     pub(super) fn abrir_artista(&mut self, artista: String, cx: &mut Context<Self>) {
-        self.vista = VistaGpui::Artista(artista);
+        self.vista = Vista::Artista(artista);
         self.ocultar_buscador_si_vacio(cx);
         self.salida_atras = false;
         self.seleccion_lista = None;
@@ -3044,7 +3040,7 @@ impl Raiz {
             .set_offset(gpui::point(px(0.0), px(0.0)));
         self.preparar_entrada_acciones();
         if self.modo_teclado && self.foco_accion_contenido_pendiente.is_none() {
-            self.cursor_lista = Some(CursorListaGpui {
+            self.cursor_lista = Some(CursorLista {
                 zona: ZonaLista::ArtistaCanciones,
                 indice: 0,
             });
@@ -3067,18 +3063,18 @@ impl Raiz {
             return true;
         }
         let (zona_vuelta, indice_vuelta) = match &self.vista {
-            VistaGpui::Principal => return false,
-            VistaGpui::Album(indice) => (
+            Vista::Principal => return false,
+            Vista::Album(indice) => (
                 Some(ZonaLista::Albumes),
                 self.indices_visibles().iter().position(|otro| otro == indice),
             ),
-            VistaGpui::Artista(artista) => (
+            Vista::Artista(artista) => (
                 Some(ZonaLista::Artistas),
                 self.artistas_visibles()
                     .iter()
                     .position(|(nombre, _)| nombre == artista),
             ),
-            VistaGpui::Lista(id) => (
+            Vista::Lista(id) => (
                 Some(ZonaLista::Listas),
                 self.listas.listas.iter().position(|lista| lista.id == *id),
             ),
@@ -3087,7 +3083,7 @@ impl Raiz {
             .focos_accion_contenido
             .iter()
             .any(|foco| foco.is_focused(window));
-        self.vista = VistaGpui::Principal;
+        self.vista = Vista::Principal;
         self.salida_atras = true;
         self.generacion_salida_atras = self.generacion_salida_atras.wrapping_add(1);
         let generacion = self.generacion_salida_atras;
@@ -3103,7 +3099,7 @@ impl Raiz {
         if self.modo_teclado
             && let (Some(zona), Some(indice)) = (zona_vuelta, indice_vuelta)
         {
-            self.cursor_lista = Some(CursorListaGpui { zona, indice });
+            self.cursor_lista = Some(CursorLista { zona, indice });
         }
         self.arrastre_fila = None;
         self.fantasma_fila.borrow_mut().take();
@@ -3128,7 +3124,7 @@ impl Raiz {
 
     /// Botón «atrás» del ratón: cierra la capa de letras/inmersiva o vuelve de
     /// un detalle, sin robar el foco al teclado.
-    pub(super) fn retroceder_con_raton_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn retroceder_con_raton(&mut self, cx: &mut Context<Self>) {
         if self.bienvenida_abierta
             || self.dialogo_eliminar.is_some()
             || self.actualizacion.modal_actualizado.is_some()
@@ -3147,19 +3143,19 @@ impl Raiz {
             return;
         }
 
-        if self.estado_pantalla != EstadoPantallaGpui::Cerrada {
+        if self.estado_pantalla != EstadoPantalla::Cerrada {
             if self.letras_visibles {
                 self.alternar_letras(cx);
             } else {
-                self.cerrar_pantalla_gpui(cx);
+                self.cerrar_pantalla(cx);
             }
             return;
         }
 
-        if matches!(self.vista, VistaGpui::Principal) {
+        if matches!(self.vista, Vista::Principal) {
             return;
         }
-        self.vista = VistaGpui::Principal;
+        self.vista = Vista::Principal;
         self.salida_atras = true;
         self.generacion_salida_atras = self.generacion_salida_atras.wrapping_add(1);
         let generacion = self.generacion_salida_atras;
@@ -3478,7 +3474,7 @@ impl Raiz {
     }
 
     pub(super) fn reproducir_canciones(&mut self, cx: &mut Context<Self>) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let pistas = self.canciones_visibles();
         if pistas.is_empty() {
             return;
@@ -3493,7 +3489,7 @@ impl Raiz {
     }
 
     pub(super) fn reproducir_canciones_aleatorio(&mut self, cx: &mut Context<Self>) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let pistas = self.canciones_visibles();
         if pistas.is_empty() {
             return;
@@ -3512,7 +3508,7 @@ impl Raiz {
         indice: usize,
         cx: &mut Context<Self>,
     ) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let pistas = self.canciones_visibles();
         if indice >= pistas.len() {
             return;
@@ -3528,7 +3524,7 @@ impl Raiz {
     }
 
     pub(super) fn reproducir_favoritos(&mut self, cx: &mut Context<Self>) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let pistas = self.favoritos_visibles();
         if pistas.is_empty() {
             return;
@@ -3543,7 +3539,7 @@ impl Raiz {
     }
 
     pub(super) fn reproducir_favoritos_aleatorio(&mut self, cx: &mut Context<Self>) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let pistas = self.favoritos_visibles();
         if pistas.is_empty() {
             return;
@@ -3558,7 +3554,7 @@ impl Raiz {
     }
 
     pub(super) fn reproducir_favorito(&mut self, indice: usize, cx: &mut Context<Self>) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let pistas = self.favoritos_visibles();
         if indice >= pistas.len() {
             return;
@@ -3579,7 +3575,7 @@ impl Raiz {
         pista_indice: usize,
         cx: &mut Context<Self>,
     ) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let Some(album) = self.coleccion.albums.get(album_indice).cloned() else {
             return;
         };
@@ -3597,7 +3593,7 @@ impl Raiz {
         album_indice: usize,
         cx: &mut Context<Self>,
     ) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let Some(album) = self.coleccion.albums.get(album_indice).cloned() else {
             return;
         };
@@ -3614,7 +3610,7 @@ impl Raiz {
         artista: &str,
         cx: &mut Context<Self>,
     ) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let pistas = self.canciones_de_artista(artista);
         if pistas.is_empty() {
             return;
@@ -3633,7 +3629,7 @@ impl Raiz {
         artista: &str,
         cx: &mut Context<Self>,
     ) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let pistas = self.canciones_de_artista(artista);
         if pistas.is_empty() {
             return;
@@ -3653,7 +3649,7 @@ impl Raiz {
         indice: usize,
         cx: &mut Context<Self>,
     ) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let pistas = self.canciones_de_artista(artista);
         if indice >= pistas.len() {
             return;
@@ -3674,7 +3670,7 @@ impl Raiz {
 
     /// `true` si la cola actual sigue viniendo de `origen`, aunque esté en
     /// pausa: el botón de la vista debe reanudar esa cola, no recrearla desde
-    /// la primera pista (como `alternar_fuente` de Kael).
+    /// la primera pista.
     pub(super) fn es_misma_cola(&self, origen: &OrigenCola) -> bool {
         self.cola.actual().is_some() && self.origen_cola == *origen
     }
@@ -3698,7 +3694,7 @@ impl Raiz {
     }
 
     // -----------------------------------------------------------------
-    // Teclado: áreas (Kael) y atajos globales
+    // Teclado: áreas y atajos globales
     // -----------------------------------------------------------------
 
     /// Acción de `Tab`: reutiliza el manejador de teclado con el evento
@@ -3724,24 +3720,24 @@ impl Raiz {
     }
 
     /// Sección que contiene el foco actual, si alguna.
-    fn seccion_de_foco(&self, window: &Window, cx: &App) -> Option<SeccionFocoGpui> {
+    fn seccion_de_foco(&self, window: &Window, cx: &App) -> Option<SeccionFoco> {
         if self.foco_area_sidebar.contains_focused(window, cx) {
-            Some(SeccionFocoGpui::Sidebar)
+            Some(SeccionFoco::Sidebar)
         } else if self.foco_area_contenido.contains_focused(window, cx) {
-            Some(SeccionFocoGpui::Contenido)
+            Some(SeccionFoco::Contenido)
         } else if self.foco_area_barra.contains_focused(window, cx) {
-            Some(SeccionFocoGpui::BarraTitulo)
+            Some(SeccionFoco::BarraTitulo)
         } else if self.foco_area_reproductor.contains_focused(window, cx) {
-            Some(SeccionFocoGpui::Reproductor)
+            Some(SeccionFoco::Reproductor)
         } else {
             None
         }
     }
 
     /// Controles enfocables visibles de una sección, en orden de recorrido.
-    fn handles_seccion(&self, seccion: SeccionFocoGpui, cx: &App) -> Vec<FocusHandle> {
+    fn handles_seccion(&self, seccion: SeccionFoco, cx: &App) -> Vec<FocusHandle> {
         match seccion {
-            SeccionFocoGpui::Sidebar => {
+            SeccionFoco::Sidebar => {
                 let mut handles = Vec::with_capacity(9);
                 handles.push(self.foco_sidebar_alternar.clone());
                 for (posicion, categoria) in CATEGORIAS_SIDEBAR.iter().enumerate() {
@@ -3758,10 +3754,10 @@ impl Raiz {
                 handles.push(self.foco_sidebar_ajustes.clone());
                 handles
             }
-            SeccionFocoGpui::Contenido => vec![self.foco_area_contenido.clone()],
-            SeccionFocoGpui::BarraTitulo => {
+            SeccionFoco::Contenido => vec![self.foco_area_contenido.clone()],
+            SeccionFoco::BarraTitulo => {
                 let mut handles = Vec::new();
-                if !matches!(self.vista, VistaGpui::Principal) || self.salida_atras {
+                if !matches!(self.vista, Vista::Principal) || self.salida_atras {
                     handles.push(self.foco_boton_atras.clone());
                 }
                 if self.permite_busqueda() {
@@ -3774,7 +3770,7 @@ impl Raiz {
                 if self.permite_ordenar() {
                     handles.push(self.foco_boton_ordenar.clone());
                 }
-                if matches!(self.vista, VistaGpui::Principal)
+                if matches!(self.vista, Vista::Principal)
                     && self.categoria == CategoriaColeccion::ColaActual
                 {
                     handles.push(self.foco_bucle_barra.clone());
@@ -3788,7 +3784,7 @@ impl Raiz {
                 }
                 handles
             }
-            SeccionFocoGpui::Reproductor => {
+            SeccionFoco::Reproductor => {
                 let actual = self.cola.actual();
                 let hay_pista = actual.is_some();
                 let mut handles = Vec::new();
@@ -3832,7 +3828,7 @@ impl Raiz {
     /// el orden en que las vistas montan los botones.
     fn cantidad_acciones_contenido(&self) -> usize {
         match &self.vista {
-            VistaGpui::Album(indice) => {
+            Vista::Album(indice) => {
                 let Some(album) = self.coleccion.albums.get(*indice) else {
                     return 0;
                 };
@@ -3844,7 +3840,7 @@ impl Raiz {
                     2
                 }
             }
-            VistaGpui::Artista(artista) => {
+            Vista::Artista(artista) => {
                 if self.busqueda_activa() {
                     1
                 } else if self.canciones_de_artista(artista).is_empty() {
@@ -3853,7 +3849,7 @@ impl Raiz {
                     2
                 }
             }
-            VistaGpui::Lista(id) => {
+            Vista::Lista(id) => {
                 let Some(lista) = self.listas.obtener(*id) else {
                     return 0;
                 };
@@ -3869,7 +3865,7 @@ impl Raiz {
                     3
                 }
             }
-            VistaGpui::Principal => match self.categoria {
+            Vista::Principal => match self.categoria {
                 CategoriaColeccion::Canciones => {
                     if self.busqueda_activa() {
                         1
@@ -4021,7 +4017,7 @@ impl Raiz {
         self.ultima_accion_contenido = actual;
         let foco = self.foco_area_contenido.clone();
         window.focus(&foco, cx);
-        self.cursor_lista = Some(CursorListaGpui { zona, indice: 0 });
+        self.cursor_lista = Some(CursorLista { zona, indice: 0 });
         self.desplazar_cursor(zona, 0, columnas);
         self.foco_accion_contenido_pendiente = None;
         cx.notify();
@@ -4033,9 +4029,9 @@ impl Raiz {
     fn alternar_area(&mut self, atras: bool, window: &mut Window, cx: &mut Context<Self>) {
         let actual = self
             .seccion_de_foco(window, cx)
-            .and_then(|seccion| SeccionFocoGpui::TODAS.iter().position(|s| *s == seccion));
+            .and_then(|seccion| SeccionFoco::TODAS.iter().position(|s| *s == seccion));
         let indice = alternar_indice_seccion(actual, atras);
-        self.ir_a_seccion(SeccionFocoGpui::TODAS[indice], window, cx);
+        self.ir_a_seccion(SeccionFoco::TODAS[indice], window, cx);
     }
 
     /// Lleva el foco al primer control de la vista de contenido actual.
@@ -4044,19 +4040,19 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.ir_a_seccion(SeccionFocoGpui::Contenido, window, cx);
+        self.ir_a_seccion(SeccionFoco::Contenido, window, cx);
     }
 
     fn ir_a_seccion(
         &mut self,
-        seccion: SeccionFocoGpui,
+        seccion: SeccionFoco,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if seccion != SeccionFocoGpui::Contenido {
+        if seccion != SeccionFoco::Contenido {
             self.foco_accion_contenido_pendiente = None;
         }
-        if seccion == SeccionFocoGpui::Contenido {
+        if seccion == SeccionFoco::Contenido {
             if self.cantidad_acciones_contenido() > 0 {
                 let foco = self.focos_accion_contenido[0].clone();
                 self.ultima_accion_contenido = 0;
@@ -4070,7 +4066,7 @@ impl Raiz {
             window.focus(&foco, cx);
             if let Some((zona, total, columnas)) = self.contexto_cursor(window) {
                 if total > 0 {
-                    self.cursor_lista = Some(CursorListaGpui { zona, indice: 0 });
+                    self.cursor_lista = Some(CursorLista { zona, indice: 0 });
                     self.desplazar_cursor(zona, 0, columnas);
                 }
             }
@@ -4094,7 +4090,7 @@ impl Raiz {
         let Some(seccion) = self.seccion_de_foco(window, cx) else {
             return false;
         };
-        if seccion == SeccionFocoGpui::Contenido {
+        if seccion == SeccionFoco::Contenido {
             return false;
         }
         let handles = self.handles_seccion(seccion, cx);
@@ -4127,7 +4123,7 @@ impl Raiz {
                 .position(|foco| foco == &self.foco_porcentaje_pantalla);
             (focos, indice)
         } else {
-            let mut focos = self.handles_seccion(SeccionFocoGpui::Reproductor, cx);
+            let mut focos = self.handles_seccion(SeccionFoco::Reproductor, cx);
             if let Some(i) = focos
                 .iter()
                 .position(|foco| foco == &self.foco_volumen_carril_barra)
@@ -4183,10 +4179,10 @@ impl Raiz {
                 .as_ref()
                 .is_some_and(|modal| enfocado(&modal.input))
             || self.editor_metadatos.as_ref().is_some_and(|editor| match editor {
-                crate::ui::edicion::EditorGpui::Pista(pista) => {
+                crate::ui::edicion::Editor::Pista(pista) => {
                     pista.campos.iter().any(|campo| enfocado(campo))
                 }
-                crate::ui::edicion::EditorGpui::Album(album) => {
+                crate::ui::edicion::Editor::Album(album) => {
                     album.campos.iter().any(|campo| enfocado(campo))
                 }
             })
@@ -4218,7 +4214,7 @@ impl Raiz {
         // aviso y pinta el cursor. En campos de texto solo salta al siguiente
         // control; las combinaciones (`Ctrl+Tab`, `Alt+Tab`...) no cuentan.
         if debe_activar_modo_teclado(clave, mods, self.modo_teclado, self.en_campo_texto(window, cx)) {
-            self.activar_modo_teclado_gpui(cx);
+            self.activar_modo_teclado(cx);
         }
 
         if self.bienvenida_abierta {
@@ -4242,10 +4238,10 @@ impl Raiz {
         }
 
         // El resto de teclas no encienden el modo teclado: `Tab` lo hace y
-        // cualquier clic o rueda lo apaga (como Kael).
+        // cualquier clic o rueda lo apaga.
 
         // `F1` abre o cierra Atajos solo en la app principal, sin otro modal
-        // encima y fuera de la vista inmersiva (como Kael).
+        // encima y fuera de la vista inmersiva.
         if clave == "f1" && sin_mods {
             if self.atajos_modal.is_some() {
                 let foco_previo = self
@@ -4255,7 +4251,7 @@ impl Raiz {
                 self.cerrar_atajos(cx);
                 let destino = foco_previo.as_ref().unwrap_or(&self.foco_raiz);
                 window.focus(destino, cx);
-            } else if self.estado_pantalla == EstadoPantallaGpui::Cerrada
+            } else if self.estado_pantalla == EstadoPantalla::Cerrada
                 && self.ajustes_modal.is_none()
                 && self.info_pista_modal.is_none()
                 && self.dialogo_eliminar.is_none()
@@ -4279,7 +4275,7 @@ impl Raiz {
         // activan el botón enfocado (el foco inicial está en Cancelar).
         if let Some(dialogo) = self.dialogo_eliminar.as_ref() {
             let con_checkbox =
-                matches!(&dialogo.accion, crate::ui::acciones::AccionConfirmacionGpui::BorrarArchivos(_));
+                matches!(&dialogo.accion, crate::ui::acciones::AccionConfirmacion::BorrarArchivos(_));
             let mut focos = vec![
                 dialogo.foco_cancelar.clone(),
                 dialogo.foco_confirmar.clone(),
@@ -4375,7 +4371,7 @@ impl Raiz {
                         cerrar_por_tecla = true;
                     } else if matches!(clave, "up" | "down" | "left" | "right") && sin_mods {
                         // El único control tabulable es la X; desde el panel
-                        // las flechas entran por ella, como en Kael.
+                        // las flechas entran por ella.
                         if foco_panel.is_focused(window) {
                             window.focus(&foco_cerrar, cx);
                             cx.notify();
@@ -4489,7 +4485,7 @@ impl Raiz {
         // el cuadro de orden abierto (se cierran/turnan para que el elemento
         // desplegado siempre quede visible y reciba el teclado).
         if mods.control && !mods.shift && !mods.alt && !mods.platform {
-            if clave == "f" && self.estado_pantalla == EstadoPantallaGpui::Cerrada {
+            if clave == "f" && self.estado_pantalla == EstadoPantalla::Cerrada {
                 if self.orden_abierto || self.orden_cerrando {
                     self.cerrar_ordenar_sin_foco(cx);
                 }
@@ -4497,7 +4493,7 @@ impl Raiz {
                 cx.stop_propagation();
                 return;
             }
-            if clave == "o" && self.estado_pantalla == EstadoPantallaGpui::Cerrada {
+            if clave == "o" && self.estado_pantalla == EstadoPantalla::Cerrada {
                 self.alternar_ordenar(window, cx);
                 cx.stop_propagation();
                 return;
@@ -4559,7 +4555,7 @@ impl Raiz {
                 // En un campo de una línea, ↑/↓ salen al control anterior o
                 // siguiente de la barra de título cuando el modo teclado está
                 // activo; ←/→ siguen moviendo el caret.
-                let handles = self.handles_seccion(SeccionFocoGpui::BarraTitulo, cx);
+                let handles = self.handles_seccion(SeccionFoco::BarraTitulo, cx);
                 if let Some(foco) =
                     crate::comps::foco::foco_circular(&handles, window, clave == "up")
                 {
@@ -4588,7 +4584,7 @@ impl Raiz {
             return;
         }
 
-        if self.estado_pantalla != EstadoPantallaGpui::Cerrada
+        if self.estado_pantalla != EstadoPantalla::Cerrada
             && self.manejar_tecla_pantalla(clave, mods, window, cx)
         {
             cx.stop_propagation();
@@ -4608,11 +4604,11 @@ impl Raiz {
             let modo_teclado = self.modo_teclado;
             if matches!(
                 self.estado_pantalla,
-                EstadoPantallaGpui::Abriendo | EstadoPantallaGpui::Abierta
+                EstadoPantalla::Abriendo | EstadoPantalla::Abierta
             ) {
-                self.cerrar_pantalla_gpui(cx);
+                self.cerrar_pantalla(cx);
             } else {
-                self.abrir_pantalla_gpui(window, cx);
+                self.abrir_pantalla(window, cx);
                 if modo_teclado
                     && let Some(foco) = self.focos_pantalla().first()
                 {
@@ -4646,7 +4642,7 @@ impl Raiz {
         if clave == "escape"
             && sin_mods
             && self.volumen_popup_abierto
-            && self.estado_pantalla == EstadoPantallaGpui::Cerrada
+            && self.estado_pantalla == EstadoPantalla::Cerrada
         {
             self.volumen_popup_abierto = false;
             self.volumen_popup_teclado = false;
@@ -4684,7 +4680,7 @@ impl Raiz {
             && !mods.alt
             && !mods.platform
         {
-            self.anterior_gpui(cx);
+            self.anterior(cx);
             cx.stop_propagation();
             return;
         }
@@ -4694,7 +4690,7 @@ impl Raiz {
             && !mods.alt
             && !mods.platform
         {
-            self.siguiente_gpui(cx);
+            self.siguiente(cx);
             cx.stop_propagation();
             return;
         }
@@ -4704,7 +4700,7 @@ impl Raiz {
             && !mods.alt
             && !mods.platform
         {
-            self.cambiar_tiempo_gpui(-10.0, cx);
+            self.cambiar_tiempo(-10.0, cx);
             cx.stop_propagation();
             return;
         }
@@ -4714,7 +4710,7 @@ impl Raiz {
             && !mods.alt
             && !mods.platform
         {
-            self.cambiar_tiempo_gpui(10.0, cx);
+            self.cambiar_tiempo(10.0, cx);
             cx.stop_propagation();
             return;
         }
@@ -4724,7 +4720,7 @@ impl Raiz {
             && !mods.alt
             && !mods.platform
         {
-            self.ajustar_volumen_gpui(0.10, true, cx);
+            self.ajustar_volumen(0.10, true, cx);
             cx.stop_propagation();
             return;
         }
@@ -4734,7 +4730,7 @@ impl Raiz {
             && !mods.alt
             && !mods.platform
         {
-            self.ajustar_volumen_gpui(-0.10, true, cx);
+            self.ajustar_volumen(-0.10, true, cx);
             cx.stop_propagation();
             return;
         }
@@ -4803,7 +4799,7 @@ impl Raiz {
             && !mods.alt
             && !mods.platform
         {
-            self.activar_modo_teclado_gpui(cx);
+            self.activar_modo_teclado(cx);
             if self.abrir_menu_en_cursor(window, cx) {
                 cx.stop_propagation();
             }
@@ -4829,7 +4825,7 @@ impl Raiz {
             }
             if sin_mods || extremo_total {
                 match self.seccion_de_foco(window, cx) {
-                    Some(SeccionFocoGpui::Contenido) | None => {
+                    Some(SeccionFoco::Contenido) | None => {
                         if self.mover_foco_contenido(
                             clave,
                             extremo_total,
@@ -4872,7 +4868,7 @@ impl Raiz {
         };
         if clave == "enter"
             && sin_mods
-            && self.estado_pantalla == EstadoPantallaGpui::Cerrada
+            && self.estado_pantalla == EstadoPantalla::Cerrada
             && !en_accion
         {
             if self.foco_bucle_barra.is_focused(window)
@@ -4883,7 +4879,7 @@ impl Raiz {
                 return;
             }
             match self.seccion_de_foco(window, cx) {
-                Some(SeccionFocoGpui::Contenido) => {
+                Some(SeccionFoco::Contenido) => {
                     self.activar_cursor_actual(window, cx);
                     cx.stop_propagation();
                     return;
@@ -4925,7 +4921,7 @@ impl Raiz {
         if actual.is_none() {
             // Primer acercamiento al listado: el cursor aparece en la primera
             // fila en vez de saltar dos posiciones.
-            self.cursor_lista = Some(CursorListaGpui { zona, indice: 0 });
+            self.cursor_lista = Some(CursorLista { zona, indice: 0 });
             self.desplazar_cursor(zona, 0, columnas);
             if matches!(zona, ZonaLista::PistasAlbum | ZonaLista::ArtistaCanciones) {
                 let debil = cx.entity().downgrade();
@@ -4950,7 +4946,7 @@ impl Raiz {
         if Some(nuevo) == actual {
             return false;
         }
-        self.cursor_lista = Some(CursorListaGpui { zona, indice: nuevo });
+        self.cursor_lista = Some(CursorLista { zona, indice: nuevo });
         if actual.map_or(true, |indice| indice / columnas.max(1) != nuevo / columnas.max(1)) {
             self.desplazar_cursor(zona, nuevo, columnas);
             if matches!(zona, ZonaLista::PistasAlbum | ZonaLista::ArtistaCanciones) {
@@ -5006,7 +5002,7 @@ impl Raiz {
                 .get(indice)
                 .map(|pista| pista.ruta.clone()),
             ZonaLista::PistasAlbum => {
-                let VistaGpui::Album(indice_album) = &self.vista else {
+                let Vista::Album(indice_album) = &self.vista else {
                     return None;
                 };
                 let album = self.coleccion.albums.get(*indice_album)?;
@@ -5014,7 +5010,7 @@ impl Raiz {
                 album.pistas.get(pista).map(|pista| pista.ruta.clone())
             }
             ZonaLista::ArtistaCanciones => {
-                let VistaGpui::Artista(artista) = &self.vista else {
+                let Vista::Artista(artista) = &self.vista else {
                     return None;
                 };
                 self.canciones_de_artista(artista)
@@ -5022,7 +5018,7 @@ impl Raiz {
                     .map(|pista| pista.ruta.clone())
             }
             ZonaLista::Lista => {
-                let VistaGpui::Lista(id) = &self.vista else {
+                let Vista::Lista(id) = &self.vista else {
                     return None;
                 };
                 self.pistas_lista_con_indices(*id)
@@ -5038,7 +5034,7 @@ impl Raiz {
         }
     }
 
-    /// Clic o `Enter` sobre una fila de pista (como Kael): si ya es la pista
+    /// Clic o `Enter` sobre una fila de pista: si ya es la pista
     /// en curso abre la vista inmersiva; si no, la reproduce.
     pub(super) fn activar_pista_o_abrir(
         &mut self,
@@ -5048,7 +5044,7 @@ impl Raiz {
         reproducir: impl FnOnce(&mut Self, &mut Context<Self>),
     ) {
         if self.cola.actual().is_some_and(|pista| pista.ruta == ruta) {
-            self.abrir_pantalla_gpui(window, cx);
+            self.abrir_pantalla(window, cx);
         } else {
             reproducir(self, cx);
         }
@@ -5093,7 +5089,7 @@ impl Raiz {
                 let Some(id) = self.listas.listas.get(cursor.indice).map(|l| l.id) else {
                     return false;
                 };
-                self.vista = VistaGpui::Lista(id);
+                self.vista = Vista::Lista(id);
                 self.ocultar_buscador_si_vacio(cx);
                 self.salida_atras = false;
                 self.seleccion_lista = None;
@@ -5101,7 +5097,7 @@ impl Raiz {
                     .set_offset(Point::new(px(0.0), px(0.0)));
                 self.preparar_entrada_acciones();
                 if self.modo_teclado && self.foco_accion_contenido_pendiente.is_none() {
-                    self.cursor_lista = Some(CursorListaGpui {
+                    self.cursor_lista = Some(CursorLista {
                         zona: ZonaLista::Lista,
                         indice: 0,
                     });
@@ -5115,7 +5111,7 @@ impl Raiz {
                 let Some(ruta) = self.ruta_en_cursor(cursor.zona, cursor.indice) else {
                     return false;
                 };
-                let VistaGpui::Album(indice_album) = &self.vista else {
+                let Vista::Album(indice_album) = &self.vista else {
                     return false;
                 };
                 let indice_album = *indice_album;
@@ -5136,7 +5132,7 @@ impl Raiz {
                 let Some(ruta) = self.ruta_en_cursor(cursor.zona, cursor.indice) else {
                     return false;
                 };
-                let VistaGpui::Artista(artista) = &self.vista else {
+                let Vista::Artista(artista) = &self.vista else {
                     return false;
                 };
                 let artista = artista.clone();
@@ -5167,7 +5163,7 @@ impl Raiz {
                 let Some(ruta) = self.ruta_en_cursor(cursor.zona, cursor.indice) else {
                     return false;
                 };
-                let VistaGpui::Lista(id) = &self.vista else {
+                let Vista::Lista(id) = &self.vista else {
                     return false;
                 };
                 let id = *id;
@@ -5198,7 +5194,7 @@ impl Raiz {
         let indice = match self.cursor_de(zona) {
             Some(indice) => indice,
             None => {
-                self.cursor_lista = Some(CursorListaGpui { zona, indice: 0 });
+                self.cursor_lista = Some(CursorLista { zona, indice: 0 });
                 0
             }
         };
@@ -5231,7 +5227,7 @@ impl Raiz {
                 self.abrir_menu_cancion(
                     pista.ruta,
                     pista.titulo,
-                    OrigenCancionGpui::General,
+                    OrigenCancion::General,
                     None,
                     None,
                     None,
@@ -5243,7 +5239,7 @@ impl Raiz {
                 self.abrir_menu_cancion(
                     pista.ruta,
                     pista.titulo,
-                    OrigenCancionGpui::Favoritos,
+                    OrigenCancion::Favoritos,
                     None,
                     None,
                     None,
@@ -5255,7 +5251,7 @@ impl Raiz {
                 self.abrir_menu_cancion(
                     pista.ruta,
                     pista.titulo,
-                    OrigenCancionGpui::Cola,
+                    OrigenCancion::Cola,
                     Some(indice),
                     None,
                     None,
@@ -5264,14 +5260,14 @@ impl Raiz {
                 );
             }
             ZonaLista::Lista => {
-                let VistaGpui::Lista(id) = &self.vista else {
+                let Vista::Lista(id) = &self.vista else {
                     return false;
                 };
                 let id = *id;
                 self.abrir_menu_cancion(
                     pista.ruta,
                     pista.titulo,
-                    OrigenCancionGpui::Lista,
+                    OrigenCancion::Lista,
                     None,
                     Some(id),
                     Some(indice),
@@ -5285,11 +5281,11 @@ impl Raiz {
     }
 
     /// Reordena la cola o la lista visible siguiendo el puntero durante el
-    /// arrastre de un asa (4.16). La fila arrastrada deja su hueco y el índice
+    /// arrastre de un asa. La fila arrastrada deja su hueco y el índice
     /// vivo se actualiza en cada paso.
     pub(super) fn mover_arrastre_fila(
         &mut self,
-        arrastre: ArrastreFilaGpui,
+        arrastre: ArrastreFila,
         posicion: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
@@ -5306,7 +5302,7 @@ impl Raiz {
         let total = match arrastre.tipo {
             TipoArrastreFila::Cola => self.cola.pistas().len(),
             TipoArrastreFila::Lista => match &self.vista {
-                VistaGpui::Lista(id) => self.pistas_lista_con_indices(*id).len(),
+                Vista::Lista(id) => self.pistas_lista_con_indices(*id).len(),
                 _ => 0,
             },
         };
@@ -5349,11 +5345,11 @@ impl Raiz {
         }
         match arrastre.tipo {
             TipoArrastreFila::Cola => {
-                self.reordenar_cola_gpui(actual, destino, cx);
+                self.reordenar_cola(actual, destino, cx);
             }
             TipoArrastreFila::Lista => {
                 let id = match &self.vista {
-                    VistaGpui::Lista(id) => Some(*id),
+                    Vista::Lista(id) => Some(*id),
                     _ => None,
                 };
                 if let Some(id) = id {
@@ -5363,7 +5359,7 @@ impl Raiz {
                     {
                         let desde = *desde;
                         let hacia = *hacia;
-                        self.reordenar_lista_gpui(id, desde, hacia, cx);
+                        self.reordenar_lista(id, desde, hacia, cx);
                     }
                 }
             }
@@ -5386,7 +5382,7 @@ impl Raiz {
         indice: usize,
         cx: &mut Context<Self>,
     ) {
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         let pistas = self.pistas_lista_visibles(id);
         if indice >= pistas.len() {
             return;
@@ -5429,23 +5425,19 @@ impl Raiz {
                 || self.formulario_lista.is_some()
                 || self.editor_metadatos.is_some()
                 || self.fusion.is_some()
-                || self.estado_pantalla != EstadoPantallaGpui::Cerrada
+                || self.estado_pantalla != EstadoPantalla::Cerrada
                 || self.orden_abierto
             {
                 return;
             }
-            self.categoria = self.categoria.siguiente();
-            self.vista = VistaGpui::Principal;
-            self.salida_atras = false;
-            self.seleccion_lista = None;
-            self.cursor_lista = None;
-            self.foco_accion_contenido_pendiente = None;
-            self.ultima_accion_contenido = 0;
-            self.transicion_caratula = None;
+            let base = self
+                .transicion_categoria
+                .as_ref()
+                .and_then(|t| t.destino)
+                .unwrap_or(self.categoria);
             self.arrastre_fila = None;
             self.fantasma_fila.borrow_mut().take();
-            self.cerrar_ordenar_sin_foco(cx);
-            cx.notify();
+            self.fijar_categoria(base.siguiente(), cx);
             cx.stop_propagation();
         }
     }
@@ -5609,7 +5601,7 @@ impl Raiz {
                 .ok();
         });
         let mut raiz = div()
-            .id("raiz-gpui")
+            .id("raiz")
             .relative()
             .flex()
             .flex_col()
@@ -5752,7 +5744,7 @@ impl Raiz {
                 crate::comps::foco::marcar_raton();
                 crate::comps::controles::ocultar_tooltips(window, cx);
                 debil_atras
-                    .update(cx, |this, cx| this.retroceder_con_raton_gpui(cx))
+                    .update(cx, |this, cx| this.retroceder_con_raton(cx))
                     .ok();
                 cx.stop_propagation();
             },
@@ -5782,7 +5774,7 @@ impl Raiz {
                 .ok();
         });
         let debil_arrastre = debil.clone();
-        raiz = raiz.on_drag_move::<ArrastreFilaGpui>(move |evento, _window, cx| {
+        raiz = raiz.on_drag_move::<ArrastreFila>(move |evento, _window, cx| {
             let arrastre = evento.drag(cx).clone();
             let posicion = evento.event.position;
             debil_arrastre
@@ -5830,7 +5822,7 @@ impl Raiz {
                 .clone();
             let con_checkbox = matches!(
                 &dialogo.accion,
-                crate::ui::acciones::AccionConfirmacionGpui::BorrarArchivos(_)
+                crate::ui::acciones::AccionConfirmacion::BorrarArchivos(_)
             );
             let debil_cancelar = debil.clone();
             let debil_confirmar = debil.clone();
@@ -5991,7 +5983,7 @@ impl Raiz {
                         .child(confirmar),
                 );
             raiz = raiz.child(crate::comps::overlays::modal_animado(
-                SharedString::from(format!("gpui-confirmacion_{}", dialogo.generacion)),
+                SharedString::from(format!("confirmacion_{}", dialogo.generacion)),
                 dialogo.cerrando,
                 panel,
                 window,
@@ -6022,7 +6014,7 @@ impl Raiz {
         if let Some(elegir) = self.render_modal_elegir_letra(window, cx) {
             raiz = raiz.child(elegir);
         }
-        for aviso in self.render_avisos_gpui(paleta, debil.clone()) {
+        for aviso in self.render_avisos(paleta, debil.clone()) {
             raiz = raiz.child(aviso);
         }
         raiz.into_any_element()
@@ -6117,7 +6109,7 @@ impl Render for Raiz {
         } else {
             None
         };
-        self.asegurar_sistemas_gpui(hwnd, true, cx);
+        self.asegurar_sistemas(hwnd, true, cx);
         let contenido = self.vista(window, cx);
         gpui::image_cache(self.cache_caratulas.clone())
             .size_full()
@@ -6158,9 +6150,9 @@ fn decidir_final_pista(
 }
 
 /// Índice de la sección siguiente/anterior con ciclo. Sin sección activa,
-/// `Tab` empieza por el sidebar y `Shift+Tab` por el reproductor (como Kael).
+/// `Tab` empieza por el sidebar y `Shift+Tab` por el reproductor.
 fn alternar_indice_seccion(actual: Option<usize>, atras: bool) -> usize {
-    let total = SeccionFocoGpui::TODAS.len();
+    let total = SeccionFoco::TODAS.len();
     let base = actual.unwrap_or(if atras { 0 } else { total - 1 });
     if atras {
         (base + total - 1) % total

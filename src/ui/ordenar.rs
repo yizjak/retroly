@@ -1,6 +1,6 @@
 //! Cuadro de orden de la barra de título en el shell GPUI.
 
-use crate::tema::{TEXTO_M, TEXTO_L};
+use crate::tema::TEXTO_M;
 use crate::tema::{ESPACIO_S};
 use std::time::Duration;
 
@@ -17,7 +17,7 @@ use crate::comps::controles::{BotonPixelado, TooltipAnclado};
 use crate::comps::foco::modo_teclado;
 use crate::comps::overlays::{CajaDespliegue, EsquinaDespliegue, panel_desplegable};
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, LADO_ICONO, MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, familia_ui,
+    ALTO_BARRA_TITULO, ICONO_M, MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, familia_ui,
     sombra_menu,
 };
 use crate::ui::raiz::Raiz;
@@ -108,6 +108,7 @@ impl Raiz {
             },
         )
         .paleta(paleta)
+        .glifo(ICONO_M)
         .foco(self.foco_boton_ordenar.clone())
         .etiqueta(cadena(Clave::ComunOrdenarMayus));
         if activo {
@@ -696,7 +697,7 @@ fn opcion_orden(
         .rounded(px(6.0))
         .bg(fondo)
         .hover(move |s| s.bg(fondo_hover))
-        .text_size(px(TEXTO_L))
+        .text_size(px(TEXTO_M))
         .text_color(color_texto)
         .font_family(familia_ui())
         .child(etiqueta)
@@ -755,7 +756,7 @@ fn boton_encabezado_orden(
         .child(
             svg()
                 .path(icono)
-                .size(px(LADO_ICONO))
+                .size(px(ICONO_M))
                 .text_color(color_icono),
         );
     if habilitado {

@@ -14,16 +14,15 @@ use anyhow::Result;
 pub const FUENTE_TITULOS: &[u8] = include_bytes!("../recursos/fuentes/dotmatrix-bold.ttf");
 /// Kode Mono SemiBold (600): familia por defecto de toda la interfaz.
 ///
-/// Se usa la instancia estática porque kael/DirectWrite no aplica el eje
-/// `wght` de la variable: el peso lo decide la cara que encuentra en la
-/// familia.
+/// Se usa la instancia estática para fijar el eje `wght` de la variable:
+/// el peso lo decide la cara que encuentra en la familia.
 pub const FUENTE_UI: &[u8] = include_bytes!("../recursos/fuentes/kodemono-semi-bold.ttf");
 /// Icono maestro de la aplicación (1024 px, PNG RGBA).
 pub const ICONO_APP: &[u8] = include_bytes!("../recursos/app_icono/1024x1024.png");
 
 /// Rutas lógicas de los iconos dentro de `recursos/`.
 ///
-/// Los widgets de kael_ui reciben estas rutas como `IconSource::FilePath`.
+/// La UI carga estos iconos desde `recursos/` con estas rutas lógicas.
 pub const RUTA_ICONO_PLAY: &str = "iconos/play.svg";
 pub const RUTA_ICONO_PAUSA: &str = "iconos/pause.svg";
 pub const RUTA_ICONO_SIGUIENTE: &str = "iconos/next.svg";
@@ -141,8 +140,8 @@ pub const RUTA_ICONO_SELECCIONAR_LLENO: &str = "iconos/seleccionar_lleno.svg";
 
 /// Capas del casete clásico (visualizador 2.5D de la vista inmersiva).
 ///
-/// `atras` y `frente` van en PNG: el renderizador SVG de kael (resvg) no
-/// rasterizaba bien sus degradados y las pintaba planas. La bobina y la cinta
+/// `atras` y `frente` van en PNG: el renderizador SVG no
+/// rasteriza bien sus degradados y los pinta planos. La bobina y la cinta
 /// siguen en SVG porque son trazos y máscaras sin degradado.
 ///
 /// Las placas se pintan a todo color con `ui/imagen.rs` (`paint_image`), no con

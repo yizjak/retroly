@@ -22,7 +22,7 @@ use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
 
 #[derive(Clone, Debug)]
-pub(super) enum FaseActualizacionGpui {
+pub(super) enum FaseActualizacion {
     Inactiva,
     Buscando,
     AlDia,
@@ -36,13 +36,13 @@ pub(super) enum FaseActualizacionGpui {
     Error,
 }
 
-impl FaseActualizacionGpui {
+impl FaseActualizacion {
     pub(super) fn lista(&self) -> bool {
         matches!(self, Self::Lista { .. })
     }
 }
 
-pub(super) struct ModalActualizadoGpui {
+pub(super) struct ModalActualizado {
     pub version: String,
     pub notas: String,
     pub generacion: u64,
@@ -52,17 +52,17 @@ pub(super) struct ModalActualizadoGpui {
     pub foco_inicial_pendiente: bool,
 }
 
-pub(super) struct EstadoActualizacionGpui {
-    pub fase: FaseActualizacionGpui,
+pub(super) struct EstadoActualizacion {
+    pub fase: FaseActualizacion,
     pub generacion: u64,
     pub manual: bool,
-    pub modal_actualizado: Option<ModalActualizadoGpui>,
+    pub modal_actualizado: Option<ModalActualizado>,
 }
 
-impl EstadoActualizacionGpui {
+impl EstadoActualizacion {
     pub(super) fn nueva() -> Self {
         Self {
-            fase: FaseActualizacionGpui::Inactiva,
+            fase: FaseActualizacion::Inactiva,
             generacion: 0,
             manual: false,
             modal_actualizado: None,
@@ -87,7 +87,7 @@ impl Raiz {
         }
 
         if let Some(lista) = crate::actualizacion::cargar_lista() {
-            self.actualizacion.fase = FaseActualizacionGpui::Lista {
+            self.actualizacion.fase = FaseActualizacion::Lista {
                 version: lista.version,
                 notas: lista.notas,
                 ruta: lista.archivo,
@@ -95,7 +95,7 @@ impl Raiz {
         }
 
         if self.ajustes.actualizacion_automatica
-            && matches!(self.actualizacion.fase, FaseActualizacionGpui::Inactiva)
+            && matches!(self.actualizacion.fase, FaseActualizacion::Inactiva)
             && crate::actualizacion::toca_comprobar_ahora()
         {
             self.comprobar_actualizacion(false, cx);
@@ -109,7 +109,7 @@ impl Raiz {
         notas: String,
         cx: &mut Context<Self>,
     ) {
-        self.actualizacion.modal_actualizado = Some(ModalActualizadoGpui {
+        self.actualizacion.modal_actualizado = Some(ModalActualizado {
             version,
             notas,
             generacion: self.generacion_menu_cancion.wrapping_add(1),
@@ -128,16 +128,16 @@ impl Raiz {
         }
         if matches!(
             self.actualizacion.fase,
-            FaseActualizacionGpui::Buscando
-                | FaseActualizacionGpui::Descargando
-                | FaseActualizacionGpui::Lista { .. }
-                | FaseActualizacionGpui::Instalando
+            FaseActualizacion::Buscando
+                | FaseActualizacion::Descargando
+                | FaseActualizacion::Lista { .. }
+                | FaseActualizacion::Instalando
         ) {
             return;
         }
 
         self.actualizacion.manual = manual;
-        self.actualizacion.fase = FaseActualizacionGpui::Buscando;
+        self.actualizacion.fase = FaseActualizacion::Buscando;
         self.actualizacion.generacion = self.actualizacion.generacion.wrapping_add(1);
         let generacion = self.actualizacion.generacion;
         cx.notify();
@@ -158,7 +158,7 @@ impl Raiz {
                 }
                 match resultado {
                     Ok(Some(release)) => {
-                        this.actualizacion.fase = FaseActualizacionGpui::Descargando;
+                        this.actualizacion.fase = FaseActualizacion::Descargando;
                         this.mostrar_aviso(
                             cadena(Clave::AvisoDescargandoActualizacion),
                             false,
@@ -168,18 +168,18 @@ impl Raiz {
                     }
                     Ok(None) => {
                         this.actualizacion.fase = if manual {
-                            FaseActualizacionGpui::AlDia
+                            FaseActualizacion::AlDia
                         } else {
-                            FaseActualizacionGpui::Inactiva
+                            FaseActualizacion::Inactiva
                         };
                         cx.notify();
                     }
                     Err(error) => {
                         crate::utils::diagnostico::anotar(&format!("actualizacion: {error}"));
                         this.actualizacion.fase = if manual {
-                            FaseActualizacionGpui::Error
+                            FaseActualizacion::Error
                         } else {
-                            FaseActualizacionGpui::Inactiva
+                            FaseActualizacion::Inactiva
                         };
                         cx.notify();
                     }
@@ -208,7 +208,7 @@ impl Raiz {
                 }
                 match resultado {
                     Ok(lista) => {
-                        this.actualizacion.fase = FaseActualizacionGpui::Lista {
+                        this.actualizacion.fase = FaseActualizacion::Lista {
                             version: lista.version,
                             notas: lista.notas,
                             ruta: lista.archivo,
@@ -218,9 +218,9 @@ impl Raiz {
                     Err(error) => {
                         crate::utils::diagnostico::anotar(&format!("actualizacion: {error}"));
                         this.actualizacion.fase = if manual {
-                            FaseActualizacionGpui::Error
+                            FaseActualizacion::Error
                         } else {
-                            FaseActualizacionGpui::Inactiva
+                            FaseActualizacion::Inactiva
                         };
                         cx.notify();
                     }
@@ -234,11 +234,11 @@ impl Raiz {
     /// Instala la actualización lista: guarda sesión y ajustes, deja la marca
     /// del modal «Actualizado» e instala/relanza. Si no se puede reemplazar en
     /// caliente (Linux sin AppImage escribible), la guarda en Descargas.
-    pub(super) fn instalar_actualizacion_gpui(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn instalar_actualizacion(&mut self, cx: &mut Context<Self>) {
         if !crate::utils::actualizacion::soportada() {
             return;
         }
-        let FaseActualizacionGpui::Lista {
+        let FaseActualizacion::Lista {
             version,
             notas,
             ruta,
@@ -247,7 +247,7 @@ impl Raiz {
             return;
         };
 
-        self.actualizacion.fase = FaseActualizacionGpui::Instalando;
+        self.actualizacion.fase = FaseActualizacion::Instalando;
         self.actualizacion.generacion = self.actualizacion.generacion.wrapping_add(1);
         cx.notify();
 
@@ -257,10 +257,10 @@ impl Raiz {
 
         match crate::utils::actualizacion::instalar(&ruta) {
             Ok(crate::utils::actualizacion::Instalacion::Reiniciar) => {
-                self.salir_gpui(cx);
+                self.salir(cx);
             }
             Ok(crate::utils::actualizacion::Instalacion::Guardada(destino)) => {
-                self.actualizacion.fase = FaseActualizacionGpui::Lista {
+                self.actualizacion.fase = FaseActualizacion::Lista {
                     version,
                     notas,
                     ruta,
@@ -274,7 +274,7 @@ impl Raiz {
             }
             Err(error) => {
                 crate::utils::diagnostico::anotar(&format!("actualizacion: {error}"));
-                self.actualizacion.fase = FaseActualizacionGpui::Lista {
+                self.actualizacion.fase = FaseActualizacion::Lista {
                     version,
                     notas,
                     ruta,

@@ -1,6 +1,6 @@
-//! Mini reproductor independiente (4.38).
+//! Mini reproductor independiente.
 
-use crate::tema::{TEXTO_M, TEXTO_XL};
+use crate::tema::{TEXTO_L, TEXTO_M};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -23,7 +23,7 @@ use crate::comps::interaccion::Marquesina;
 use crate::ui::barra_titulo::SEPARACION_BARRA_TITULO;
 use crate::ui::caratulas::{animacion_fundido, id_fundido};
 use crate::ui::raiz::Raiz;
-use crate::ui::reproductor::barra_play::{ancho_tiempo, campo_porcentaje_gpui, con_tooltip_gpui};
+use crate::ui::reproductor::barra_play::{ancho_tiempo, campo_porcentaje, con_tooltip};
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
@@ -34,8 +34,8 @@ use crate::recursos::{
     RUTA_ISO_CINTA, RUTA_ISO_FONDO,
 };
 use crate::tema::{
-    ALTO_BARRA_TITULO, FAMILIA_FUENTE, FAMILIA_UI, LADO_BOTON_ICONO_GRANDE, LADO_ICONO,
-    LADO_ICONO_GRANDE, LADO_ICONO_VENTANA, PADDING_BARRA_TITULO, borde, panel,
+    ALTO_BARRA_TITULO, ALTO_ISO, ANCHO_CAMPO_PORCENTAJE, ANCHO_ISO, FAMILIA_FUENTE,
+    FAMILIA_UI, ICONO_M, ICONO_S, LADO_BOTON_ICONO_GRANDE, PADDING_BARRA_TITULO, borde, panel,
     texto as texto_color, texto_tenue,
 };
 
@@ -53,7 +53,7 @@ const ANCHO_COLUMNA_VOLUMEN: f32 = LADO_TRANSPORTE_MINI + RELLENO_COLUMNA_MINI *
 const MS_POPUP_VOLUMEN: u64 = 180;
 const MARGEN_MINI: f32 = ESPACIO_S;
 
-pub struct MiniGpui {
+pub struct Mini {
     raiz: gpui::Entity<Raiz>,
     foco_raiz: FocusHandle,
     foco_anterior: FocusHandle,
@@ -88,7 +88,7 @@ pub struct MiniGpui {
     _obs: Subscription,
 }
 
-impl MiniGpui {
+impl Mini {
     fn nueva(raiz: gpui::Entity<Raiz>, cx: &mut Context<Self>) -> Self {
         let foco_tab = |cx: &mut Context<Self>| cx.focus_handle().tab_stop(true);
         let obs = cx.observe(&raiz, |_this, _raiz, cx| cx.notify());
@@ -239,8 +239,8 @@ impl MiniGpui {
         if let Some(valor) = crate::ui::reproductor::barra_play::porcentaje_desde_texto(&texto) {
             let fraccion = valor as f32 / 100.0;
             self.raiz.update(cx, |raiz, cx| {
-                raiz.fijar_volumen_gpui(fraccion, cx);
-                raiz.guardar_volumen_gpui(cx);
+                raiz.fijar_volumen(fraccion, cx);
+                raiz.guardar_volumen(cx);
             });
         }
         self.edicion_sub = None;
@@ -384,27 +384,27 @@ impl MiniGpui {
                 cx.stop_propagation();
             }
             "left" if mods.control && !mods.shift => {
-                self.raiz.update(cx, |raiz, cx| raiz.cambiar_tiempo_gpui(-10.0, cx));
+                self.raiz.update(cx, |raiz, cx| raiz.cambiar_tiempo(-10.0, cx));
                 cx.stop_propagation();
             }
             "right" if mods.control && !mods.shift => {
-                self.raiz.update(cx, |raiz, cx| raiz.cambiar_tiempo_gpui(10.0, cx));
+                self.raiz.update(cx, |raiz, cx| raiz.cambiar_tiempo(10.0, cx));
                 cx.stop_propagation();
             }
             "left" if mods.shift && !mods.control => {
-                self.raiz.update(cx, |raiz, cx| raiz.anterior_gpui(cx));
+                self.raiz.update(cx, |raiz, cx| raiz.anterior(cx));
                 cx.stop_propagation();
             }
             "right" if mods.shift && !mods.control => {
-                self.raiz.update(cx, |raiz, cx| raiz.siguiente_gpui(cx));
+                self.raiz.update(cx, |raiz, cx| raiz.siguiente(cx));
                 cx.stop_propagation();
             }
             "up" if mods.control && !mods.shift => {
-                self.raiz.update(cx, |raiz, cx| raiz.ajustar_volumen_gpui(0.10, true, cx));
+                self.raiz.update(cx, |raiz, cx| raiz.ajustar_volumen(0.10, true, cx));
                 cx.stop_propagation();
             }
             "down" if mods.control && !mods.shift => {
-                self.raiz.update(cx, |raiz, cx| raiz.ajustar_volumen_gpui(-0.10, true, cx));
+                self.raiz.update(cx, |raiz, cx| raiz.ajustar_volumen(-0.10, true, cx));
                 cx.stop_propagation();
             }
             "up" | "down" | "left" | "right" if sin_mods => {
@@ -448,7 +448,7 @@ impl MiniGpui {
     }
 }
 
-impl Render for MiniGpui {
+impl Render for Mini {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // En Linux el marco nativo puede maximizar la mini aunque los hints de
         // tamaño fijo estén publicados; se devuelve a su medida compacta.
@@ -469,7 +469,7 @@ impl Render for MiniGpui {
             let raiz = self.raiz.clone();
             window.defer(cx, move |_window, cx| {
                 raiz.update(cx, |raiz, cx| {
-                    raiz.asegurar_sistemas_gpui(hwnd, false, cx)
+                    raiz.asegurar_sistemas(hwnd, false, cx)
                 });
             });
         }
@@ -552,14 +552,13 @@ impl Render for MiniGpui {
                 debil_prev
                     .update(cx, |this, cx| {
                         this.raiz
-                            .update(cx, |raiz, cx| raiz.anterior_gpui(cx));
+                            .update(cx, |raiz, cx| raiz.anterior(cx));
                     })
                     .ok();
             },
         )
         .grande()
         .ampliar(EXTRA_TRANSPORTE_MINI)
-        .glifo(LADO_ICONO_GRANDE)
         .secundario()
         .icono_acento()
         .atenuar_deshabilitado()
@@ -588,7 +587,6 @@ impl Render for MiniGpui {
         })
         .grande()
         .ampliar(EXTRA_TRANSPORTE_MINI)
-        .glifo(LADO_ICONO_GRANDE)
         .foco(self.foco_play.clone());
         let debil_next = debil.clone();
         let boton_next = BotonPixelado::nuevo(
@@ -598,14 +596,13 @@ impl Render for MiniGpui {
             move |_, _, cx| {
                 debil_next
                     .update(cx, |this, cx| {
-                        this.raiz.update(cx, |raiz, cx| raiz.siguiente_gpui(cx));
+                        this.raiz.update(cx, |raiz, cx| raiz.siguiente(cx));
                     })
                     .ok();
             },
         )
         .grande()
         .ampliar(EXTRA_TRANSPORTE_MINI)
-        .glifo(LADO_ICONO_GRANDE)
         .secundario()
         .icono_acento()
         .atenuar_deshabilitado()
@@ -619,13 +616,13 @@ impl Render for MiniGpui {
         let debil_seek_rueda = debil.clone();
         let bounds_seek = Rc::clone(&self.bounds_seek);
         let carril_seek = CarrilDeslizador::nuevo(
-            "gpui-mini-seek",
+            "mini-seek",
             fraccion,
             bounds_seek,
             move |fraccion, _window, cx| {
                 debil_seek
                     .update(cx, |this, cx| {
-                        this.raiz.update(cx, |raiz, cx| raiz.buscar_fraccion_gpui(fraccion, cx));
+                        this.raiz.update(cx, |raiz, cx| raiz.buscar_fraccion(fraccion, cx));
                     })
                     .ok();
             },
@@ -639,7 +636,7 @@ impl Render for MiniGpui {
             debil_seek_rueda
                 .update(cx, |this, cx| {
                     this.raiz
-                        .update(cx, |raiz, cx| raiz.rueda_progreso_gpui(evento, cx));
+                        .update(cx, |raiz, cx| raiz.rueda_progreso(evento, cx));
                 })
                 .ok();
             cx.stop_propagation();
@@ -674,25 +671,25 @@ impl Render for MiniGpui {
                     debil_bocina
                         .update(cx, |this, cx| {
                             this.raiz
-                                .update(cx, |raiz, cx| raiz.silenciar_volumen_gpui(cx));
+                                .update(cx, |raiz, cx| raiz.alternar_silencio(cx));
                         })
                         .ok();
                 }
             },
         )
-        .glifo(LADO_ICONO)
+        .glifo(ICONO_M)
         .icono_acento()
         .paleta(paleta)
         .etiqueta(cadena(Clave::CarrilVolumen))
         .foco(self.foco_bocina.clone());
         let carril_vol = CarrilDeslizador::nuevo(
-            "gpui-mini-volumen",
+            "mini-volumen",
             volumen,
             bounds_vol,
             move |fraccion, _window, cx| {
                 debil_vol
                     .update(cx, |this, cx| {
-                        this.raiz.update(cx, |raiz, cx| raiz.fijar_volumen_gpui(fraccion, cx));
+                        this.raiz.update(cx, |raiz, cx| raiz.fijar_volumen(fraccion, cx));
                     })
                     .ok();
             },
@@ -707,7 +704,7 @@ impl Render for MiniGpui {
         .al_soltar(move |_window, cx| {
             debil_soltar
                 .update(cx, |this, cx| {
-                    this.raiz.update(cx, |raiz, cx| raiz.guardar_volumen_gpui(cx));
+                    this.raiz.update(cx, |raiz, cx| raiz.guardar_volumen(cx));
                 })
                 .ok();
         })
@@ -715,7 +712,7 @@ impl Render for MiniGpui {
             debil_vol_rueda
                 .update(cx, |this, cx| {
                     this.raiz
-                        .update(cx, |raiz, cx| raiz.rueda_volumen_gpui(evento, cx));
+                        .update(cx, |raiz, cx| raiz.rueda_volumen(evento, cx));
                 })
                 .ok();
             cx.stop_propagation();
@@ -730,10 +727,10 @@ impl Render for MiniGpui {
                 .w_full()
                 .flex()
                 .justify_center()
-                .child(campo_porcentaje_gpui(
+                .child(campo_porcentaje(
                     "mini_porcentaje_edicion",
                     input,
-                    Some(40.0),
+                    Some(ANCHO_CAMPO_PORCENTAJE),
                     texto_c,
                     fondo_card,
                     acento,
@@ -780,11 +777,11 @@ impl Render for MiniGpui {
                     .ok();
             },
         )
-        .glifo(LADO_ICONO_VENTANA)
+        .glifo(ICONO_S)
         .paleta(paleta)
         .etiqueta(cadena(Clave::MiniSiempreVisible))
         .foco(self.foco_pin.clone());
-        let boton_pin = con_tooltip_gpui(
+        let boton_pin = con_tooltip(
             SharedString::from("tip-mini-pin"),
             cadena(Clave::MiniSiempreVisible),
             boton_pin,
@@ -812,7 +809,7 @@ impl Render for MiniGpui {
                     .ok();
             },
         )
-        .glifo(LADO_ICONO_VENTANA)
+        .glifo(ICONO_S)
         .paleta(paleta)
         .etiqueta(cadena(Clave::MiniVolver))
         .foco(self.foco_cerrar.clone());
@@ -845,8 +842,8 @@ impl Render for MiniGpui {
         let brillo_iso = crate::ui::barra_titulo::oscurecido(fondo_iso);
         let isotipo = div()
             .relative()
-            .w(px(crate::ui::barra_titulo::ANCHO_ISO))
-            .h(px(crate::ui::barra_titulo::ALTO_ISO))
+            .w(px(ANCHO_ISO))
+            .h(px(ALTO_ISO))
             .flex_shrink_0()
             .child(
                 svg()
@@ -874,7 +871,7 @@ impl Render for MiniGpui {
             );
         let boton_minimizar = if !crate::utils::ventana::barra_nativa(window) {
             //NoRevisadoLinux: en Linux con barra nativa el botón no existe.
-            con_tooltip_gpui(
+            con_tooltip(
                 SharedString::from("tip-mini-minimizar"),
                 cadena(Clave::ComunMinimizar),
                 BotonPixelado::nuevo(
@@ -885,7 +882,7 @@ impl Render for MiniGpui {
                         window.minimize_window();
                     },
                 )
-                .glifo(LADO_ICONO_VENTANA)
+                .glifo(ICONO_S)
                 .paleta(paleta)
                 .etiqueta(cadena(Clave::ComunMinimizar))
                 .foco(self.foco_minimizar.clone()),
@@ -947,7 +944,7 @@ impl Render for MiniGpui {
             .child(
                 div().w_full().flex().justify_center().child(
                     Marquesina::nueva(titulo, acento)
-                        .tamano(TEXTO_XL)
+                        .tamano(TEXTO_L)
                         .titulo()
                         .centrada()
                         .hasta(ancho_texto_mini),
@@ -1291,7 +1288,7 @@ fn origen_mini_en_area(
 }
 
 impl Raiz {
-    pub(crate) fn abrir_mini_gpui(
+    pub(crate) fn abrir_mini(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1431,7 +1428,7 @@ impl Raiz {
                     false
                 });
                 crate::utils::ventana::fijar_siempre_encima(window, pin);
-                let mini = cx.new(|cx| MiniGpui::nueva(raiz_para_mini, cx));
+                let mini = cx.new(|cx| Mini::nueva(raiz_para_mini, cx));
                 let foco = mini.read(cx).foco_raiz.clone();
                 mini.update(cx, |mini, cx| mini.registrar_observador_bounds(window, cx));
                 let root = cx.new(|cx| gpui_base::Root::new(mini, window, cx));

@@ -33,7 +33,7 @@ pub fn aplicar_fondo_ventana(window: &gpui::Window, mica: bool) {
     {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-        // Como Kael: además de fijar el atributo, extiende el marco al área de
+        // Además de fijar el atributo, extiende el marco al área de
         // cliente para que Mica Alt pinte detrás del contenido.
         const FONDO_SISTEMA: u32 = 38;
         const FONDO_NINGUNO: i32 = 1;
@@ -543,7 +543,7 @@ pub fn ocultar_ventana(window: &Window) {
         }
     }
     // GPUI 0.3 no expone ocultar en X11 y `minimize` depende del gestor:
-    // WSLg no lo soporta. Se desmapea directamente como hacía Kael.
+    // WSLg no lo soporta. Se desmapea directamente.
     //NoRevisadoLinux
     #[cfg(target_os = "linux")]
     {
@@ -718,8 +718,8 @@ fn enfocar_ventana_windows(ventana: windows::Win32::Foundation::HWND) {
 /// Alterna entre maximizada y restaurada desde los botones de la barra.
 ///
 /// En Windows `Window::zoom_window` solo maximiza (`ShowWindowAsync(SW_MAXIMIZE)`);
-/// para restaurar se usa `SW_RESTORE`, como `ventana::alternar_maximizada` de
-/// Kael. En el resto de plataformas delega en `zoom_window`.
+/// para restaurar se usa `SW_RESTORE`.
+/// En el resto de plataformas delega en `zoom_window`.
 pub fn alternar_maximizada(window: &Window) {
     #[cfg(windows)]
     {
@@ -775,7 +775,7 @@ pub fn fijar_siempre_encima(window: &Window, activo: bool) {
             }
         }
     }
-    // EWMH `_NET_WM_STATE_ABOVE` como en Kael. WSLg no anuncia ABOVE en
+    // EWMH `_NET_WM_STATE_ABOVE`. WSLg no anuncia ABOVE en
     // `_NET_SUPPORTED`, así que allí el gestor puede ignorarlo.
     //NoRevisadoLinux
     #[cfg(target_os = "linux")]

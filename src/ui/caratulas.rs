@@ -18,7 +18,7 @@ use crate::recursos::RUTA_ICONO_CURVAS;
 /// Radio de las esquinas de la portada.
 pub const RADIO_PORTADA: f32 = 6.0;
 
-/// Presupuesto de carátulas decodificadas en memoria (como Kael).
+/// Presupuesto de carátulas decodificadas en memoria.
 ///
 /// Con miniaturas de 192 px (~0,14 MB) caben ~110; una ventana grande muestra
 /// ~50. Al expulsar se llama a `drop_image` para liberar también el sprite del
@@ -274,7 +274,7 @@ pub fn portada(caratula: Option<&PathBuf>, lado: f32, fondo: Hsla) -> Div {
     base.child(
         // `img` pinta su bitmap sin heredar el recorte redondeado del padre;
         // el radio va también en la propia imagen para que la esquina se
-        // redondee de verdad (como `rounded_md` en Kael).
+        // redondee de verdad.
         imagen,
     )
 }

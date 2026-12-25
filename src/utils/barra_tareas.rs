@@ -129,7 +129,7 @@ impl BarraTareas {
         use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
         use windows::Win32::UI::Shell::ITaskbarList3;
 
-        // kael ya inicializó COM (OLE) en el hilo de la UI, así que se puede
+        // La UI ya inicializó COM (OLE) en su hilo, así que se puede
         // pedir la instancia directamente.
         let Some(hwnd) = hwnd else {
             crate::utils::diagnostico::anotar("barra de tareas: ventana sin HWND");
@@ -180,7 +180,7 @@ impl BarraTareas {
         }
 
         // Los clics se reciben como `WM_COMMAND/THBN_CLICKED` en la ventana de
-        // kael. La caja con el emisor queda viva mientras exista la subclase.
+        // la app. La caja con el emisor queda viva mientras exista la subclase.
         let datos = Box::into_raw(Box::new(eventos)) as usize;
         unsafe {
             let _ = windows::Win32::UI::Shell::SetWindowSubclass(
@@ -377,8 +377,7 @@ unsafe extern "system" fn al_clic_de_boton(
         let _ = emisor.send(EventoBarra::Recrear(hwnd.0 as isize));
     }
 
-    // SAFETY: se delega el resto del procesamiento a la clase de ventana
-    // original de kael.
+    // SAFETY: se delega el resto del procesamiento a la clase de ventana base.
     unsafe { windows::Win32::UI::Shell::DefSubclassProc(hwnd, mensaje, wparam, lparam) }
 }
 

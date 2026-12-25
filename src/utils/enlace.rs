@@ -1,7 +1,7 @@
 //! Apertura de enlaces en el navegador del sistema.
 //!
 //! La apertura se hace en un hilo aparte: en Windows `ShellExecuteW` puede
-//! bombear mensajes y reentrar la UI de kael si se llama desde un listener de
+//! bombear mensajes y reentrar la UI si se llama desde un listener de
 //! clic, lo que acaba en un pánico de «cannot update while already being
 //! updated». En Linux `xdg-open` puede tardar en lanzar el navegador.
 

@@ -1,4 +1,4 @@
-//! Componentes base de Retroly sobre GPUI y `gpui-base` (fase 3).
+//! Componentes base de Retroly sobre GPUI y `gpui-base`.
 //!
 //! - [`tokens`]: colores, tipografía y medidas traducidos a GPUI.
 //! - [`pintura`]: siluetas y marcos pixelados alineados a la rejilla.

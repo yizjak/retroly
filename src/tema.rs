@@ -33,54 +33,121 @@ pub const ESPACIO_M: f32 = 12.0;
 /// Grande (L): entre rejillas, entre carátula y título y entre bloques.
 pub const ESPACIO_L: f32 = 16.0;
 
-// Escala tipográfica de la interfaz (S, M, L, XL y títulos).
+// Escala tipográfica de la interfaz (S, M, L y título).
 /// Textos secundarios, contadores, ayudas y notas.
 pub const TEXTO_S: f32 = 12.0;
-/// Texto base de filas, tarjetas, opciones, cuerpo y etiquetas.
+/// Texto base de filas, tarjetas, opciones, cuerpo, etiquetas, campos y botones.
 pub const TEXTO_M: f32 = 14.0;
-/// Campos, botones principales, títulos de sección y texto destacado.
-pub const TEXTO_L: f32 = 16.0;
-/// Cabeceras de modal, rótulos parallax y énfasis.
-pub const TEXTO_XL: f32 = 20.0;
+/// Cabeceras de modal, rótulos parallax, título de mini/casete y énfasis.
+pub const TEXTO_L: f32 = 18.0;
 /// Título de detalle, Bienvenida e inmersiva.
-pub const TEXTO_TITULO: f32 = 28.0;
+pub const TEXTO_TITULO: f32 = 24.0;
 /// Factor de interlineado de los títulos dot-matrix (detalle, modales,
 /// parallax y Bienvenida).
 pub const INTERLINEADO_TITULO: f32 = 1.05;
+/// Interlineado normal del texto base (20 px a 14 px).
+pub const INTERLINEADO_TEXTO: f32 = 1.4286;
+/// Interlineado más cerrado del título dot-matrix de la etiqueta del casete.
+pub const INTERLINEADO_ETIQUETA_CASETE: f32 = 1.15;
+/// Interlineado de las insignias de contador (18 px sobre `TEXTO_M`).
+pub const INTERLINEADO_INSIGNIA: f32 = 18.0 / 14.0;
+/// Alto de línea en píxeles a partir de un tamaño y un interlineado en em.
+/// GPUI redondea `line_height` a píxeles enteros; la maqueta usa el mismo
+/// valor redondeado para que las cajas y el texto queden alineados.
+pub fn alto_linea(tamano: f32, interlineado_em: f32) -> f32 {
+    (tamano * interlineado_em).round()
+}
+/// Alto de una línea del título H4 de los detalles (redondeado a píxeles).
+pub fn alto_titulo_h4() -> f32 {
+    alto_linea(TEXTO_TITULO, INTERLINEADO_TITULO)
+}
+/// Texto de las líneas de letra y de la línea activa del karaoke.
+pub const TEXTO_KARAOKE: f32 = 17.0;
+/// 17 × 1,3 redondeado a píxel entero.
+pub const TEXTO_KARAOKE_ACTIVO: f32 = 22.0;
+/// Tamaño y crecimiento del título grande con parallax de los modales.
+pub const TEXTO_TITULO_PARALLAX: f32 = 24.0;
+pub const AUMENTO_TITULO_PARALLAX: f32 = 0.5;
+/// Alto de la franja fija del título grande con parallax.
+pub const ALTO_TITULO_PARALLAX: f32 = 64.0;
+/// Medidas de los tiempos de la barra y la mini (Kode Mono a `TEXTO_M`).
+pub const ANCHO_CARACTER_TIEMPO: f32 = TEXTO_M * (8.2 / 14.0);
+pub const ANCHO_TIEMPO_MINIMO: f32 = TEXTO_M * (30.0 / 14.0);
+/// Ancho medio por carácter de un aviso (Kode Mono, 0,5 em).
+pub const ANCHO_CARACTER_AVISO: f32 = TEXTO_M * 0.5;
 
 // Medidas de controles compartidas por la interfaz.
-/// Lado del glifo estándar de la interfaz.
-pub const LADO_ICONO: f32 = 18.0;
-/// Glifo de botones pequeños, ventana y acciones compactas.
-pub const LADO_ICONO_PEQUENO: f32 = 14.0;
-/// Glifo junto a etiquetas (pestañas, secciones y estados vacíos).
-pub const LADO_ICONO_COMPACTO: f32 = 16.0;
-/// Glifo grande (transporte, botones de texto grandes, recentrar letras,
-/// transporte de la mini y curvas del casete).
-pub const LADO_ICONO_GRANDE: f32 = 22.0;
+// Escala de iconos: cuatro tamaños agrupados por uso.
+/// Iconos pequeños: acciones de la fila seek de la barra, contraer/expandir
+/// sidebar y topbars (principal, inmersiva y mini).
+pub const ICONO_S: f32 = 14.0;
+/// Icono por defecto: acciones, menús contextuales y mayoría de la interfaz.
+pub const ICONO_M: f32 = 16.0;
+/// Iconos grandes: filas del sidebar, controles de la mini, botones de texto
+/// con icono y demás usos destacados.
+pub const ICONO_L: f32 = 18.0;
+/// Controles de reproducción centrales (anterior, play/pausa/aleatorio y
+/// siguiente) de la barra y la inmersiva.
+pub const ICONO_REP: f32 = 22.0;
 /// Margen entre el glifo y el borde de la opción pulsable que lo delimita.
 pub const MARGEN_ICONO: f32 = 5.0;
-/// Área pulsable de un botón que solo lleva un icono (18 + 2×5).
-pub const LADO_BOTON_ICONO: f32 = LADO_ICONO + MARGEN_ICONO * 2.0;
+/// Margen del botón pequeño (14 + 2×4 = 22).
+pub const MARGEN_ICONO_PEQUENO: f32 = 4.0;
+/// Margen de los botones grandes y de reproducción (icono + 2×6).
+pub const MARGEN_ICONO_GRANDE: f32 = 6.0;
+/// Área pulsable de un botón que solo lleva un icono (16 + 2×5 = 26).
+pub const LADO_BOTON_ICONO: f32 = ICONO_M + MARGEN_ICONO * 2.0;
 /// Hueco entre un icono y la etiqueta que lo acompaña.
 pub const SEPARACION_ICONO_TEXTO: f32 = ESPACIO_S;
 /// Caja compacta de los botones de texto de las barras.
 pub const ALTO_BOTON_TEXTO_COMPACTO: f32 = 24.0;
 /// Relleno horizontal de la caja compacta anterior.
 pub const PADDING_BOTON_TEXTO_COMPACTO: f32 = ESPACIO_S;
+/// Caja y relleno horizontal de `BotonRetro` en sus dos tamaños.
+pub const ALTO_BOTON_SM: f32 = 28.0;
+pub const ALTO_BOTON_MD: f32 = 32.0;
+pub const RELLENO_BOTON_SM: f32 = 10.0;
+pub const RELLENO_BOTON_MD: f32 = 12.0;
+/// Alto estándar de un campo de texto de formulario.
+pub const ALTO_CAMPO: f32 = 34.0;
+/// Alto del campo compacto de porcentaje (barra y mini).
+pub const ALTO_CAMPO_COMPACTO: f32 = 20.0;
+/// Ancho del campo compacto de porcentaje (mini e inmersiva): tres dígitos.
+pub const ANCHO_CAMPO_PORCENTAJE: f32 = 40.0;
 /// Medida pequeña (botones de ventana y extremos de la línea de seek): 14 + 2×4.
-pub const LADO_BOTON_ICONO_PEQUENO: f32 = 22.0;
-/// Medida grande (controles de reproducción): 22 + 2×6.
-pub const LADO_BOTON_ICONO_GRANDE: f32 = 34.0;
-/// Glifo de los botones de ventana y de la topbar de la mini: el mismo de los
-/// botones pequeños de la barra del reproductor.
-pub const LADO_ICONO_VENTANA: f32 = LADO_ICONO_PEQUENO;
+pub const LADO_BOTON_ICONO_PEQUENO: f32 = ICONO_S + MARGEN_ICONO_PEQUENO * 2.0;
+/// Alto de la fila de seek de la barra.
+pub const ALTO_SEEK: f32 = LADO_BOTON_ICONO_PEQUENO;
+/// Caja de la X para quitar una carpeta o un elemento de lista.
+pub const LADO_BOTON_QUITAR: f32 = 30.0;
+/// Caja de las acciones de fila (estrella, casilla y play).
+pub const CAJA_ACCION_FILA: f32 = 30.0;
+/// Alto de las insignias de contador (la línea sale de `INTERLINEADO_INSIGNIA`).
+pub const ALTO_INSIGNIA: f32 = 22.0;
+/// Portada de una lista sin carátula en la cuadrícula.
+pub const LADO_PORTADA_LISTA: f32 = 32.0;
+/// Medida grande (icono L): 18 + 2×6 = 30.
+pub const LADO_BOTON_ICONO_GRANDE: f32 = ICONO_L + MARGEN_ICONO_GRANDE * 2.0;
+/// Medida de los controles de reproducción (icono REP): 22 + 2×6 = 34.
+pub const LADO_BOTON_ICONO_REP: f32 = ICONO_REP + MARGEN_ICONO_GRANDE * 2.0;
 /// Espacio extra del play/pausa en cada lado.
 pub const AUMENTO_BOTON_PLAY: f32 = 10.0;
 /// Relleno horizontal de la barra de título (y vertical simétrico).
 pub const PADDING_BARRA_TITULO: f32 = ESPACIO_S;
 /// Alto de la barra de título propia.
 pub const ALTO_BARRA_TITULO: f32 = LADO_BOTON_ICONO + PADDING_BARRA_TITULO * 2.0;
+/// Alto del buscador compacto de la barra de título.
+pub const ALTO_BUSCADOR: f32 = ALTO_BARRA_TITULO - 2.0 * MARGEN_ICONO;
+/// Texto del buscador compacto de la barra de título.
+pub const TEXTO_BUSCADOR: f32 = TEXTO_M;
+/// Alto de los disparadores de desplegables de Ajustes y Bienvenida.
+pub const ALTO_DESPLEGABLE: f32 = LADO_BOTON_ICONO;
+/// Isotipo de la app (barra de título y topbar de la mini) y de créditos.
+pub const RELACION_ISO: f32 = 956.0 / 657.25;
+pub const ALTO_ISO: f32 = 17.0;
+pub const ANCHO_ISO: f32 = ALTO_ISO * RELACION_ISO;
+pub const ALTO_ISO_CREDITOS: f32 = 54.0;
+pub const ANCHO_ISO_CREDITOS: f32 = ALTO_ISO_CREDITOS * RELACION_ISO;
 /// Recorte de esquina de los botones de icono normales.
 pub const RECORTE_BOTON: f32 = 2.0;
 /// Recorte de esquina de los botones grandes y de texto.
@@ -271,28 +338,96 @@ pub fn aplicar_tema(variante: TemaAplicacion, apariencia_os_oscura: bool) -> boo
 #[cfg(test)]
 mod pruebas {
     use super::{
-        LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE, LADO_BOTON_ICONO_PEQUENO, LADO_ICONO,
-        LADO_ICONO_COMPACTO, LADO_ICONO_GRANDE, LADO_ICONO_PEQUENO, LADO_ICONO_VENTANA,
-        MARGEN_ICONO, ajustar_a_dispositivo, medidas_marco_en_escala,
-        medidas_pixeladas_en_escala,
+        ALTO_BOTON_MD, ALTO_BOTON_SM, ALTO_BUSCADOR, ALTO_CAMPO, ALTO_CAMPO_COMPACTO,
+        ALTO_DESPLEGABLE, ALTO_INSIGNIA, ALTO_ISO, ALTO_ISO_CREDITOS, ALTO_SEEK,
+        ALTO_TITULO_PARALLAX, ANCHO_CARACTER_TIEMPO, ANCHO_ISO, ANCHO_ISO_CREDITOS,
+        ANCHO_TIEMPO_MINIMO, AUMENTO_TITULO_PARALLAX, CAJA_ACCION_FILA,
+        ICONO_L, ICONO_M, ICONO_REP, ICONO_S, INTERLINEADO_INSIGNIA, INTERLINEADO_TEXTO,
+        INTERLINEADO_TITULO, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE,
+        LADO_BOTON_ICONO_PEQUENO, LADO_BOTON_ICONO_REP, LADO_BOTON_QUITAR, LADO_PORTADA_LISTA,
+        MARGEN_ICONO, MARGEN_ICONO_GRANDE, MARGEN_ICONO_PEQUENO, RELACION_ISO, RELLENO_BOTON_MD,
+        RELLENO_BOTON_SM, TEXTO_BUSCADOR, TEXTO_KARAOKE, TEXTO_KARAOKE_ACTIVO, TEXTO_L, TEXTO_M,
+        TEXTO_S, TEXTO_TITULO, TEXTO_TITULO_PARALLAX, ajustar_a_dispositivo, alto_linea,
+        alto_titulo_h4, medidas_marco_en_escala, medidas_pixeladas_en_escala,
     };
 
     #[test]
     fn las_medidas_de_iconos_y_botones_son_enteras() {
         for valor in [
-            LADO_ICONO,
-            LADO_ICONO_PEQUENO,
-            LADO_ICONO_COMPACTO,
-            LADO_ICONO_GRANDE,
-            LADO_ICONO_VENTANA,
+            ICONO_S,
+            ICONO_M,
+            ICONO_L,
+            ICONO_REP,
             LADO_BOTON_ICONO,
             LADO_BOTON_ICONO_PEQUENO,
             LADO_BOTON_ICONO_GRANDE,
+            LADO_BOTON_ICONO_REP,
+            ALTO_CAMPO,
+            ALTO_CAMPO_COMPACTO,
+            ALTO_SEEK,
+            LADO_BOTON_QUITAR,
+            CAJA_ACCION_FILA,
+            ALTO_INSIGNIA,
+            LADO_PORTADA_LISTA,
+            ALTO_DESPLEGABLE,
+            ALTO_BUSCADOR,
+            ALTO_BOTON_SM,
+            ALTO_BOTON_MD,
+            RELLENO_BOTON_SM,
+            RELLENO_BOTON_MD,
+            ALTO_ISO,
+            ALTO_ISO_CREDITOS,
         ] {
             assert_eq!(valor.fract(), 0.0, "medida no entera: {valor}");
         }
-        assert_eq!(LADO_BOTON_ICONO, LADO_ICONO + MARGEN_ICONO * 2.0);
-        assert_eq!(LADO_ICONO_VENTANA, LADO_ICONO_PEQUENO);
+        assert!(ICONO_S < ICONO_M);
+        assert!(ICONO_M < ICONO_L);
+        assert!(ICONO_L <= ICONO_REP);
+        assert_eq!(LADO_BOTON_ICONO, ICONO_M + MARGEN_ICONO * 2.0);
+        assert_eq!(
+            LADO_BOTON_ICONO_PEQUENO,
+            ICONO_S + MARGEN_ICONO_PEQUENO * 2.0
+        );
+        assert_eq!(
+            LADO_BOTON_ICONO_GRANDE,
+            ICONO_L + MARGEN_ICONO_GRANDE * 2.0
+        );
+        assert_eq!(
+            LADO_BOTON_ICONO_REP,
+            ICONO_REP + MARGEN_ICONO_GRANDE * 2.0
+        );
+        assert_eq!(ALTO_SEEK, LADO_BOTON_ICONO_PEQUENO);
+        assert_eq!(ALTO_DESPLEGABLE, LADO_BOTON_ICONO);
+        assert_eq!(ALTO_BUSCADOR, 28.0);
+        assert_eq!(ALTO_INSIGNIA, 22.0);
+        assert_eq!(alto_linea(TEXTO_M, INTERLINEADO_INSIGNIA), 18.0);
+    }
+
+    #[test]
+    fn la_escala_de_texto_crece_en_orden_y_deriva_sus_medidas() {
+        assert_eq!(TEXTO_S, 12.0);
+        assert_eq!(TEXTO_M, 14.0);
+        assert_eq!(TEXTO_L, 18.0);
+        assert_eq!(TEXTO_TITULO, 24.0);
+        assert!(TEXTO_S < TEXTO_M);
+        assert!(TEXTO_M < TEXTO_L);
+        assert!(TEXTO_L < TEXTO_TITULO);
+        assert!(TEXTO_KARAOKE > TEXTO_M && TEXTO_KARAOKE < TEXTO_L);
+        assert!(TEXTO_KARAOKE_ACTIVO > TEXTO_L);
+        assert_eq!(TEXTO_KARAOKE_ACTIVO.fract(), 0.0);
+        assert!(TEXTO_TITULO_PARALLAX >= TEXTO_L);
+        assert!(AUMENTO_TITULO_PARALLAX > 0.0);
+        assert_eq!(alto_titulo_h4(), alto_linea(TEXTO_TITULO, INTERLINEADO_TITULO));
+        assert_eq!(alto_titulo_h4(), 25.0);
+        assert_eq!(alto_linea(TEXTO_M, INTERLINEADO_TEXTO), 20.0);
+        assert!((ANCHO_CARACTER_TIEMPO - 8.2).abs() < 1e-4);
+        assert!((ANCHO_TIEMPO_MINIMO - 30.0).abs() < 1e-4);
+        assert!((ANCHO_CARACTER_TIEMPO / TEXTO_M - 8.2 / 14.0).abs() < 1e-6);
+        assert_eq!(TEXTO_BUSCADOR, TEXTO_M);
+        assert!((INTERLINEADO_TEXTO - 20.0 / 14.0).abs() < 1e-3);
+        assert!((ALTO_TITULO_PARALLAX / (TEXTO_TITULO_PARALLAX * INTERLINEADO_TITULO)) >= 2.0);
+        assert!((ANCHO_ISO - ALTO_ISO * RELACION_ISO).abs() < 1e-4);
+        assert!((ANCHO_ISO_CREDITOS - ALTO_ISO_CREDITOS * RELACION_ISO).abs() < 1e-4);
     }
 
     const ESCALAS: [f32; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];

@@ -1,11 +1,10 @@
 //! Botones, interruptor y tooltip de Retroly en GPUI.
 //!
 //! Reutilizan la geometría pixelada de [`crate::comps::pintura`] y los tokens
-//! de [`crate::comps::tokens`]. Conservan la semántica de los controles de
-//! Kael: efecto de tecla de plástico, resalte de hover, atenuación de
-//! deshabilitado y anillo de foco en modo teclado.
+//! de [`crate::comps::tokens`]: efecto de tecla de plástico, resalte de hover,
+//! atenuación de deshabilitado y anillo de foco en modo teclado.
 
-use crate::tema::{TEXTO_M, TEXTO_L};
+use crate::tema::{INTERLINEADO_TEXTO, TEXTO_M};
 use crate::tema::{ESPACIO_S};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -26,11 +25,11 @@ use crate::comps::pintura::{
     anillo_foco_pixelado, franja_brillo, marco_pixelado, silueta_pixelada, sombra_plastica,
 };
 use crate::comps::tokens::{
-    ALTO_BOTON_TEXTO_COMPACTO, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE,
-    LADO_BOTON_ICONO_PEQUENO, LADO_ICONO, LADO_ICONO_GRANDE, LADO_ICONO_PEQUENO,
-    PADDING_BOTON_TEXTO_COMPACTO, RECORTE_BOTON, RECORTE_BOTON_GRANDE, SEPARACION_ICONO_TEXTO,
-    acento, borde, familia_ui, panel, panel_alt, rojo_peligro, sobre_acento, sobre_rojo_peligro,
-    texto,
+    ALTO_BOTON_MD, ALTO_BOTON_SM, ALTO_BOTON_TEXTO_COMPACTO, ICONO_L, ICONO_M, ICONO_REP,
+    ICONO_S, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE, LADO_BOTON_ICONO_PEQUENO,
+    LADO_BOTON_ICONO_REP, PADDING_BOTON_TEXTO_COMPACTO, RECORTE_BOTON, RECORTE_BOTON_GRANDE,
+    RELLENO_BOTON_MD, RELLENO_BOTON_SM, SEPARACION_ICONO_TEXTO, acento, alto_linea, borde,
+    familia_ui, panel, panel_alt, rojo_peligro, sobre_acento, sobre_rojo_peligro, texto,
 };
 
 /// Colores de una variante de botón de texto.
@@ -80,7 +79,7 @@ impl ColoresBoton {
     }
 }
 
-/// Aclara un color en el tema oscuro y lo oscurece en el claro, como Kael.
+/// Aclara un color en el tema oscuro y lo oscurece en el claro.
 fn aclarar(color: Hsla, cantidad: f32) -> Hsla {
     let l = if crate::tema::oscuro_activo() {
         (color.l + cantidad).min(1.0)
@@ -100,30 +99,29 @@ pub enum TamanoBoton {
 impl TamanoBoton {
     fn fuente(self) -> f32 {
         match self {
-            Self::Sm => TEXTO_M,
-            Self::Md => TEXTO_L,
+            Self::Sm | Self::Md => TEXTO_M,
         }
     }
 
     fn relleno_h(self) -> f32 {
         match self {
-            Self::Sm => 10.0,
-            Self::Md => 12.0,
+            Self::Sm => RELLENO_BOTON_SM,
+            Self::Md => RELLENO_BOTON_MD,
         }
     }
 
     fn alto(self) -> f32 {
         match self {
-            Self::Sm => 28.0,
-            Self::Md => 32.0,
+            Self::Sm => ALTO_BOTON_SM,
+            Self::Md => ALTO_BOTON_MD,
         }
     }
 
     /// Glifo del botón: conserva la escala de iconos al bajar el texto.
     fn lado_icono(self) -> f32 {
         match self {
-            Self::Sm => LADO_ICONO,
-            Self::Md => LADO_ICONO_GRANDE,
+            Self::Sm => ICONO_M,
+            Self::Md => ICONO_L,
         }
     }
 }
@@ -299,11 +297,7 @@ impl RenderOnce for BotonRetro {
             px(ancho + ancho_icono + padding_base * 2.0)
         });
 
-        let paso = if self.tamano == TamanoBoton::Sm {
-            RECORTE_BOTON_GRANDE
-        } else {
-            RECORTE_BOTON_GRANDE
-        };
+        let paso = RECORTE_BOTON_GRANDE;
         let alfa = if self.deshabilitado { 0.5 } else { 1.0 };
         let cara_rellena = self.colores.cara_rellena();
 
@@ -513,7 +507,7 @@ impl BotonPixelado {
             secundario: false,
             icono_acento: false,
             lado: LADO_BOTON_ICONO,
-            lado_icono: LADO_ICONO,
+            lado_icono: ICONO_M,
             giro: 0.0,
             recorte: RECORTE_BOTON,
             etiqueta: None,
@@ -531,14 +525,22 @@ impl BotonPixelado {
     /// Medida pequeña (botones de ventana y extremos de la línea de seek).
     pub fn pequeno(mut self) -> Self {
         self.lado = LADO_BOTON_ICONO_PEQUENO;
-        self.lado_icono = LADO_ICONO_PEQUENO;
+        self.lado_icono = ICONO_S;
         self
     }
 
-    /// Medida grande (controles de reproducción).
+    /// Medida grande (icono L: sidebar, mini y acciones destacadas).
     pub fn grande(mut self) -> Self {
         self.lado = LADO_BOTON_ICONO_GRANDE;
-        self.lado_icono = LADO_ICONO_GRANDE;
+        self.lado_icono = ICONO_L;
+        self.recorte = RECORTE_BOTON_GRANDE;
+        self
+    }
+
+    /// Controles de reproducción centrales (anterior, play/pausa y siguiente).
+    pub fn reproduccion(mut self) -> Self {
+        self.lado = LADO_BOTON_ICONO_REP;
+        self.lado_icono = ICONO_REP;
         self.recorte = RECORTE_BOTON_GRANDE;
         self
     }
@@ -859,7 +861,7 @@ impl Interruptor {
             pista_activa: crate::tema::acento(),
             pista_apagada: crate::tema::borde(),
             // La bolita usa el panel del tema: clara en tema claro y oscura
-            // en oscuro, como `tema::panel()` en Kael.
+            // en oscuro.
             thumb: crate::tema::panel(),
             on_change: None,
         }
@@ -992,8 +994,8 @@ impl Render for BurbujaTooltip {
             .rounded(px(6.0))
             .bg(panel())
             .text_color(texto())
-            .text_size(px(TEXTO_L))
-            .line_height(px(22.0))
+            .text_size(px(TEXTO_M))
+            .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_TEXTO)))
             .font_family(familia_ui())
             .child(self.texto.clone())
     }

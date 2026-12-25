@@ -1,6 +1,6 @@
-//! Lector de letras (4.40) y modal «Letras encontradas» (4.41).
+//! Lector de letras y modal «Letras encontradas».
 
-use crate::tema::{TEXTO_S, TEXTO_M, TEXTO_L};
+use crate::tema::{TEXTO_KARAOKE, TEXTO_KARAOKE_ACTIVO, TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,7 +22,7 @@ use crate::comps::controles::{BotonPixelado, BotonRetro, ColoresBoton, TamanoBot
 use crate::comps::interaccion::Marquesina;
 use crate::comps::pintura::{anillo_foco_pixelado, silueta_pixelada};
 use crate::comps::tokens::{
-    LADO_BOTON_ICONO_GRANDE, LADO_ICONO_GRANDE, LADO_ICONO_PEQUENO, RECORTE_BOTON_GRANDE,
+    ICONO_L, ICONO_S, LADO_BOTON_ICONO_GRANDE, RECORTE_BOTON_GRANDE,
 };
 use crate::comps::overlays::{
     alto_modal, boton_cerrar_modal, cabecera_modal, espera_animacion_modal, modal_animado,
@@ -33,7 +33,7 @@ use crate::comps::scroll::{
 };
 use crate::comps::pintura::marco_pixelado;
 use crate::ui::raiz::Raiz;
-use crate::ui::reproductor::barra_play::con_tooltip_gpui;
+use crate::ui::reproductor::barra_play::con_tooltip;
 use crate::ui::tema::color;
 use crate::idioma::{Clave, texto as cadena, texto_con};
 use crate::letras::cache as cache_letras;
@@ -48,13 +48,13 @@ use crate::tema::{FAMILIA_FUENTE, FAMILIA_UI};
 
 const MAX_LETRAS_MEMORIA: usize = 6;
 const MAX_BYTES_LETRA_MEMORIA: usize = 200_000;
-/// Pausa del seguimiento tras un scroll manual (como Kael: 4 s).
+/// Pausa del seguimiento tras un scroll manual (4 s).
 const MS_PAUSA_MANUAL_LETRAS: u64 = 4_000;
 /// Líneas que avanza `Página arriba/abajo` en el karaoke.
 const LINEAS_POR_PAGINA: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum FaseLetrasGpui {
+pub(crate) enum FaseLetras {
     #[default]
     Inactivo,
     Buscando,
@@ -64,8 +64,8 @@ pub(crate) enum FaseLetrasGpui {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(crate) struct EstadoLetrasGpui {
-    pub fase: FaseLetrasGpui,
+pub(crate) struct EstadoLetras {
+    pub fase: FaseLetras,
     pub clave: Option<String>,
     pub consulta: Option<Consulta>,
     pub resultados: Vec<ResultadoBusqueda>,
@@ -74,7 +74,7 @@ pub(crate) struct EstadoLetrasGpui {
 }
 
 /// Estado del modal de elección de letras.
-pub(crate) struct ElegirLetraGpui {
+pub(crate) struct ElegirLetra {
     pub input: Entity<InputState>,
     pub seleccion: Option<usize>,
     pub lista_activa: bool,
@@ -91,7 +91,7 @@ pub(crate) struct ElegirLetraGpui {
 }
 
 /// Consulta inicial con los metadatos reales de la pista, sin repetidos.
-pub(crate) fn consulta_sugerida_gpui(pista: &Pista) -> String {
+pub(crate) fn consulta_sugerida(pista: &Pista) -> String {
     let mut partes: Vec<&str> = Vec::new();
     for valor in [pista.artista.as_str(), pista.titulo.as_str(), pista.album.as_str()] {
         let valor = valor.trim();
@@ -163,7 +163,7 @@ fn lineas_de_texto(texto: &str) -> (Vec<LineaLetra>, bool) {
 }
 
 impl Raiz {
-    pub(crate) fn consulta_letras_gpui(&self) -> Option<Consulta> {
+    pub(crate) fn consulta_letras(&self) -> Option<Consulta> {
         self.cola.actual().map(Consulta::desde_pista)
     }
 
@@ -174,7 +174,7 @@ impl Raiz {
         }
         self.letras_pista = ruta;
         self.letras_generacion = self.letras_generacion.wrapping_add(1);
-        self.letras_estado = EstadoLetrasGpui::default();
+        self.letras_estado = EstadoLetras::default();
         self.letras_pausa_seguir = false;
         self.letras_pausa_hasta = None;
         self.letras_offset_auto = Point::default();
@@ -186,7 +186,7 @@ impl Raiz {
         self.scroll_letra_sinc
             .set_offset(Point::new(px(0.0), px(0.0)));
         self.letra_archivo_cache = None;
-        if self.estado_pantalla != crate::ui::reproductor::pantalla_completa::EstadoPantallaGpui::Cerrada
+        if self.estado_pantalla != crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada
             && self.letras_visibles
         {
             self.asegurar_letras(cx);
@@ -195,15 +195,15 @@ impl Raiz {
     }
 
     pub(crate) fn asegurar_letras(&mut self, cx: &mut Context<Self>) {
-        if !self.letras_visibles || self.letras_estado.fase == FaseLetrasGpui::Buscando {
+        if !self.letras_visibles || self.letras_estado.fase == FaseLetras::Buscando {
             return;
         }
-        let Some(consulta) = self.consulta_letras_gpui() else {
+        let Some(consulta) = self.consulta_letras() else {
             return;
         };
         let clave = cache_letras::clave(&consulta);
         if self.letras_estado.clave.as_deref() == Some(clave.as_str())
-            && self.letras_estado.fase != FaseLetrasGpui::Inactivo
+            && self.letras_estado.fase != FaseLetras::Inactivo
         {
             return;
         }
@@ -219,7 +219,7 @@ impl Raiz {
             .letras_estado
             .consulta
             .clone()
-            .or_else(|| self.consulta_letras_gpui())
+            .or_else(|| self.consulta_letras())
         else {
             return;
         };
@@ -259,8 +259,8 @@ impl Raiz {
         if !forzar {
             if let Some(resultados) = self.letras_memoria.get(&clave).cloned() {
                 let seleccion = servicio::elegir(&resultados, pin);
-                self.letras_estado = EstadoLetrasGpui {
-                    fase: FaseLetrasGpui::Listo,
+                self.letras_estado = EstadoLetras {
+                    fase: FaseLetras::Listo,
                     clave: Some(clave),
                     consulta: Some(consulta),
                     resultados,
@@ -278,8 +278,8 @@ impl Raiz {
         let generacion = self.letras_generacion;
         let clave_estado = clave.clone();
 
-        self.letras_estado = EstadoLetrasGpui {
-            fase: FaseLetrasGpui::Buscando,
+        self.letras_estado = EstadoLetras {
+            fase: FaseLetras::Buscando,
             clave: Some(clave_estado.clone()),
             consulta: Some(consulta.clone()),
             resultados: Vec::new(),
@@ -301,7 +301,7 @@ impl Raiz {
                     Respuesta::Cacheado(resultados) | Respuesta::Red(resultados) => {
                         let seleccion = servicio::elegir(&resultados, pin);
                         this.recordar_letras(clave_estado, resultados.clone());
-                        this.letras_estado.fase = FaseLetrasGpui::Listo;
+                        this.letras_estado.fase = FaseLetras::Listo;
                         this.letras_estado.resultados = resultados;
                         this.letras_estado.seleccion = seleccion;
                         this.letras_estado.desde_cache = desde_cache;
@@ -309,10 +309,10 @@ impl Raiz {
                         this.letras_animando = false;
                     }
                     Respuesta::Vacio => {
-                        this.letras_estado.fase = FaseLetrasGpui::SinResultados;
+                        this.letras_estado.fase = FaseLetras::SinResultados;
                     }
                     Respuesta::SinConexion => {
-                        this.letras_estado.fase = FaseLetrasGpui::SinConexion;
+                        this.letras_estado.fase = FaseLetras::SinConexion;
                     }
                 }
                 cx.notify();
@@ -409,7 +409,7 @@ impl Raiz {
         }
     }
 
-    pub(crate) fn saltar_a_linea_letra_gpui(&mut self, inicio_ms: u64, cx: &mut Context<Self>) {
+    pub(crate) fn saltar_a_linea_letra(&mut self, inicio_ms: u64, cx: &mut Context<Self>) {
         let destino = Duration::from_millis(inicio_ms);
         self.ultimo_seek = Some(std::time::Instant::now());
         match &self.motor {
@@ -491,7 +491,7 @@ impl Raiz {
         let activa = indice_linea_activa(&lineas, tiempo_ms).unwrap_or(0);
         let actual = self.letras_cursor.unwrap_or(activa).min(total - 1);
         if clave == "enter" {
-            self.saltar_a_linea_letra_gpui(lineas[actual].inicio_ms, cx);
+            self.saltar_a_linea_letra(lineas[actual].inicio_ms, cx);
             return true;
         }
         let Some(nuevo) = mover_cursor_letras(actual, total, clave) else {
@@ -573,7 +573,7 @@ impl Raiz {
             .pt(px(ESPACIO_M))
             .pb(px(ESPACIO_S))
             .child(pestana(
-                "gpui-tab-letras-sinc",
+                "tab-letras-sinc",
                 cadena(Clave::LetrasPestanaSincronizadas).into(),
                 pestana_activa == PestanaLetras::Sincronizadas,
                 true,
@@ -582,7 +582,7 @@ impl Raiz {
                 PestanaLetras::Sincronizadas,
             ))
             .child(pestana(
-                "gpui-tab-letras-archivo",
+                "tab-letras-archivo",
                 cadena(Clave::LetrasPestanaArchivo).into(),
                 pestana_activa == PestanaLetras::DelArchivo,
                 hay_archivo,
@@ -638,7 +638,7 @@ impl Raiz {
             self.letras_offset_auto = actual;
         }
 
-        // Centrado suave del karaoke en el propio render (como Kael): así el
+        // Centrado suave del karaoke en el propio render: así el
         // scroll manual no compite con un bucle de frames que lo devuelva a la
         // línea activa ni traba la animación de la rueda/barra.
         if pestana_activa == PestanaLetras::Sincronizadas && sincronizada {
@@ -709,22 +709,22 @@ impl Raiz {
             && lineas.is_empty()
         {
             match self.letras_estado.fase {
-                FaseLetrasGpui::Buscando | FaseLetrasGpui::Inactivo => mensaje_letras(
+                FaseLetras::Buscando | FaseLetras::Inactivo => mensaje_letras(
                     cadena(Clave::LetrasBuscando),
                     cadena(Clave::LetrasConsultandoDetalle),
                     tenue_c,
                 ),
-                FaseLetrasGpui::SinConexion => mensaje_letras(
+                FaseLetras::SinConexion => mensaje_letras(
                     cadena(Clave::LetrasSinConexion),
                     cadena(Clave::LetrasConexionDetalle),
                     tenue_c,
                 ),
-                FaseLetrasGpui::SinResultados => mensaje_letras(
+                FaseLetras::SinResultados => mensaje_letras(
                     cadena(Clave::LetrasSinResultados),
                     cadena(Clave::LetrasSinResultadosDetalle),
                     tenue_c,
                 ),
-                FaseLetrasGpui::Listo => {
+                FaseLetras::Listo => {
                     mensaje_letras(cadena(Clave::LetrasSinSincronizadas), "", tenue_c)
                 }
             }
@@ -747,9 +747,9 @@ impl Raiz {
                     *medidas_letras.borrow_mut() = bounds;
                 });
             let ancho_linea = (f32::from(window.viewport_size().width)
-                - 2.0 * 24.0
-                - 2.0 * 14.0
-                - 8.0)
+                - 2.0 * ESPACIO_L
+                - 2.0 * ESPACIO_M
+                - 2.0 * ESPACIO_S)
                 .clamp(180.0, 760.0);
             for (indice, linea) in lineas.iter().enumerate() {
                 let es_activa = activa == Some(indice);
@@ -757,13 +757,17 @@ impl Raiz {
                 let debil_linea = debil.clone();
                 let inicio_ms = linea.inicio_ms;
                 let color_linea = if es_activa { sobre_acento } else { tenue_c };
-                let tamano = if es_activa { 17.0 * 1.3 } else { 17.0 };
+                let tamano = if es_activa {
+                    TEXTO_KARAOKE_ACTIVO
+                } else {
+                    TEXTO_KARAOKE
+                };
                 let interior = div()
                     .id(SharedString::from(format!("letra_linea_{indice}")))
                     .relative()
                     .flex()
                     .justify_center()
-                    .max_w(px(ancho_linea + 2.0 * 14.0))
+                    .max_w(px(ancho_linea + 2.0 * ESPACIO_S))
                     .px(px(ESPACIO_S))
                     .py(px(ESPACIO_S))
                     .rounded(px(6.0))
@@ -780,7 +784,7 @@ impl Raiz {
                         if sincronizada {
                             debil_linea
                                 .update(cx, |this, cx| {
-                                    this.saltar_a_linea_letra_gpui(inicio_ms, cx)
+                                    this.saltar_a_linea_letra(inicio_ms, cx)
                                 })
                                 .ok();
                         }
@@ -808,7 +812,7 @@ impl Raiz {
                         .justify_center()
                         .child(
                             div()
-                                .id("gpui_atribucion_letras_sinc")
+                                .id("atribucion_letras_sinc")
                                 .cursor(CursorStyle::PointingHand)
                                 .text_size(px(TEXTO_S))
                                 .text_color(tenue_c)
@@ -831,9 +835,9 @@ impl Raiz {
             let handle_sombras = handle.clone();
             let contenedor = div()
                 .id(if pestana_activa == PestanaLetras::DelArchivo {
-                    "gpui-letras-archivo-scroll"
+                    "letras-archivo-scroll"
                 } else {
-                    "gpui-letras-sinc-scroll"
+                    "letras-sinc-scroll"
                 })
                 .relative()
                 .flex_1()
@@ -905,33 +909,23 @@ impl Raiz {
                 let foco_boton = self.foco_subir_letras.clone();
                 let foco_clic = foco_boton.clone();
                 let id = if arriba {
-                    "gpui-letras-recentrar-subir"
+                    "letras-recentrar-subir"
                 } else {
-                    "gpui-letras-recentrar-bajar"
+                    "letras-recentrar-bajar"
                 };
-                // Mismo botón flotante que Kael: silueta oscura opaca con
-                // sombra pixelada desplazada y brillo al hover (no un simple
-                // glifo transparente), con el glifo claro y foco visible.
-                let base: Hsla = color(paleta.fondo);
-                let fondo = Hsla {
-                    l: 0.14,
-                    a: 0.94,
-                    ..base
-                };
+                // Botón flotante de recentrar: silueta del acento con sombra
+                // pixelada desplazada y brillo al hover, y glifo de contraste.
+                let fondo = Hsla { a: 1.0, ..acento };
                 let brillo = Hsla {
-                    l: 0.19,
-                    a: 0.98,
-                    ..base
-                };
-                let sombra = Hsla {
-                    l: 0.04,
-                    a: 0.8,
-                    ..base
-                };
-                let glifo = Hsla {
-                    l: acento.l.max(0.72),
+                    l: (acento.l + 0.06).min(1.0),
+                    a: 1.0,
                     ..acento
                 };
+                let sombra = Hsla {
+                    a: 0.7,
+                    ..color(paleta.fondo)
+                };
+                let glifo = color(paleta.sobre_acento);
                 let mut boton = div()
                     .id(id)
                     .group(id)
@@ -966,7 +960,7 @@ impl Raiz {
                             .child(
                                 svg()
                                     .path(icono)
-                                    .size(px(LADO_ICONO_GRANDE))
+                                    .size(px(ICONO_L))
                                     .text_color(glifo),
                             ),
                     )
@@ -1002,7 +996,7 @@ impl Raiz {
 
         // Barra de estado al pie: estado y botón de solo icono centrados.
         let debil_buscar = debil.clone();
-        let buscando = self.letras_estado.fase == FaseLetrasGpui::Buscando;
+        let buscando = self.letras_estado.fase == FaseLetras::Buscando;
         let estado_txt: String = match pestana_activa {
             PestanaLetras::DelArchivo => {
                 let sinc = letra.is_some() || lineas.iter().any(|l| l.inicio_ms > 0);
@@ -1034,11 +1028,11 @@ impl Raiz {
         } else {
             cadena(Clave::ComunBuscarMayus).to_string()
         };
-        let buscar = con_tooltip_gpui(
+        let buscar = con_tooltip(
             SharedString::from("tip-buscar-letras"),
             etiqueta_buscar.clone(),
             BotonPixelado::nuevo(
-                "gpui-buscar-letras",
+                "buscar-letras",
                 RUTA_ICONO_BUSCAR_WEB,
                 false,
                 move |_, window, cx| {
@@ -1119,7 +1113,7 @@ impl Raiz {
     }
 
     // -----------------------------------------------------------------
-    // Modal «Letras encontradas» (4.41)
+    // Modal «Letras encontradas»
     // -----------------------------------------------------------------
 
     pub(crate) fn abrir_modal_letras(
@@ -1141,7 +1135,7 @@ impl Raiz {
         let valor = consulta_actual
             .texto_libre
             .clone()
-            .unwrap_or_else(|| consulta_sugerida_gpui(&pista));
+            .unwrap_or_else(|| consulta_sugerida(&pista));
         let input = nuevo_estado(window, cx, valor.clone(), cadena(Clave::LetrasPlaceholder));
         let sub = cx.subscribe(&input, |_, _, _evento: &InputEvent, cx| cx.notify());
         enfocar_al_final(&input, &valor, window, cx);
@@ -1151,7 +1145,7 @@ impl Raiz {
                 .iter()
                 .position(|resultado| resultado.letra.id == seleccion.letra.id)
         });
-        self.modal_elegir_letra = Some(ElegirLetraGpui {
+        self.modal_elegir_letra = Some(ElegirLetra {
             input,
             seleccion,
             lista_activa: false,
@@ -1216,7 +1210,7 @@ impl Raiz {
         }
     }
 
-    pub(crate) fn elegir_letra_gpui(&mut self, indice: usize, cx: &mut Context<Self>) {
+    pub(crate) fn elegir_letra(&mut self, indice: usize, cx: &mut Context<Self>) {
         let Some(resultado) = self.letras_estado.resultados.get(indice).cloned() else {
             return;
         };
@@ -1231,7 +1225,7 @@ impl Raiz {
             );
             self.mostrar_aviso(aviso, true, cx);
         }
-        self.letras_estado.fase = FaseLetrasGpui::Listo;
+        self.letras_estado.fase = FaseLetras::Listo;
         self.letras_estado.seleccion = Some(resultado);
         self.letras_estado.desde_cache = false;
         self.letras_visibles = true;
@@ -1294,7 +1288,7 @@ impl Raiz {
         let en_input = input_foco.is_focused(window);
         let en_lista = foco_lista.is_focused(window);
         let sin_mods = !mods.control && !mods.shift && !mods.alt && !mods.platform;
-        let hay_lista = self.letras_estado.fase == FaseLetrasGpui::Listo
+        let hay_lista = self.letras_estado.fase == FaseLetras::Listo
             && !self.letras_estado.resultados.is_empty();
 
         if clave == "escape" && sin_mods {
@@ -1309,7 +1303,7 @@ impl Raiz {
             }
             self.cerrar_modal_letras(cx);
             let foco = if self.estado_pantalla
-                != crate::ui::reproductor::pantalla_completa::EstadoPantallaGpui::Cerrada
+                != crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada
             {
                 self.foco_buscar_letras.clone()
             } else {
@@ -1326,7 +1320,7 @@ impl Raiz {
         focos.push(foco_cerrar.clone());
 
         if clave == "tab" && !mods.control && !mods.alt && !mods.platform {
-            self.activar_modo_teclado_gpui(cx);
+            self.activar_modo_teclado(cx);
             if let Some(modal) = self.modal_elegir_letra.as_mut() {
                 modal.lista_activa = false;
                 modal.cursor = None;
@@ -1360,7 +1354,7 @@ impl Raiz {
                 if total > 0 {
                     if lista_activa {
                         let indice = cursor.unwrap_or(0).min(total - 1);
-                        self.elegir_letra_gpui(indice, cx);
+                        self.elegir_letra(indice, cx);
                     } else {
                         let inicial = cursor
                             .filter(|indice| *indice < total)
@@ -1391,7 +1385,7 @@ impl Raiz {
             } else if foco_cerrar.is_focused(window) {
                 self.cerrar_modal_letras(cx);
                 let foco = if self.estado_pantalla
-                    != crate::ui::reproductor::pantalla_completa::EstadoPantallaGpui::Cerrada
+                    != crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada
                 {
                     self.foco_buscar_letras.clone()
                 } else {
@@ -1450,7 +1444,7 @@ impl Raiz {
                     } else {
                         window.focus(&foco, cx);
                     }
-                    self.activar_modo_teclado_gpui(cx);
+                    self.activar_modo_teclado(cx);
                     cx.notify();
                 }
             }
@@ -1501,11 +1495,11 @@ impl Raiz {
         let fase = self.letras_estado.fase;
         let resultados = self.letras_estado.resultados.clone();
         let seleccionada_id = self.letras_estado.seleccion.as_ref().map(|r| r.letra.id);
-        let buscando = fase == FaseLetrasGpui::Buscando;
+        let buscando = fase == FaseLetras::Buscando;
 
         let debil_cerrar = debil.clone();
         let foco_retorno = if self.estado_pantalla
-            != crate::ui::reproductor::pantalla_completa::EstadoPantallaGpui::Cerrada
+            != crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada
         {
             self.foco_buscar_letras.clone()
         } else {
@@ -1542,27 +1536,27 @@ impl Raiz {
             });
 
         let contenido: AnyElement = match fase {
-            FaseLetrasGpui::Buscando | FaseLetrasGpui::Inactivo => mensaje_letras(
+            FaseLetras::Buscando | FaseLetras::Inactivo => mensaje_letras(
                 cadena(Clave::LetrasBuscando),
                 cadena(Clave::LetrasConsultandoDetalle),
                 tenue_c,
             ),
-            FaseLetrasGpui::SinConexion => mensaje_letras(
+            FaseLetras::SinConexion => mensaje_letras(
                 cadena(Clave::LetrasSinConexion),
                 cadena(Clave::LetrasConexionDetalle),
                 tenue_c,
             ),
-            FaseLetrasGpui::SinResultados => mensaje_letras(
+            FaseLetras::SinResultados => mensaje_letras(
                 cadena(Clave::LetrasSinResultados),
                 cadena(Clave::LetrasSinResultadosDetalle),
                 tenue_c,
             ),
-            FaseLetrasGpui::Listo if resultados.is_empty() => mensaje_letras(
+            FaseLetras::Listo if resultados.is_empty() => mensaje_letras(
                 cadena(Clave::LetrasSinResultados),
                 cadena(Clave::LetrasSinResultadosDetalle),
                 tenue_c,
             ),
-            FaseLetrasGpui::Listo => {
+            FaseLetras::Listo => {
                 let mut lista = div().flex().flex_col().gap(px(ESPACIO_M)).w_full();
                 for (indice, resultado) in resultados.iter().enumerate() {
                     let elegida = seleccion == Some(indice);
@@ -1601,7 +1595,7 @@ impl Raiz {
                                         .min_w(px(0.0))
                                         .truncate()
                                         .font_family(FAMILIA_FUENTE)
-                                        .text_size(px(TEXTO_L))
+                                        .text_size(px(TEXTO_M))
                                         .text_color(texto_c)
                                         .child(resultado.letra.titulo.clone()),
                                 )
@@ -1688,7 +1682,7 @@ impl Raiz {
                         })
                         .on_click(move |_, _, cx| {
                             debil_usar
-                                .update(cx, |this, cx| this.elegir_letra_gpui(indice, cx))
+                                .update(cx, |this, cx| this.elegir_letra(indice, cx))
                                 .ok();
                         });
                         tarjeta = tarjeta.child(
@@ -1718,7 +1712,7 @@ impl Raiz {
                     .w_full()
                     .child(
                         div()
-                            .id("gpui-resultados-letras-scroll")
+                            .id("resultados-letras-scroll")
                             .relative()
                             .flex_1()
                             .min_h(px(0.0))
@@ -1747,7 +1741,7 @@ impl Raiz {
             }
         };
 
-        let campo = campo_texto("gpui_campo_busqueda_letras", &input, acento, cx);
+        let campo = campo_texto("campo_busqueda_letras", &input, acento, cx);
         let atribucion = {
             let debil = debil.clone();
             div()
@@ -1758,7 +1752,7 @@ impl Raiz {
                 .pb(px(ESPACIO_M))
                 .child(
                     div()
-                        .id("gpui_atribucion_letras")
+                        .id("atribucion_letras")
                         .flex()
                         .items_center()
                         .gap(px(ESPACIO_S))
@@ -1772,7 +1766,7 @@ impl Raiz {
                         .child(
                             svg()
                                 .path(RUTA_ICONO_ENLACE)
-                                .size(px(LADO_ICONO_PEQUENO))
+                                .size(px(ICONO_S))
                                 .flex_shrink_0()
                                 .text_color(tenue_c),
                         )
@@ -1841,7 +1835,7 @@ fn mensaje_letras(titulo: &str, detalle: &str, color: Hsla) -> AnyElement {
         .h_full()
         .px(px(ESPACIO_L))
         .text_color(color)
-        .child(div().text_size(px(TEXTO_L)).child(titulo.to_string()));
+        .child(div().text_size(px(TEXTO_M)).child(titulo.to_string()));
     if !detalle.is_empty() {
         col = col.child(
             div()
@@ -1854,7 +1848,7 @@ fn mensaje_letras(titulo: &str, detalle: &str, color: Hsla) -> AnyElement {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{consulta_sugerida_gpui, indice_linea_activa, mover_cursor_letras};
+    use super::{consulta_sugerida, indice_linea_activa, mover_cursor_letras};
     use crate::coleccion::escaner::ARTISTA_DESCONOCIDO;
     use crate::coleccion::models::Pista;
     use crate::letras::modelo::LineaLetra;
@@ -1918,9 +1912,9 @@ mod pruebas {
     #[test]
     fn la_consulta_inicial_no_repite_metadatos() {
         let pista = pista_base("Titulo", ARTISTA_DESCONOCIDO, "Album");
-        assert_eq!(consulta_sugerida_gpui(&pista), "Titulo Album");
+        assert_eq!(consulta_sugerida(&pista), "Titulo Album");
         let repetida = pista_base("Mismo", "Mismo", "Mismo");
-        assert_eq!(consulta_sugerida_gpui(&repetida), "Mismo");
+        assert_eq!(consulta_sugerida(&repetida), "Mismo");
     }
 }
 

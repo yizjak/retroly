@@ -1,5 +1,5 @@
-//! Menús contextuales de pista (4.14), menú de grupo (4.15) y «Opciones» del
-//! álbum (4.10) en el shell GPUI.
+//! Menús contextuales de pista, menú de grupo y «Opciones» del
+//! álbum en el shell GPUI.
 
 use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_S};
@@ -22,7 +22,7 @@ use crate::comps::tokens::{
 };
 use crate::paleta_album::PaletaAlbum;
 use crate::tema::{
-    LADO_ICONO, acento, anillo_foco, texto,
+    ICONO_M, acento, anillo_foco, texto,
 };
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
@@ -50,7 +50,7 @@ const ANCHO_ETIQUETA_MENU_LISTA: f32 = 148.0;
 
 /// De dónde salió el menú de pista.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum OrigenCancionGpui {
+pub(super) enum OrigenCancion {
     General,
     Cola,
     Favoritos,
@@ -60,7 +60,7 @@ pub(super) enum OrigenCancionGpui {
 
 /// Submenú desplegado dentro del menú de pista.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SubmenuGpui {
+pub(super) enum Submenu {
     Ninguno,
     Listas,
     Cola,
@@ -69,7 +69,7 @@ pub(super) enum SubmenuGpui {
 /// Colores del menú de pista: los de la interfaz o, con la vista inmersiva
 /// abierta, los de su paleta (como el modal de información).
 #[derive(Debug, Clone, Copy)]
-struct ColoresMenuGpui {
+struct ColoresMenu {
     acento: Hsla,
     tenue: Hsla,
     panel: Hsla,
@@ -78,10 +78,10 @@ struct ColoresMenuGpui {
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct MenuCancionGpui {
+pub(super) struct MenuCancion {
     pub ruta: PathBuf,
     pub titulo: String,
-    pub origen: OrigenCancionGpui,
+    pub origen: OrigenCancion,
     pub indice_cola: Option<usize>,
     pub lista_id: Option<u64>,
     pub posicion: Point<Pixels>,
@@ -91,30 +91,30 @@ pub(super) struct MenuCancionGpui {
     /// `posicion.x` es el borde derecho del elemento que ancla el menú.
     pub anclar_derecha: bool,
     pub seleccion: Vec<PathBuf>,
-    pub submenu: SubmenuGpui,
+    pub submenu: Submenu,
     pub submenu_padre: Option<usize>,
     pub hover: Option<usize>,
     pub foco: Option<usize>,
     pub submenu_hover: Option<usize>,
     pub submenu_foco: Option<usize>,
     pub cerrando: bool,
-    colores: ColoresMenuGpui,
+    colores: ColoresMenu,
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct MenuAlbumGpui {
+pub(super) struct MenuAlbum {
     pub album: usize,
     pub cerrando: bool,
     pub hover: Option<usize>,
     pub foco: Option<usize>,
-    pub submenu: SubmenuGpui,
+    pub submenu: Submenu,
     pub submenu_padre: Option<usize>,
     pub submenu_hover: Option<usize>,
     pub submenu_foco: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct MenuListaGpui {
+pub(super) struct MenuLista {
     pub lista: u64,
     pub cerrando: bool,
     pub hover: Option<usize>,
@@ -147,7 +147,7 @@ enum AccionMenu {
 }
 
 #[derive(Clone)]
-struct ItemMenuGpui {
+struct ItemMenu {
     accion: AccionMenu,
     icono: &'static str,
     etiqueta: SharedString,
@@ -198,7 +198,7 @@ impl Raiz {
         &mut self,
         ruta: PathBuf,
         titulo: String,
-        origen: OrigenCancionGpui,
+        origen: OrigenCancion,
         indice_cola: Option<usize>,
         lista_id: Option<u64>,
         _indice_lista: Option<usize>,
@@ -215,7 +215,7 @@ impl Raiz {
         self.scroll_submenu_listas.set_offset(Point::default());
         self.scroll_submenu_cola.set_offset(Point::default());
         let colores = self.colores_menu_cancion(origen, cx);
-        self.menu_cancion = Some(MenuCancionGpui {
+        self.menu_cancion = Some(MenuCancion {
             ruta,
             titulo,
             origen,
@@ -225,7 +225,7 @@ impl Raiz {
             anclar_arriba: false,
             anclar_derecha: false,
             seleccion: Vec::new(),
-            submenu: SubmenuGpui::Ninguno,
+            submenu: Submenu::Ninguno,
             submenu_padre: None,
             hover: None,
             foco: if self.modo_teclado { Some(0) } else { None },
@@ -275,7 +275,7 @@ impl Raiz {
         self.abrir_menu_cancion(
             rutas[0].clone(),
             titulo,
-            OrigenCancionGpui::General,
+            OrigenCancion::General,
             None,
             None,
             None,
@@ -298,7 +298,7 @@ impl Raiz {
             let generacion = self.generacion_menu_cancion;
             if let Some(menu) = self.menu_cancion.as_mut() {
                 menu.cerrando = true;
-                menu.submenu = SubmenuGpui::Ninguno;
+                menu.submenu = Submenu::Ninguno;
                 menu.submenu_padre = None;
             }
             self.menu_cancion_cerrando_animacion(generacion, cx);
@@ -356,7 +356,7 @@ impl Raiz {
             return true;
         }
         if clave == "escape" {
-            if menu.submenu != SubmenuGpui::Ninguno {
+            if menu.submenu != Submenu::Ninguno {
                 self.cerrar_submenu_menu(cx);
             } else {
                 self.cerrar_menu_cancion(cx);
@@ -365,7 +365,7 @@ impl Raiz {
         }
         let sin_mods = !mods.control && !mods.shift && !mods.alt && !mods.platform;
         if clave == "tab" && !mods.control && !mods.alt && !mods.platform {
-            self.activar_modo_teclado_gpui(cx);
+            self.activar_modo_teclado(cx);
             let delta = if mods.shift { -1 } else { 1 };
             self.mover_foco_menu(delta, cx);
             return true;
@@ -391,12 +391,12 @@ impl Raiz {
             return;
         };
         let total = match menu.submenu {
-            SubmenuGpui::Ninguno => self.items_menu_principal(&menu).len(),
-            SubmenuGpui::Listas => self.items_submenu_listas(&menu).len(),
-            SubmenuGpui::Cola => self.items_submenu_cola(&menu).len(),
+            Submenu::Ninguno => self.items_menu_principal(&menu).len(),
+            Submenu::Listas => self.items_submenu_listas(&menu).len(),
+            Submenu::Cola => self.items_submenu_cola(&menu).len(),
         };
         let (actual, siguiente) = match menu.submenu {
-            SubmenuGpui::Ninguno => (
+            Submenu::Ninguno => (
                 menu.foco,
                 mover_indice(menu.foco, total, delta),
             ),
@@ -411,7 +411,7 @@ impl Raiz {
         };
         if let Some(menu) = self.menu_cancion.as_mut() {
             match menu.submenu {
-                SubmenuGpui::Ninguno => {
+                Submenu::Ninguno => {
                     menu.foco = siguiente;
                     menu.hover = siguiente;
                 }
@@ -429,13 +429,13 @@ impl Raiz {
             return;
         };
         let indice = match menu.submenu {
-            SubmenuGpui::Ninguno => menu.foco.or(Some(0)),
+            Submenu::Ninguno => menu.foco.or(Some(0)),
             _ => menu.submenu_foco.or(Some(0)),
         };
         let Some(indice) = indice else {
             return;
         };
-        if menu.submenu == SubmenuGpui::Ninguno {
+        if menu.submenu == Submenu::Ninguno {
             self.activar_item_menu_principal(indice, window, cx);
         } else {
             self.activar_item_submenu(indice, window, cx);
@@ -464,12 +464,12 @@ impl Raiz {
         if item.con_submenu {
             match item.accion {
                 AccionMenu::AnadirLista => self.abrir_submenu_menu(
-                    SubmenuGpui::Listas,
+                    Submenu::Listas,
                     indice,
                     cx,
                 ),
                 AccionMenu::AnadirCola => {
-                    self.abrir_submenu_menu(SubmenuGpui::Cola, indice, cx)
+                    self.abrir_submenu_menu(Submenu::Cola, indice, cx)
                 }
                 _ => {}
             }
@@ -491,28 +491,28 @@ impl Raiz {
             return;
         }
         match menu.submenu {
-            SubmenuGpui::Listas => {
+            Submenu::Listas => {
                 let items = self.items_submenu_listas(&menu);
                 if let Some(item) = items.get(indice).cloned() {
                     self.ejecutar_accion_menu(item.accion, &menu, window, cx);
                 }
             }
-            SubmenuGpui::Cola => {
+            Submenu::Cola => {
                 let items = self.items_submenu_cola(&menu);
                 if let Some(item) = items.get(indice).cloned() {
                     self.ejecutar_accion_menu(item.accion, &menu, window, cx);
                 }
             }
-            SubmenuGpui::Ninguno => {
+            Submenu::Ninguno => {
                 self.activar_item_menu_principal(indice, window, cx);
             }
         }
     }
 
-    fn abrir_submenu_menu(&mut self, submenu: SubmenuGpui, padre: usize, cx: &mut Context<Self>) {
+    fn abrir_submenu_menu(&mut self, submenu: Submenu, padre: usize, cx: &mut Context<Self>) {
         if let Some(menu) = self.menu_cancion.as_mut() {
             if menu.submenu == submenu {
-                menu.submenu = SubmenuGpui::Ninguno;
+                menu.submenu = Submenu::Ninguno;
                 menu.submenu_padre = None;
                 menu.submenu_foco = None;
                 menu.submenu_hover = None;
@@ -534,10 +534,10 @@ impl Raiz {
         let Some(menu) = self.menu_cancion.as_mut() else {
             return;
         };
-        if menu.submenu == SubmenuGpui::Ninguno {
+        if menu.submenu == Submenu::Ninguno {
             return;
         }
-        menu.submenu = SubmenuGpui::Ninguno;
+        menu.submenu = Submenu::Ninguno;
         menu.submenu_hover = None;
         menu.submenu_foco = None;
         if let Some(padre) = menu.submenu_padre.take() {
@@ -560,7 +560,7 @@ impl Raiz {
             return true;
         }
         if clave == "escape" {
-            if menu.submenu != SubmenuGpui::Ninguno {
+            if menu.submenu != Submenu::Ninguno {
                 self.cerrar_submenu_album(cx);
             } else {
                 self.cerrar_menu_album(cx);
@@ -569,7 +569,7 @@ impl Raiz {
         }
         let sin_mods = !mods.control && !mods.shift && !mods.alt && !mods.platform;
         if clave == "tab" && !mods.control && !mods.alt && !mods.platform {
-            self.activar_modo_teclado_gpui(cx);
+            self.activar_modo_teclado(cx);
             let delta = if mods.shift { -1 } else { 1 };
             self.mover_foco_menu_album(delta, cx);
             return true;
@@ -582,11 +582,11 @@ impl Raiz {
         }
         if (clave == "enter" || clave == "space") && sin_mods && self.modo_teclado {
             let indice = match menu.submenu {
-                SubmenuGpui::Ninguno => menu.foco.or(Some(0)),
+                Submenu::Ninguno => menu.foco.or(Some(0)),
                 _ => menu.submenu_foco.or(Some(0)),
             };
             if let Some(indice) = indice {
-                if menu.submenu == SubmenuGpui::Ninguno {
+                if menu.submenu == Submenu::Ninguno {
                     self.activar_item_menu_album(indice, window, cx);
                 } else {
                     self.activar_item_submenu_album(indice, window, cx);
@@ -602,12 +602,12 @@ impl Raiz {
             return;
         };
         let total = match menu.submenu {
-            SubmenuGpui::Ninguno => self.items_menu_album(&menu).len(),
-            SubmenuGpui::Listas => self.items_submenu_listas_album(&menu).len(),
-            SubmenuGpui::Cola => self.items_submenu_cola_album(&menu).len(),
+            Submenu::Ninguno => self.items_menu_album(&menu).len(),
+            Submenu::Listas => self.items_submenu_listas_album(&menu).len(),
+            Submenu::Cola => self.items_submenu_cola_album(&menu).len(),
         };
         let (actual, siguiente) = match menu.submenu {
-            SubmenuGpui::Ninguno => (menu.foco, mover_indice(menu.foco, total, delta)),
+            Submenu::Ninguno => (menu.foco, mover_indice(menu.foco, total, delta)),
             _ => (
                 menu.submenu_foco,
                 mover_indice(menu.submenu_foco, total, delta),
@@ -619,7 +619,7 @@ impl Raiz {
         };
         if let Some(menu) = self.menu_album.as_mut() {
             match menu.submenu {
-                SubmenuGpui::Ninguno => {
+                Submenu::Ninguno => {
                     menu.foco = siguiente;
                     menu.hover = siguiente;
                 }
@@ -651,10 +651,10 @@ impl Raiz {
         if item.con_submenu {
             match item.accion {
                 AccionMenu::AnadirLista => {
-                    self.abrir_submenu_album(SubmenuGpui::Listas, indice, cx)
+                    self.abrir_submenu_album(Submenu::Listas, indice, cx)
                 }
                 AccionMenu::AnadirCola => {
-                    self.abrir_submenu_album(SubmenuGpui::Cola, indice, cx)
+                    self.abrir_submenu_album(Submenu::Cola, indice, cx)
                 }
                 _ => {}
             }
@@ -684,25 +684,25 @@ impl Raiz {
             return;
         }
         match menu.submenu {
-            SubmenuGpui::Listas => {
+            Submenu::Listas => {
                 if let Some(item) = self.items_submenu_listas_album(&menu).get(indice).cloned()
                 {
                     self.ejecutar_accion_submenu_album(item.accion, &menu, window, cx);
                 }
             }
-            SubmenuGpui::Cola => {
+            Submenu::Cola => {
                 if let Some(item) = self.items_submenu_cola_album(&menu).get(indice).cloned() {
                     self.ejecutar_accion_submenu_album(item.accion, &menu, window, cx);
                 }
             }
-            SubmenuGpui::Ninguno => self.activar_item_menu_album(indice, window, cx),
+            Submenu::Ninguno => self.activar_item_menu_album(indice, window, cx),
         }
     }
 
-    fn abrir_submenu_album(&mut self, submenu: SubmenuGpui, padre: usize, cx: &mut Context<Self>) {
+    fn abrir_submenu_album(&mut self, submenu: Submenu, padre: usize, cx: &mut Context<Self>) {
         if let Some(menu) = self.menu_album.as_mut() {
             if menu.submenu == submenu {
-                menu.submenu = SubmenuGpui::Ninguno;
+                menu.submenu = Submenu::Ninguno;
                 menu.submenu_padre = None;
                 menu.submenu_foco = None;
                 menu.submenu_hover = None;
@@ -723,10 +723,10 @@ impl Raiz {
         let Some(menu) = self.menu_album.as_mut() else {
             return;
         };
-        if menu.submenu == SubmenuGpui::Ninguno {
+        if menu.submenu == Submenu::Ninguno {
             return;
         }
-        menu.submenu = SubmenuGpui::Ninguno;
+        menu.submenu = Submenu::Ninguno;
         menu.submenu_hover = None;
         menu.submenu_foco = None;
         if let Some(padre) = menu.submenu_padre.take() {
@@ -739,9 +739,9 @@ impl Raiz {
     // Construcción de opciones
     // -----------------------------------------------------------------
 
-    fn colores_menu_interfaz(&self) -> ColoresMenuGpui {
+    fn colores_menu_interfaz(&self) -> ColoresMenu {
         let paleta = self.paleta_interfaz_estatica();
-        ColoresMenuGpui {
+        ColoresMenu {
             acento: color(paleta.acento),
             tenue: color(paleta.texto_tenue),
             panel: color(paleta.panel_menu()),
@@ -752,19 +752,19 @@ impl Raiz {
 
     fn colores_menu_cancion(
         &mut self,
-        origen: OrigenCancionGpui,
+        origen: OrigenCancion,
         cx: &mut Context<Self>,
-    ) -> ColoresMenuGpui {
+    ) -> ColoresMenu {
         let en_inmersiva = self.estado_pantalla
-            != crate::ui::reproductor::pantalla_completa::EstadoPantallaGpui::Cerrada;
+            != crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada;
         let paleta: PaletaAlbum = if en_inmersiva {
             self.paleta_modal(cx)
-        } else if origen == OrigenCancionGpui::Reproductor {
+        } else if origen == OrigenCancion::Reproductor {
             self.paleta_reproduccion(cx)
         } else {
             return self.colores_menu_interfaz();
         };
-        ColoresMenuGpui {
+        ColoresMenu {
             acento: color(paleta.acento),
             tenue: color(paleta.texto_tenue),
             panel: color(paleta.panel_menu()),
@@ -773,32 +773,32 @@ impl Raiz {
         }
     }
 
-    fn puede_ir_al_album(&self, menu: &MenuCancionGpui) -> bool {
-        let compacto = menu.origen == OrigenCancionGpui::Reproductor;
+    fn puede_ir_al_album(&self, menu: &MenuCancion) -> bool {
+        let compacto = menu.origen == OrigenCancion::Reproductor;
         let Some(pista) = self.pista_por_ruta_ref(&menu.ruta) else {
             return false;
         };
         let ya_en_su_album = match &self.vista {
-            crate::ui::raiz::VistaGpui::Album(indice) => self
+            crate::ui::raiz::Vista::Album(indice) => self
                 .coleccion
                 .albums
                 .get(*indice)
                 .is_some_and(|album| album.pistas.iter().any(|otra| otra.ruta == pista.ruta)),
             _ => false,
         };
-        compacto || (!ya_en_su_album && menu.origen != OrigenCancionGpui::General
-            || matches!(self.vista, crate::ui::raiz::VistaGpui::Principal)
-            || matches!(self.vista, crate::ui::raiz::VistaGpui::Artista(_)))
+        compacto || (!ya_en_su_album && menu.origen != OrigenCancion::General
+            || matches!(self.vista, crate::ui::raiz::Vista::Principal)
+            || matches!(self.vista, crate::ui::raiz::Vista::Artista(_)))
     }
 
-    fn items_menu_principal(&self, menu: &MenuCancionGpui) -> Vec<ItemMenuGpui> {
+    fn items_menu_principal(&self, menu: &MenuCancion) -> Vec<ItemMenu> {
         let acento_c = menu.colores.acento;
         let tenue = menu.colores.tenue;
         let peligro_c = color(self.peligro_hex());
         let mut items = Vec::new();
 
         if !menu.seleccion.is_empty() {
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion: AccionMenu::QuitarSeleccion,
                 icono: RUTA_ICONO_QUITAR,
                 etiqueta: cadena(Clave::MenuQuitarSeleccion).into(),
@@ -812,7 +812,7 @@ impl Raiz {
                 .seleccion
                 .iter()
                 .all(|ruta| self.es_favorito(ruta));
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion: AccionMenu::Favorito {
                     quitar: todas_favoritas,
                 },
@@ -831,7 +831,7 @@ impl Raiz {
                 con_submenu: false,
                 divisor_antes: false,
             });
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion: AccionMenu::AnadirLista,
                 icono: RUTA_ICONO_LISTA_REP,
                 etiqueta: cadena(Clave::MenuAnadirLista).into(),
@@ -840,7 +840,7 @@ impl Raiz {
                 con_submenu: true,
                 divisor_antes: false,
             });
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion: AccionMenu::AnadirCola,
                 icono: RUTA_ICONO_COLA,
                 etiqueta: cadena(Clave::MenuAnadirCola).into(),
@@ -858,10 +858,10 @@ impl Raiz {
                     })
                 })
                 .is_some_and(|indice| {
-                    !matches!(&self.vista, crate::ui::raiz::VistaGpui::Album(actual) if *actual == indice)
+                    !matches!(&self.vista, crate::ui::raiz::Vista::Album(actual) if *actual == indice)
                 });
             if primera_en_album {
-                items.push(ItemMenuGpui {
+                items.push(ItemMenu {
                     accion: AccionMenu::IrAlbumGrupo,
                     icono: RUTA_ICONO_ALBUMES,
                     etiqueta: cadena(Clave::MenuIrAlbum).into(),
@@ -873,14 +873,14 @@ impl Raiz {
             }
 
             let en_lista = match &self.vista {
-                crate::ui::raiz::VistaGpui::Lista(id) => Some(*id),
+                crate::ui::raiz::Vista::Lista(id) => Some(*id),
                 _ => None,
             };
             let ambito = self.ambito_seleccion_actual();
-            let en_cola = ambito == Some(crate::ui::seleccion::AmbitoGpui::Cola);
-            let en_favoritos = ambito == Some(crate::ui::seleccion::AmbitoGpui::Favoritos);
+            let en_cola = ambito == Some(crate::ui::seleccion::Ambito::Cola);
+            let en_favoritos = ambito == Some(crate::ui::seleccion::Ambito::Favoritos);
             if let Some(id) = en_lista {
-                items.push(ItemMenuGpui {
+                items.push(ItemMenu {
                     accion: AccionMenu::QuitarListaGrupo,
                     icono: RUTA_ICONO_ELIMINAR,
                     etiqueta: cadena(Clave::MenuQuitarLista).into(),
@@ -892,7 +892,7 @@ impl Raiz {
                 let _ = id;
             }
             if en_cola {
-                items.push(ItemMenuGpui {
+                items.push(ItemMenu {
                     accion: AccionMenu::QuitarColaGrupo,
                     icono: RUTA_ICONO_ELIMINAR,
                     etiqueta: cadena(Clave::MenuQuitarLista).into(),
@@ -902,7 +902,7 @@ impl Raiz {
                     divisor_antes: true,
                 });
             } else if !en_favoritos {
-                items.push(ItemMenuGpui {
+                items.push(ItemMenu {
                     accion: AccionMenu::EliminarGrupo,
                     icono: RUTA_ICONO_ELIMINAR,
                     etiqueta: cadena(Clave::ComunEliminar).into(),
@@ -915,13 +915,13 @@ impl Raiz {
             return items;
         }
 
-        let compacto = menu.origen == OrigenCancionGpui::Reproductor;
+        let compacto = menu.origen == OrigenCancion::Reproductor;
         let favorito = self.es_favorito(&menu.ruta);
         let con_seleccionar = !compacto
             && self.ambito_seleccion_actual().is_some()
             && !self.busqueda_activa();
         if con_seleccionar {
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion: AccionMenu::Seleccionar,
                 icono: RUTA_ICONO_SELECCION_MULTIPLE,
                 etiqueta: cadena(Clave::MenuSeleccionar).into(),
@@ -931,7 +931,7 @@ impl Raiz {
                 divisor_antes: false,
             });
         }
-        items.push(ItemMenuGpui {
+        items.push(ItemMenu {
             accion: AccionMenu::Favorito { quitar: favorito },
             icono: if favorito {
                 RUTA_ICONO_FAVORITO_LLENO
@@ -948,7 +948,7 @@ impl Raiz {
             con_submenu: false,
             divisor_antes: false,
         });
-        items.push(ItemMenuGpui {
+        items.push(ItemMenu {
             accion: AccionMenu::AnadirLista,
             icono: RUTA_ICONO_LISTA_REP,
             etiqueta: cadena(Clave::MenuAnadirLista).into(),
@@ -958,7 +958,7 @@ impl Raiz {
             divisor_antes: false,
         });
         if !compacto {
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion: AccionMenu::AnadirCola,
                 icono: RUTA_ICONO_COLA,
                 etiqueta: cadena(Clave::MenuAnadirCola).into(),
@@ -968,8 +968,8 @@ impl Raiz {
                 divisor_antes: false,
             });
         }
-        if menu.origen == OrigenCancionGpui::General {
-            items.push(ItemMenuGpui {
+        if menu.origen == OrigenCancion::General {
+            items.push(ItemMenu {
                 accion: AccionMenu::AbrirCarpeta,
                 icono: RUTA_ICONO_CARPETA_ABIERTA,
                 etiqueta: cadena(Clave::MenuAbrirCarpeta).into(),
@@ -979,11 +979,11 @@ impl Raiz {
                 divisor_antes: false,
             });
         }
-        if menu.origen != OrigenCancionGpui::Lista
+        if menu.origen != OrigenCancion::Lista
             && !compacto
             && self.pista_por_ruta_ref(&menu.ruta).is_some()
         {
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion: AccionMenu::Editar,
                 icono: RUTA_ICONO_EDITAR,
                 etiqueta: cadena(Clave::ComunEditar).into(),
@@ -994,7 +994,7 @@ impl Raiz {
             });
         }
         if self.puede_ir_al_album(menu) {
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion: AccionMenu::IrAlbum,
                 icono: RUTA_ICONO_ALBUMES,
                 etiqueta: cadena(Clave::MenuIrAlbum).into(),
@@ -1004,14 +1004,14 @@ impl Raiz {
                 divisor_antes: false,
             });
         }
-        if menu.origen != OrigenCancionGpui::Favoritos && !compacto {
+        if menu.origen != OrigenCancion::Favoritos && !compacto {
             let (accion, icono, etiqueta) = match menu.origen {
-                OrigenCancionGpui::Cola => (
+                OrigenCancion::Cola => (
                     AccionMenu::QuitarCola,
                     RUTA_ICONO_ELIMINAR,
                     cadena(Clave::MenuQuitarLista).to_string(),
                 ),
-                OrigenCancionGpui::Lista => (
+                OrigenCancion::Lista => (
                     AccionMenu::QuitarLista,
                     RUTA_ICONO_ELIMINAR,
                     cadena(Clave::MenuQuitarLista).to_string(),
@@ -1022,7 +1022,7 @@ impl Raiz {
                     cadena(Clave::ComunEliminar).to_string(),
                 ),
             };
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion,
                 icono,
                 etiqueta: etiqueta.into(),
@@ -1035,13 +1035,13 @@ impl Raiz {
         items
     }
 
-    fn items_menu_album(&self, _menu: &MenuAlbumGpui) -> Vec<ItemMenuGpui> {
+    fn items_menu_album(&self, _menu: &MenuAlbum) -> Vec<ItemMenu> {
         let paleta = self.paleta_interfaz_estatica();
         let acento_c = color(paleta.acento);
         let tenue = color(paleta.texto_tenue);
         let peligro_c = color(self.peligro_hex());
         vec![
-            ItemMenuGpui {
+            ItemMenu {
                 accion: AccionMenu::Editar,
                 icono: RUTA_ICONO_EDITAR,
                 etiqueta: cadena(Clave::MenuEditarAlbum).into(),
@@ -1050,7 +1050,7 @@ impl Raiz {
                 con_submenu: false,
                 divisor_antes: false,
             },
-            ItemMenuGpui {
+            ItemMenu {
                 accion: AccionMenu::AnadirLista,
                 icono: RUTA_ICONO_LISTA_REP,
                 etiqueta: cadena(Clave::MenuAnadirLista).into(),
@@ -1059,7 +1059,7 @@ impl Raiz {
                 con_submenu: true,
                 divisor_antes: false,
             },
-            ItemMenuGpui {
+            ItemMenu {
                 accion: AccionMenu::AnadirCola,
                 icono: RUTA_ICONO_COLA,
                 etiqueta: cadena(Clave::MenuAnadirCola).into(),
@@ -1068,7 +1068,7 @@ impl Raiz {
                 con_submenu: true,
                 divisor_antes: false,
             },
-            ItemMenuGpui {
+            ItemMenu {
                 accion: AccionMenu::BorrarAlbum,
                 icono: RUTA_ICONO_ELIMINAR,
                 etiqueta: cadena(Clave::MenuBorrarAlbum).into(),
@@ -1093,11 +1093,11 @@ impl Raiz {
         rutas: &[PathBuf],
         grupo: bool,
         lista_id: Option<u64>,
-        colores: ColoresMenuGpui,
-    ) -> Vec<ItemMenuGpui> {
+        colores: ColoresMenu,
+    ) -> Vec<ItemMenu> {
         let acento_c = colores.acento;
         let tenue = colores.tenue;
-        let mut items = vec![ItemMenuGpui {
+        let mut items = vec![ItemMenu {
             accion: AccionMenu::CrearLista,
             icono: RUTA_ICONO_MAS,
             etiqueta: cadena(Clave::MenuNuevaLista).into(),
@@ -1122,7 +1122,7 @@ impl Raiz {
             } else {
                 nombre
             };
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion: AccionMenu::Lista {
                     id,
                     quitar: en_todas,
@@ -1138,7 +1138,7 @@ impl Raiz {
         items
     }
 
-    fn items_submenu_listas(&self, menu: &MenuCancionGpui) -> Vec<ItemMenuGpui> {
+    fn items_submenu_listas(&self, menu: &MenuCancion) -> Vec<ItemMenu> {
         let grupo = !menu.seleccion.is_empty();
         let rutas: &[PathBuf] = if grupo {
             &menu.seleccion
@@ -1148,12 +1148,12 @@ impl Raiz {
         self.items_submenu_listas_para(rutas, grupo, menu.lista_id, menu.colores)
     }
 
-    fn items_submenu_listas_album(&self, menu: &MenuAlbumGpui) -> Vec<ItemMenuGpui> {
+    fn items_submenu_listas_album(&self, menu: &MenuAlbum) -> Vec<ItemMenu> {
         let rutas = self.rutas_album(menu.album);
         self.items_submenu_listas_para(&rutas, true, None, self.colores_menu_interfaz())
     }
 
-    fn items_submenu_cola_para(&self, rutas: &[PathBuf], colores: ColoresMenuGpui) -> Vec<ItemMenuGpui> {
+    fn items_submenu_cola_para(&self, rutas: &[PathBuf], colores: ColoresMenu) -> Vec<ItemMenu> {
         let tenue = colores.tenue;
         let es_actual = rutas.len() == 1
             && self
@@ -1167,7 +1167,7 @@ impl Raiz {
         let tras_actual = puede_anadir && self.cola.indice_actual().is_some();
         let mut items = Vec::new();
         if puede_anadir {
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion: AccionMenu::ColaAlFinal,
                 icono: RUTA_ICONO_COLA,
                 etiqueta: cadena(Clave::MenuColaAlFinal).into(),
@@ -1178,7 +1178,7 @@ impl Raiz {
             });
         }
         if tras_actual {
-            items.push(ItemMenuGpui {
+            items.push(ItemMenu {
                 accion: AccionMenu::ColaDespuesActual,
                 icono: RUTA_ICONO_SIGUIENTE,
                 etiqueta: cadena(Clave::MenuColaDespuesActual).into(),
@@ -1188,7 +1188,7 @@ impl Raiz {
                 divisor_antes: false,
             });
         }
-        items.push(ItemMenuGpui {
+        items.push(ItemMenu {
             accion: AccionMenu::ReproducirNuevaCola,
             icono: RUTA_ICONO_PLAY,
             etiqueta: cadena(Clave::MenuReproducirNuevaCola).into(),
@@ -1200,7 +1200,7 @@ impl Raiz {
         items
     }
 
-    fn items_submenu_cola(&self, menu: &MenuCancionGpui) -> Vec<ItemMenuGpui> {
+    fn items_submenu_cola(&self, menu: &MenuCancion) -> Vec<ItemMenu> {
         if menu.seleccion.is_empty() {
             self.items_submenu_cola_para(std::slice::from_ref(&menu.ruta), menu.colores)
         } else {
@@ -1208,7 +1208,7 @@ impl Raiz {
         }
     }
 
-    fn items_submenu_cola_album(&self, menu: &MenuAlbumGpui) -> Vec<ItemMenuGpui> {
+    fn items_submenu_cola_album(&self, menu: &MenuAlbum) -> Vec<ItemMenu> {
         let rutas = self.rutas_album(menu.album);
         self.items_submenu_cola_para(&rutas, self.colores_menu_interfaz())
     }
@@ -1216,7 +1216,7 @@ impl Raiz {
     fn ejecutar_accion_submenu_album(
         &mut self,
         accion: AccionMenu,
-        menu: &MenuAlbumGpui,
+        menu: &MenuAlbum,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1260,7 +1260,7 @@ impl Raiz {
     fn ejecutar_accion_menu(
         &mut self,
         accion: AccionMenu,
-        menu: &MenuCancionGpui,
+        menu: &MenuCancion,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1318,7 +1318,7 @@ impl Raiz {
                     if let Some(indice) = indice_album {
                         self.seleccion_lista = None;
                         self.abrir_album_sin_transicion(indice, cx);
-                        self.cerrar_pantalla_gpui(cx);
+                        self.cerrar_pantalla(cx);
                     }
                 }
             }
@@ -1333,7 +1333,7 @@ impl Raiz {
             }
             AccionMenu::QuitarListaGrupo => {
                 self.cerrar_menu_cancion(cx);
-                if let crate::ui::raiz::VistaGpui::Lista(id) = &self.vista {
+                if let crate::ui::raiz::Vista::Lista(id) = &self.vista {
                     let id = *id;
                     self.quitar_de_lista_muchas(id, &rutas, cx);
                 }
@@ -1655,12 +1655,12 @@ impl Raiz {
                         if menu_handle.bounds().contains(&pos) {
                             return;
                         }
-                        if submenu_abierto == SubmenuGpui::Listas
+                        if submenu_abierto == Submenu::Listas
                             && listas_handle.bounds().contains(&pos)
                         {
                             return;
                         }
-                        if submenu_abierto == SubmenuGpui::Cola
+                        if submenu_abierto == Submenu::Cola
                             && cola_handle.bounds().contains(&pos)
                         {
                             return;
@@ -1674,7 +1674,7 @@ impl Raiz {
             .inset_0(),
         );
 
-        if menu.submenu == SubmenuGpui::Listas {
+        if menu.submenu == Submenu::Listas {
             let items = self.items_submenu_listas(&menu);
             raiz = raiz.child(self.render_submenu_listas(
                 items,
@@ -1691,7 +1691,7 @@ impl Raiz {
                 window,
                 cx,
             ));
-        } else if menu.submenu == SubmenuGpui::Cola {
+        } else if menu.submenu == Submenu::Cola {
             let items = self.items_submenu_cola(&menu);
             raiz = raiz.child(self.render_submenu_cola(
                 items,
@@ -1755,7 +1755,7 @@ impl Raiz {
     #[allow(clippy::too_many_arguments)]
     fn render_submenu_listas(
         &mut self,
-        items: Vec<ItemMenuGpui>,
+        items: Vec<ItemMenu>,
         submenu_hover: Option<usize>,
         submenu_foco: Option<usize>,
         generacion: u64,
@@ -1765,7 +1765,7 @@ impl Raiz {
         arriba: f32,
         ancho_px: f32,
         alto_px: f32,
-        colores: ColoresMenuGpui,
+        colores: ColoresMenu,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1933,7 +1933,7 @@ impl Raiz {
     #[allow(clippy::too_many_arguments)]
     fn render_submenu_cola(
         &mut self,
-        items: Vec<ItemMenuGpui>,
+        items: Vec<ItemMenu>,
         submenu_hover: Option<usize>,
         submenu_foco: Option<usize>,
         generacion: u64,
@@ -1943,7 +1943,7 @@ impl Raiz {
         arriba: f32,
         ancho_px: f32,
         alto_px: f32,
-        colores: ColoresMenuGpui,
+        colores: ColoresMenu,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -2054,7 +2054,7 @@ impl Raiz {
     }
 
     // -----------------------------------------------------------------
-    // Menú «Opciones» del álbum (4.10)
+    // Menú «Opciones» del álbum
     // -----------------------------------------------------------------
 
     pub(super) fn alternar_menu_album(&mut self, cx: &mut Context<Self>) {
@@ -2066,16 +2066,16 @@ impl Raiz {
             self.cerrar_menu_album(cx);
             return;
         }
-        let crate::ui::raiz::VistaGpui::Album(album) = self.vista else {
+        let crate::ui::raiz::Vista::Album(album) = self.vista else {
             return;
         };
         self.generacion_menu_album = self.generacion_menu_album.wrapping_add(1);
-        self.menu_album = Some(MenuAlbumGpui {
+        self.menu_album = Some(MenuAlbum {
             album,
             cerrando: false,
             hover: None,
             foco: if self.modo_teclado { Some(0) } else { None },
-            submenu: SubmenuGpui::Ninguno,
+            submenu: Submenu::Ninguno,
             submenu_padre: None,
             submenu_hover: None,
             submenu_foco: None,
@@ -2093,7 +2093,7 @@ impl Raiz {
             let generacion = self.generacion_menu_album;
             if let Some(menu) = self.menu_album.as_mut() {
                 menu.cerrando = true;
-                menu.submenu = SubmenuGpui::Ninguno;
+                menu.submenu = Submenu::Ninguno;
                 menu.submenu_padre = None;
             }
             cx.spawn(async move |this, cx| {
@@ -2308,12 +2308,12 @@ impl Raiz {
                             return;
                         }
                         let pos = evento.position;
-                        if submenu_abierto == SubmenuGpui::Listas
+                        if submenu_abierto == Submenu::Listas
                             && listas_handle.bounds().contains(&pos)
                         {
                             return;
                         }
-                        if submenu_abierto == SubmenuGpui::Cola
+                        if submenu_abierto == Submenu::Cola
                             && cola_handle.bounds().contains(&pos)
                         {
                             return;
@@ -2327,7 +2327,7 @@ impl Raiz {
             .inset_0(),
         );
 
-        if menu.submenu == SubmenuGpui::Listas {
+        if menu.submenu == Submenu::Listas {
             let items = self.items_submenu_listas_album(&menu);
             raiz = raiz.child(self.render_submenu_listas(
                 items,
@@ -2344,7 +2344,7 @@ impl Raiz {
                 window,
                 cx,
             ));
-        } else if menu.submenu == SubmenuGpui::Cola {
+        } else if menu.submenu == Submenu::Cola {
             let items = self.items_submenu_cola_album(&menu);
             raiz = raiz.child(self.render_submenu_cola(
                 items,
@@ -2375,12 +2375,12 @@ impl Raiz {
             self.cerrar_menu_lista(cx);
             return;
         }
-        let crate::ui::raiz::VistaGpui::Lista(id) = &self.vista else {
+        let crate::ui::raiz::Vista::Lista(id) = &self.vista else {
             return;
         };
         let lista = *id;
         self.generacion_menu_lista = self.generacion_menu_lista.wrapping_add(1);
-        self.menu_lista = Some(MenuListaGpui {
+        self.menu_lista = Some(MenuLista {
             lista,
             cerrando: false,
             hover: None,
@@ -2453,7 +2453,7 @@ impl Raiz {
         }
         let sin_mods = !mods.control && !mods.shift && !mods.alt && !mods.platform;
         if clave == "tab" && !mods.control && !mods.alt && !mods.platform {
-            self.activar_modo_teclado_gpui(cx);
+            self.activar_modo_teclado(cx);
             let delta = if mods.shift { -1 } else { 1 };
             if let Some(menu) = self.menu_lista.as_mut() {
                 menu.foco = mover_indice(menu.foco, 4, delta);
@@ -2491,8 +2491,8 @@ impl Raiz {
         }
         self.cerrar_menu_lista(cx);
         match indice {
-            0 => self.exportar_lista_gpui(lista, cx),
-            1 => self.importar_a_lista_gpui(lista, cx),
+            0 => self.exportar_lista(lista, cx),
+            1 => self.importar_a_lista(lista, cx),
             2 => self.abrir_formulario_lista(Some(lista), None, window, cx),
             3 => self.abrir_confirmacion_borrar_lista(lista, cx),
             _ => {}
@@ -2691,12 +2691,12 @@ impl Raiz {
         use crate::paleta_album::PaletaAlbum;
         if self.pagina_con_paleta_adaptada() {
             let caratula = match &self.vista {
-                crate::ui::raiz::VistaGpui::Album(indice) => self
+                crate::ui::raiz::Vista::Album(indice) => self
                     .coleccion
                     .albums
                     .get(*indice)
                     .and_then(|album| album.caratula.clone()),
-                crate::ui::raiz::VistaGpui::Lista(id) => self
+                crate::ui::raiz::Vista::Lista(id) => self
                     .listas
                     .obtener(*id)
                     .and_then(|lista| lista.caratula_ruta()),
@@ -2741,7 +2741,7 @@ impl Raiz {
     }
 }
 
-/// Fondo de hover de una opción de menú animado como en Kael (`tema::MS_HOVER`,
+/// Fondo de hover de una opción de menú animado (`tema::MS_HOVER`,
 /// 200 ms). En modo teclado el resalte del foco es directo.
 pub(super) fn fondo_hover_menu(
     item: Stateful<Div>,
@@ -2780,13 +2780,13 @@ fn item_menu_visual(
     enfocado: bool,
     con_submenu: bool,
     ancho_label: f32,
-    colores: ColoresMenuGpui,
+    colores: ColoresMenu,
     al_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     al_hover: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let etiqueta_accesible = etiqueta.clone();
     let id_hover = id.clone();
-    // 2 px de borde siempre reservados (como Kael: 8 = 6 de relleno + 2 de
+    // 2 px de borde siempre reservados (8 = 6 de relleno + 2 de
     // borde): el anillo de foco y el marco de las opciones con submenú no
     // desplazan el icono ni la etiqueta.
     let color_borde_item = if enfocado {
@@ -2814,7 +2814,7 @@ fn item_menu_visual(
         .child(
             svg()
                 .path(icono)
-                .size(px(LADO_ICONO))
+                .size(px(ICONO_M))
                 .flex_shrink_0()
                 .text_color(color_texto),
         )

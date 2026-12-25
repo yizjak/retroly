@@ -4,7 +4,7 @@
 //! solo se pinta el marco del tema y se ofrece el helper para abrir un editor
 //! con el caret al final.
 
-use crate::tema::{TEXTO_L};
+use crate::tema::{ALTO_CAMPO, TEXTO_M};
 use crate::tema::{ESPACIO_M};
 use gpui::{App, Entity, Hsla, IntoElement, Window, px};
 use gpui::prelude::*;
@@ -12,9 +12,6 @@ use gpui_base::input::{Input, InputBase, InputEditorStyle, InputState};
 pub use gpui_base::input::Position;
 
 use crate::comps::tokens::{borde, familia_ui, panel_alt, texto};
-
-/// Alto estándar de un campo de texto de formulario.
-pub const ALTO_CAMPO: f32 = 34.0;
 
 /// Crea un estado de entrada de una línea con valor y placeholder.
 pub fn nuevo_estado(
@@ -76,7 +73,7 @@ fn campo_base(
         .w_full()
         .text_color(texto())
         .font_family(familia_ui())
-        .text_size(px(TEXTO_L))
+        .text_size(px(TEXTO_M))
         .child(Input::new(estado))
 }
 

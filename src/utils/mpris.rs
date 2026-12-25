@@ -4,7 +4,7 @@
 //! multimedia de GNOME/KDE, teclas multimedia y `playerctl`. Es el equivalente
 //! Linux de los *System Media Transport Controls* de Windows.
 //!
-//! `zbus` ya forma parte del árbol de kael en Linux (lo usan `accesskit_unix`,
+//! `zbus` ya forma parte del árbol de dependencias en Linux (lo usan `accesskit_unix`,
 //! `ashpd` y `ksni`), así que declararlo no añade dependencias nuevas. La UI
 //! nunca espera al bus: publica el estado por un `Mutex` y las posiciones se
 //! filtran a 200 ms.

@@ -116,7 +116,7 @@ src/
 
 - **Un solo `Entity` raíz (`Raiz`)**; el render de cada pantalla es `impl Raiz`
   repartido en `ui/*.rs` (sin entidades separadas ni *plumbing*). La mini es la
-  excepción: `MiniGpui` es una entidad propia de su segunda ventana.
+  excepción: `Mini` es una entidad propia de su segunda ventana.
 - **Audio**: `ui` → `Raiz` → `play::motor` → `rodio` (síncrono y thread-safe).
 - **Async**: escaneo, carátulas, paletas, placas del casete y letras en
   `cx.background_spawn(...)` + `cx.notify()`.
@@ -198,7 +198,7 @@ barra usa `paleta_interfaz()`. Con «Colores en reproducción» activo y sin pis
 `Raiz::paleta_reproduccion()` sigue la paleta de la página principal
 (`paleta_interfaz()`); con pista sin carátula mantiene `PaletaAlbum::del_tema()`.
 El fondo
-inmersivo funde al cambiar de pista (`TransicionFondoGpui`, 360 ms) y solo se
+inmersivo funde al cambiar de pista (`TransicionFondo`, 360 ms) y solo se
 anima con «Colores en reproducción» y «Fondos de color». Los modales abiertos
 sobre la vista inmersiva (Información, Letras encontradas, Atajos, editores,
 fusión, formulario y confirmaciones) y el menú de opciones de la pista usan
@@ -339,7 +339,7 @@ Reglas:
   Linux `/mnt`, montajes de red (incluidas unidades mapeadas), UNC y un watcher
   que falla en marcha; comprobación al recuperar el foco.
 - [x] La vista abierta de un álbum se conserva al reindexar (por título/artista
-  o rutas); si se queda sin pistas, vuelve a `VistaGpui::Principal`.
+  o rutas); si se queda sin pistas, vuelve a `Vista::Principal`.
 - [x] Carátulas de 192/480 px con caché por bytes, carga diferida y listas
   virtualizadas. Las carátulas sin imagen muestran el icono de curvas centrado;
   la mini no lo pinta.
@@ -410,7 +410,7 @@ Reglas:
   duración, con llenado proporcional a la duración (tope 3 min 30 s) y giro
   continuo extrapolado entre ticks del reloj; anillo 2/6 px en pausa/reproducción.
 - [x] Casete: fórmula de inclinación/parallax con zona fantasma de 20 px, caja
-  transformada (`CajaGpui`), etiqueta sin marquesina con sus medidas, icono de
+  transformada (`Caja`), etiqueta sin marquesina con sus medidas, icono de
   curvas sin carátula, cruz de brillo, sacudida al pulsar siguiente/anterior y
   placas/cinta rasterizadas en segundo plano al ancho mostrado (bucket 64 px,
   tope 1792; un solo trabajo en vuelo con generación) con caché de actual y
@@ -472,14 +472,24 @@ Reglas:
 - [x] Sidebar colapsable con recuentos, rótulo `RETROLY`, plegado animado por
   frame, hover/accento y foco de teclado; filas a 6 px del borde y relleno
   simétrico de 6 px; contraído a 50 px; `ATAJOS` (F1) y `AJUSTES` (F2).
-- [x] Escala tipográfica unificada en `tema.rs` (`TEXTO_S/M/L/XL/TITULO`:
-  12/14/16/20/28 px) e iconos en enteros (`LADO_ICONO` 18,
-  `LADO_ICONO_PEQUENO` 14, `LADO_ICONO_COMPACTO` 16, `LADO_ICONO_GRANDE` 22
-  (incluye transporte mini, recentrar y curvas del casete); cajas de botón
-  22/28/34 y play 44; mini: transporte 22 en caja 36, bocina 18 en caja 28,
-  columna 48); insignias de
-  22 px, alturas de línea y anchos de tiempo ajustados al texto, interlineado
-  dot-matrix reducido (`INTERLINEADO_TITULO` 1,05; casete 1,15) y hueco
+- [x] Escala tipográfica unificada en `tema.rs` (`TEXTO_S/M/L/TITULO`:
+  12/14/18/24 px; el antiguo 16 px integrado en M y el antiguo XL ahora es L;
+  karaoke 17/22 redondeado y parallax 24→36 con tokens propios; excepciones
+  compactas `TEXTO_BUSCADOR`/`ALTO_BUSCADOR` 28 y `ALTO_CAMPO_COMPACTO` 20) e
+  iconos en enteros agrupados en `ICONO_S` 14 (seek de barra, contraer/expandir
+  sidebar, botones de ventana de la barra principal y topbar de la mini),
+  `ICONO_M` 16 (por defecto, barra de título principal y cabecera de la
+  inmersiva: menús, acciones, filas y bocina mini), `ICONO_L` 18 (sidebar,
+  transporte de mini y barra, recentrar, curvas del casete) e `ICONO_REP` 22
+  (solo anterior, play/pausa/aleatorio y siguiente de la inmersiva); cajas de botón
+  22/26/30 y reproducción 34; play 44; mini: transporte 18 en caja 36, bocina 16 en caja 26,
+  columna 48; ojo, curvas de portada y cinta del casete quedan relativos a su
+  contenedor); todas las
+  medidas de la tabla (campos, botones de texto, insignias 22/18, portada de
+  lista 32, X y acciones 30, desplegables 28, isotipo y créditos, times y aviso
+  derivados de `TEXTO_M`) viven en `tema.rs`; interlineados en em
+  (`INTERLINEADO_TITULO` 1,05; texto base 1,4286; casete 1,15; insignia 18/14)
+  convertidos con `alto_linea` redondeado (`alto_titulo_h4()` = 25 px) y hueco
   título-artista de la tarjeta de álbum a 2 px.
 - [x] Cambio de categoría animado: la página actual sale 80 ms (fundido y 8 px
   hacia arriba/abajo según el orden del sidebar) y la nueva entra en 140 ms;
@@ -619,7 +629,7 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 - [x] Idioma `AUTO`/`ESPAÑOL`/`ENGLISH`/`中文` persistido; `AUTO` cae a español;
   catálogo `recursos/textos/{es,en,zh}.json`.
 - [x] Pestañas `General` y `Carpetas`; rutas en borrador (`Aplicar`/`Cancelar`,
-  hasta tres carpetas y categoría inicial). Sin carpeta válida, la bienvenida a
+  hasta cinco carpetas sin anidarse y categoría inicial). Sin carpeta válida, la bienvenida a
   pantalla completa sustituye el layout y bloquea la app hasta `Aplicar` o
   `Salir`; al arrancar con carpetas configuradas ausentes las muestra prefijadas
   y conserva ajustes e índice hasta que el usuario decida; al quedarse sin
@@ -764,6 +774,7 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 
 ### Pendientes funcionales fuera de pulido
 
+- [ ] Zoom de interfaz S/M/L (plan en `zoom_plan.md`).
 - [ ] Notificaciones del sistema al cambiar de pista.
 - [ ] Empaquetado `.app` (macOS).
 - [ ] Modo portable (`Retroly\datos` y `Retroly\cache` junto al `.exe`).
@@ -788,25 +799,25 @@ añádelo a esta tabla. No crees abstracciones de un solo uso.
 | `comps/controles.rs` | Botones, interruptor, tooltip anclado y foco visual. | `BotonRetro`, `BotonPixelado`, `Interruptor`, `ColoresBoton`, `BurbujaTooltip`, `TooltipAnclado`, `TooltipsRoot`, `con_tooltip_div`, `ocultar_tooltips` |
 | `comps/campo.rs` | Campo de texto sobre `InputState`/`InputBase`; `campo_texto_sin_marco` para envoltorios con marco propio. | `nuevo_estado`, `campo_texto`, `campo_texto_sin_marco`, `enfocar_al_final`, `fijar_seleccion_input` |
 | `comps/deslizador.rs` | Carril y thumb pixelados, arrastre global, rueda/trackpad, foco y globo de atajo. | `Deslizador` (`nuevo`, `vertical`, `foco`, `relleno`, `carril_paleta`, `mediano`, `resalte_foco`, `ayuda_a_la_derecha`), `lineas_desde_delta`, `delta_progreso_rueda`, `pasos_rueda_acumulados` |
-| `comps/overlays.rs` | Animación y chrome de modales, confirmación y título parallax; despliegue por máscara de paneles. | `modal_animado`, `espera_animacion_modal`, `panel_modal`, `panel_modal_con_acento`, `alto_modal`, `cabecera_modal`, `titulo_modal`, `caja_cierre_modal`, `boton_cerrar_modal`, `boton_cancelar`, `boton_primario`, `acciones_modal`, `TituloParallaxGpui`, `mover_seleccion`, `panel_desplegable`, `CajaDespliegue`, `EsquinaDespliegue`, `avance_despliegue` |
+| `comps/overlays.rs` | Animación y chrome de modales, confirmación y título parallax; despliegue por máscara de paneles. | `modal_animado`, `espera_animacion_modal`, `panel_modal`, `panel_modal_con_acento`, `alto_modal`, `cabecera_modal`, `titulo_modal`, `caja_cierre_modal`, `boton_cerrar_modal`, `boton_cancelar`, `boton_primario`, `acciones_modal`, `TituloParallax`, `mover_seleccion`, `panel_desplegable`, `CajaDespliegue`, `EsquinaDespliegue`, `avance_despliegue` |
 | `comps/scroll.rs` | Lista virtual, rueda suave, barra de scroll, sombras y bloqueo de rueda. | `RuedaSuave`, `BarraScroll`, `VisibilidadBarra`, `lista_virtual`, `lista_virtual_con_tope`, `sombras_scroll_dinamicas_inset`, `sombra_superior_bajo_barra`, `bloqueo_rueda`, `fijar_rueda_excluida`, `muestreo_scroll` |
 | `comps/interaccion.rs` | Marquesina de una línea y avisos flotantes. | `Marquesina` (`nueva`, `hasta`, `activar`), `Aviso`, `AvisoEscaneo` |
 | `comps/foco.rs` | Modo teclado global, cursor por secciones, foco circular y seguimiento del foco. | `modo_teclado`, `fijar_modo`, `marcar_teclado`, `marcar_raton`, `modo_cursor_teclado`, `guarda_raton`, `foco_circular`, `observar_foco`, `seguir_foco_modal`, `desplazamiento_a_visible`, `AreaSiguiente`, `AreaAnterior` |
 | `ui/raiz.rs` | Estado raíz `Raiz`, render, teclado/atajos, paletas y coordinación de vistas. | `Raiz::render`, `manejar_tecla`, `manejar_tecla_soltar`, `paleta_interfaz`, `iniciar_carga`, `activar_pista_o_abrir` |
-| `ui/acciones.rs` | Acciones de negocio (reproducir, colas, favoritos, listas, borrado, avisos) y confirmación. | `mostrar_aviso`, `render_avisos_gpui`, `confirmar_confirmacion`, `fusionar_albumes_gpui`, `activar_modo_teclado_gpui` |
-| `ui/seleccion.rs` | Cursor de listas/cuadrículas, selección múltiple y arrastre de filas. | `ZonaLista`, `SeleccionGpui`, `mover_cursor`, `indice_destino_arrastre`, `clic_seleccion` |
-| `ui/categorias/vistas.rs` / `detalles.rs` | Rejillas y listas por categoría, estados vacíos y detalles de álbum/artista/lista. | `render_vista`, `render_album`, `render_artista`, `estado_vacio`, `estado_con_quitar_busqueda`, `FantasmaFilaGpui` |
-| `ui/menus.rs` | Menús contextuales, submenús y opciones de álbum/lista. | `render_menu_cancion`, `render_menu_album`, `render_menu_lista`, `OrigenCancionGpui` |
-| `ui/modales.rs` / `ajustes_modal.rs` / `edicion.rs` / `formulario.rs` | Atajos, info, bienvenida, Ajustes, editores de pista/álbum, fusión y formulario de lista. | `render_atajos`, `render_info_pista`, `render_bienvenida`, `render_ajustes`, `EstadoAjustesGpui`, `render_editor_metadatos`, `render_fusion`, `render_formulario_lista`, `CaratulaEditorGpui` |
-| `ui/reproductor/barra_play.rs` / `pantalla_completa.rs` / `casete.rs` / `mini.rs` | Barra, transporte, inmersiva, casete 2.5D y mini. | `render_barra_reproductor`, `paleta_reproduccion`, `paleta_pantalla`, `rueda_progreso_gpui`, `rueda_volumen_gpui`, `EstadoPantallaGpui`, `MiniGpui` |
-| `ui/reproductor/letras.rs` | Lector de letras, karaoke, LRCLib, pines y modal de resultados. | `EstadoLetrasGpui`, `FaseLetrasGpui`, `render_lector_letras`, `ElegirLetraGpui`, `render_modal_elegir_letra` |
-| `ui/escritorio.rs` | Instancia única, archivos externos, observador, barra de tareas/SMTC/MPRIS y tamaño de ventana. | `iniciar_sondeo_archivos`, `asegurar_sistemas_gpui`, `sincronizar_sistemas_gpui`, `dueno_dialogos`, `registrar_tamano_ventana_gpui` |
+| `ui/acciones.rs` | Acciones de negocio (reproducir, colas, favoritos, listas, borrado, avisos) y confirmación. | `mostrar_aviso`, `render_avisos`, `confirmar_confirmacion`, `fusionar_albumes`, `activar_modo_teclado` |
+| `ui/seleccion.rs` | Cursor de listas/cuadrículas, selección múltiple y arrastre de filas. | `ZonaLista`, `Seleccion`, `mover_cursor`, `indice_destino_arrastre`, `clic_seleccion` |
+| `ui/categorias/vistas.rs` / `detalles.rs` | Rejillas y listas por categoría, estados vacíos y detalles de álbum/artista/lista. | `render_vista`, `render_album`, `render_artista`, `estado_vacio`, `estado_con_quitar_busqueda`, `FantasmaFila` |
+| `ui/menus.rs` | Menús contextuales, submenús y opciones de álbum/lista. | `render_menu_cancion`, `render_menu_album`, `render_menu_lista`, `OrigenCancion` |
+| `ui/modales.rs` / `ajustes_modal.rs` / `edicion.rs` / `formulario.rs` | Atajos, info, bienvenida, Ajustes, editores de pista/álbum, fusión y formulario de lista. | `render_atajos`, `render_info_pista`, `render_bienvenida`, `render_ajustes`, `EstadoAjustes`, `render_editor_metadatos`, `render_fusion`, `render_formulario_lista`, `CaratulaEditor` |
+| `ui/reproductor/barra_play.rs` / `pantalla_completa.rs` / `casete.rs` / `mini.rs` | Barra, transporte, inmersiva, casete 2.5D y mini. | `render_barra_reproductor`, `paleta_reproduccion`, `paleta_pantalla`, `rueda_progreso`, `rueda_volumen`, `EstadoPantalla`, `Mini` |
+| `ui/reproductor/letras.rs` | Lector de letras, karaoke, LRCLib, pines y modal de resultados. | `EstadoLetras`, `FaseLetras`, `render_lector_letras`, `ElegirLetra`, `render_modal_elegir_letra` |
+| `ui/escritorio.rs` | Instancia única, archivos externos, observador, barra de tareas/SMTC/MPRIS y tamaño de ventana. | `iniciar_sondeo_archivos`, `asegurar_sistemas`, `sincronizar_sistemas`, `dueno_dialogos`, `registrar_tamano_ventana` |
 | `ui/barra_titulo.rs` / `sidebar.rs` / `ordenar.rs` | Cromo superior, navegación lateral y cuadro de orden. | `render_barra_titulo`, `render_sidebar`, `render_boton_ordenar`, `render_popup_ordenar` |
 
 Reglas:
 
 - **Modales**: `comps::overlays::modal_animado` + `panel_modal` y piezas de
-  chrome; estado/animación (`DialogoEliminarGpui`, `generacion`, `cerrando`) en
+  chrome; estado/animación (`DialogoEliminar`, `generacion`, `cerrando`) en
   `Raiz` o en la vista dueña.
 - **Menús y desplegables**: `bloqueo_rueda` para clic fuera/rueda; `RuedaSuave`
   para scroll interno; hover animado con muelle; no usar `.cursor_pointer()` en

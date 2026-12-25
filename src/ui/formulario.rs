@@ -1,4 +1,4 @@
-//! Formulario de lista y carátula editable compartida (4.19/4.31).
+//! Formulario de lista y carátula editable compartida.
 
 use crate::tema::{TEXTO_S};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
@@ -36,13 +36,13 @@ pub const LADO_CARATULA_EDITOR: f32 = 104.0;
 /// Estado del borrador de carátula de un modal (tres estados: sin cambios,
 /// puesta o quitada).
 #[derive(Debug, Clone)]
-pub(super) struct CaratulaEditorGpui {
+pub(super) struct CaratulaEditor {
     actual: Option<PathBuf>,
     borrador: Option<PathBuf>,
     quitar: bool,
 }
 
-impl CaratulaEditorGpui {
+impl CaratulaEditor {
     pub(super) fn nuevo(actual: Option<PathBuf>) -> Self {
         Self {
             actual,
@@ -95,7 +95,7 @@ impl CaratulaEditorGpui {
     }
 }
 
-impl Drop for CaratulaEditorGpui {
+impl Drop for CaratulaEditor {
     fn drop(&mut self) {
         // El temporizador de cierre puede soltar el estado sin llamar a
         // `descartar`; el borrador nunca debe quedar huérfano en disco.
@@ -106,17 +106,17 @@ impl Drop for CaratulaEditorGpui {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum OrigenCaratulaGpui {
+pub(super) enum OrigenCaratula {
     Lista,
     Pista,
     Album,
 }
 
-pub(super) struct FormularioListaGpui {
+pub(super) struct FormularioLista {
     pub id: Option<u64>,
     pub input: Entity<InputState>,
     pub nombre_original: String,
-    pub caratula: CaratulaEditorGpui,
+    pub caratula: CaratulaEditor,
     pub rutas_pendientes: Option<Vec<PathBuf>>,
     pub foco_panel: FocusHandle,
     pub foco_cancelar: FocusHandle,
@@ -153,11 +153,11 @@ impl Raiz {
         let foco_quitar = cx.focus_handle().tab_stop(true);
         let foco_cerrar = cx.focus_handle().tab_stop(true);
         enfocar_al_final(&input, &nombre, window, cx);
-        self.formulario_lista = Some(FormularioListaGpui {
+        self.formulario_lista = Some(FormularioLista {
             id,
             input,
             nombre_original: nombre,
-            caratula: CaratulaEditorGpui::nuevo(caratula),
+            caratula: CaratulaEditor::nuevo(caratula),
             rutas_pendientes,
             foco_panel,
             foco_cancelar,
@@ -240,8 +240,8 @@ impl Raiz {
         match id {
             Some(id) => {
                 let cambiada = self.listas.renombrar(id, nombre);
-                let portada_ok = self.aplicar_caratula_lista_gpui(id, caratula.clone(), cx);
-                if cambiada && portada_ok && self.guardar_listas_gpui(cx) {
+                let portada_ok = self.aplicar_caratula_lista(id, caratula.clone(), cx);
+                if cambiada && portada_ok && self.guardar_listas(cx) {
                     self.mostrar_aviso(cadena(Clave::ListaRenombrada), false, cx);
                 }
             }
@@ -252,7 +252,7 @@ impl Raiz {
                 if let Some(rutas) = pendiente {
                     self.listas.anadir_muchas(nueva, &rutas);
                 }
-                if self.guardar_listas_gpui(cx) {
+                if self.guardar_listas(cx) {
                     if tenia_pendientes {
                         let aviso = crate::idioma::texto_con(
                             Clave::AvisoAnadidoLista,
@@ -279,24 +279,24 @@ impl Raiz {
 
     pub(super) fn alternar_caratula_editor(
         &mut self,
-        origen: OrigenCaratulaGpui,
+        origen: OrigenCaratula,
         cx: &mut Context<Self>,
     ) {
         match origen {
-            OrigenCaratulaGpui::Lista => {
+            OrigenCaratula::Lista => {
                 if let Some(form) = &mut self.formulario_lista {
                     form.caratula.alternar_quitar();
                 }
             }
-            OrigenCaratulaGpui::Pista => {
-                if let Some(crate::ui::edicion::EditorGpui::Pista(editor)) =
+            OrigenCaratula::Pista => {
+                if let Some(crate::ui::edicion::Editor::Pista(editor)) =
                     &mut self.editor_metadatos
                 {
                     editor.caratula.alternar_quitar();
                 }
             }
-            OrigenCaratulaGpui::Album => {
-                if let Some(crate::ui::edicion::EditorGpui::Album(editor)) =
+            OrigenCaratula::Album => {
+                if let Some(crate::ui::edicion::Editor::Album(editor)) =
                     &mut self.editor_metadatos
                 {
                     editor.caratula.alternar_quitar();
@@ -308,16 +308,16 @@ impl Raiz {
 
     pub(super) fn elegir_caratula_editor(
         &mut self,
-        origen: OrigenCaratulaGpui,
+        origen: OrigenCaratula,
         cx: &mut Context<Self>,
     ) {
         if self.eligiendo_archivo {
             return;
         }
         match origen {
-            OrigenCaratulaGpui::Lista if self.formulario_lista.is_none() => return,
-            OrigenCaratulaGpui::Pista if self.editor_metadatos.is_none() => return,
-            OrigenCaratulaGpui::Album if self.editor_metadatos.is_none() => return,
+            OrigenCaratula::Lista if self.formulario_lista.is_none() => return,
+            OrigenCaratula::Pista if self.editor_metadatos.is_none() => return,
+            OrigenCaratula::Album if self.editor_metadatos.is_none() => return,
             _ => {}
         }
         let dueno = self.dueno_dialogos(cx);
@@ -331,7 +331,7 @@ impl Raiz {
                 .await;
             this.update(cx, |app, cx| {
                 app.eligiendo_archivo = false;
-                app.aplicar_caratula_elegida_gpui(origen, elegida, cx);
+                app.aplicar_caratula_elegida(origen, elegida, cx);
                 cx.notify();
             })
             .ok();
@@ -339,9 +339,9 @@ impl Raiz {
         .detach();
     }
 
-    fn aplicar_caratula_elegida_gpui(
+    fn aplicar_caratula_elegida(
         &mut self,
-        origen: OrigenCaratulaGpui,
+        origen: OrigenCaratula,
         elegida: Option<Result<PathBuf, metadata::ErrorCaratula>>,
         cx: &mut Context<Self>,
     ) {
@@ -360,18 +360,18 @@ impl Raiz {
             }
         };
         match origen {
-            OrigenCaratulaGpui::Lista => {
+            OrigenCaratula::Lista => {
                 if let Some(form) = &mut self.formulario_lista {
                     form.caratula.fijar(ruta);
                 } else {
                     metadata::descartar_borrador(&ruta);
                 }
             }
-            OrigenCaratulaGpui::Pista | OrigenCaratulaGpui::Album => {
+            OrigenCaratula::Pista | OrigenCaratula::Album => {
                 if let Some(editor) = &mut self.editor_metadatos {
                     let caratula = match editor {
-                        crate::ui::edicion::EditorGpui::Pista(e) => &mut e.caratula,
-                        crate::ui::edicion::EditorGpui::Album(e) => &mut e.caratula,
+                        crate::ui::edicion::Editor::Pista(e) => &mut e.caratula,
+                        crate::ui::edicion::Editor::Album(e) => &mut e.caratula,
                     };
                     caratula.fijar(ruta);
                 } else {
@@ -460,9 +460,9 @@ impl Raiz {
             if form.foco_cancelar.is_focused(window) {
                 self.cerrar_formulario_lista(cx);
             } else if form.foco_cambiar.is_focused(window) {
-                self.elegir_caratula_editor(OrigenCaratulaGpui::Lista, cx);
+                self.elegir_caratula_editor(OrigenCaratula::Lista, cx);
             } else if form.foco_quitar.is_focused(window) {
-                self.alternar_caratula_editor(OrigenCaratulaGpui::Lista, cx);
+                self.alternar_caratula_editor(OrigenCaratula::Lista, cx);
             } else if form.foco_cerrar.is_focused(window) {
                 self.cerrar_formulario_lista(cx);
             } else {
@@ -478,9 +478,9 @@ impl Raiz {
             if form.foco_cancelar.is_focused(window) {
                 self.cerrar_formulario_lista(cx);
             } else if form.foco_cambiar.is_focused(window) {
-                self.elegir_caratula_editor(OrigenCaratulaGpui::Lista, cx);
+                self.elegir_caratula_editor(OrigenCaratula::Lista, cx);
             } else if form.foco_quitar.is_focused(window) {
-                self.alternar_caratula_editor(OrigenCaratulaGpui::Lista, cx);
+                self.alternar_caratula_editor(OrigenCaratula::Lista, cx);
             } else if form.foco_cerrar.is_focused(window) {
                 self.cerrar_formulario_lista(cx);
             } else {
@@ -594,7 +594,7 @@ impl Raiz {
             .on_click(move |_, _, cx| {
                 debil_cambiar
                     .update(cx, |this, cx| {
-                        this.elegir_caratula_editor(OrigenCaratulaGpui::Lista, cx)
+                        this.elegir_caratula_editor(OrigenCaratula::Lista, cx)
                     })
                     .ok();
             });
@@ -614,7 +614,7 @@ impl Raiz {
             .on_click(move |_, _, cx| {
                 debil_quitar
                     .update(cx, |this, cx| {
-                        this.alternar_caratula_editor(OrigenCaratulaGpui::Lista, cx)
+                        this.alternar_caratula_editor(OrigenCaratula::Lista, cx)
                     })
                     .ok();
             });
@@ -766,12 +766,12 @@ impl Raiz {
 
 #[cfg(test)]
 mod pruebas {
-    use super::CaratulaEditorGpui;
+    use super::CaratulaEditor;
     use std::path::PathBuf;
 
     #[test]
     fn restablecer_devuelve_la_caratula_sin_dejar_cambio() {
-        let mut editor = CaratulaEditorGpui::nuevo(Some(PathBuf::from("actual.jpg")));
+        let mut editor = CaratulaEditor::nuevo(Some(PathBuf::from("actual.jpg")));
         assert_eq!(editor.cambio(), None);
         assert!(editor.tiene_caratula());
 
@@ -788,7 +788,7 @@ mod pruebas {
 
     #[test]
     fn sin_caratula_previa_quitar_no_deja_cambio() {
-        let mut editor = CaratulaEditorGpui::nuevo(None);
+        let mut editor = CaratulaEditor::nuevo(None);
         assert!(!editor.tiene_caratula());
         editor.alternar_quitar();
         assert!(editor.quitada());

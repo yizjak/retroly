@@ -3,7 +3,10 @@
 //! Son piezas de chrome y composición: los paneles y opciones usan los tokens
 //! del tema y la navegación por índice de menú es una función pura con prueba.
 
-use crate::tema::{TEXTO_M, TEXTO_XL, INTERLINEADO_TITULO};
+use crate::tema::{
+    ALTO_TITULO_PARALLAX, AUMENTO_TITULO_PARALLAX, INTERLINEADO_TITULO, TEXTO_L, TEXTO_M,
+    TEXTO_TITULO_PARALLAX, alto_linea,
+};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -217,8 +220,6 @@ fn resalte_modal(acento_color: gpui::Hsla) -> Div {
         .opacity(0.5)
 }
 
-/// Alto de la franja del título grande con parallax de un modal.
-pub const ALTO_TITULO_PARALLAX: f32 = 64.0;
 /// Avance del scroll en el que el título grande termina de ocultarse.
 const LIMITE_TITULO_PARALLAX: f32 = 64.0;
 /// Fracción del scroll que acompaña al título (efecto parallax).
@@ -226,20 +227,20 @@ const FACTOR_PARALLAX: f32 = 0.5;
 /// Fundido del rótulo de la cabecera al aparecer o retirarse.
 const MS_ROTULO: u64 = 220;
 
-/// Título con parallax de un modal (port de `modal::TituloParallax` de Kael).
+/// Título con parallax de un modal.
 ///
 /// El título grande va centrado sobre el cuerpo y, al desplazarlo, sube, se
 /// agranda y se desvanece; entonces aparece su rótulo en la cabecera. GPUI 0.3
 /// no expone `transform`/`scale` en `Styled`, así que el tamaño se aproxima
 /// cambiando el tamaño de fuente dentro de la franja fija de 64 px.
 #[derive(Clone, Default)]
-pub struct TituloParallaxGpui {
+pub struct TituloParallax {
     avance: f32,
     rotulo: bool,
     generacion: u64,
 }
 
-impl TituloParallaxGpui {
+impl TituloParallax {
     /// Registra el desplazamiento del cuerpo y devuelve `true` si cambió algo de
     /// lo que depende el título: solo se repinta mientras cambia.
     pub fn registrar(&mut self, offset_y: f32) -> bool {
@@ -263,7 +264,7 @@ impl TituloParallaxGpui {
     /// Título grande centrado, recortado en el borde superior del cuerpo.
     pub fn grande(&self, etiqueta: impl Into<SharedString>, color: gpui::Hsla) -> AnyElement {
         let progreso = (self.avance / LIMITE_TITULO_PARALLAX).clamp(0.0, 1.0);
-        let tamano = 24.0 * (1.0 + 0.5 * progreso);
+        let tamano = TEXTO_TITULO_PARALLAX * (1.0 + AUMENTO_TITULO_PARALLAX * progreso);
         let texto: SharedString = etiqueta.into();
         div()
             .absolute()
@@ -288,7 +289,7 @@ impl TituloParallaxGpui {
                             .px(px(ESPACIO_L))
                             .font_family(familia_titulo())
                             .text_size(px(tamano))
-                            .line_height(px(tamano * INTERLINEADO_TITULO))
+                            .line_height(px(alto_linea(tamano, INTERLINEADO_TITULO)))
                             .text_color(color)
                             .text_center()
                             .line_clamp(2)
@@ -309,7 +310,7 @@ impl TituloParallaxGpui {
         let rotulo = div()
             .font_family(familia_titulo())
             .text_size(px(tamano))
-            .line_height(px(tamano * INTERLINEADO_TITULO))
+            .line_height(px(alto_linea(tamano, INTERLINEADO_TITULO)))
             .text_color(color)
             .line_clamp(2)
             .child(etiqueta.into());
@@ -392,8 +393,8 @@ pub enum FondoModal {
 ///
 /// `id` debe incluir la generación de la animación para que GPUI la reinicie
 /// en cada apertura y cierre. Con movimiento reducido GPUI salta al estado
-/// final, igual que Kael. GPUI 0.3 no expone `scale`/transformaciones en
-/// `Styled`: la escala 0.8→1 de Kael se documenta como limitación y aquí solo
+/// final. GPUI 0.3 no expone `scale`/transformaciones en
+/// `Styled`: la escala 0.8→1 queda como limitación y aquí solo
 /// se anima la opacidad; no se simula con cambios de layout por frame.
 pub fn modal_animado(
     id: impl Into<SharedString>,
@@ -417,7 +418,7 @@ pub fn modal_animado_con_fondo(
     let id: SharedString = id.into();
     // GPUI 0.3 no expone transformaciones de escala en `div`: se aproxima
     // escalando el hueco que ocupa el panel (tamaño natural × factor) y
-    // animando también la opacidad, como el `scale(0.8 → 1)` de Kael.
+    // animando también la opacidad, como la escala 0.8→1 del modal.
     let natural = window
         .use_keyed_state(
             SharedString::from(format!("modal_escala:{id}")),
@@ -520,7 +521,7 @@ pub fn modal_animado_con_fondo(
 /// Espera para desmontar un modal tras iniciar su cierre.
 ///
 /// Con movimiento reducido no hay animación que esperar y se desmonta en el
-/// acto, como `should_reduce_work()` en Kael.
+/// acto.
 pub fn espera_animacion_modal(reduce_motion: bool) -> Duration {
     if reduce_motion {
         Duration::ZERO
@@ -529,7 +530,7 @@ pub fn espera_animacion_modal(reduce_motion: bool) -> Duration {
     }
 }
 
-/// Pista «Esc» junto a la X de un modal, como la cabecera de Kael.
+/// Pista «Esc» junto a la X de un modal.
 pub fn caja_cierre_modal(cierre: impl IntoElement) -> Div {
     div()
         .flex()
@@ -547,7 +548,7 @@ pub fn caja_cierre_modal(cierre: impl IntoElement) -> Div {
 
 
 ///
-/// Sin tooltip, como en Kael: la X es inequívoca y la etiqueta accesible se
+/// Sin tooltip: la X es inequívoca y la etiqueta accesible se
 /// conserva para el lector de pantalla. Sigue la paleta de la vista del modal
 /// (glifo y hover); Ajustes le pasa la paleta del tema por defecto.
 pub fn boton_cerrar_modal(
@@ -569,7 +570,7 @@ pub fn boton_cerrar_modal(
 
 /// Cabecera común de un modal: contenido flexible, pista «Esc» y X.
 ///
-/// Sin borde inferior, como en Kael. El contenido se limita con `flex_1` y
+/// Sin borde inferior. El contenido se limita con `flex_1` y
 /// `min_w(0)` para que un título largo no empuje la X.
 pub fn cabecera_modal(
     contenido: impl IntoElement,
@@ -588,12 +589,12 @@ pub fn cabecera_modal(
         .child(caja_cierre_modal(cierre))
 }
 
-/// Título de cabecera de un modal (dot-matrix, `TEXTO_XL`, como máximo 2 líneas).
+/// Título de cabecera de un modal (dot-matrix, `TEXTO_L`, como máximo 2 líneas).
 pub fn titulo_modal(contenido: impl IntoElement, color: gpui::Hsla) -> Div {
     div()
         .font_family(familia_titulo())
-        .text_size(px(TEXTO_XL))
-        .line_height(px(TEXTO_XL * INTERLINEADO_TITULO))
+        .text_size(px(TEXTO_L))
+        .line_height(px(alto_linea(TEXTO_L, INTERLINEADO_TITULO)))
         .text_color(color)
         .line_clamp(2)
         .child(contenido)
@@ -671,7 +672,7 @@ pub fn mover_seleccion(actual: usize, total: usize, delta: isize) -> usize {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{mover_seleccion, TituloParallaxGpui};
+    use super::{mover_seleccion, TituloParallax};
 
     #[test]
     fn el_despliegue_abre_ancho_luego_alto_y_opacidad_temprana() {
@@ -714,7 +715,7 @@ mod pruebas {
 
     #[test]
     fn el_titulo_parallax_avanza_acotado_y_reinicia() {
-        let mut titulo = TituloParallaxGpui::default();
+        let mut titulo = TituloParallax::default();
         assert!(!titulo.registrar(0.0));
         assert_eq!(titulo.avance, 0.0);
         assert!(!titulo.rotulo);

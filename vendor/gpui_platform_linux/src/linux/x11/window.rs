@@ -490,9 +490,9 @@ impl X11WindowState {
 
         let visual_set = find_visuals(xcb, x_screen_index);
 
-        // El visual opaco evita la ventana negra con Vulkan software (lavapipe)
-        // sobre Xvfb: presenta a profundidad 24 y el servidor rechaza el ARGB de 32.
-        // Retroly no usa ventanas transparentes en X11. Ver gpui#192.
+        // The opaque visual avoids the black window with software Vulkan (lavapipe)
+        // on Xvfb: it presents at depth 24 and the server rejects 32-bit ARGB.
+        // Retroly does not use transparent windows on X11. See gpui#192.
         let visual = visual_set
             .opaque
             .or(visual_set.transparent)

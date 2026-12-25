@@ -1,7 +1,7 @@
 //! Vistas del shell GPUI por categoría: álbumes, artistas, canciones,
-//! favoritos, listas y cola (fase 4, bloques B–D).
+//! favoritos, listas y cola.
 
-use crate::tema::{TEXTO_S, TEXTO_M, TEXTO_L};
+use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -24,8 +24,8 @@ use crate::comps::scroll::{
     sombra_superior_bajo_barra,
 };
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, LADO_ICONO, LADO_ICONO_COMPACTO, TOLERANCIA_FIN_SCROLL, familia_ui,
-    sombra_resplandor_album,
+    ALTO_BARRA_TITULO, ALTO_INSIGNIA, ICONO_M, INTERLINEADO_INSIGNIA, LADO_PORTADA_LISTA,
+    TOLERANCIA_FIN_SCROLL, alto_linea, familia_ui, sombra_resplandor_album,
 };
 use crate::tema::{ANCHO_MAX_LISTA_PISTAS, borde, panel_alt, texto_tenue};
 use crate::ui::caratulas::portada;
@@ -33,11 +33,11 @@ use crate::ui::indicador::{
     casilla_seleccion, duracion_fila, estrella, indicador_o_reproducir, marca_cursor_fila,
     numero_fila, resalte_fila, titulo_fila,
 };
-use crate::ui::menus::OrigenCancionGpui;
+use crate::ui::menus::OrigenCancion;
 use crate::ui::raiz::{
-    ArrastreFilaGpui, EstadoCarga, Raiz, TipoArrastreFila, VistaGpui,
+    ArrastreFila, EstadoCarga, Raiz, TipoArrastreFila, Vista,
 };
-use crate::ui::seleccion::{AmbitoGpui, ZonaLista};
+use crate::ui::seleccion::{Ambito, ZonaLista};
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
@@ -65,6 +65,24 @@ const MARGEN_ARTISTAS: f32 = ESPACIO_L;
 const ANCHO_ARTISTA_CANCION: f32 = 200.0;
 const ANCHO_ASA: f32 = 18.0;
 
+/// Insignia redonda con el recuento de una tarjeta de artista o lista.
+fn insignia_contador(cantidad: usize, fondo: Hsla, color_texto: Hsla) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .h(px(ALTO_INSIGNIA))
+        .px(px(ESPACIO_S))
+        .rounded_full()
+        .bg(fondo)
+        .text_size(px(TEXTO_M))
+        .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_INSIGNIA)))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(color_texto)
+        .child(cantidad.to_string())
+}
+
 impl Raiz {
     pub(crate) fn render_vista(
         &mut self,
@@ -72,26 +90,26 @@ impl Raiz {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.ajustar_cursor_valido();
-        let en_rejilla_albumes = matches!(&self.vista, VistaGpui::Principal)
+        let en_rejilla_albumes = matches!(&self.vista, Vista::Principal)
             && self.categoria == CategoriaColeccion::Albumes;
         if !en_rejilla_albumes {
             self.olvidar_fundido_rejilla_albumes();
         }
         let vista = self.vista.clone();
         match vista {
-            VistaGpui::Album(indice) => {
+            Vista::Album(indice) => {
                 let paleta = self.paleta_interfaz(cx);
                 self.render_album(indice, paleta, window, cx)
             }
-            VistaGpui::Artista(artista) => {
+            Vista::Artista(artista) => {
                 let paleta = self.paleta_interfaz(cx);
                 self.render_artista(&artista, paleta, window, cx)
             }
-            VistaGpui::Lista(id) => {
+            Vista::Lista(id) => {
                 let paleta = self.paleta_interfaz(cx);
                 self.render_lista_pagina(id, paleta, window, cx)
             }
-            VistaGpui::Principal => {
+            Vista::Principal => {
                 let paleta = self.paleta_interfaz(cx);
                 let fondo_pagina = if self.pagina_con_paleta_adaptada()
                     && self.ajustes.usa_fondos_color()
@@ -155,7 +173,7 @@ impl Raiz {
         if pistas.is_empty() {
             return;
         }
-        self.salir_cola_temporal_gpui();
+        self.salir_cola_temporal();
         self.origen_cola = OrigenCola::Busqueda;
         self.cola = Cola::nueva(pistas);
         self.cola.ir_a(posicion);
@@ -232,7 +250,7 @@ impl Raiz {
         let debil_filas = debil.clone();
         let indices_filas = indices.clone();
         let lista = lista_virtual_con_tope(
-            "gpui-albumes",
+            "lista-albumes",
             filas,
             &self.handle_albumes,
             ALTO_BARRA_TITULO + MARGEN_GRILLA,
@@ -410,7 +428,7 @@ impl Raiz {
     }
 
     // -----------------------------------------------------------------
-    // Artistas (4.11)
+    // Artistas
     // -----------------------------------------------------------------
 
     fn render_artistas(
@@ -463,7 +481,7 @@ impl Raiz {
         let debil_filas = debil.clone();
         let artistas_filas = artistas.clone();
         let lista = lista_virtual_con_tope(
-            "gpui-artistas",
+            "lista-artistas",
             filas,
             &self.handle_artistas,
             ALTO_BARRA_TITULO,
@@ -514,22 +532,11 @@ impl Raiz {
                                         .text_color(texto_tarjeta)
                                         .child(visible),
                                 )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .flex_shrink_0()
-                                        .h(px(22.0))
-                                        .px(px(ESPACIO_S))
-                                        .rounded_full()
-                                        .bg(color(crate::tema::panel_alt()))
-                                        .text_size(px(TEXTO_M))
-                                        .line_height(px(18.0))
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .text_color(texto_tarjeta_tenue)
-                                        .child(cantidad.to_string()),
-                                );
+                                .child(insignia_contador(
+                                    cantidad,
+                                    color(crate::tema::panel_alt()),
+                                    texto_tarjeta_tenue,
+                                ));
                             if es_cursor {
                                 tarjeta = tarjeta.child(anillo_cursor(acento));
                             }
@@ -558,7 +565,7 @@ impl Raiz {
     }
 
     // -----------------------------------------------------------------
-    // Canciones y Favoritos (4.12, 4.13)
+    // Canciones y Favoritos
     // -----------------------------------------------------------------
 
     fn render_canciones(
@@ -626,7 +633,7 @@ impl Raiz {
         let favoritas: Arc<Vec<bool>> = Arc::new(
             pistas.iter().map(|p| self.es_favorito(&p.ruta)).collect(),
         );
-        let ambito = AmbitoGpui::Canciones;
+        let ambito = Ambito::Canciones;
         let modo_seleccion = self.hay_seleccion(&ambito);
         let seleccionadas: Arc<Vec<bool>> = Arc::new(
             pistas
@@ -655,7 +662,7 @@ impl Raiz {
                 vista = vista.child(acciones);
             }
             let lista = lista_virtual(
-                "gpui-canciones",
+                "lista-canciones",
                 total,
                 &self.handle_canciones,
                 acento,
@@ -746,7 +753,7 @@ impl Raiz {
                                     debil
                                         .update(cx, |this, cx| {
                                             if this.clic_seleccion(
-                                                &AmbitoGpui::Canciones,
+                                                &Ambito::Canciones,
                                                 &ruta_click,
                                                 &orden_click,
                                                 evento.modifiers().shift,
@@ -769,7 +776,7 @@ impl Raiz {
                                 .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
                                     debil_menu
                                         .update(cx, |this, cx| {
-                                            if this.hay_seleccion(&AmbitoGpui::Canciones)
+                                            if this.hay_seleccion(&Ambito::Canciones)
                                                 && !this.busqueda_activa()
                                             {
                                                 this.abrir_menu_seleccion(evento.position, cx);
@@ -777,7 +784,7 @@ impl Raiz {
                                                 this.abrir_menu_cancion(
                                                     ruta_menu.clone(),
                                                     titulo_menu.clone(),
-                                                    OrigenCancionGpui::General,
+                                                    OrigenCancion::General,
                                                     None,
                                                     None,
                                                     None,
@@ -914,7 +921,7 @@ impl Raiz {
         let pistas_filas = pistas.clone();
         let actual = self.cola.actual().map(|p| p.ruta.clone());
         let reproduciendo = self.reproduciendo;
-        let ambito = AmbitoGpui::Favoritos;
+        let ambito = Ambito::Favoritos;
         let modo_seleccion = self.hay_seleccion(&ambito);
         let seleccionadas: Arc<Vec<bool>> = Arc::new(
             pistas
@@ -930,7 +937,7 @@ impl Raiz {
         let con_busqueda = self.busqueda_activa();
 
         let lista = lista_virtual(
-            "gpui-favoritos",
+            "lista-favoritos",
             total,
             &self.handle_favoritos,
             acento,
@@ -1027,7 +1034,7 @@ impl Raiz {
                                 debil
                                     .update(cx, |this, cx| {
                                         if this.clic_seleccion(
-                                            &AmbitoGpui::Favoritos,
+                                            &Ambito::Favoritos,
                                             &ruta_click,
                                             &orden_click,
                                             evento.modifiers().shift,
@@ -1050,7 +1057,7 @@ impl Raiz {
                             .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
                                 debil_menu
                                     .update(cx, |this, cx| {
-                                        if this.hay_seleccion(&AmbitoGpui::Favoritos)
+                                        if this.hay_seleccion(&Ambito::Favoritos)
                                             && !this.busqueda_activa()
                                         {
                                             this.abrir_menu_seleccion(evento.position, cx);
@@ -1058,7 +1065,7 @@ impl Raiz {
                                             this.abrir_menu_cancion(
                                                 ruta_menu.clone(),
                                                 titulo_menu.clone(),
-                                                OrigenCancionGpui::Favoritos,
+                                                OrigenCancion::Favoritos,
                                                 None,
                                                 None,
                                                 None,
@@ -1199,7 +1206,7 @@ impl Raiz {
     }
 
     // -----------------------------------------------------------------
-    // Listas y cola (base del bloque E; ya con selección, menú y arrastre)
+    // Listas y cola (con selección, menú y arrastre)
     // -----------------------------------------------------------------
 
     fn render_listas(
@@ -1250,7 +1257,7 @@ impl Raiz {
                 .foco(foco)
                 .on_click(move |_, _, cx| {
                     debil
-                        .update(cx, |this, cx| this.importar_listas_gpui(cx))
+                        .update(cx, |this, cx| this.importar_listas(cx))
                         .ok();
                 });
             if compacto {
@@ -1272,7 +1279,7 @@ impl Raiz {
                 .gap(px(ESPACIO_M))
                 .child(
                     div()
-                        .text_size(px(TEXTO_L))
+                        .text_size(px(TEXTO_M))
                         .text_color(texto_c)
                         .child(cadena(Clave::ComunSinListas)),
                 )
@@ -1356,7 +1363,7 @@ impl Raiz {
         let cursor_filas = cursor_grid.clone();
         let modo_teclado_filas = modo_teclado_grid;
         let lista_v = lista_virtual(
-            "gpui-listas",
+            "lista-listas",
             filas,
             &self.handle_artistas,
             acento,
@@ -1376,9 +1383,11 @@ impl Raiz {
                                     c.zona == ZonaLista::Listas && c.indice == posicion
                                 });
                             let portada_widget = match caratula.as_ref() {
-                                Some(ruta) => portada(Some(ruta), 32.0, panel_alt_c),
+                                Some(ruta) => {
+                                    portada(Some(ruta), LADO_PORTADA_LISTA, panel_alt_c)
+                                }
                                 None => div()
-                                    .size(px(32.0))
+                                    .size(px(LADO_PORTADA_LISTA))
                                     .flex_shrink_0()
                                     .flex()
                                     .items_center()
@@ -1388,7 +1397,7 @@ impl Raiz {
                                     .child(
                                         svg()
                                             .path(RUTA_ICONO_LISTA_REP)
-                                            .size(px(LADO_ICONO_COMPACTO))
+                                            .size(px(ICONO_M))
                                             .text_color(color(crate::tema::gris_portada_lista())),
                                     ),
                             };
@@ -1415,22 +1424,7 @@ impl Raiz {
                                         .text_color(texto_c)
                                         .child(nombre),
                                 )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .flex_shrink_0()
-                                        .h(px(22.0))
-                                        .px(px(ESPACIO_S))
-                                        .rounded_full()
-                                        .bg(panel_alt_c)
-                                        .text_size(px(TEXTO_M))
-                                        .line_height(px(18.0))
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .text_color(tenue_c)
-                                        .child(cantidad.to_string()),
-                                )
+                                .child(insignia_contador(cantidad, panel_alt_c, tenue_c))
                                 .when(es_cursor, |el| {
                                     el.child(
                                         div()
@@ -1444,7 +1438,7 @@ impl Raiz {
                                 .on_click(move |_, _, cx| {
                                     debil_click
                                         .update(cx, |this, cx| {
-                                            this.vista = VistaGpui::Lista(id);
+                                            this.vista = Vista::Lista(id);
                                             this.ocultar_buscador_si_vacio(cx);
                                             this.salida_atras = false;
                                             this.seleccion_lista = None;
@@ -1539,7 +1533,7 @@ impl Raiz {
             window,
         );
         self.alto_titulo_detalle =
-            lineas.len().max(1) as f32 * crate::ui::categorias::detalles::ALTO_TITULO_H4;
+            lineas.len().max(1) as f32 * crate::tema::alto_titulo_h4();
         let handle = self.scroll_unificado.clone();
         let desplazamiento = f32::from(-handle.offset().y).max(0.0);
         let caratula = lista.caratula_ruta();
@@ -1569,7 +1563,7 @@ impl Raiz {
                 .foco(focos_accion[0].clone())
                 .on_click(move |_, _, cx| {
                     debil_aleatorio
-                        .update(cx, |this, cx| this.reproducir_lista_gpui(id, true, cx))
+                        .update(cx, |this, cx| this.reproducir_lista(id, true, cx))
                         .ok();
                 });
         let boton_reproducir = BotonRetro::nuevo("reproducir_lista", etiqueta)
@@ -1584,7 +1578,7 @@ impl Raiz {
                         if this.es_misma_cola(&origen_play) {
                             this.alternar_reproduccion(cx);
                         } else {
-                            this.reproducir_lista_gpui(id, false, cx);
+                            this.reproducir_lista(id, false, cx);
                         }
                     })
                     .ok();
@@ -1691,7 +1685,7 @@ impl Raiz {
 
         let actual = self.cola.actual().map(|p| p.ruta.clone());
         let reproduciendo = self.reproduciendo;
-        let ambito = AmbitoGpui::Lista(id);
+        let ambito = Ambito::Lista(id);
         let modo_seleccion = self.hay_seleccion(&ambito);
         let cursor = self.cursor_lista.clone();
         let modo_teclado = self.modo_teclado;
@@ -1763,18 +1757,18 @@ impl Raiz {
                     .child(
                         svg()
                             .path(RUTA_ICONO_ARRASTRAR)
-                            .size(px(LADO_ICONO))
+                            .size(px(ICONO_M))
                             .text_color(acento),
                     );
                 if activo_arrastre {
                     asa = asa.on_drag(
-                        ArrastreFilaGpui {
+                        ArrastreFila {
                             tipo: TipoArrastreFila::Lista,
                             indice,
                         },
                         move |_, _, _, cx| {
                             indice_fantasma_asa.set(indice);
-                            let fantasma = FantasmaFilaGpui {
+                            let fantasma = FantasmaFila {
                                 indice: indice_fantasma_asa.clone(),
                                 inicial: indice,
                                 titulo: titulo_fantasma.clone(),
@@ -1877,7 +1871,7 @@ impl Raiz {
                     debil_click
                         .update(cx, |this, cx| {
                             if this.clic_seleccion(
-                                &AmbitoGpui::Lista(id),
+                                &Ambito::Lista(id),
                                 &ruta_click,
                                 &orden_click,
                                 evento.modifiers().shift,
@@ -1900,7 +1894,7 @@ impl Raiz {
                 .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
                     debil_menu
                         .update(cx, |this, cx| {
-                            if this.hay_seleccion(&AmbitoGpui::Lista(id))
+                            if this.hay_seleccion(&Ambito::Lista(id))
                                 && !this.busqueda_activa()
                             {
                                 this.abrir_menu_seleccion(evento.position, cx);
@@ -1908,7 +1902,7 @@ impl Raiz {
                                 this.abrir_menu_cancion(
                                     ruta_menu.clone(),
                                     titulo_menu.clone(),
-                                    OrigenCancionGpui::Lista,
+                                    OrigenCancion::Lista,
                                     None,
                                     Some(id),
                                     Some(indice),
@@ -1936,7 +1930,7 @@ impl Raiz {
             contenedor_filas = contenedor_filas.child(fila);
         }
         let mut scroll = div()
-            .id("gpui-lista-scroll")
+            .id("lista-scroll")
             .relative()
             .flex()
             .flex_col()
@@ -2054,11 +2048,11 @@ impl Raiz {
         let cursor = self.cursor_lista.clone();
         let modo_teclado = self.modo_teclado;
         let celda_cursor = self.bounds_fila_cursor.clone();
-        let modo_seleccion = self.hay_seleccion(&AmbitoGpui::Cola);
+        let modo_seleccion = self.hay_seleccion(&Ambito::Cola);
         let seleccionadas: Arc<Vec<bool>> = Arc::new(
             pistas
                 .iter()
-                .map(|p| self.esta_seleccionada(&AmbitoGpui::Cola, &p.ruta))
+                .map(|p| self.esta_seleccionada(&Ambito::Cola, &p.ruta))
                 .collect(),
         );
         let arrastre_actual = self.arrastre_fila.clone();
@@ -2078,7 +2072,7 @@ impl Raiz {
         };
 
         let lista = lista_virtual_con_tope(
-            "gpui-cola",
+            "lista-cola",
             total,
             &self.handle_cola,
             ALTO_BARRA_TITULO,
@@ -2142,18 +2136,18 @@ impl Raiz {
                                 .child(
                                     svg()
                                         .path(RUTA_ICONO_ARRASTRAR)
-                                        .size(px(LADO_ICONO))
+                                        .size(px(ICONO_M))
                                         .text_color(acento),
                                 );
                             if activo_arrastre {
                                 asa = asa.on_drag(
-                                    ArrastreFilaGpui {
+                                    ArrastreFila {
                                         tipo: TipoArrastreFila::Cola,
                                         indice,
                                     },
                                     move |_, _, _, cx| {
                                         indice_fantasma_asa.set(indice);
-                                        let fantasma = FantasmaFilaGpui {
+                                        let fantasma = FantasmaFila {
                                             indice: indice_fantasma_asa.clone(),
                                             inicial: indice,
                                             titulo: titulo_fantasma.clone(),
@@ -2258,7 +2252,7 @@ impl Raiz {
                                 debil_click
                                     .update(cx, |this, cx| {
                                         if this.clic_seleccion(
-                                            &AmbitoGpui::Cola,
+                                            &Ambito::Cola,
                                             &ruta,
                                             &orden_click,
                                             evento.modifiers().shift,
@@ -2281,7 +2275,7 @@ impl Raiz {
                             .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
                                 debil_menu
                                     .update(cx, |this, cx| {
-                                        if this.hay_seleccion(&AmbitoGpui::Cola)
+                                        if this.hay_seleccion(&Ambito::Cola)
                                             && !this.busqueda_activa()
                                         {
                                             this.abrir_menu_seleccion(evento.position, cx);
@@ -2289,7 +2283,7 @@ impl Raiz {
                                             this.abrir_menu_cancion(
                                                 ruta_menu.clone(),
                                                 titulo_menu.clone(),
-                                                OrigenCancionGpui::Cola,
+                                                OrigenCancion::Cola,
                                                 Some(indice),
                                                 None,
                                                 None,
@@ -2337,7 +2331,7 @@ impl Raiz {
 }
 
 /// Fila fantasma que sigue al puntero durante el arrastre de filas.
-pub(crate) struct FantasmaFilaGpui {
+pub(crate) struct FantasmaFila {
     pub indice: Rc<Cell<usize>>,
     pub inicial: usize,
     pub titulo: String,
@@ -2351,7 +2345,7 @@ pub(crate) struct FantasmaFilaGpui {
     pub sobre_acento: Hsla,
 }
 
-impl Render for FantasmaFilaGpui {
+impl Render for FantasmaFila {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let posicion = self.indice.get();
         let mut contenido = div()
@@ -2377,7 +2371,7 @@ impl Render for FantasmaFilaGpui {
                             .child(
                                 svg()
                                     .path(RUTA_ICONO_ARRASTRAR)
-                                    .size(px(LADO_ICONO))
+                                    .size(px(ICONO_M))
                                     .text_color(self.acento),
                             ),
                     )

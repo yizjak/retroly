@@ -5,7 +5,7 @@
 //! este archivo. La lectura y escritura reales las resuelve
 //! [`crate::utils::persistencia`], con respaldo y log de diagnóstico.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,7 @@ use crate::utils::persistencia;
 pub const NOMBRE_ARCHIVO: &str = "config.json";
 
 /// Número máximo de carpetas que se pueden indexar a la vez.
-pub const MAX_CARPETAS: usize = 3;
+pub const MAX_CARPETAS: usize = 5;
 
 /// Tema visual elegido por el usuario.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -500,12 +500,21 @@ impl Default for Ajustes {
     }
 }
 
-/// Agrega una carpeta a un borrador sin repetir y sin pasar del máximo.
+/// Indica si una carpeta está dentro de otra (o al revés).
+fn carpetas_anidadas(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
+}
+
+/// Agrega una carpeta a un borrador sin repetir, sin anidarla en otra y sin
+/// pasar del máximo.
 ///
 /// Devuelve `true` si el borrador cambió. Lo usan la bienvenida y la pestaña
 /// `Carpetas` de ajustes, que trabajan sobre una lista temporal.
 pub(crate) fn agregar_carpeta_borrador(carpetas: &mut Vec<PathBuf>, ruta: PathBuf) -> bool {
-    if ruta.as_os_str().is_empty() || carpetas.contains(&ruta) || carpetas.len() >= MAX_CARPETAS {
+    if ruta.as_os_str().is_empty()
+        || carpetas.len() >= MAX_CARPETAS
+        || carpetas.iter().any(|existente| carpetas_anidadas(&ruta, existente))
+    {
         return false;
     }
 
@@ -513,7 +522,7 @@ pub(crate) fn agregar_carpeta_borrador(carpetas: &mut Vec<PathBuf>, ruta: PathBu
     true
 }
 
-/// Sustituye una carpeta de un borrador por otra, sin duplicarla.
+/// Sustituye una carpeta de un borrador por otra, sin duplicarla ni anidarla.
 pub(crate) fn reemplazar_carpeta_borrador(
     carpetas: &mut [PathBuf],
     indice: usize,
@@ -526,7 +535,7 @@ pub(crate) fn reemplazar_carpeta_borrador(
     if carpetas
         .iter()
         .enumerate()
-        .any(|(otro, existente)| otro != indice && existente == &ruta)
+        .any(|(otro, existente)| otro != indice && carpetas_anidadas(&ruta, existente))
     {
         return false;
     }
@@ -663,7 +672,9 @@ impl Ajustes {
         let mut carpetas: Vec<PathBuf> = Vec::with_capacity(MAX_CARPETAS);
 
         for ruta in nuevas {
-            if ruta.as_os_str().is_empty() || carpetas.contains(&ruta) {
+            if ruta.as_os_str().is_empty()
+                || carpetas.iter().any(|existente| carpetas_anidadas(&ruta, existente))
+            {
                 continue;
             }
             carpetas.push(ruta);
@@ -812,20 +823,79 @@ mod pruebas {
             &mut carpetas,
             PathBuf::from("/c")
         ));
-        assert!(!agregar_carpeta_borrador(
+        assert!(agregar_carpeta_borrador(
             &mut carpetas,
             PathBuf::from("/d")
+        ));
+        assert!(agregar_carpeta_borrador(
+            &mut carpetas,
+            PathBuf::from("/e")
+        ));
+        assert!(!agregar_carpeta_borrador(
+            &mut carpetas,
+            PathBuf::from("/f")
         ));
 
         assert!(reemplazar_carpeta_borrador(
             &mut carpetas,
             0,
-            PathBuf::from("/d")
+            PathBuf::from("/f")
         ));
         assert!(quitar_carpeta_borrador(&mut carpetas, 1));
         assert_eq!(
             carpetas,
-            vec![PathBuf::from("/d"), PathBuf::from("/c")]
+            vec![
+                PathBuf::from("/f"),
+                PathBuf::from("/c"),
+                PathBuf::from("/d"),
+                PathBuf::from("/e")
+            ]
+        );
+    }
+
+    #[test]
+    fn no_permite_carpetas_anidadas() {
+        let mut carpetas = Vec::new();
+        assert!(agregar_carpeta_borrador(
+            &mut carpetas,
+            PathBuf::from("/musica")
+        ));
+        assert!(!agregar_carpeta_borrador(
+            &mut carpetas,
+            PathBuf::from("/musica/rock")
+        ));
+        assert!(!agregar_carpeta_borrador(
+            &mut carpetas,
+            PathBuf::from("/")
+        ));
+        assert!(agregar_carpeta_borrador(
+            &mut carpetas,
+            PathBuf::from("/otra")
+        ));
+        assert!(!reemplazar_carpeta_borrador(
+            &mut carpetas,
+            1,
+            PathBuf::from("/musica/jazz")
+        ));
+        assert!(reemplazar_carpeta_borrador(
+            &mut carpetas,
+            1,
+            PathBuf::from("/otra2")
+        ));
+        assert_eq!(
+            carpetas,
+            vec![PathBuf::from("/musica"), PathBuf::from("/otra2")]
+        );
+
+        let mut ajustes = Ajustes::default();
+        ajustes.reemplazar_carpetas(vec![
+            PathBuf::from("/musica"),
+            PathBuf::from("/musica/rock"),
+            PathBuf::from("/musica2"),
+        ]);
+        assert_eq!(
+            ajustes.carpetas(),
+            vec![PathBuf::from("/musica"), PathBuf::from("/musica2")]
         );
     }
 

@@ -13,7 +13,7 @@ use crate::comps::controles::TooltipAnclado;
 use crate::comps::foco::anillo_visible;
 use crate::comps::pintura::silueta_pixelada;
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, LADO_BOTON_ICONO, LADO_ICONO, PADDING_BARRA_TITULO,
+    ALTO_BARRA_TITULO, ICONO_L, ICONO_S, LADO_BOTON_ICONO, PADDING_BARRA_TITULO,
     SEPARACION_ICONO_TEXTO, familia_ui,
 };
 use crate::ui::raiz::{CATEGORIAS_SIDEBAR, Raiz};
@@ -93,7 +93,7 @@ impl Raiz {
         });
         let icono_alternar = svg()
             .path(RUTA_ICONO_CONTRAER)
-            .size(px(LADO_ICONO))
+            .size(px(ICONO_S))
             .text_color(color(crate::tema::texto_tenue()))
             .group_hover("alternar_barra_lateral", move |estilo| {
                 estilo.text_color(texto_hover)
@@ -317,7 +317,7 @@ impl Raiz {
             cuerpo = cuerpo.child(fila_actualizar.on_click(move |_, window, cx| {
                 foco_clic.focus(window, cx);
                 debil_actualizar
-                    .update(cx, |this, cx| this.instalar_actualizacion_gpui(cx))
+                    .update(cx, |this, cx| this.instalar_actualizacion(cx))
                     .ok();
             }));
         }
@@ -479,7 +479,7 @@ fn fila_categoria(
 
     let icono_el = svg()
         .path(icono)
-        .size(px(LADO_ICONO))
+        .size(px(ICONO_L))
         .flex_shrink_0()
         .text_color(color_icono);
     let icono_el = if seleccionada || mostrar_textos {
@@ -583,7 +583,7 @@ fn fila_accion(
     let opacidad_pista = if hovered { 1.0 } else { 0.6 };
     let icono_el = svg()
         .path(icono)
-        .size(px(LADO_ICONO))
+        .size(px(ICONO_L))
         .flex_shrink_0()
         .text_color(color_icono);
     let icono_el = if mostrar_textos {

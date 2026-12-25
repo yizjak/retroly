@@ -2,7 +2,7 @@
 //! sombras superior/inferior.
 //!
 //! La lista virtual y el offset los pone `gpui::uniform_list`; aquí se añade la
-//! rueda animada (misma curva y tolerancias que Kael), la barra de 2/6 px y los
+//! rueda animada, la barra de 2/6 px y los
 //! degradados del color de fondo.
 
 use std::cell::{Cell, RefCell};
@@ -24,7 +24,7 @@ use crate::comps::tokens::{
 pub use crate::comps::tokens::TOLERANCIA_FIN_SCROLL;
 
 /// Indica si hay un modal, menú o cuadro de orden abierto encima de las
-/// listas de fondo (lo fija el render de la raíz como `modal_abierto` en Kael).
+/// listas de fondo (lo fija el render de la raíz).
 static RUEDA_BLOQUEADA: AtomicBool = AtomicBool::new(false);
 
 /// Fija si las listas de fondo deben ignorar la rueda.
@@ -402,7 +402,7 @@ pub fn muestreo_scroll(
 }
 
 // ---------------------------------------------------------------------------
-// Barra de scroll homologada (port de `main:src/ui/barra_scroll.rs`).
+// Barra de scroll homologada.
 // ---------------------------------------------------------------------------
 
 /// Ancho del rodillo en reposo: solo una línea pintada.
@@ -816,7 +816,7 @@ fn pintar_barra(
         return;
     }
 
-    // La flecha del sistema sustituye al cursor de mano que kael pone en su
+    // La flecha del sistema sustituye al cursor de mano en la
     // barra automática de `overflow_scroll`.
     window.set_cursor_style(CursorStyle::Arrow, &hitboxes.franja);
 
@@ -958,7 +958,7 @@ fn alfa_sombra(tramo: f32) -> f32 {
 
 /// Sombras superior e inferior de un scroll propio que leen el offset y el
 /// máximo en cada pintura: se funden de forma continua al desplazarse (no
-/// binarias), como `sombras_scroll` de Kael. No consume eventos ni pide un
+/// binarias). No consume eventos ni pide un
 /// repintado extra: `ScrollHandle` ya refresca la ventana al cambiar.
 /// `inset` deja sin pintar los escalones de los paneles con silueta pixelada.
 pub fn sombras_scroll_dinamicas_inset(
