@@ -1,6 +1,7 @@
 //! Menús contextuales de pista (4.14), menú de grupo (4.15) y «Opciones» del
 //! álbum (4.10) en el shell GPUI.
 
+use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_S};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -21,7 +22,7 @@ use crate::comps::tokens::{
 };
 use crate::paleta_album::PaletaAlbum;
 use crate::tema::{
-    LADO_ICONO, acento, anillo_foco, texto, texto_tenue,
+    LADO_ICONO, acento, anillo_foco, texto,
 };
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
@@ -742,7 +743,7 @@ impl Raiz {
         let paleta = self.paleta_interfaz_estatica();
         ColoresMenuGpui {
             acento: color(paleta.acento),
-            tenue: color(texto_tenue()),
+            tenue: color(paleta.texto_tenue),
             panel: color(paleta.panel_menu()),
             borde: color(paleta.borde),
             hover: color(paleta.hover()),
@@ -1037,7 +1038,7 @@ impl Raiz {
     fn items_menu_album(&self, _menu: &MenuAlbumGpui) -> Vec<ItemMenuGpui> {
         let paleta = self.paleta_interfaz_estatica();
         let acento_c = color(paleta.acento);
-        let tenue = color(texto_tenue());
+        let tenue = color(paleta.texto_tenue);
         let peligro_c = color(self.peligro_hex());
         vec![
             ItemMenuGpui {
@@ -1581,7 +1582,7 @@ impl Raiz {
                 div()
                     .px(px(ESPACIO_S))
                     .py(px(ESPACIO_S))
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue)
                     .font_family(familia_ui())
                     .truncate()
@@ -1799,7 +1800,7 @@ impl Raiz {
                 div()
                     .px(px(ESPACIO_S))
                     .py(px(ESPACIO_S))
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue)
                     .font_family(familia_ui())
                     .child(cadena(Clave::MenuAnadirLista)),
@@ -1865,7 +1866,7 @@ impl Raiz {
                 div()
                     .px(px(ESPACIO_S))
                     .py(px(ESPACIO_S))
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue)
                     .font_family(familia_ui())
                     .child(cadena(Clave::ComunSinListas)),
@@ -1973,7 +1974,7 @@ impl Raiz {
                 div()
                     .px(px(ESPACIO_S))
                     .py(px(ESPACIO_S))
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue)
                     .font_family(familia_ui())
                     .child(cadena(Clave::MenuAnadirCola)),
@@ -2808,7 +2809,7 @@ fn item_menu_visual(
         .border_2()
         .border_color(color_borde_item)
         .rounded(px(4.0))
-        .text_size(px(13.0))
+        .text_size(px(TEXTO_M))
         .font_family(familia_ui())
         .child(
             svg()

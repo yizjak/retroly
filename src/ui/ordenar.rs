@@ -1,5 +1,6 @@
 //! Cuadro de orden de la barra de título en el shell GPUI.
 
+use crate::tema::{TEXTO_M, TEXTO_L};
 use crate::tema::{ESPACIO_S};
 use std::time::Duration;
 
@@ -462,7 +463,7 @@ impl Raiz {
             .pb(px(ESPACIO_S))
             .child(
                 div()
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(color(texto_tenue()))
                     .font_family(familia_ui())
                     .child(cadena(Clave::OrdenarPor)),
@@ -695,7 +696,7 @@ fn opcion_orden(
         .rounded(px(6.0))
         .bg(fondo)
         .hover(move |s| s.bg(fondo_hover))
-        .text_size(px(14.0))
+        .text_size(px(TEXTO_L))
         .text_color(color_texto)
         .font_family(familia_ui())
         .child(etiqueta)

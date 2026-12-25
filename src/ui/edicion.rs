@@ -1,5 +1,6 @@
 //! Editores de metadatos (4.31) y selector de fusión (4.32).
 
+use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -1453,7 +1454,7 @@ impl Raiz {
                 .w_full()
                 .child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(texto_tenue_c)
                         .child(etiquetas[indice]),
                 )
@@ -1484,7 +1485,7 @@ impl Raiz {
                     .gap(px(ESPACIO_S))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(texto_tenue_c)
                             .child(etiquetas[indice]),
                     )
@@ -1602,7 +1603,7 @@ impl Raiz {
                     .child(titulo_modal(titulo, acento))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(texto_tenue_c)
                             .truncate()
                             .child(subtitulo),
@@ -1763,7 +1764,7 @@ impl Raiz {
                         .flex_1()
                         .min_w(px(0.0))
                         .truncate()
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(if disponible { texto_c } else { tenue_c })
                         .child(titulo),
                 )
@@ -1806,7 +1807,7 @@ impl Raiz {
             .px(px(ESPACIO_L))
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue_c)
                     .child(cadena(Clave::FusionCaratulaTitulo)),
             )
@@ -1881,7 +1882,7 @@ impl Raiz {
                     .items_center()
                     .justify_center()
                     .py(px(ESPACIO_L))
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(cadena(Clave::FusionSinResultados)),
             );
@@ -1921,14 +1922,14 @@ impl Raiz {
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(px(13.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(texto_c)
                                     .child(titulo),
                             )
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(px(11.0))
+                                    .text_size(px(TEXTO_S))
                                     .text_color(tenue_c)
                                     .child(artista),
                             ),
@@ -2020,7 +2021,7 @@ impl Raiz {
                     ))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(tenue_c)
                             .child(cadena(Clave::FusionSubtitulo)),
                     ),

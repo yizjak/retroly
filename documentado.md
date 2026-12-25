@@ -71,8 +71,8 @@ firma, componente, medida o pitfall va en este archivo.
   transparente a ancho completo). El ancho del buscador y del título sigue estas
   fórmulas (`ANCHO_BUSCADOR_BARRA = 270`, mínimo 140, reserva por acciones,
   Atrás, isotipo y número). El título se recorta con `«…»` midiendo con
-  `window.text_system().layout_line` en Kode Mono 14 px NORMAL (no con el
-  truncado del motor); si no queda recorte y es categoría se deja el recuento,
+  `window.text_system().layout_line` en Kode Mono 16 px NORMAL (`TEXTO_L`, no con
+  el truncado del motor); si no queda recorte y es categoría se deja el recuento,
   si es detalle solo el isotipo. Atrás entra/sale en 220 ms (`ease_out_quint`,
   la salida invierte la curva); el id de animación incluye la generación.
   Superficies: degradado opaco→`ALFA_BARRA_TITULO` en las vistas cuyo contenido
@@ -161,7 +161,9 @@ firma, componente, medida o pitfall va en este archivo.
   independiente (`Raiz::scroll_unificado`) con la cabecera dentro del mismo
   scroll que las pistas y `.pt(ALTO_BARRA_TITULO)`; la carátula mide 187 px y
   encoge linealmente a 93,5 px en los primeros 150 px, el título dot-matrix de
-  26 px se parte por palabras con `window.text_system().layout_line`, y
+  28 px (`TEXTO_TITULO`, `ALTO_TITULO_H4` = 29,4 px por línea con
+  `INTERLINEADO_TITULO` = 1,05) se parte por palabras
+  con `window.text_system().layout_line`, y
   `alto_titulo_detalle` alimenta el umbral de `titulo_detalle_en_barra` que
   `render_barra_titulo` consulta para mostrar «Álbum» o el nombre. Las acciones
   van en una fila `flex_wrap` centrada (Aleatorio solo con más de 2 pistas,
@@ -552,6 +554,40 @@ firma, componente, medida o pitfall va en este archivo.
   `SEPARACION_ICONO_TEXTO` y `PADDING_BOTON_TEXTO_COMPACTO` derivan de
   `ESPACIO_S`; sidebar, barra del reproductor, mini, menús, modales, listas,
   letras, edición y ajustes usan las tres constantes.
+- **Escala tipográfica S/M/L/XL/Título**: `tema::TEXTO_S` (12 px), `TEXTO_M`
+  (14 px), `TEXTO_L` (16 px), `TEXTO_XL` (20 px) y `TEXTO_TITULO` (28 px) son el
+  único lugar donde se cambian los tamaños de texto (reexportados en
+  `comps::tokens`). S: textos secundarios, contadores, ayudas y notas. M: texto
+  base de filas, tarjetas, opciones, cuerpo y etiquetas. L: campos, botones
+  principales, títulos de sección y texto destacado. XL: cabeceras de modal y
+  rótulos parallax. Título: detalle, Bienvenida e inmersiva. `TamanoBoton`
+  (Sm = M, Md = L), `Marquesina` (por defecto M) y `TAMANO_TITULO_DETALLE`
+  (`TEXTO_TITULO`, `ALTO_TITULO_H4` = 29,4 px) derivan de la escala; las insignias
+  de contador miden 22 px de alto con línea de 18 px y los tiempos reservan
+  30 px mínimos a 8,2 px/carácter. Los títulos dot-matrix usan
+  `tema::INTERLINEADO_TITULO` (1,05 em) en detalle (`titulo_multilinea` con
+  `line_height` igual a `ALTO_TITULO_H4`), cabeceras de modal, rótulos parallax
+  y Bienvenida; la etiqueta del casete usa 1,15 em. La tarjeta de álbum separa
+  título y artista 2 px (`GAP_TITULO_ARTISTA_ALBUM`) y mide `LADO_PORTADA + 42`.
+  Escala de iconos (enteros): `LADO_ICONO` 18 px (estándar: menús, Ordenar,
+  filas, sidebar, drag y botones normales), `LADO_ICONO_PEQUENO` 14 px y
+  `LADO_ICONO_COMPACTO` 16 px (botones pequeños, ventana, pestañas/secciones,
+  traducir, lista vacía y enlaces), `LADO_ICONO_GRANDE` 22 px (transporte
+  grande, `BotonRetro` Md, recentrar letras, curvas del casete `22×k` y
+  transporte de la mini). Cajas: botón normal 28 px
+  (`LADO_BOTON_ICONO` = 18 + 2×5), pequeño 22 px (`LADO_BOTON_ICONO_PEQUENO` =
+  14 + 2×4), grande 34 px (`LADO_BOTON_ICONO_GRANDE` = 22 + 2×6); el play de
+  barra e inmersiva amplía a 44 px (`AUMENTO_BOTON_PLAY` = 10) y `ALTO_SEEK`
+  es 22 px. `ALTO_BARRA_TITULO` sigue en 40 px. `BotonRetro` usa 18 px (`Sm`) y
+  22 px (`Md`); `BotonPixelado` usa los mismos glifos que la escala
+  (`pequeno` 14/22, `grande` 22/34). `LADO_ICONO_VENTANA` es 14 px (barra de
+  título y topbar de la mini). En la mini, el transporte (anterior,
+  play/pausa y siguiente) mide 22 px sobre caja de 36 px, la bocina usa el
+  estándar 18 px en caja de 28 px y `ANCHO_COLUMNA_VOLUMEN` es 48 px
+  (`36 + 2×6`). Estrellas, casillas y play de fila usan `LADO_ICONO` (18) en
+  cajas de 30 px; la X de quitar carpeta mide 14 px en caja de 30 px; el
+  corazón de créditos y el enlace de atribución miden 14 px; la flecha de
+  desplegable mide 18 px. Todos los tokens de icono y caja son enteros.
 - **Medidas de barra y listas**: `tema::RADIO_TARJETA` es 12 px (esquinas
   izquierdas de la tarjeta principal y de la mini); `PADDING_BARRA_TITULO` (6
   px, como la cabecera de la inmersiva) alimenta `ALTO_BARRA_TITULO` (26 + 12)
@@ -650,9 +686,9 @@ firma, componente, medida o pitfall va en este archivo.
 - **Desplegables de Ajustes**: idioma y categoría inicial son disparadores de
   ancho calculado por el texto más ancho de sus opciones (`ancho_trigger_desplegable`:
   texto + relleno + flecha) con icono de traducir en idioma y descripción debajo,
-  28 px de alto, texto de 14 px y flecha de 16 px; el panel mide el texto más
+  28 px de alto, texto de 16 px (`TEXTO_L`) y flecha de 18 px; el panel mide el texto más
   ancho más sus rellenos (`ancho_panel_desplegable`), opciones de 28 px, texto
-  14 px, se alinea al borde derecho del disparador, abre sobre una capa de fondo
+  16 px, se alinea al borde derecho del disparador, abre sobre una capa de fondo
   que cierra al clic fuera y se coloca encima o debajo del disparador con
   despliegue por máscara de 200 ms y desmontaje a los 140 ms (120 ms de fundido
   + 20 ms de margen). En modo
@@ -801,8 +837,8 @@ firma, componente, medida o pitfall va en este archivo.
   acumulador `acumulador_rueda_volumen`). El porcentaje de volumen editable usa
   un `InputState` real con `InputBase` compacto (barra, inmersiva y mini),
   caret y selección, `Enter`/`Esc` y validación en `Blur`/`PressEnter` con
-  `porcentaje_desde_texto`; tiempos con `reproductor::ancho_tiempo` (26 px
-  mínimos y 7 px/carácter, alineados hacia el carril) a 12 px. Todo `InputBase`
+  `porcentaje_desde_texto`; tiempos con `reproductor::ancho_tiempo` (30 px
+  mínimos y 8,2 px/carácter, alineados hacia el carril) a 14 px (`TEXTO_M`). Todo `InputBase`
   (buscador de la barra, `campo_texto` y porcentaje editable) lleva
   `.flex().items_center()`: sin `.flex()` el `Input` interno no llena el alto
   del marco y el texto/placeholder queda pegado arriba. La selección de texto
@@ -827,7 +863,7 @@ firma, componente, medida o pitfall va en este archivo.
   horizontal ×1.5, margen lateral 40). La carátula va al centro con marco de
   acento (`medidas_marco_en_escala(10, 3)`), velo de hover negro/blanco al 50 %
   solo sobre la foto e icono de ojo `0.3×` (32..84). Título dot-matrix 28 px
-  (línea 36), subtítulo 13 px tenue con «—». El panel mide `rounded(16)`
+  (`TEXTO_TITULO`, línea 29,4), subtítulo 14 px tenue con «—». El panel mide `rounded(16)`
   (`RADIO_CASETERA`) y la sombra de vúmetro se pone en
   el propio panel (`.shadow`), no como capa hija encima: así queda detrás del
   vidrio. La cabecera usa padding 6/6; los huecos de arrastre
@@ -840,7 +876,7 @@ firma, componente, medida o pitfall va en este archivo.
 - **Letras**: las pestañas (Sincronizadas → Del Archivo) muestran anillo y
   hover/foco opacos; el karaoke detecta scroll manual comparando offset
   esperado/automático, pausa 4 s, muestra arriba/abajo el botón flotante
-  `subir`/`bajar` de 24 px (`foco_subir_letras`) según dónde quede la línea
+  `subir`/`bajar` de 22 px (`foco_subir_letras`) según dónde quede la línea
   activa, admite flechas/`Home`/`End`/`RePág`/`AvPág`/`Enter` en
   `foco_letras_scroll` (`teclado_letras`, `mover_cursor_letras`) y la atribución
   usa cursor `PointingHand`.
@@ -848,13 +884,13 @@ firma, componente, medida o pitfall va en este archivo.
   `foco_porcentaje` (tab stop); el carril desplegado recibe foco desde la
   bocina, `Esc` devuelve el foco a la raíz y el observador de bounds guarda la
   posición ignorando maximizado/tamaño alterado. El carril izquierdo
-  (`ANCHO_COLUMNA_VOLUMEN` = transporte de 34,2 px + 2×6) es
+  (`ANCHO_COLUMNA_VOLUMEN` = transporte de 36 px + 2×6 = 48) es
   sólido (`paleta.panel` o `panel()` del tema) y la carátula de fondo solo ocupa
   la tarjeta derecha, con `rounded_tl` y bordes izquierdo/superior; el título
-  usa `Marquesina` 18 px centrada (`hasta(ANCHO_MINI - ANCHO_COLUMNA_VOLUMEN -
-  2×ESPACIO_M)`), el artista va a 12 px y la fila de tiempos lleva `px ESPACIO_M`. La topbar
-  mide `ALTO_BARRA_TITULO` (38 px), con `PADDING_BARRA_TITULO` (6 px) y los
-  botones de ventana (chincheta, minimizar y volver) a 26 px con glifo
+  usa `Marquesina` 20 px (`TEXTO_XL`) centrada (`hasta(ANCHO_MINI - ANCHO_COLUMNA_VOLUMEN -
+  2×ESPACIO_M)`), el artista va a 14 px y la fila de tiempos lleva `px ESPACIO_M`. La topbar
+  mide `ALTO_BARRA_TITULO` (40 px), con `PADDING_BARRA_TITULO` (6 px) y los
+  botones de ventana (chincheta, minimizar y volver) a 28 px con glifo
   `LADO_ICONO_VENTANA` separados por `SEPARACION_BARRA_TITULO` (6 px, `ESPACIO_S`), igual
   que la barra de título principal; la fila de seek queda a `MARGEN_MINI`
   (`ESPACIO_S`, 6 px) del inferior. La chincheta
@@ -922,7 +958,9 @@ firma, componente, medida o pitfall va en este archivo.
   al 50 % con `tema::panel()` para atenuar el tinte. El cuadro de orden usa
   `paleta_interfaz` para el panel/borde y el hover de sus opciones, y los
   desplegables de Ajustes/Bienvenida usan `PaletaAlbum::del_tema().hover()` para
-  el hover de opciones y disparadores.
+  el hover de opciones y disparadores. `ColoresMenuGpui` toma el texto tenue de
+  la paleta (`paleta.texto_tenue`) para que el menú de la interfaz y el del
+  reproductor se lean igual.
 - **Despliegue por máscara**: `comps::overlays::panel_desplegable(panel, id,
   clave_medida, generacion, cerrando, CajaDespliegue, window, cx)` abre el panel
   con una máscara que crece desde `CajaDespliegue.esquina`; `avance_despliegue`
@@ -1046,7 +1084,7 @@ firma, componente, medida o pitfall va en este archivo.
 - **Botón flotante de recentrar letras**: `ui/reproductor/letras.rs` lo construye como
   `div` relativo con `silueta_pixelada` dos veces (sombra `l=0.04, a=0.8`
   desplazada 3 px y fondo `l=0.14, a=0.94`, brillo `l=0.19` con `group_hover`),
-  glifo `svg` de 24 px en `acento.l.max(0.72)`, `aria_label(Clave::LetrasRecentrar)`
+  glifo `svg` de 22 px en `acento.l.max(0.72)`, `aria_label(Clave::LetrasRecentrar)`
   y anillo de foco; el `on_click` reanuda el seguimiento (`reanudar_letras`).
   Sustituye al `BotonPixelado` transparente anterior.
 - **Primera apertura de la inmersiva**: `abrir_pantalla_gpui` deja
@@ -1060,7 +1098,7 @@ firma, componente, medida o pitfall va en este archivo.
   `rounded` del contenedor): rejilla, casetera, transición y mini (esta con
   `rounded_tl` al radio `RADIO_TARJETA` ajustado al dispositivo).
 - **Mini**: el isotipo de su topbar usa `barra_titulo::ANCHO_ISO`/`ALTO_ISO`
-  (`ALTO_ISO = 15.6`, ancho `alto * 956 / 657.25`) con los SVG a `size_full`
+  (`ALTO_ISO = 17`, ancho `alto * 956 / 657.25`) con los SVG a `size_full`
   para conservar la proporción de la app principal. `abrir_popup` marca
   `hover_panel = true`; el `on_hover` de la columna mantiene/cierra la bandeja
   según el puntero y el `on_mouse_down` de la raíz cierra al hacer clic fuera de
@@ -1172,7 +1210,7 @@ firma, componente, medida o pitfall va en este archivo.
   sección de colores define el selector de modos: título tenue, tres
   tarjetas `flex_1` con borde `borde`/`acento`, fondo `panel`/tinte
   `PaletaAlbum::del_tema().hover()`, hover `panel_alt`, icono
-  `LADO_ICONO_GRANDE`, label 12 px y descripción única centrada con
+  `LADO_ICONO_GRANDE`, label 14 px (`TEXTO_M`) y descripción única centrada con
   `whitespace_nowrap`.
 - **Mini volumen**: la columna izquierda guarda sus bounds en `bounds_columna` y
   la raíz marca `arrastrando_volumen` al pulsar dentro; mousedown fuera cierra la
@@ -1204,7 +1242,7 @@ firma, componente, medida o pitfall va en este archivo.
 - **Cuadrículas neutras**: las tarjetas de Artistas y de Listas (vista
   principal) usan superficies y textos del tema (`tema::panel`/`panel_alt`/
   `texto`/`texto_tenue`), sin la paleta de la carátula ni colores de
-  reproducción; el contador se pinta como badge redondeado de 20 px con
+  reproducción; el contador se pinta como badge redondeado de 22 px con
   `panel_alt`.
 - **Casete 2.5D**: GPUI 0.3 no expone `transform`/`scale`/
   `skew` en `Styled` ni `paint_image` con matriz; `casete::CajaGpui` reproduce
@@ -1221,7 +1259,7 @@ firma, componente, medida o pitfall va en este archivo.
   no el de la paleta. `gpui::linear_gradient` solo admite dos paradas: la cruz
   de brillo parte cada barra en dos mitades transparente→color→transparente con
   esquinas exteriores redondeadas y halo de 4 anillos. La etiqueta no se escala
-  por `s` (constantes: 40/35 px, carátula 70, textos 12/20/12 y
+  por `s` (constantes: 40/35 px, carátula 70, textos 14/20/14 y
   semibold dot-matrix en el título) y trunca con `…`, sin marquesina. Las ruedas
   (bobinas y carretes) suman `desfase_reloj_gpui()` para girar entre ticks del
   reloj. El `canvas` que mide el casete debe llevar `absolute().inset_0()`
@@ -1335,8 +1373,8 @@ firma, componente, medida o pitfall va en este archivo.
   normalizado), la flecha de la barra «Maximizar reproductor»
   (`vista.maximizar`) y el botón mini de la barra «Mini» (`mini.abrir`).
 - **Textos**: la barra del reproductor muestra título + artista (sin álbum) en
-  el bloque izquierdo; la mini pinta el título con `Marquesina` de 18 px en
-  acento (`FAMILIA_FUENTE`) y debajo el artista a 12 px con `FAMILIA_UI`.
+  el bloque izquierdo; la mini pinta el título con `Marquesina` de 20 px en
+  acento (`FAMILIA_FUENTE`) y debajo el artista a 14 px con `FAMILIA_UI`.
 - **Sistemas de escritorio**: `Raiz::asegurar_sistemas_gpui(hwnd, principal, cx)`
   se invoca desde la principal (`principal = true`, con HWND solo si está
   visible y sin mini) y desde la mini en su primer `render` (`principal = false`,
@@ -2334,6 +2372,15 @@ Linux/WSLg (MPRIS, asociaciones, icono, marcos, audio y watcher) está en §5.
   ofrece DRI3. La app sigue por software (llvmpipe/lavapipe) y renderiza. No
   depende de Retroly ni se arregla con código de la app; el aviso viene de
   wgpu/libEGL antes del primer frame.
+- **Ventana negra con lavapipe sobre Xvfb (gpui#192)**: GPUI 0.3 crea la
+  ventana X11 con el visual ARGB de 32 bits aunque sea opaca; Mesa 23.2
+  (Ubuntu 22.04, el Xvfb del test del catálogo AppImage) con Vulkan software
+  lavapipe presenta con `xcb_put_image` de profundidad 24 sobre esa ventana y
+  el servidor lo rechaza (`BadMatch`), así que la ventana queda `#000000` (no
+  es el tema oscuro) y el test de AppImage falla por «ventana vacía». El
+  parche de una línea en `vendor/gpui_platform_linux` (`src/linux/x11/window.rs`)
+  prefiere `visual_set.opaque` y lo arregla; la app no usa ventanas
+  transparentes en X11. Quitar el vendor cuando upstream cierre gpui#192.
 - **Mini y ventanas en WSLg**: WSLg/XWayland no anuncia `_NET_WM_STATE_HIDDEN`
   ni `_NET_WM_STATE_ABOVE` en `_NET_SUPPORTED`, y su XWM no oculta con
   `WM_CHANGE_STATE`; por eso se usa `unmap_window`/`map_window` directo y la

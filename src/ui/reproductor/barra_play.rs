@@ -1,6 +1,7 @@
 //! Barra del reproductor completa, popup de volumen y porcentaje editable
 //! (4.34–4.36).
 
+use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -81,8 +82,8 @@ pub(crate) fn porcentaje_desde_texto(texto: &str) -> Option<i32> {
 }
 
 /// Ancho mínimo reservado a cada tiempo (como `tiempos::ancho_tiempo` de Kael).
-const ANCHO_TIEMPO_MINIMO: f32 = 26.0;
-const ANCHO_CARACTER_TIEMPO: f32 = 7.0;
+const ANCHO_TIEMPO_MINIMO: f32 = 30.0;
+const ANCHO_CARACTER_TIEMPO: f32 = 8.2;
 
 /// Hueco estable para los dos tiempos; crece solo si el formato pasa a horas.
 pub(crate) fn ancho_tiempo(transcurrido: &str, total: &str) -> f32 {
@@ -132,7 +133,7 @@ pub(crate) fn campo_porcentaje_gpui(
         .border_1()
         .border_color(acento)
         .bg(fondo)
-        .text_size(px(12.0))
+        .text_size(px(TEXTO_M))
         .text_color(texto_c)
         .font_family(crate::comps::tokens::familia_ui());
     campo = match ancho {
@@ -183,7 +184,7 @@ pub(crate) fn porcentaje_editable_gpui(
         .relative()
         .track_focus(&foco_campo)
         .cursor_text()
-        .text_size(px(12.0))
+        .text_size(px(TEXTO_M))
         .text_color(texto_c)
         .on_click(move |evento: &ClickEvent, window, cx| {
             if doble_clic(evento) {
@@ -540,14 +541,14 @@ impl Raiz {
                     let color_titulo = if hover_info { acento } else { texto_c };
                     let color_artista = if hover_info { acento } else { tenue_c };
                     let titulo = Marquesina::nueva(pista.titulo.clone(), color_titulo)
-                        .tamano(13.0)
+                        .tamano(TEXTO_M)
                         .hasta(ancho_textos)
                         .activar(hover_info);
                     let artista = Marquesina::nueva(
                         artista_visible(&pista.artista).to_string(),
                         color_artista,
                     )
-                    .tamano(11.0)
+                    .tamano(TEXTO_S)
                     .hasta(ancho_textos)
                     .activar(hover_info);
                     let debil_clic = debil.clone();
@@ -597,7 +598,7 @@ impl Raiz {
                     .items_center()
                     .px(px(AIRE_PANEL_INFO))
                     .py(px(AIRE_PANEL_INFO))
-                    .text_size(px(13.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(cadena(Clave::ComunSinReproduccion))
                     .into_any_element(),
@@ -1138,7 +1139,7 @@ impl Raiz {
                         .flex_shrink_0()
                         .flex()
                         .justify_end()
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(tenue_c)
                         .child(tiempo_actual),
                 )
@@ -1154,7 +1155,7 @@ impl Raiz {
                         .flex_shrink_0()
                         .flex()
                         .justify_start()
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(tenue_c)
                         .child(tiempo_total),
                 )
@@ -1338,9 +1339,9 @@ mod pruebas {
 
     #[test]
     fn el_hueco_de_los_tiempos_es_estable_y_crece_con_horas() {
-        assert_eq!(ancho_tiempo("2:32", "6:07"), 28.0);
-        assert_eq!(ancho_tiempo("0:01", "0:02"), 28.0);
-        assert_eq!(ancho_tiempo("9:59", "1:02:03"), 49.0);
+        assert!((ancho_tiempo("2:32", "6:07") - 32.8).abs() < 0.01);
+        assert!((ancho_tiempo("0:01", "0:02") - 32.8).abs() < 0.01);
+        assert!((ancho_tiempo("9:59", "1:02:03") - 57.4).abs() < 0.01);
     }
 
     #[test]

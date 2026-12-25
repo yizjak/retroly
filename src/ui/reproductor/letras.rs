@@ -1,5 +1,6 @@
 //! Lector de letras (4.40) y modal «Letras encontradas» (4.41).
 
+use crate::tema::{TEXTO_S, TEXTO_M, TEXTO_L};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -21,7 +22,7 @@ use crate::comps::controles::{BotonPixelado, BotonRetro, ColoresBoton, TamanoBot
 use crate::comps::interaccion::Marquesina;
 use crate::comps::pintura::{anillo_foco_pixelado, silueta_pixelada};
 use crate::comps::tokens::{
-    LADO_BOTON_ICONO_GRANDE, RECORTE_BOTON_GRANDE,
+    LADO_BOTON_ICONO_GRANDE, LADO_ICONO_GRANDE, LADO_ICONO_PEQUENO, RECORTE_BOTON_GRANDE,
 };
 use crate::comps::overlays::{
     alto_modal, boton_cerrar_modal, cabecera_modal, espera_animacion_modal, modal_animado,
@@ -543,7 +544,7 @@ impl Raiz {
                 .py(px(ESPACIO_S))
                 .border_b_2()
                 .border_color(if activa { acento } else { borde_c })
-                .text_size(px(12.0))
+                .text_size(px(TEXTO_M))
                 .text_color(if activa { acento } else { tenue_c })
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .when(!activa, move |el| el.hover(move |estilo| estilo.bg(hover_c)))
@@ -809,7 +810,7 @@ impl Raiz {
                             div()
                                 .id("gpui_atribucion_letras_sinc")
                                 .cursor(CursorStyle::PointingHand)
-                                .text_size(px(11.0))
+                                .text_size(px(TEXTO_S))
                                 .text_color(tenue_c)
                                 .on_click(move |_, _, _cx| {
                                     let _ = &debil_atrib;
@@ -965,7 +966,7 @@ impl Raiz {
                             .child(
                                 svg()
                                     .path(icono)
-                                    .size(px(24.0))
+                                    .size(px(LADO_ICONO_GRANDE))
                                     .text_color(glifo),
                             ),
                     )
@@ -1064,7 +1065,7 @@ impl Raiz {
             .when(!estado_txt.is_empty(), |el| {
                 el.child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(tenue_c)
                         .child(estado_txt),
                 )
@@ -1096,7 +1097,7 @@ impl Raiz {
                 .pb(px(ESPACIO_S))
                 .child(
                     Marquesina::nueva(etiqueta_pista, acento)
-                        .tamano(12.0)
+                        .tamano(TEXTO_M)
                         .hasta(ancho_etiqueta)
                         .centrada(),
                 )
@@ -1600,34 +1601,34 @@ impl Raiz {
                                         .min_w(px(0.0))
                                         .truncate()
                                         .font_family(FAMILIA_FUENTE)
-                                        .text_size(px(14.0))
+                                        .text_size(px(TEXTO_L))
                                         .text_color(texto_c)
                                         .child(resultado.letra.titulo.clone()),
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(11.0))
+                                        .text_size(px(TEXTO_S))
                                         .text_color(if sincronizada { acento } else { tenue_c })
                                         .child(insignia),
                                 ),
                         )
                         .child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(px(TEXTO_S))
                                 .text_color(tenue_c)
                                 .truncate()
                                 .child(interprete),
                         )
                         .child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(px(TEXTO_S))
                                 .text_color(tenue_c)
                                 .child(total),
                         );
                     for linea in vista_previa(resultado) {
                         datos = datos.child(
                             div()
-                                .text_size(px(12.0))
+                                .text_size(px(TEXTO_M))
                                 .text_color(tenue_c)
                                 .truncate()
                                 .child(linea),
@@ -1762,7 +1763,7 @@ impl Raiz {
                         .items_center()
                         .gap(px(ESPACIO_S))
                         .cursor(CursorStyle::PointingHand)
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(tenue_c)
                         .on_click(move |_, _, _cx| {
                             let _ = &debil;
@@ -1771,7 +1772,7 @@ impl Raiz {
                         .child(
                             svg()
                                 .path(RUTA_ICONO_ENLACE)
-                                .size(px(11.0))
+                                .size(px(LADO_ICONO_PEQUENO))
                                 .flex_shrink_0()
                                 .text_color(tenue_c),
                         )
@@ -1794,7 +1795,7 @@ impl Raiz {
                     .child(titulo_modal(cadena(Clave::LetrasEncontradas), acento))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(tenue_c)
                             .truncate()
                             .child(titulo_pista),
@@ -1840,11 +1841,11 @@ fn mensaje_letras(titulo: &str, detalle: &str, color: Hsla) -> AnyElement {
         .h_full()
         .px(px(ESPACIO_L))
         .text_color(color)
-        .child(div().text_size(px(16.0)).child(titulo.to_string()));
+        .child(div().text_size(px(TEXTO_L)).child(titulo.to_string()));
     if !detalle.is_empty() {
         col = col.child(
             div()
-                .text_size(px(12.0))
+                .text_size(px(TEXTO_M))
                 .child(detalle.to_string()),
         );
     }

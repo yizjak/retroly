@@ -1,6 +1,7 @@
 //! Barra de título propia del shell GPUI: logo, título, buscador, orden y
 //! botones de ventana.
 
+use crate::tema::{TEXTO_S, TEXTO_M, TEXTO_L};
 use crate::tema::{ESPACIO_S};
 use std::time::Duration;
 
@@ -48,7 +49,7 @@ pub(super) const MS_ABRIR_BUSCADOR: u64 = 220;
 pub(super) const MS_ABRIR_ATRAS: u64 = 220;
 /// Ancho que ocupa el botón de volver y su separación con el isotipo.
 const ANCHO_ATRAS_BARRA: f32 = LADO_BOTON_ICONO + SEPARACION_BARRA_TITULO;
-pub(super) const ALTO_ISO: f32 = 15.6;
+pub(super) const ALTO_ISO: f32 = 17.0;
 pub(super) const ANCHO_ISO: f32 = ALTO_ISO * 956.0 / 657.25;
 const SEPARACION_ISO: f32 = ESPACIO_S;
 const FACTOR_BRILLO: f32 = 0.8;
@@ -111,7 +112,7 @@ fn recortar_titulo_barra_con(
     }
 }
 
-/// Ancho real de un texto con la fuente del título de la barra (14 px Kode Mono).
+/// Ancho real de un texto con la fuente del título de la barra (`TEXTO_L`).
 fn ancho_texto_titulo(texto: &str, window: &Window) -> f32 {
     let run = TextRun {
         len: texto.len(),
@@ -129,7 +130,7 @@ fn ancho_texto_titulo(texto: &str, window: &Window) -> f32 {
     };
     let layout = window.text_system().layout_line(
         texto,
-        px(14.0),
+        px(TEXTO_L),
         std::slice::from_ref(&run),
         None,
     );
@@ -440,7 +441,7 @@ impl Raiz {
                     .pl(px(SEPARACION_ISO))
                     .overflow_hidden()
                     .font_family(familia_ui())
-                    .text_size(px(14.0))
+                    .text_size(px(TEXTO_L))
                     .text_color(color(paleta.acento))
                     .child(titulo),
             );
@@ -528,7 +529,7 @@ impl Raiz {
             let color_bucle = color(paleta.acento);
             let desfase_bucle = crate::comps::controles::desfase_vertical_optico_texto(
                 window,
-                11.0,
+                TEXTO_S,
                 etiqueta.as_ref(),
                 color_bucle,
             );
@@ -549,7 +550,7 @@ impl Raiz {
                         .top(px(desfase_bucle))
                         .flex()
                         .items_center()
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(color_bucle)
                         .child(etiqueta),
                 )
@@ -714,7 +715,7 @@ impl Raiz {
                     .min_w(px(0.0))
                     .flex()
                     .items_center()
-                    .text_size(px(13.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(color_texto)
                     .child(
                         InputBase::new("gpui-buscador-campo")
@@ -723,7 +724,7 @@ impl Raiz {
                             .flex_1()
                             .min_w(px(0.0))
                             .h(px(30.0))
-                            .text_size(px(13.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(color_texto)
                             .font_family(familia_ui())
                             .child(Input::new(&self.input_busqueda)),

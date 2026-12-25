@@ -1,5 +1,6 @@
 //! Formulario de lista y carátula editable compartida (4.19/4.31).
 
+use crate::tema::{TEXTO_S};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::path::{Path, PathBuf};
 
@@ -666,7 +667,7 @@ impl Raiz {
             .px(px(ESPACIO_L))
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(color(texto_tenue()))
                     .child(cadena(Clave::FormularioNombre)),
             )

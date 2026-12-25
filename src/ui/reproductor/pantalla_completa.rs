@@ -1,6 +1,7 @@
 //! Vista inmersiva: overlay animado, fondo con paleta de la pista, casetera /
 //! casete y controles (4.37–4.40).
 
+use crate::tema::{TEXTO_M, TEXTO_XL, TEXTO_TITULO};
 use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -1138,7 +1139,7 @@ impl Raiz {
                     .child(
                         div()
                             .font_family(FAMILIA_FUENTE)
-                            .text_size(px(18.0))
+                            .text_size(px(TEXTO_XL))
                             .text_color(acento)
                             .child(titulo_pagina),
                     ),
@@ -1329,7 +1330,7 @@ impl Raiz {
                     .flex_shrink_0()
                     .flex()
                     .justify_end()
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(tiempo_actual),
             )
@@ -1340,7 +1341,7 @@ impl Raiz {
                     .flex_shrink_0()
                     .flex()
                     .justify_start()
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(tiempo_total),
             );
@@ -1995,7 +1996,7 @@ impl Raiz {
                 .min_w(px(0.0))
                 .child(
                     Marquesina::nueva(pista.titulo.clone(), acento)
-                        .tamano(28.0)
+                        .tamano(TEXTO_TITULO)
                         .titulo()
                         .centrada()
                         .hasta(ancho_textos),
@@ -2004,8 +2005,8 @@ impl Raiz {
                     div()
                         .max_w(px(ancho_textos))
                         .truncate()
-                        .text_size(px(13.0))
-                        .line_height(px(19.0))
+                        .text_size(px(TEXTO_M))
+                        .line_height(px(20.0))
                         .text_color(tenue_c)
                         .child(format!(
                             "{} — {}",
@@ -2015,7 +2016,7 @@ impl Raiz {
                 )
                 .into_any_element(),
             None => div()
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(tenue_c)
                 .child(cadena(Clave::ComunSinReproduccion))
                 .into_any_element(),

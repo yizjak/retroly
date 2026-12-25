@@ -4,6 +4,7 @@
 //! solo se pinta el marco del tema y se ofrece el helper para abrir un editor
 //! con el caret al final.
 
+use crate::tema::{TEXTO_L};
 use crate::tema::{ESPACIO_M};
 use gpui::{App, Entity, Hsla, IntoElement, Window, px};
 use gpui::prelude::*;
@@ -75,7 +76,7 @@ fn campo_base(
         .w_full()
         .text_color(texto())
         .font_family(familia_ui())
-        .text_size(px(14.0))
+        .text_size(px(TEXTO_L))
         .child(Input::new(estado))
 }
 

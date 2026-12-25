@@ -1,5 +1,6 @@
 //! Mini reproductor independiente (4.38).
 
+use crate::tema::{TEXTO_M, TEXTO_XL};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -43,13 +44,11 @@ pub const ALTO_MINI: f32 = 160.0;
 /// Relleno del carril izquierdo (izquierda, derecha, arriba y abajo
 /// simétricos): fija su ancho junto al del botón más ancho.
 const RELLENO_COLUMNA_MINI: f32 = ESPACIO_S;
-/// Botones del carril un poco mayores que los grandes de la barra.
-const AMPLIAR_TRANSPORTE_MINI: f32 = 3.0;
-const AMPLIAR_BOCINA_MINI: f32 = 2.0;
-const LADO_ICONO_TRANSPORTE_MINI: f32 = LADO_ICONO_GRANDE + 2.0;
-const LADO_ICONO_BOCINA_MINI: f32 = LADO_ICONO + 1.0;
+/// Iconos y cajas del carril de la mini, agrupados con la escala general:
+/// transporte algo mayor que el de la barra grande y bocina en el estándar.
 const GAP_TRANSPORTE_MINI: f32 = ESPACIO_S;
-const LADO_TRANSPORTE_MINI: f32 = LADO_BOTON_ICONO_GRANDE + AMPLIAR_TRANSPORTE_MINI;
+const LADO_TRANSPORTE_MINI: f32 = 36.0;
+const EXTRA_TRANSPORTE_MINI: f32 = LADO_TRANSPORTE_MINI - LADO_BOTON_ICONO_GRANDE;
 const ANCHO_COLUMNA_VOLUMEN: f32 = LADO_TRANSPORTE_MINI + RELLENO_COLUMNA_MINI * 2.0;
 const MS_POPUP_VOLUMEN: u64 = 180;
 const MARGEN_MINI: f32 = ESPACIO_S;
@@ -559,8 +558,8 @@ impl Render for MiniGpui {
             },
         )
         .grande()
-        .ampliar(AMPLIAR_TRANSPORTE_MINI)
-        .glifo(LADO_ICONO_TRANSPORTE_MINI)
+        .ampliar(EXTRA_TRANSPORTE_MINI)
+        .glifo(LADO_ICONO_GRANDE)
         .secundario()
         .icono_acento()
         .atenuar_deshabilitado()
@@ -588,8 +587,8 @@ impl Render for MiniGpui {
             cadena(Clave::ComunReproducir)
         })
         .grande()
-        .ampliar(AMPLIAR_TRANSPORTE_MINI)
-        .glifo(LADO_ICONO_TRANSPORTE_MINI)
+        .ampliar(EXTRA_TRANSPORTE_MINI)
+        .glifo(LADO_ICONO_GRANDE)
         .foco(self.foco_play.clone());
         let debil_next = debil.clone();
         let boton_next = BotonPixelado::nuevo(
@@ -605,8 +604,8 @@ impl Render for MiniGpui {
             },
         )
         .grande()
-        .ampliar(AMPLIAR_TRANSPORTE_MINI)
-        .glifo(LADO_ICONO_TRANSPORTE_MINI)
+        .ampliar(EXTRA_TRANSPORTE_MINI)
+        .glifo(LADO_ICONO_GRANDE)
         .secundario()
         .icono_acento()
         .atenuar_deshabilitado()
@@ -681,8 +680,7 @@ impl Render for MiniGpui {
                 }
             },
         )
-        .ampliar(AMPLIAR_BOCINA_MINI)
-        .glifo(LADO_ICONO_BOCINA_MINI)
+        .glifo(LADO_ICONO)
         .icono_acento()
         .paleta(paleta)
         .etiqueta(cadena(Clave::CarrilVolumen))
@@ -749,7 +747,7 @@ impl Render for MiniGpui {
                 .relative()
                 .track_focus(&foco_porcentaje_campo)
                 .cursor_text()
-                .text_size(px(12.0))
+                .text_size(px(TEXTO_M))
                 .text_color(texto_c)
                 .on_click(move |evento: &gpui::ClickEvent, window, cx| {
                     let doble = matches!(
@@ -949,7 +947,7 @@ impl Render for MiniGpui {
             .child(
                 div().w_full().flex().justify_center().child(
                     Marquesina::nueva(titulo, acento)
-                        .tamano(18.0)
+                        .tamano(TEXTO_XL)
                         .titulo()
                         .centrada()
                         .hasta(ancho_texto_mini),
@@ -962,7 +960,7 @@ impl Render for MiniGpui {
                         .truncate()
                         .text_align(gpui::TextAlign::Center)
                         .font_family(FAMILIA_UI)
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(tenue_c)
                         .child(subtitulo),
                 ),
@@ -978,7 +976,7 @@ impl Render for MiniGpui {
                     .flex_shrink_0()
                     .flex()
                     .justify_end()
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(tiempo_actual),
             )
@@ -989,7 +987,7 @@ impl Render for MiniGpui {
                     .flex_shrink_0()
                     .flex()
                     .justify_start()
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(tiempo_total),
             );
@@ -1601,11 +1599,10 @@ const _: fn() -> Ajustes = Ajustes::default;
 #[cfg(test)]
 mod pruebas {
     use super::{
-        ALTO_MINI, AMPLIAR_BOCINA_MINI, AMPLIAR_TRANSPORTE_MINI, ANCHO_COLUMNA_VOLUMEN,
-        ANCHO_MINI, GAP_TRANSPORTE_MINI, LADO_TRANSPORTE_MINI, RELLENO_COLUMNA_MINI,
-        origen_mini_en_area,
+        ALTO_MINI, ANCHO_COLUMNA_VOLUMEN, ANCHO_MINI, GAP_TRANSPORTE_MINI, LADO_TRANSPORTE_MINI,
+        RELLENO_COLUMNA_MINI, origen_mini_en_area,
     };
-    use crate::tema::{LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE};
+    use crate::tema::LADO_BOTON_ICONO;
     use gpui::{Bounds, point, px, size};
 
     #[test]
@@ -1616,12 +1613,12 @@ mod pruebas {
 
     #[test]
     fn el_carril_de_la_mini_tiene_relleno_simetrico_y_cabe_en_alto() {
-        assert_eq!(LADO_TRANSPORTE_MINI, LADO_BOTON_ICONO_GRANDE + AMPLIAR_TRANSPORTE_MINI);
+        assert_eq!(LADO_TRANSPORTE_MINI, 36.0);
         assert_eq!(
             ANCHO_COLUMNA_VOLUMEN,
             LADO_TRANSPORTE_MINI + RELLENO_COLUMNA_MINI * 2.0
         );
-        let bocina = LADO_BOTON_ICONO + AMPLIAR_BOCINA_MINI;
+        let bocina = LADO_BOTON_ICONO;
         let transportes = LADO_TRANSPORTE_MINI * 3.0 + GAP_TRANSPORTE_MINI * 2.0;
         assert!(bocina + transportes <= ALTO_MINI - RELLENO_COLUMNA_MINI * 2.0);
     }

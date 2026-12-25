@@ -1,5 +1,6 @@
 //! Casete 2.5D y casetera para la vista inmersiva (4.39).
 
+use crate::tema::{LADO_ICONO_GRANDE, TEXTO_M, TEXTO_XL};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,6 +22,8 @@ use crate::recursos::{
     SVG_CASETE_MEDIO2,
 };
 use crate::tema::FAMILIA_FUENTE;
+/// Interlineado más cerrado del título dot-matrix de la etiqueta del casete.
+const INTERLINEADO_TITULO_ETIQUETA: f32 = 1.15;
 
 /// Dimensiones canónicas del casete.
 const ANCHO: f32 = 890.0;
@@ -687,7 +690,7 @@ pub(crate) fn render_casete_gpui(
                     .child(
                         svg()
                             .path(RUTA_ICONO_CURVAS)
-                            .size(px(24.0 * k))
+                            .size(px(LADO_ICONO_GRANDE * k))
                             .text_color(datos.texto),
                     )
                     .into_any_element(),
@@ -702,8 +705,8 @@ pub(crate) fn render_casete_gpui(
                     .px(px(ETIQUETA_TITULO_PADDING * k))
                     .child(
                         div()
-                            .text_size(px(12.0 * k))
-                            .line_height(px(12.0 * 1.4286 * k))
+                            .text_size(px(TEXTO_M * k))
+                            .line_height(px(TEXTO_M * 1.4286 * k))
                             .text_color(datos.texto)
                             .truncate()
                             .child(datos.artista),
@@ -712,16 +715,16 @@ pub(crate) fn render_casete_gpui(
                         div()
                             .font_family(FAMILIA_FUENTE)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(20.0 * k))
-                            .line_height(px(20.0 * 1.4 * k))
+                            .text_size(px(TEXTO_XL * k))
+                            .line_height(px(TEXTO_XL * INTERLINEADO_TITULO_ETIQUETA * k))
                             .text_color(datos.texto)
                             .truncate()
                             .child(datos.titulo),
                     )
                     .child(
                         div()
-                            .text_size(px(12.0 * k))
-                            .line_height(px(12.0 * 1.4286 * k))
+                            .text_size(px(TEXTO_M * k))
+                            .line_height(px(TEXTO_M * 1.4286 * k))
                             .text_color(datos.texto)
                             .truncate()
                             .child(datos.album),

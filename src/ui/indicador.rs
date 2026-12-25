@@ -3,6 +3,7 @@
 //! Los puntos se animan con la hora real del render (los refresca el reloj de
 //! reproducción), sin pedir frames por su cuenta. En pausa quedan al 25 %.
 
+use crate::tema::{LADO_ICONO, TEXTO_S, TEXTO_M};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -21,6 +22,7 @@ use crate::recursos::{RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_PLAY};
 const MS_PULSO: u64 = 900;
 const TAMANO_PUNTO: f32 = 5.0;
 const NUMERO_PUNTOS: usize = 3;
+const CAJA_ACCION_FILA: f32 = 30.0;
 const RELLENO_RESALTE: f32 = crate::tema::ESPACIO_S;
 
 static PULSO_INICIO: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -39,7 +41,7 @@ pub(super) fn titulo_fila(
             .min_w(px(0.0))
             .max_w_full()
             .truncate()
-            .text_size(px(13.0))
+            .text_size(px(TEXTO_M))
             .text_color(color_texto)
             .font_family(familia_ui())
             .child(titulo)
@@ -59,7 +61,7 @@ pub(super) fn titulo_fila(
                 .min_w(px(0.0))
                 .max_w_full()
                 .truncate()
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(sobre_acento)
                 .font_family(familia_ui())
                 .child(titulo),
@@ -71,7 +73,7 @@ pub(super) fn titulo_fila(
 pub(super) fn numero_fila(numero: usize) -> Div {
     div()
         .flex_shrink_0()
-        .text_size(px(11.0))
+        .text_size(px(TEXTO_S))
         .text_color(texto_tenue())
         .font_family(familia_ui())
         .child(format!("{numero:02}"))
@@ -83,13 +85,13 @@ pub(super) fn estrella(color: Hsla) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .w(px(28.0))
-        .h(px(16.0))
+        .w(px(CAJA_ACCION_FILA))
+        .h(px(LADO_ICONO))
         .flex_shrink_0()
         .child(
             svg()
                 .path(RUTA_ICONO_FAVORITO_LLENO)
-                .size(px(16.0))
+                .size(px(LADO_ICONO))
                 .text_color(color),
         )
 }
@@ -100,7 +102,7 @@ pub(super) fn casilla_seleccion(seleccionada: bool, acento: Hsla, tenue: Hsla) -
         .flex()
         .items_center()
         .justify_center()
-        .size(px(28.0))
+        .size(px(CAJA_ACCION_FILA))
         .flex_shrink_0()
         .child(
             svg()
@@ -109,7 +111,7 @@ pub(super) fn casilla_seleccion(seleccionada: bool, acento: Hsla, tenue: Hsla) -
                 } else {
                     crate::recursos::RUTA_ICONO_SELECCIONAR
                 })
-                .size(px(16.0))
+                .size(px(LADO_ICONO))
                 .text_color(if seleccionada { acento } else { tenue }),
         )
 }
@@ -157,7 +159,7 @@ pub(super) fn marca_cursor_fila(
 pub(super) fn duracion_fila(texto: String, color: Hsla) -> Div {
     div()
         .flex_shrink_0()
-        .text_size(px(11.0))
+        .text_size(px(TEXTO_S))
         .text_color(color)
         .font_family(familia_ui())
         .child(texto)
@@ -219,7 +221,7 @@ pub(super) fn indicador_o_reproducir(
             .items_center()
             .justify_center()
             .flex_shrink_0()
-            .child(svg().path(RUTA_ICONO_PLAY).size(px(16.0)).text_color(color))
+            .child(svg().path(RUTA_ICONO_PLAY).size(px(LADO_ICONO)).text_color(color))
             .into_any_element()
     }
 }

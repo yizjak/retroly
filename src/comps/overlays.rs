@@ -3,6 +3,7 @@
 //! Son piezas de chrome y composición: los paneles y opciones usan los tokens
 //! del tema y la navegación por índice de menú es una función pura con prueba.
 
+use crate::tema::{TEXTO_M, TEXTO_XL, INTERLINEADO_TITULO};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -287,6 +288,7 @@ impl TituloParallaxGpui {
                             .px(px(ESPACIO_L))
                             .font_family(familia_titulo())
                             .text_size(px(tamano))
+                            .line_height(px(tamano * INTERLINEADO_TITULO))
                             .text_color(color)
                             .text_center()
                             .line_clamp(2)
@@ -307,6 +309,7 @@ impl TituloParallaxGpui {
         let rotulo = div()
             .font_family(familia_titulo())
             .text_size(px(tamano))
+            .line_height(px(tamano * INTERLINEADO_TITULO))
             .text_color(color)
             .line_clamp(2)
             .child(etiqueta.into());
@@ -535,7 +538,7 @@ pub fn caja_cierre_modal(cierre: impl IntoElement) -> Div {
         .gap(px(ESPACIO_S))
         .child(
             div()
-                .text_size(px(12.0))
+                .text_size(px(TEXTO_M))
                 .text_color(texto_tenue())
                 .child("Esc"),
         )
@@ -585,11 +588,12 @@ pub fn cabecera_modal(
         .child(caja_cierre_modal(cierre))
 }
 
-/// Título de cabecera de un modal (dot-matrix, 18 px, como máximo 2 líneas).
+/// Título de cabecera de un modal (dot-matrix, `TEXTO_XL`, como máximo 2 líneas).
 pub fn titulo_modal(contenido: impl IntoElement, color: gpui::Hsla) -> Div {
     div()
         .font_family(familia_titulo())
-        .text_size(px(18.0))
+        .text_size(px(TEXTO_XL))
+        .line_height(px(TEXTO_XL * INTERLINEADO_TITULO))
         .text_color(color)
         .line_clamp(2)
         .child(contenido)

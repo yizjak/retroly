@@ -9,6 +9,7 @@
 //! robustez que busca `ui/reproductor/deslizador.rs` en Kael). Los bounds se
 //! guardan en una celda compartida que actualiza el `canvas` de prepaint.
 
+use crate::tema::{TEXTO_L};
 use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -518,7 +519,7 @@ impl RenderOnce for Deslizador {
                     .border_color(borde_tema())
                     .bg(panel_tema())
                     .font_family(familia_ui())
-                    .text_size(px(14.0))
+                    .text_size(px(TEXTO_L))
                     .text_color(texto_tema())
                     .child(etiqueta);
                 let ayuda = if vertical.is_some() {

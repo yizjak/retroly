@@ -33,12 +33,34 @@ pub const ESPACIO_M: f32 = 12.0;
 /// Grande (L): entre rejillas, entre carátula y título y entre bloques.
 pub const ESPACIO_L: f32 = 16.0;
 
+// Escala tipográfica de la interfaz (S, M, L, XL y títulos).
+/// Textos secundarios, contadores, ayudas y notas.
+pub const TEXTO_S: f32 = 12.0;
+/// Texto base de filas, tarjetas, opciones, cuerpo y etiquetas.
+pub const TEXTO_M: f32 = 14.0;
+/// Campos, botones principales, títulos de sección y texto destacado.
+pub const TEXTO_L: f32 = 16.0;
+/// Cabeceras de modal, rótulos parallax y énfasis.
+pub const TEXTO_XL: f32 = 20.0;
+/// Título de detalle, Bienvenida e inmersiva.
+pub const TEXTO_TITULO: f32 = 28.0;
+/// Factor de interlineado de los títulos dot-matrix (detalle, modales,
+/// parallax y Bienvenida).
+pub const INTERLINEADO_TITULO: f32 = 1.05;
+
 // Medidas de controles compartidas por la interfaz.
-/// Lado del glifo base de la interfaz.
-pub const LADO_ICONO: f32 = 16.0;
+/// Lado del glifo estándar de la interfaz.
+pub const LADO_ICONO: f32 = 18.0;
+/// Glifo de botones pequeños, ventana y acciones compactas.
+pub const LADO_ICONO_PEQUENO: f32 = 14.0;
+/// Glifo junto a etiquetas (pestañas, secciones y estados vacíos).
+pub const LADO_ICONO_COMPACTO: f32 = 16.0;
+/// Glifo grande (transporte, botones de texto grandes, recentrar letras,
+/// transporte de la mini y curvas del casete).
+pub const LADO_ICONO_GRANDE: f32 = 22.0;
 /// Margen entre el glifo y el borde de la opción pulsable que lo delimita.
 pub const MARGEN_ICONO: f32 = 5.0;
-/// Área pulsable de un botón que solo lleva un icono.
+/// Área pulsable de un botón que solo lleva un icono (18 + 2×5).
 pub const LADO_BOTON_ICONO: f32 = LADO_ICONO + MARGEN_ICONO * 2.0;
 /// Hueco entre un icono y la etiqueta que lo acompaña.
 pub const SEPARACION_ICONO_TEXTO: f32 = ESPACIO_S;
@@ -46,14 +68,13 @@ pub const SEPARACION_ICONO_TEXTO: f32 = ESPACIO_S;
 pub const ALTO_BOTON_TEXTO_COMPACTO: f32 = 24.0;
 /// Relleno horizontal de la caja compacta anterior.
 pub const PADDING_BOTON_TEXTO_COMPACTO: f32 = ESPACIO_S;
-/// Medida pequeña (botones de ventana y extremos de la línea de seek).
-pub const LADO_BOTON_ICONO_PEQUENO: f32 = LADO_BOTON_ICONO * 0.8;
-pub const LADO_ICONO_PEQUENO: f32 = LADO_ICONO * 0.8;
-/// Medida grande (controles de reproducción).
-pub const LADO_BOTON_ICONO_GRANDE: f32 = LADO_BOTON_ICONO * 1.2;
-pub const LADO_ICONO_GRANDE: f32 = LADO_ICONO * 1.2;
-/// Glifo de los botones de ventana.
-pub const LADO_ICONO_VENTANA: f32 = 12.0;
+/// Medida pequeña (botones de ventana y extremos de la línea de seek): 14 + 2×4.
+pub const LADO_BOTON_ICONO_PEQUENO: f32 = 22.0;
+/// Medida grande (controles de reproducción): 22 + 2×6.
+pub const LADO_BOTON_ICONO_GRANDE: f32 = 34.0;
+/// Glifo de los botones de ventana y de la topbar de la mini: el mismo de los
+/// botones pequeños de la barra del reproductor.
+pub const LADO_ICONO_VENTANA: f32 = LADO_ICONO_PEQUENO;
 /// Espacio extra del play/pausa en cada lado.
 pub const AUMENTO_BOTON_PLAY: f32 = 10.0;
 /// Relleno horizontal de la barra de título (y vertical simétrico).
@@ -250,8 +271,29 @@ pub fn aplicar_tema(variante: TemaAplicacion, apariencia_os_oscura: bool) -> boo
 #[cfg(test)]
 mod pruebas {
     use super::{
-        ajustar_a_dispositivo, medidas_marco_en_escala, medidas_pixeladas_en_escala,
+        LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE, LADO_BOTON_ICONO_PEQUENO, LADO_ICONO,
+        LADO_ICONO_COMPACTO, LADO_ICONO_GRANDE, LADO_ICONO_PEQUENO, LADO_ICONO_VENTANA,
+        MARGEN_ICONO, ajustar_a_dispositivo, medidas_marco_en_escala,
+        medidas_pixeladas_en_escala,
     };
+
+    #[test]
+    fn las_medidas_de_iconos_y_botones_son_enteras() {
+        for valor in [
+            LADO_ICONO,
+            LADO_ICONO_PEQUENO,
+            LADO_ICONO_COMPACTO,
+            LADO_ICONO_GRANDE,
+            LADO_ICONO_VENTANA,
+            LADO_BOTON_ICONO,
+            LADO_BOTON_ICONO_PEQUENO,
+            LADO_BOTON_ICONO_GRANDE,
+        ] {
+            assert_eq!(valor.fract(), 0.0, "medida no entera: {valor}");
+        }
+        assert_eq!(LADO_BOTON_ICONO, LADO_ICONO + MARGEN_ICONO * 2.0);
+        assert_eq!(LADO_ICONO_VENTANA, LADO_ICONO_PEQUENO);
+    }
 
     const ESCALAS: [f32; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
 

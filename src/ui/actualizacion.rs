@@ -4,6 +4,7 @@
 //! La versión MSIX de Microsoft Store no entra aquí: `soportada()` es false y
 //! Ajustes muestra el mensaje de la Store.
 
+use crate::tema::{TEXTO_M};
 use crate::tema::{ESPACIO_L, ESPACIO_S};
 use std::path::PathBuf;
 
@@ -373,14 +374,14 @@ impl Raiz {
             .w_full()
             .child(
                 div()
-                    .text_size(px(13.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(acento)
                     .child(SharedString::from(encabezado)),
             );
         if bloques.is_empty() {
             cuerpo = cuerpo.child(
                 div()
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(cadena(Clave::ActualizadoGracias)),
             );
@@ -390,7 +391,7 @@ impl Raiz {
                     BloqueNotas::Titulo(titulo) => cuerpo.child(
                         div()
                             .pt(px(ESPACIO_S))
-                            .text_size(px(13.0))
+                            .text_size(px(TEXTO_M))
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(texto_c)
                             .child(SharedString::from(titulo)),
@@ -405,14 +406,14 @@ impl Raiz {
                                 div()
                                     .flex_1()
                                     .min_w(px(0.0))
-                                    .text_size(px(12.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(tenue_c)
                                     .child(SharedString::from(linea)),
                             ),
                     ),
                     BloqueNotas::Texto(linea) => cuerpo.child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(tenue_c)
                             .child(SharedString::from(linea)),
                     ),

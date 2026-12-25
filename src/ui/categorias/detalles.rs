@@ -4,6 +4,7 @@
 //! encogido de la carátula en los primeros 150 px y la sustitución del rótulo
 //! de la barra de título por el nombre cuando la cabecera queda tapada.
 
+use crate::tema::{TEXTO_S, TEXTO_M, TEXTO_TITULO, INTERLINEADO_TITULO};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -50,9 +51,9 @@ const ALTO_FILA_ALBUM: f32 = 36.0;
 /// Alto de una fila de la página de artista.
 const ALTO_FILA_LISTA: f32 = 52.0;
 /// Tamaño del título grande H4 de los detalles.
-const TAMANO_TITULO_DETALLE: f32 = 26.0;
-/// Alto de una línea del título H4 (la misma proporción que Kael).
-const ALTO_TITULO_H4: f32 = TAMANO_TITULO_DETALLE * 1.25;
+const TAMANO_TITULO_DETALLE: f32 = TEXTO_TITULO;
+/// Alto de una línea del título H4 (interlineado reducido del dot-matrix).
+pub(crate) const ALTO_TITULO_H4: f32 = TAMANO_TITULO_DETALLE * INTERLINEADO_TITULO;
 const ANCHO_ALBUM_ARTISTA: f32 = 220.0;
 const MS_ABRIR_CARATULA: u64 = 300;
 
@@ -142,6 +143,7 @@ pub(crate) fn titulo_multilinea(lineas: Vec<String>, color_texto: Hsla) -> AnyEl
                 .text_center()
                 .font_family(familia_titulo())
                 .text_size(px(TAMANO_TITULO_DETALLE))
+                .line_height(px(ALTO_TITULO_H4))
                 .font_weight(FontWeight::BOLD)
                 .text_color(color_texto)
                 .child(linea),
@@ -450,7 +452,7 @@ impl Raiz {
                         div()
                             .w_full()
                             .text_center()
-                            .text_size(px(13.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(color_tenue)
                             .child(artista),
                     )
@@ -458,7 +460,7 @@ impl Raiz {
                         div()
                             .w_full()
                             .text_center()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(acento)
                             .child(meta),
                     ),
@@ -883,7 +885,7 @@ impl Raiz {
                 div()
                     .w_full()
                     .text_center()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(acento)
                     .child(plural(total, Clave::CancionSingular, Clave::CancionPlural)),
             )
@@ -968,7 +970,7 @@ impl Raiz {
                     div()
                         .max_w(px(ANCHO_ALBUM_ARTISTA))
                         .truncate()
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(color_tenue)
                         .child(album_nombre),
                 )
@@ -1162,14 +1164,14 @@ fn estado_detalle_vacio(
         .gap(px(ESPACIO_S))
         .child(
             div()
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(color_tenue)
                 .child(mensaje),
         )
         .when_some(ayuda, |el, ayuda| {
             el.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(color_tenue)
                     .child(ayuda),
             )

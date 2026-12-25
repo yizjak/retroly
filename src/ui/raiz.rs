@@ -3,6 +3,7 @@
 //! Las vistas por área viven en módulos hermanos (`sidebar`, `barra_titulo`,
 //! `ordenar`, `vistas`) y comparten este estado.
 
+use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_L, ESPACIO_S};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -919,7 +920,7 @@ impl Raiz {
             aviso_error: false,
             aviso_generacion: 0,
             scroll_unificado: gpui::ScrollHandle::new(),
-            alto_titulo_detalle: 32.5,
+            alto_titulo_detalle: crate::ui::categorias::detalles::ALTO_TITULO_H4,
             bounds_detalle: Rc::new(Cell::new(Bounds::default())),
             transicion_caratula: None,
             generacion_transicion_caratula: 0,
@@ -5881,13 +5882,13 @@ impl Raiz {
                 .flex()
                 .flex_col()
                 .gap(px(ESPACIO_S))
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(color(texto_tenue()))
                 .child(dialogo.descripcion.clone());
             if let Some(extra) = dialogo.extra.clone() {
                 mensaje = mensaje.child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(color(texto_tenue()))
                         .child(extra),
                 );
@@ -5921,7 +5922,7 @@ impl Raiz {
                     ))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(if dialogo.permanente { peligro } else { tenue })
                             .child(texto(Clave::ConfirmarBorrarDefinitivamente)),
                     );

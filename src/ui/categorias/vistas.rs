@@ -1,6 +1,7 @@
 //! Vistas del shell GPUI por categoría: álbumes, artistas, canciones,
 //! favoritos, listas y cola (fase 4, bloques B–D).
 
+use crate::tema::{TEXTO_S, TEXTO_M, TEXTO_L};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -23,7 +24,7 @@ use crate::comps::scroll::{
     sombra_superior_bajo_barra,
 };
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, LADO_ICONO, TOLERANCIA_FIN_SCROLL, familia_ui,
+    ALTO_BARRA_TITULO, LADO_ICONO, LADO_ICONO_COMPACTO, TOLERANCIA_FIN_SCROLL, familia_ui,
     sombra_resplandor_album,
 };
 use crate::tema::{ANCHO_MAX_LISTA_PISTAS, borde, panel_alt, texto_tenue};
@@ -51,6 +52,8 @@ use crate::tema::LADO_PORTADA;
 use crate::utils::formatear::{duracion, plural};
 
 const ALTO_TARJETA_ALBUM: f32 = LADO_PORTADA + 42.0;
+/// Hueco reducido entre el título y el artista de la tarjeta de álbum.
+const GAP_TITULO_ARTISTA_ALBUM: f32 = 2.0;
 const ALTO_FILA_ALBUM: f32 = ALTO_TARJETA_ALBUM + ESPACIO_L;
 const SEPARACION_GRILLA: f32 = ESPACIO_L;
 const MARGEN_GRILLA: f32 = ESPACIO_L;
@@ -324,7 +327,7 @@ impl Raiz {
                                 artista,
                                 color(paleta.texto_tenue),
                             )
-                            .tamano(11.0)
+                            .tamano(TEXTO_S)
                             .ancho(LADO_PORTADA)
                             .activar(hovered);
 
@@ -344,7 +347,7 @@ impl Raiz {
                                     div()
                                         .flex()
                                         .flex_col()
-                                        .gap(px(ESPACIO_S))
+                                        .gap(px(GAP_TITULO_ARTISTA_ALBUM))
                                         .w_full()
                                         .min_w(px(0.0))
                                         .child(div().w_full().min_w(px(0.0)).child(titulo_el))
@@ -506,7 +509,7 @@ impl Raiz {
                                         .flex_1()
                                         .min_w(px(0.0))
                                         .truncate()
-                                        .text_size(px(13.0))
+                                        .text_size(px(TEXTO_M))
                                         .font_family(familia_ui())
                                         .text_color(texto_tarjeta)
                                         .child(visible),
@@ -517,12 +520,12 @@ impl Raiz {
                                         .items_center()
                                         .justify_center()
                                         .flex_shrink_0()
-                                        .h(px(20.0))
+                                        .h(px(22.0))
                                         .px(px(ESPACIO_S))
                                         .rounded_full()
                                         .bg(color(crate::tema::panel_alt()))
-                                        .text_size(px(12.0))
-                                        .line_height(px(16.0))
+                                        .text_size(px(TEXTO_M))
+                                        .line_height(px(18.0))
                                         .font_weight(gpui::FontWeight::MEDIUM)
                                         .text_color(texto_tarjeta_tenue)
                                         .child(cantidad.to_string()),
@@ -725,7 +728,7 @@ impl Raiz {
                                     div()
                                         .max_w(px(ANCHO_ARTISTA_CANCION))
                                         .truncate()
-                                        .text_size(px(11.0))
+                                        .text_size(px(TEXTO_S))
                                         .text_color(color_tenue)
                                         .child(artista),
                                 )
@@ -846,14 +849,14 @@ impl Raiz {
                 .gap(px(ESPACIO_S))
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(color(texto_tenue()))
                         .child(mensaje),
                 );
             if let Some(ayuda) = ayuda {
                 contenedor = contenedor.child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(color(texto_tenue()))
                         .child(ayuda),
                 );
@@ -1005,7 +1008,7 @@ impl Raiz {
                                     .child(
                                         div()
                                             .truncate()
-                                            .text_size(px(11.0))
+                                            .text_size(px(TEXTO_S))
                                             .text_color(color_tenue)
                                             .child(subtitulo),
                                     ),
@@ -1269,13 +1272,13 @@ impl Raiz {
                 .gap(px(ESPACIO_M))
                 .child(
                     div()
-                        .text_size(px(16.0))
+                        .text_size(px(TEXTO_L))
                         .text_color(texto_c)
                         .child(cadena(Clave::ComunSinListas)),
                 )
                 .child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(tenue_c)
                         .child(cadena(Clave::ListasVaciasDetalle)),
                 )
@@ -1385,7 +1388,7 @@ impl Raiz {
                                     .child(
                                         svg()
                                             .path(RUTA_ICONO_LISTA_REP)
-                                            .size(px(14.0))
+                                            .size(px(LADO_ICONO_COMPACTO))
                                             .text_color(color(crate::tema::gris_portada_lista())),
                                     ),
                             };
@@ -1408,7 +1411,7 @@ impl Raiz {
                                         .flex_1()
                                         .min_w(px(0.0))
                                         .truncate()
-                                        .text_size(px(13.0))
+                                        .text_size(px(TEXTO_M))
                                         .text_color(texto_c)
                                         .child(nombre),
                                 )
@@ -1418,12 +1421,12 @@ impl Raiz {
                                         .items_center()
                                         .justify_center()
                                         .flex_shrink_0()
-                                        .h(px(20.0))
+                                        .h(px(22.0))
                                         .px(px(ESPACIO_S))
                                         .rounded_full()
                                         .bg(panel_alt_c)
-                                        .text_size(px(12.0))
-                                        .line_height(px(16.0))
+                                        .text_size(px(TEXTO_M))
+                                        .line_height(px(18.0))
                                         .font_weight(gpui::FontWeight::MEDIUM)
                                         .text_color(tenue_c)
                                         .child(cantidad.to_string()),
@@ -1535,7 +1538,8 @@ impl Raiz {
             ),
             window,
         );
-        self.alto_titulo_detalle = lineas.len().max(1) as f32 * 32.5;
+        self.alto_titulo_detalle =
+            lineas.len().max(1) as f32 * crate::ui::categorias::detalles::ALTO_TITULO_H4;
         let handle = self.scroll_unificado.clone();
         let desplazamiento = f32::from(-handle.offset().y).max(0.0);
         let caratula = lista.caratula_ruta();
@@ -1671,7 +1675,7 @@ impl Raiz {
                 div()
                     .w_full()
                     .text_center()
-                    .text_size(px(13.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(color_tenue)
                     .child(creada),
             )
@@ -1679,7 +1683,7 @@ impl Raiz {
                 div()
                     .w_full()
                     .text_center()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(acento)
                     .child(meta),
             )
@@ -1850,7 +1854,7 @@ impl Raiz {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(11.0))
+                                .text_size(px(TEXTO_S))
                                 .text_color(color_tenue)
                                 .child(subtitulo),
                         ),
@@ -1961,7 +1965,7 @@ impl Raiz {
                     .py(px(ESPACIO_L))
                     .child(
                         div()
-                            .text_size(px(13.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(color_tenue)
                             .child(cadena(Clave::ComunSinResultados)),
                     )
@@ -1981,7 +1985,7 @@ impl Raiz {
                     .items_center()
                     .justify_center()
                     .py(px(ESPACIO_L))
-                    .text_size(px(13.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(color_tenue)
                     .child(cadena(Clave::ListaSinCancionesDetalle)),
             );
@@ -2231,7 +2235,7 @@ impl Raiz {
                                     .child(
                                         div()
                                             .truncate()
-                                            .text_size(px(11.0))
+                                            .text_size(px(TEXTO_S))
                                             .text_color(color_tenue)
                                             .child(subtitulo),
                                     ),
@@ -2406,7 +2410,7 @@ impl Render for FantasmaFilaGpui {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(color(texto_tenue()))
                             .child(self.subtitulo.clone()),
                     ),
@@ -2503,14 +2507,14 @@ pub(crate) fn estado_vacio(
         .gap(px(ESPACIO_S))
         .child(
             div()
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(color(texto_tenue()))
                 .child(mensaje.into()),
         )
         .when_some(ayuda, |el, ayuda| {
             el.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(color(texto_tenue()))
                     .child(ayuda),
             )
@@ -2534,14 +2538,14 @@ pub(crate) fn estado_con_quitar_busqueda(
         .gap(px(ESPACIO_S))
         .child(
             div()
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(color(texto_tenue()))
                 .child(mensaje),
         );
     if let Some(ayuda) = ayuda {
         textos = textos.child(
             div()
-                .text_size(px(11.0))
+                .text_size(px(TEXTO_S))
                 .text_color(color(texto_tenue()))
                 .child(ayuda),
         );

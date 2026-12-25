@@ -5,6 +5,7 @@
 //! Kael: efecto de tecla de plástico, resalte de hover, atenuación de
 //! deshabilitado y anillo de foco en modo teclado.
 
+use crate::tema::{TEXTO_M, TEXTO_L};
 use crate::tema::{ESPACIO_S};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -99,8 +100,8 @@ pub enum TamanoBoton {
 impl TamanoBoton {
     fn fuente(self) -> f32 {
         match self {
-            Self::Sm => 13.0,
-            Self::Md => 14.0,
+            Self::Sm => TEXTO_M,
+            Self::Md => TEXTO_L,
         }
     }
 
@@ -115,6 +116,14 @@ impl TamanoBoton {
         match self {
             Self::Sm => 28.0,
             Self::Md => 32.0,
+        }
+    }
+
+    /// Glifo del botón: conserva la escala de iconos al bajar el texto.
+    fn lado_icono(self) -> f32 {
+        match self {
+            Self::Sm => LADO_ICONO,
+            Self::Md => LADO_ICONO_GRANDE,
         }
     }
 }
@@ -283,7 +292,7 @@ impl RenderOnce for BotonRetro {
             let ancho = ancho_texto_estimado(tamano_fuente, reservada)
                 .max(ancho_texto_estimado(tamano_fuente, &self.etiqueta));
             let ancho_icono = if con_icono {
-                tamano_fuente * 1.2 + SEPARACION_ICONO_TEXTO
+                self.tamano.lado_icono() + SEPARACION_ICONO_TEXTO
             } else {
                 0.0
             };
@@ -351,7 +360,7 @@ impl RenderOnce for BotonRetro {
         }
 
         let color_texto = self.colores.foreground;
-        let lado_icono = px(tamano_fuente * 1.2);
+        let lado_icono = px(self.tamano.lado_icono());
         let separacion = if etiqueta_vacia {
             self.icono.is_some() && self.icono_derecha.is_some()
         } else {
@@ -983,8 +992,8 @@ impl Render for BurbujaTooltip {
             .rounded(px(6.0))
             .bg(panel())
             .text_color(texto())
-            .text_size(px(14.0))
-            .line_height(px(20.0))
+            .text_size(px(TEXTO_L))
+            .line_height(px(22.0))
             .font_family(familia_ui())
             .child(self.texto.clone())
     }

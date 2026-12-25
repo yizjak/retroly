@@ -1,5 +1,6 @@
 //! Sidebar del shell GPUI: categorías, acciones y plegado animado.
 
+use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_M, ESPACIO_S};
 use gpui::prelude::*;
 use gpui::{
@@ -150,7 +151,7 @@ impl Raiz {
                         .window_control_area(WindowControlArea::Drag)
                         .child(
                             div()
-                                .text_size(px(12.0))
+                                .text_size(px(TEXTO_M))
                                 .text_color(color(crate::tema::texto_tenue()))
                                 .opacity(opacidad_textos)
                                 .font_family(familia_ui())
@@ -505,13 +506,13 @@ fn fila_categoria(
                 .min_w(px(0.0))
                 .truncate()
                 .font_family(familia_ui())
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(color_texto)
                 .child(etiqueta);
             let cantidad_el = cantidad.map(|cantidad| {
                 div()
                     .flex_shrink_0()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(color_texto)
                     .opacity(opacidad_cantidad)
                     .child(crate::utils::formatear::recuento(cantidad))
@@ -609,7 +610,7 @@ fn fila_accion(
                 .min_w(px(0.0))
                 .truncate()
                 .font_family(familia_ui())
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(color_base)
                 .child(etiqueta);
             el.child(
@@ -625,7 +626,7 @@ fn fila_accion(
                         el.child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(11.0))
+                                .text_size(px(TEXTO_S))
                                 .text_color(color_base)
                                 .opacity(opacidad_pista)
                                 .child(pista),

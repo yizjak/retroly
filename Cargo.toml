@@ -1,6 +1,6 @@
 [package]
 name = "Retroly"
-version = "0.3.4"
+version = "0.3.5"
 edition = "2024"
 description = "Reproductor de musica minimalista con estetica retro-futurista"
 authors = ["Yizjak <retroly@yizjak.com>"]
@@ -115,3 +115,6 @@ winresource = "0.1.34"
 [patch.crates-io]
 gpui_platform = { path = "vendor/gpui_platform" }
 gpui-base = { path = "vendor/gpui-base" }
+# Elige el visual X11 opaco: con lavapipe sobre Xvfb el ARGB de 32 bits deja
+# la ventana negra (gpui#192).
+gpui_platform_linux = { path = "vendor/gpui_platform_linux" }

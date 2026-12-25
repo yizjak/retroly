@@ -1,5 +1,8 @@
 //! Modal de ajustes (4.27/4.28).
 
+use crate::tema::{
+    LADO_ICONO, LADO_ICONO_COMPACTO, LADO_ICONO_PEQUENO, TEXTO_S, TEXTO_M, TEXTO_L, TEXTO_XL,
+};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -55,16 +58,18 @@ const ENLACE_WEB: &str = "https://yizjak.com";
 const ENLACE_PRIVACIDAD: &str = "http://yizjak.com/retroly_doc";
 
 /// Medidas de los desplegables de Ajustes (`main:src/ui/desplegable.rs`).
+/// Caja pulsable de la X para quitar una carpeta de la lista.
+const LADO_BOTON_QUITAR: f32 = 30.0;
 const ALTO_OPCION_DESPLEGABLE: f32 = 28.0;
 const MARGEN_PANEL_DESPLEGABLE: f32 = ESPACIO_S;
 const PADDING_LATERAL_OPCION: f32 = ESPACIO_S;
 const PADDING_PANEL_DESPLEGABLE: f32 = ESPACIO_S;
-const ANCHO_FLECHA_DESPLEGABLE: f32 = 16.0;
+const ANCHO_FLECHA_DESPLEGABLE: f32 = LADO_ICONO;
 const SEPARACION_TRIGGER_DESPLEGABLE: f32 = ESPACIO_S;
 const BORDE_DESPLEGABLE: f32 = 2.0;
 pub(super) const ETIQUETAS_IDIOMA: [&str; 4] = ["AUTO", "ESPAÑOL", "ENGLISH", "中文"];
 
-/// Ancho real del texto de una opción del desplegable (14 px fuente UI).
+/// Ancho real del texto de una opción del desplegable (fuente UI, `TEXTO_L`).
 fn ancho_texto_desplegable(texto: &str, window: &Window) -> f32 {
     let run = TextRun {
         len: texto.len(),
@@ -82,7 +87,7 @@ fn ancho_texto_desplegable(texto: &str, window: &Window) -> f32 {
     };
     let layout = window.text_system().layout_line(
         texto,
-        px(14.0),
+        px(TEXTO_L),
         std::slice::from_ref(&run),
         None,
     );
@@ -1321,7 +1326,7 @@ impl Raiz {
                 .py(px(ESPACIO_S))
                 .border_b_2()
                 .border_color(if activa { acento } else { borde_c })
-                .text_size(px(12.0))
+                .text_size(px(TEXTO_M))
                 .text_color(if activa { acento } else { tenue_c })
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .when(!activa, move |el| {
@@ -1372,7 +1377,7 @@ impl Raiz {
         let _ = &mut cuerpo;
 
         let grande = titulo_parallax.grande(cadena(Clave::AjustesTitulo), acento);
-        let rotulo = titulo_parallax.rotulo("ajustes", cadena(Clave::AjustesTitulo), acento, 20.0);
+        let rotulo = titulo_parallax.rotulo("ajustes", cadena(Clave::AjustesTitulo), acento, TEXTO_XL);
         let scroll = div()
             .id("ajustes_scroll")
             .relative()
@@ -1535,13 +1540,13 @@ impl Raiz {
                 .flex()
                 .flex_col()
                 .gap(px(ESPACIO_S))
-                .text_size(px(13.0))
+                .text_size(px(TEXTO_M))
                 .text_color(tenue_c)
                 .child(descripcion);
             if let Some(extra) = extra {
                 mensaje = mensaje.child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(tenue_c)
                         .child(extra),
                 );
@@ -1693,7 +1698,7 @@ impl Raiz {
                         .h(px(ALTO_OPCION_DESPLEGABLE))
                         .px(px(ESPACIO_S))
                         .rounded(px(4.0))
-                        .text_size(px(14.0))
+                        .text_size(px(TEXTO_L))
                         .font_weight(if resaltada || seleccionada {
                             gpui::FontWeight::MEDIUM
                         } else {
@@ -1957,7 +1962,7 @@ impl Raiz {
                 .bg(panel_alt_c)
                 .border_1()
                 .border_color(if abierto { acento } else { borde_c })
-                .text_size(px(14.0))
+                .text_size(px(TEXTO_L))
                 .text_color(texto_c)
                 .cursor(CursorStyle::PointingHand)
                 .hover(|estilo| estilo.bg(hover_desplegable))
@@ -1987,7 +1992,7 @@ impl Raiz {
                 );
             let flecha = svg()
                 .path(RUTA_ICONO_FLECHA_ABAJO)
-                .size(px(16.0))
+                .size(px(LADO_ICONO))
                 .text_color(tenue_c);
             boton = boton.child(if abierto {
                 flecha
@@ -2052,7 +2057,7 @@ impl Raiz {
                             .gap(px(ESPACIO_L))
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(texto_c)
                                     .child(cadena(Clave::AjustesCategoria)),
                             )
@@ -2086,7 +2091,7 @@ impl Raiz {
             .w_full()
             .child(
                 div()
-                    .text_size(px(12.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
                     .child(cadena(Clave::AjustesColoresInterfaz)),
             );
@@ -2158,7 +2163,7 @@ impl Raiz {
                 )
                 .child(
                     div()
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(if activo { acento } else { texto_c })
                         .child(cadena(*titulo)),
                 );
@@ -2179,7 +2184,7 @@ impl Raiz {
                 div().w_full().flex().justify_center().child(
                     div()
                         .whitespace_nowrap()
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(tenue_c)
                         .child(cadena(descripcion_nivel)),
                 ),
@@ -2255,13 +2260,13 @@ impl Raiz {
                             .min_w(px(0.0))
                             .child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(texto_c)
                                     .child(cadena(*titulo)),
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.0))
+                                    .text_size(px(TEXTO_S))
                                     .text_color(tenue_c)
                                     .child(cadena(*ayuda)),
                             ),
@@ -2383,13 +2388,13 @@ impl Raiz {
                             .min_w(px(0.0))
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(texto_c)
                                     .child(titulo),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.0))
+                                    .text_size(px(TEXTO_S))
                                     .text_color(tenue_c)
                                     .child(ayuda),
                             ),
@@ -2469,7 +2474,7 @@ impl Raiz {
         if empaquetado {
             tarjeta_asociaciones = tarjeta_asociaciones.child(
                 div()
-                    .text_size(px(13.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(texto_c)
                     .child(cadena(Clave::AjustesAsociar)),
             );
@@ -2502,13 +2507,13 @@ impl Raiz {
                             .min_w(px(0.0))
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(texto_c)
                                     .child(cadena(Clave::AjustesAsociar)),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.0))
+                                    .text_size(px(TEXTO_S))
                                     .text_color(tenue_c)
                                     .child(cadena(Clave::AjustesAsociarAyuda)),
                             ),
@@ -2537,7 +2542,7 @@ impl Raiz {
                     div()
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(px(11.0))
+                        .text_size(px(TEXTO_S))
                         .text_color(tenue_c)
                         .child(if cfg!(windows) {
                             cadena(Clave::AjustesPredeterminadaAyuda)
@@ -2608,7 +2613,7 @@ impl Raiz {
             .w_full()
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue_c)
                     .child(cadena(Clave::AjustesZonaPeligro)),
             )
@@ -2629,13 +2634,13 @@ impl Raiz {
                                 .min_w(px(0.0))
                                 .child(
                                     div()
-                                        .text_size(px(13.0))
+                                        .text_size(px(TEXTO_M))
                                         .text_color(texto_c)
                                         .child(cadena(Clave::AjustesCache)),
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(11.0))
+                                        .text_size(px(TEXTO_S))
                                         .text_color(tenue_c)
                                         .child(cadena(Clave::AjustesCacheAyuda)),
                                 ),
@@ -2659,7 +2664,7 @@ impl Raiz {
                         .child(
                             div()
                                 .flex_1()
-                                .text_size(px(11.0))
+                                .text_size(px(TEXTO_S))
                                 .text_color(tenue_c)
                                 .child(cadena(Clave::AjustesRestablecerAyuda)),
                         )
@@ -2682,7 +2687,7 @@ impl Raiz {
                         .child(
                             div()
                                 .flex_1()
-                                .text_size(px(11.0))
+                                .text_size(px(TEXTO_S))
                                 .text_color(tenue_c)
                                 .child(cadena(Clave::AjustesResetearAyuda)),
                         )
@@ -2704,7 +2709,7 @@ impl Raiz {
                 tarjeta_ajuste(
                     div()
                         .w_full()
-                        .text_size(px(12.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(tenue_c)
                         .child(cadena(Clave::AjustesActualizacionesTienda))
                         .into_any_element(),
@@ -2799,7 +2804,7 @@ impl Raiz {
                             .child(
                                 div()
                                     .flex_1()
-                                    .text_size(px(13.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(texto_c)
                                     .child(cadena(Clave::AjustesActualizacionesAutomaticas)),
                             )
@@ -2816,7 +2821,7 @@ impl Raiz {
                                 div()
                                     .flex_1()
                                     .min_w(px(0.0))
-                                    .text_size(px(11.0))
+                                    .text_size(px(TEXTO_S))
                                     .text_color(tenue_c)
                                     .child(estado_texto),
                             )
@@ -2976,14 +2981,14 @@ impl Raiz {
                     .child(
                         div()
                             .font_family(familia_titulo())
-                            .text_size(px(20.0))
+                            .text_size(px(TEXTO_XL))
                             .text_color(acento)
                             .child(cadena(Clave::SidebarMarca)),
                     )
                     .child(
                         div()
                             .font_family(familia_titulo())
-                            .text_size(px(20.0))
+                            .text_size(px(TEXTO_XL))
                             .text_color(tenue_c)
                             .child(env!("CARGO_PKG_VERSION")),
                     ),
@@ -2995,19 +3000,19 @@ impl Raiz {
                     .gap(px(ESPACIO_S))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(tenue_c)
                             .child(cadena(Clave::AjustesHechoEn)),
                     )
                     .child(
                         svg()
                             .path(RUTA_ICONO_CORA)
-                            .size(px(11.0))
+                            .size(px(LADO_ICONO_PEQUENO))
                             .text_color(acento),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(tenue_c)
                             .child(cadena(Clave::AjustesPor)),
                     )
@@ -3015,7 +3020,7 @@ impl Raiz {
             )
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue_c)
                     .child(cadena(Clave::AjustesLicencia)),
             )
@@ -3066,7 +3071,7 @@ impl Raiz {
                     .child(
                         svg()
                             .path(RUTA_ICONO_CARPETA)
-                            .size(px(16.0))
+                            .size(px(LADO_ICONO))
                             .flex_shrink_0()
                             .text_color(tenue_c),
                     )
@@ -3075,14 +3080,14 @@ impl Raiz {
                             .flex_1()
                             .min_w(px(0.0))
                             .truncate()
-                            .text_size(px(12.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(acento_c)
                             .child(ruta.display().to_string()),
                     )
                     .child(
                         div()
                             .id(SharedString::from(format!("ajustes_carpeta_x_{indice}")))
-                            .size(px(28.0))
+                            .size(px(LADO_BOTON_QUITAR))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -3103,7 +3108,7 @@ impl Raiz {
                             .child(
                                 svg()
                                     .path(RUTA_ICONO_QUITAR)
-                                    .size(px(12.0))
+                                    .size(px(LADO_ICONO_PEQUENO))
                                     .text_color(tenue_c),
                             ),
                     )
@@ -3125,7 +3130,7 @@ impl Raiz {
         if carpetas.is_empty() {
             lista = lista.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue_c)
                     .child(cadena(Clave::BienvenidaSinCarpetas)),
             );
@@ -3198,7 +3203,7 @@ impl Raiz {
 
         let ayuda = div()
             .w_full()
-            .text_size(px(11.0))
+            .text_size(px(TEXTO_S))
             .text_color(tenue_c)
             .child(if eligiendo {
                 cadena(Clave::AjustesAbriendoExplorador)
@@ -3282,12 +3287,12 @@ impl Raiz {
                                 .flex()
                                 .items_center()
                                 .gap(px(ESPACIO_S))
-                                .text_size(px(13.0))
+                                .text_size(px(TEXTO_M))
                                 .text_color(texto_c)
                                 .child(
                                     svg()
                                         .path(RUTA_ICONO_CARPETA)
-                                        .size(px(14.0))
+                                        .size(px(LADO_ICONO_COMPACTO))
                                         .text_color(tenue_c),
                                 )
                                 .child(cadena(Clave::AjustesPestanaCarpetas)),
@@ -3317,7 +3322,7 @@ impl Raiz {
                                 .min_w(px(0.0))
                                 .child(
                                     div()
-                                        .text_size(px(13.0))
+                                        .text_size(px(TEXTO_M))
                                         .text_color(texto_c)
                                         .child(cadena(Clave::AjustesDeteccion)),
                                 ),
@@ -3356,13 +3361,13 @@ impl Raiz {
                                 .min_w(px(0.0))
                                 .child(
                                     div()
-                                        .text_size(px(13.0))
+                                        .text_size(px(TEXTO_M))
                                         .text_color(texto_c)
                                         .child(cadena(Clave::AjustesReindexar)),
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(11.0))
+                                        .text_size(px(TEXTO_S))
                                         .text_color(tenue_c)
                                         .child(cadena(Clave::AjustesReindexarAyuda)),
                                 ),
@@ -3439,7 +3444,7 @@ pub(super) fn render_tarjeta_tema(
                     .min_w(px(0.0))
                     .child(
                         div()
-                            .text_size(px(13.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(texto_c)
                             .child(cadena(Clave::AjustesTema)),
                     ),
@@ -3516,7 +3521,7 @@ pub(super) fn render_tarjeta_idioma(
         .bg(panel_alt_c)
         .border_1()
         .border_color(if abierto { acento } else { borde_c })
-        .text_size(px(14.0))
+        .text_size(px(TEXTO_L))
         .text_color(texto_c)
         .cursor(CursorStyle::PointingHand)
         .hover(|estilo| estilo.bg(hover_desplegable))
@@ -3536,7 +3541,7 @@ pub(super) fn render_tarjeta_idioma(
         );
     let flecha = svg()
         .path(RUTA_ICONO_FLECHA_ABAJO)
-        .size(px(16.0))
+        .size(px(LADO_ICONO))
         .text_color(tenue_c);
     boton = boton.child(if abierto {
         flecha
@@ -3578,12 +3583,12 @@ pub(super) fn render_tarjeta_idioma(
                             .flex()
                             .items_center()
                             .gap(px(ESPACIO_S))
-                            .text_size(px(13.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(texto_c)
                             .child(
                                 svg()
                                     .path(RUTA_ICONO_TRADUCIR)
-                                    .size(px(14.0))
+                                    .size(px(LADO_ICONO_COMPACTO))
                                     .text_color(tenue_c),
                             )
                             .child(cadena(Clave::AjustesIdioma)),
@@ -3830,7 +3835,7 @@ impl Raiz {
                 .h(px(ALTO_OPCION_DESPLEGABLE))
                 .px(px(ESPACIO_S))
                 .rounded(px(4.0))
-                .text_size(px(14.0))
+                .text_size(px(TEXTO_L))
                 .font_weight(if resaltada || seleccionada {
                     gpui::FontWeight::MEDIUM
                 } else {

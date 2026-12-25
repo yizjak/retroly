@@ -1,5 +1,9 @@
 //! Modales simples (atajos, información de pista) y bienvenida (4.26/4.29/4.30).
 
+use crate::tema::{
+    LADO_ICONO, LADO_ICONO_COMPACTO, LADO_ICONO_PEQUENO, TEXTO_S, TEXTO_M, TEXTO_XL,
+    TEXTO_TITULO, INTERLINEADO_TITULO,
+};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use gpui::prelude::*;
 use gpui::{
@@ -31,6 +35,9 @@ use crate::tema::{
     acento as acento_tema, borde, panel, panel_alt, texto as texto_color, texto_tenue,
 };
 use crate::utils::formatear::{duracion, frecuencia};
+
+/// Caja pulsable de la X para quitar una carpeta de la lista.
+const LADO_BOTON_QUITAR: f32 = 30.0;
 
 pub(super) struct ModalSimpleGpui {
     pub foco_panel: FocusHandle,
@@ -204,7 +211,7 @@ impl Raiz {
             .child(seccion_atajos(cadena(Clave::AtajosInterfaz), &INTERFAZ, acento, texto_c, tenue_c, borde_c, panel_alt_c))
             .child(seccion_atajos(cadena(Clave::AtajosModoTeclado), &MODO_TECLADO, acento, texto_c, tenue_c, borde_c, panel_alt_c));
         let grande = titulo.grande(cadena(Clave::AtajosTitulo), acento);
-        let rotulo = titulo.rotulo("atajos", cadena(Clave::AtajosTitulo), acento, 18.0);
+        let rotulo = titulo.rotulo("atajos", cadena(Clave::AtajosTitulo), acento, TEXTO_XL);
         let scroll = div()
             .id("atajos_scroll")
             .relative()
@@ -437,7 +444,7 @@ impl Raiz {
                         div()
                             .w(px(150.0))
                             .flex_shrink_0()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(tenue_c)
                             .child(etiqueta),
                     )
@@ -446,7 +453,7 @@ impl Raiz {
                             .flex_1()
                             .min_w(px(0.0))
                             .truncate()
-                            .text_size(px(13.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(texto_c)
                             .child(valor),
                     ),
@@ -494,7 +501,7 @@ impl Raiz {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(11.0))
+                            .text_size(px(TEXTO_S))
                             .text_color(tenue_c)
                             .child(pista.titulo.clone()),
                     ),
@@ -885,7 +892,7 @@ impl Raiz {
         if carpetas.is_empty() {
             lista = lista.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(tenue_c)
                     .child(cadena(Clave::BienvenidaSinCarpetas)),
             );
@@ -906,10 +913,10 @@ impl Raiz {
                     .rounded(px(6.0))
                     .bg(panel_alt_c)
                     .child(
-                        svg()
-                            .path(RUTA_ICONO_CARPETA)
-                            .size(px(16.0))
-                            .flex_shrink_0()
+                            svg()
+                                .path(RUTA_ICONO_CARPETA)
+                                .size(px(LADO_ICONO))
+                                .flex_shrink_0()
                             .text_color(tenue_c),
                     )
                     .child(
@@ -917,14 +924,14 @@ impl Raiz {
                             .flex_1()
                             .min_w(px(0.0))
                             .truncate()
-                            .text_size(px(12.0))
+                            .text_size(px(TEXTO_M))
                             .text_color(acento)
                             .child(ruta_txt),
                     )
                     .child(
                         div()
                             .id(SharedString::from(format!("bienvenida_quitar_{indice}")))
-                            .size(px(28.0))
+                            .size(px(LADO_BOTON_QUITAR))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -943,7 +950,7 @@ impl Raiz {
                             .child(
                                 svg()
                                     .path(RUTA_ICONO_QUITAR)
-                                    .size(px(12.0))
+                                    .size(px(LADO_ICONO_PEQUENO))
                                     .text_color(tenue_c),
                             ),
                     )
@@ -1019,7 +1026,7 @@ impl Raiz {
         );
         let ayuda = div()
             .w_full()
-            .text_size(px(11.0))
+            .text_size(px(TEXTO_S))
             .text_color(tenue_c)
             .child(if eligiendo {
                 cadena(Clave::AjustesAbriendoExplorador)
@@ -1040,12 +1047,12 @@ impl Raiz {
                         .flex()
                         .items_center()
                         .gap(px(ESPACIO_S))
-                        .text_size(px(13.0))
+                        .text_size(px(TEXTO_M))
                         .text_color(texto_c)
                         .child(
                             svg()
                                 .path(RUTA_ICONO_CARPETA)
-                                .size(px(14.0))
+                                .size(px(LADO_ICONO_COMPACTO))
                                 .text_color(tenue_c),
                         )
                         .child(cadena(Clave::AjustesPestanaCarpetas)),
@@ -1132,13 +1139,14 @@ impl Raiz {
                             .child(
                                 div()
                                     .font_family(familia_titulo())
-                                    .text_size(px(28.0))
+                                    .text_size(px(TEXTO_TITULO))
+                                    .line_height(px(TEXTO_TITULO * INTERLINEADO_TITULO))
                                     .text_color(texto_c)
                                     .child(cadena(Clave::BienvenidaTitulo)),
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(px(TEXTO_M))
                                     .text_color(tenue_c)
                                     .child(cadena(Clave::BienvenidaMensaje)),
                             ),
@@ -1179,7 +1187,7 @@ fn seccion_atajos(
             .flex()
             .justify_center()
             .pb(px(ESPACIO_S))
-            .text_size(px(12.0))
+            .text_size(px(TEXTO_M))
             .text_color(texto)
             .child(titulo),
     );
@@ -1196,7 +1204,7 @@ fn seccion_atajos(
                 div()
                     .flex_1()
                     .min_w(px(0.0))
-                    .text_size(px(13.0))
+                    .text_size(px(TEXTO_M))
                     .text_color(tenue)
                     .child(cadena(*descripcion)),
             )
@@ -1209,7 +1217,7 @@ fn seccion_atajos(
                     .bg(panel_alt)
                     .px(px(ESPACIO_S))
                     .py(px(ESPACIO_S))
-                    .text_size(px(11.0))
+                    .text_size(px(TEXTO_S))
                     .text_color(acento)
                     .child(nombre_tecla(*teclas)),
             );

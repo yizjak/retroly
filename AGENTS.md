@@ -131,8 +131,10 @@ src/
   no se persiste y conserva la sesión anterior (documentado §1, §5.1).
 - **Vendoreados**: `vendor/gpui_platform` y `vendor/gpui-base` están fijados en
   `[patch.crates-io]` solo para desactivar `windows-manifest` (duplicaría el
-  `.res` de `build.rs`, LNK1241). Revisar si upstream lo permite antes de volver
-  a crates.io.
+  `.res` de `build.rs`, LNK1241); `vendor/gpui_platform_linux` elige el visual
+  X11 opaco en vez del ARGB (gpui#192: ventana negra con lavapipe sobre Xvfb,
+  ver documentado §7.3). Revisar si upstream lo permite antes de volver a
+  crates.io.
 
 ---
 
@@ -275,6 +277,9 @@ Reglas:
   defecto que lo activan). **El único `.res` del binario lo crea `build.rs`**
   (manifiesto + iconos); si se actualizan esos crates, comprobar que no vuelva
   a activarse `windows-manifest` o el enlace falla con LNK1241.
+- `vendor/gpui_platform_linux` está parcheado con `[patch.crates-io]` para
+  elegir el visual X11 opaco; sin él la ventana sale negra con Vulkan software
+  (lavapipe) sobre Xvfb (gpui#192, documentado §7.3).
 - `trash` con `coinit_multithreaded` y `catch_unwind` (documentado §3.1).
 - `ureq` con rustls/ring/gzip + `json`, sin `platform-verifier`, `native-tls` ni
   `aws-lc` (documentado §5.5).
@@ -418,7 +423,7 @@ Reglas:
   mini-only no se decodifica).
 - [x] Casetera con marco de acento, radios concéntricos, resplandor de vúmetro
   detrás del panel, velo/ojo de hover al 50 % con el radio de la carátula, texto
-  de 28/13 px y «—». Los carretes (anillo, punteado de tres puntos y punto
+  de 28/14 px y «—». Los carretes (anillo, punteado de tres puntos y punto
   central) laten al reproducir/pausar en 280 ms con `ease_out_quint`: el borde
   engrosa (2↔6 px), el punto crece (hasta 1,35×), el color pasa suavemente entre
   `tenue` y el acento de la paleta y la opacidad del conjunto sigue la
@@ -443,7 +448,7 @@ Reglas:
   enlace centrado con icono y clic solo en el enlace), estados de búsqueda/sin
   resultados/sin conexión, marca de caché, barra de estado
   (`SINCRONIZADA`/`SIN CRONIZAR`, `CACHÉ`) y `BUSCAR` de solo icono.
-- [x] Etiqueta al pie `título · artista` centrada, 12 px en acento y Kode Mono
+- [x] Etiqueta al pie `título · artista` centrada, 14 px en acento y Kode Mono
   con marquesina; modal «Letras encontradas» con consulta editable, refrescar,
   vista previa, insignias y pin por pista; lista con foco de cuadro completo y
   navegación por tarjetas con `Enter`/`Esc` como en fusión; memoria acotada,
@@ -467,6 +472,15 @@ Reglas:
 - [x] Sidebar colapsable con recuentos, rótulo `RETROLY`, plegado animado por
   frame, hover/accento y foco de teclado; filas a 6 px del borde y relleno
   simétrico de 6 px; contraído a 50 px; `ATAJOS` (F1) y `AJUSTES` (F2).
+- [x] Escala tipográfica unificada en `tema.rs` (`TEXTO_S/M/L/XL/TITULO`:
+  12/14/16/20/28 px) e iconos en enteros (`LADO_ICONO` 18,
+  `LADO_ICONO_PEQUENO` 14, `LADO_ICONO_COMPACTO` 16, `LADO_ICONO_GRANDE` 22
+  (incluye transporte mini, recentrar y curvas del casete); cajas de botón
+  22/28/34 y play 44; mini: transporte 22 en caja 36, bocina 18 en caja 28,
+  columna 48); insignias de
+  22 px, alturas de línea y anchos de tiempo ajustados al texto, interlineado
+  dot-matrix reducido (`INTERLINEADO_TITULO` 1,05; casete 1,15) y hueco
+  título-artista de la tarjeta de álbum a 2 px.
 - [x] Cambio de categoría animado: la página actual sale 80 ms (fundido y 8 px
   hacia arriba/abajo según el orden del sidebar) y la nueva entra en 140 ms;
   clics rápidos durante la salida conservan el fundido y solo cambian el
