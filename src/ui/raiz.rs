@@ -336,6 +336,7 @@ struct ClaveVisibles {
     busqueda: String,
     orden: u8,
     invertir: bool,
+    carpeta: Option<PathBuf>,
 }
 
 struct EntradaVisibles<T> {
@@ -398,15 +399,21 @@ pub struct Raiz {
     pub(super) generacion_lateral: u64,
     pub(super) orden_abierto: bool,
     pub(super) orden_cerrando: bool,
+    /// Si el panel abierto de la barra es el de carpetas (si no, el de orden).
+    pub(super) popup_carpetas: bool,
     pub(super) generacion_orden: u64,
     pub(super) indice_foco_orden: Option<usize>,
     pub(super) bounds_orden: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_carpetas: Rc<Cell<Bounds<Pixels>>>,
     pub(super) clic_en_orden: bool,
+    /// Carpeta raíz por la que filtran las vistas de la colección; `None` = todas.
+    pub(super) carpeta_filtro: Option<PathBuf>,
     pub(super) salida_atras: bool,
     pub(super) generacion_salida_atras: u64,
     pub(super) foco_boton_atras: FocusHandle,
     pub(super) foco_boton_buscar: FocusHandle,
     pub(super) foco_boton_ordenar: FocusHandle,
+    pub(super) foco_boton_carpetas: FocusHandle,
     pub(super) foco_bucle_barra: FocusHandle,
     //NoRevisadoLinux: botones propios de ventana solo en Windows; en Linux
     //quedan fuera de la lista de foco de la barra.
@@ -740,6 +747,7 @@ impl Raiz {
         let foco_boton_atras = foco_tab();
         let foco_boton_buscar = foco_tab();
         let foco_boton_ordenar = foco_tab();
+        let foco_boton_carpetas = foco_tab();
         let foco_bucle_barra = foco_tab();
         //NoRevisadoLinux: los botones de ventana son de Windows.
         let foco_minimizar_barra = foco_tab();
@@ -864,15 +872,19 @@ impl Raiz {
             generacion_lateral: 0,
             orden_abierto: false,
             orden_cerrando: false,
+            popup_carpetas: false,
             generacion_orden: 0,
             indice_foco_orden: None,
             bounds_orden: Rc::new(Cell::new(Bounds::default())),
+            bounds_carpetas: Rc::new(Cell::new(Bounds::default())),
             clic_en_orden: false,
+            carpeta_filtro: None,
             salida_atras: false,
             generacion_salida_atras: 0,
             foco_boton_atras,
             foco_boton_buscar,
             foco_boton_ordenar,
+            foco_boton_carpetas,
             foco_bucle_barra,
             //NoRevisadoLinux: botones propios de ventana solo en Windows.
             foco_minimizar_barra,
@@ -1155,6 +1167,13 @@ impl Raiz {
         self.caratula_grande_actual = None;
         self.caratula_grande_anterior = None;
         let carpetas = self.ajustes.carpetas();
+        if self
+            .carpeta_filtro
+            .as_ref()
+            .is_some_and(|filtro| !carpetas.contains(filtro))
+        {
+            self.carpeta_filtro = None;
+        }
         if carpetas.is_empty() {
             self.generacion_escaneo = self.generacion_escaneo.wrapping_add(1);
             self.escaneando = false;
@@ -2280,7 +2299,23 @@ impl Raiz {
             busqueda: consulta,
             orden,
             invertir,
+            carpeta: self.carpeta_filtro.clone(),
         }
+    }
+
+    /// Si la ruta cae en la carpeta raíz elegida en el menú de carpetas.
+    fn en_carpeta_filtro(&self, ruta: &Path) -> bool {
+        self.carpeta_filtro
+            .as_deref()
+            .is_none_or(|carpeta| ruta.starts_with(carpeta))
+    }
+
+    fn album_en_carpeta_filtro(&self, album: &Album) -> bool {
+        self.carpeta_filtro.is_none()
+            || album
+                .pistas
+                .iter()
+                .any(|pista| self.en_carpeta_filtro(&pista.ruta))
     }
 
     pub(super) fn indices_visibles(&self) -> Rc<Vec<usize>> {
@@ -2298,6 +2333,9 @@ impl Raiz {
                     .iter()
                     .enumerate()
                     .filter(|(_, album)| {
+                        if !self.album_en_carpeta_filtro(album) {
+                            return false;
+                        }
                         if consulta.is_empty() {
                             return true;
                         }
@@ -2330,6 +2368,9 @@ impl Raiz {
             .iter()
             .enumerate()
             .filter(|(_, album)| {
+                if !self.album_en_carpeta_filtro(album) {
+                    return false;
+                }
                 if consulta.is_empty() {
                     return true;
                 }
@@ -2418,25 +2459,47 @@ impl Raiz {
             return valor;
         }
 
-        let mut por_artista: HashMap<&str, (usize, u64)> = HashMap::new();
+        let filtrando_carpeta = self.carpeta_filtro.is_some();
+        let mut por_artista: HashMap<&str, (usize, usize, u64)> = HashMap::new();
         for album in &self.coleccion.albums {
-            let entrada = por_artista.entry(album.artista.as_str()).or_insert((0, 0));
-            entrada.0 += album.pistas.len();
-            entrada.1 = entrada.1.max(album.agregado);
+            let pistas_en_carpeta = if filtrando_carpeta {
+                album
+                    .pistas
+                    .iter()
+                    .filter(|pista| self.en_carpeta_filtro(&pista.ruta))
+                    .count()
+            } else {
+                album.pistas.len()
+            };
+            if filtrando_carpeta && pistas_en_carpeta == 0 {
+                continue;
+            }
+            let entrada = por_artista
+                .entry(album.artista.as_str())
+                .or_insert((0, 0, 0));
+            entrada.0 += 1;
+            entrada.1 += pistas_en_carpeta;
+            entrada.2 = entrada.2.max(album.agregado);
         }
         let mut artistas: Vec<(String, usize, usize, u64)> = self
             .coleccion
             .artistas
             .iter()
             .filter(|(nombre, _)| {
-                consulta.is_empty() || nombre.to_lowercase().contains(&consulta)
+                (consulta.is_empty() || nombre.to_lowercase().contains(&consulta))
+                    && (!filtrando_carpeta || por_artista.contains_key(nombre.as_str()))
             })
             .map(|(nombre, albumes)| {
-                let (pistas, agregado) = por_artista
+                let (albumes_carpeta, pistas, agregado) = por_artista
                     .get(nombre.as_str())
                     .copied()
-                    .unwrap_or((0, 0));
-                (nombre.clone(), *albumes, pistas, agregado)
+                    .unwrap_or((0, 0, 0));
+                let albumes = if filtrando_carpeta {
+                    albumes_carpeta
+                } else {
+                    *albumes
+                };
+                (nombre.clone(), albumes, pistas, agregado)
             })
             .collect();
 
@@ -2542,10 +2605,11 @@ impl Raiz {
                     .map(|pista| (indice, *pista))
             })
             .filter(|(_, pista)| {
-                consulta.is_empty()
-                    || pista.titulo.to_lowercase().contains(&consulta)
-                    || pista.artista.to_lowercase().contains(&consulta)
-                    || pista.album.to_lowercase().contains(&consulta)
+                (!aplicar_busqueda || self.en_carpeta_filtro(&pista.ruta))
+                    && (consulta.is_empty()
+                        || pista.titulo.to_lowercase().contains(&consulta)
+                        || pista.artista.to_lowercase().contains(&consulta)
+                        || pista.album.to_lowercase().contains(&consulta))
             })
             .collect();
 
@@ -2635,10 +2699,11 @@ impl Raiz {
                 .collect()
         };
         pistas.retain(|pista| {
-            consulta.is_empty()
-                || pista.titulo.to_lowercase().contains(&consulta)
-                || pista.artista.to_lowercase().contains(&consulta)
-                || pista.album.to_lowercase().contains(&consulta)
+            self.en_carpeta_filtro(&pista.ruta)
+                && (consulta.is_empty()
+                    || pista.titulo.to_lowercase().contains(&consulta)
+                    || pista.artista.to_lowercase().contains(&consulta)
+                    || pista.album.to_lowercase().contains(&consulta))
         });
 
         if escaneando {
@@ -2706,6 +2771,7 @@ impl Raiz {
             .iter()
             .filter(|album| album.artista == artista)
             .flat_map(|album| album.pistas.iter())
+            .filter(|pista| self.en_carpeta_filtro(&pista.ruta))
             .filter(|pista| {
                 consulta.is_empty()
                     || pista.titulo.to_lowercase().contains(&consulta)
@@ -2726,7 +2792,7 @@ impl Raiz {
 
     pub(super) fn indices_pistas_album(&self, album: &Album) -> Vec<usize> {
         let consulta = self.busqueda.trim().to_lowercase();
-        if consulta.is_empty()
+        let mut indices: Vec<usize> = if consulta.is_empty()
             || album.titulo.to_lowercase().contains(&consulta)
             || album.artista.to_lowercase().contains(&consulta)
         {
@@ -2739,7 +2805,16 @@ impl Raiz {
                 .filter(|(_, pista)| pista.titulo.to_lowercase().contains(&consulta))
                 .map(|(indice, _)| indice)
                 .collect()
+        };
+        if self.carpeta_filtro.is_some() {
+            indices.retain(|&indice| {
+                album
+                    .pistas
+                    .get(indice)
+                    .is_some_and(|pista| self.en_carpeta_filtro(&pista.ruta))
+            });
         }
+        indices
     }
 
     pub(super) fn titulo_categoria_actual(
@@ -3058,6 +3133,7 @@ impl Raiz {
         if self.orden_abierto {
             self.orden_abierto = false;
             self.orden_cerrando = false;
+            self.popup_carpetas = false;
             self.indice_foco_orden = None;
             cx.notify();
             return true;
@@ -3769,6 +3845,7 @@ impl Raiz {
                 }
                 if self.permite_ordenar() {
                     handles.push(self.foco_boton_ordenar.clone());
+                    handles.push(self.foco_boton_carpetas.clone());
                 }
                 if matches!(self.vista, Vista::Principal)
                     && self.categoria == CategoriaColeccion::ColaActual
@@ -4510,7 +4587,12 @@ impl Raiz {
             match clave {
                 "escape" => {
                     self.cerrar_ordenar(cx);
-                    window.focus(&self.foco_boton_ordenar, cx);
+                    let foco = if self.popup_carpetas {
+                        self.foco_boton_carpetas.clone()
+                    } else {
+                        self.foco_boton_ordenar.clone()
+                    };
+                    window.focus(&foco, cx);
                     cx.stop_propagation();
                     return;
                 }

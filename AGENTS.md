@@ -503,8 +503,12 @@ Reglas:
   fila; Mica Alt en caliente claro/oscuro en Windows.
 - [x] Barra de título unificada: volver animado (220 ms) en detalles, isotipo de
   tres capas, título medido y recortado con `…`, buscador animado con foco al
-  final y `Esc`, orden con invertir/resetear, botones de ventana y Snap Layouts,
-  superficies translúcidas y degradado de scroll.
+  final y `Esc`, orden con invertir/resetear, botón «Carpetas» junto a «Ordenar»
+  (misma aparición) con desplegable «Todas» + carpetas raíz indexadas que filtra
+  álbumes, canciones, artistas, favoritos y sus detalles por ruta, botón con
+  fondo persistente e icono `carpeta_abierta` si hay carpeta activa o está
+  desplegado, y cuadro de orden y de carpetas excluyentes; botones de ventana y Snap Layouts, superficies translúcidas y
+  degradado de scroll.
 - [x] Búsqueda coherente en todas las vistas (máx. 40 caracteres, se recoge si
   está vacía) y estados vacíos/sin resultados con «Quitar búsqueda».
 - [x] Barras de scroll con acento por vista, visibilidad por modo (`AlPasar`/
@@ -727,28 +731,11 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   limitan su alto con margen de 24 px y scroll interno (incluidos formulario de
   lista y confirmación); «Quitar búsqueda» centrado justo bajo el mensaje en
   Canciones sin resultados.
-- [ ] **Pasada manual pendiente del desarrollador en Windows** (`cargo run`):
-  scrollbars en todas
-  las listas/modales, desplegables de idioma/categoría, títulos parallax,
-  inmersiva (arrastre, minimizar, bajar, X con cola temporal, filas de seek/
-  transporte/volumen), barra (transporte grande, play ampliado, marquesina,
-  globo de atajo del seek), mini (carril izquierdo, esquina redondeada,
-  arrastre, minimizar, isotipo, apertura en monitor secundario, globo de
-  volumen y de duración sobre el contenido), letras (pestañas, karaoke, pie,
-  enlace LRCLib del modal, barra de estado), foco/Tab/rueda en modales y
-  bienvenida (barra con isotipo y botones, tema claro/oscuro), menús con marco y
-  submenú, exclusión buscador/orden con ratón, «Ir al álbum» desde la inmersiva,
-  créditos con cinta animada, Mica en caliente y esquinas de la tarjeta,
-  marquesina en bucle y alineado de campos. Repetir en tema claro y oscuro,
-  español/inglés, ventana estrecha y maximizada; arranque oculto con archivos
-  externos y observador de carpetas.
 - [ ] Verificación Linux/WSLg (a cargo del desarrollador): ya se verificaron
   compilación release, arranque, bienvenida, Kode Mono, carpeta por defecto,
   selector `zenity` y Salir; sigue probando el resto del shell, audio, MPRIS,
   asociaciones y captura XI2. Mantener `//NoRevisadoLinux` en lo nuevo
   dependiente de plataforma hasta verificarlo.
-- [ ] Mica Alt: comprobar en Windows 10/11 real que el fallback a `Blurred` y el
-  cambio de tema en caliente no dejan fondos opacos.
 
 ### Distribución y releases
 
@@ -772,17 +759,12 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   de Microsoft Store no tiene controles: en Ajustes muestra «Actualizaciones a
   través Microsoft Store».
 
-### Pendientes funcionales fuera de pulido
+### Planes pendientes
 
 - [ ] Zoom de interfaz S/M/L (plan en `zoom_plan.md`).
 - [ ] Notificaciones del sistema al cambiar de pista.
 - [ ] Empaquetado `.app` (macOS).
 - [ ] Modo portable (`Retroly\datos` y `Retroly\cache` junto al `.exe`).
-- [ ] Tests de `coleccion` y `ajustes` (ampliar cobertura dedicada).
-- [ ] Verificar `.aac` (ADTS), multiselección en MSIX, buzón de archivos si el
-  pipe falla, iconos del Explorador (`SHChangeNotify` tras registrar), app
-  predeterminada en Windows (ofrecer «Establecer»), registro tras mover el `.exe`
-  y botones bajo la miniatura en Linux.
 
 ---
 

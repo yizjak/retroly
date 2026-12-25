@@ -150,6 +150,7 @@ claves! {
     OrdenAlbum => "orden.album",
     OrdenInvertir => "orden.invertir",
     OrdenarPor => "orden.por",
+    CarpetasTodas => "carpetas.todas",
 
     // Ajustes.
     AjustesTitulo => "ajustes.titulo",

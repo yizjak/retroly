@@ -235,8 +235,8 @@ impl Raiz {
             otros_hijos += 1;
         }
         if con_orden {
-            otros_acciones += LADO_BOTON_ICONO;
-            otros_hijos += 1;
+            otros_acciones += 2.0 * LADO_BOTON_ICONO;
+            otros_hijos += 2;
         }
         if !cfg!(target_os = "linux") {
             otros_acciones += 3.0 * LADO_BOTON_ICONO;
@@ -509,6 +509,7 @@ impl Raiz {
 
         if con_orden {
             acciones = acciones.child(self.render_boton_ordenar(paleta, debil.clone(), cx));
+            acciones = acciones.child(self.render_boton_carpetas(paleta, debil.clone(), cx));
         }
 
         if mostrar_bucle {
