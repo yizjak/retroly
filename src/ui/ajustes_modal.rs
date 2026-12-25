@@ -549,12 +549,16 @@ impl Raiz {
             return;
         }
 
-        if self
-            .carpeta_filtro
-            .as_ref()
-            .is_some_and(|filtro| !nuevas.contains(filtro))
+        if nuevas.len() <= 1
+            || self
+                .carpeta_filtro
+                .as_ref()
+                .is_some_and(|filtro| !nuevas.contains(filtro))
         {
             self.carpeta_filtro = None;
+        }
+        if nuevas.len() <= 1 && self.popup_carpetas {
+            self.cerrar_ordenar_sin_foco(cx);
         }
 
         self.tarea_escaneo = None;

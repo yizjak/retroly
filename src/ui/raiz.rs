@@ -1167,12 +1167,16 @@ impl Raiz {
         self.caratula_grande_actual = None;
         self.caratula_grande_anterior = None;
         let carpetas = self.ajustes.carpetas();
-        if self
-            .carpeta_filtro
-            .as_ref()
-            .is_some_and(|filtro| !carpetas.contains(filtro))
+        if carpetas.len() <= 1
+            || self
+                .carpeta_filtro
+                .as_ref()
+                .is_some_and(|filtro| !carpetas.contains(filtro))
         {
             self.carpeta_filtro = None;
+        }
+        if carpetas.len() <= 1 && self.popup_carpetas {
+            self.cerrar_ordenar_sin_foco(cx);
         }
         if carpetas.is_empty() {
             self.generacion_escaneo = self.generacion_escaneo.wrapping_add(1);
@@ -3861,7 +3865,9 @@ impl Raiz {
                 }
                 if self.permite_ordenar() {
                     handles.push(self.foco_boton_ordenar.clone());
-                    handles.push(self.foco_boton_carpetas.clone());
+                    if self.ajustes.carpetas().len() > 1 {
+                        handles.push(self.foco_boton_carpetas.clone());
+                    }
                 }
                 if matches!(self.vista, Vista::Principal)
                     && self.categoria == CategoriaColeccion::ColaActual

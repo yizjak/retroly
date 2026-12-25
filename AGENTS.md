@@ -507,14 +507,13 @@ Reglas:
 - [x] Barra de título unificada: volver animado (220 ms) en detalles, isotipo de
   tres capas, título medido y recortado con `…`, buscador animado con foco al
   final y `Esc`, orden con invertir/resetear, botón «Carpetas» junto a «Ordenar»
-  (misma aparición) con desplegable «Todas» + carpetas raíz indexadas (con una
-  sola carpeta muestra solo su nombre, no interactivo) que filtra álbumes,
-  canciones, artistas, favoritos y sus detalles por ruta (y la cola aleatoria
-  que arranca play/aleatorio sin pista en barra y mini), botón con fondo
-  persistente e icono `carpeta_abierta` si hay carpeta activa (con más de una
-  carpeta) o mientras el menú está desplegado, y cuadro de orden y de carpetas
-  excluyentes; botones de ventana y Snap Layouts, superficies translúcidas y
-  degradado de scroll.
+  (solo visible con más de una carpeta configurada) con desplegable «Todas» +
+  carpetas raíz indexadas que filtra álbumes, canciones, artistas, favoritos y
+  sus detalles por ruta (y la cola aleatoria que arranca play/aleatorio sin pista
+  en barra y mini), botón con fondo persistente e icono `carpeta_abierta` si hay
+  carpeta activa o mientras el menú está desplegado, y cuadro de orden y de
+  carpetas excluyentes; botones de ventana y Snap Layouts, superficies
+  translúcidas y degradado de scroll.
 - [x] Búsqueda coherente en todas las vistas (máx. 40 caracteres, se recoge si
   está vacía) y estados vacíos/sin resultados con «Quitar búsqueda».
 - [x] Barras de scroll con acento por vista, visibilidad por modo (`AlPasar`/
