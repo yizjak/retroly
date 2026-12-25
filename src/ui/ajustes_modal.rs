@@ -8,6 +8,7 @@ use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
@@ -33,9 +34,10 @@ use crate::comps::scroll::{
 use crate::comps::tokens::{
     MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, familia_titulo, familia_ui, sombra_menu,
 };
-use crate::ui::raiz::Raiz;
+use crate::ui::raiz::{EstadoCarga, EventoEscaneo, MS_LOTE_ESCANEO, Raiz};
 use crate::ui::tema::color;
 use crate::idioma::{self, Clave, texto as cadena, texto_con};
+use crate::utils::formatear::duracion_escaneo;
 use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{
     RUTA_ICONO_CARPETA, RUTA_ICONO_CORA, RUTA_ICONO_ENLACE,
@@ -522,9 +524,170 @@ impl Raiz {
             cx.notify();
             return;
         }
+        let anteriores = self.ajustes.carpetas();
         self.ajustes.reemplazar_carpetas(nuevas);
         self.persistir_ajustes(cx);
-        self.reiniciar_coleccion_y_escanear(cx);
+        self.actualizar_carpetas_coleccion(&anteriores, cx);
+        cx.notify();
+    }
+
+    /// Aplica un cambio de carpetas: con una colección ya cargada solo recorre
+    /// las carpetas agregadas y retira las pistas de las quitadas; si no hay
+    /// colección utilizable, cae al reinicio completo.
+    fn actualizar_carpetas_coleccion(
+        &mut self,
+        anteriores: &[PathBuf],
+        cx: &mut Context<Self>,
+    ) {
+        let nuevas = self.ajustes.carpetas();
+        let incremental = !anteriores.is_empty()
+            && !nuevas.is_empty()
+            && !self.escaneando
+            && self.estado != EstadoCarga::Escaneando;
+        if !incremental {
+            self.reiniciar_coleccion_y_escanear(cx);
+            return;
+        }
+
+        if self
+            .carpeta_filtro
+            .as_ref()
+            .is_some_and(|filtro| !nuevas.contains(filtro))
+        {
+            self.carpeta_filtro = None;
+        }
+
+        self.tarea_escaneo = None;
+        self.generacion_escaneo = self.generacion_escaneo.wrapping_add(1);
+        let generacion = self.generacion_escaneo;
+        self.escaneando = true;
+        self.estado = EstadoCarga::Escaneando;
+        self.comprobacion_pendiente = false;
+        self.escaneo_segundo_plano = false;
+        self.ultima_comprobacion = Some(Instant::now());
+
+        let raices_nuevas: Vec<PathBuf> = nuevas
+            .iter()
+            .filter(|carpeta| !anteriores.contains(carpeta))
+            .cloned()
+            .collect();
+        let previa = std::sync::Arc::clone(&self.coleccion);
+        let huellas = std::sync::Arc::clone(&self.huellas);
+        let inicio_escaneo = Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel::<EventoEscaneo>();
+        cx.notify();
+        self.tarea_escaneo = Some(cx.spawn(async move |this, cx| {
+            let previa_tarea = std::sync::Arc::clone(&previa);
+            let huellas_tarea = std::sync::Arc::clone(&huellas);
+            let tx_pistas = tx.clone();
+            let _tarea = cx.background_spawn(async move {
+                let resultado = escaner::escanear_raices_con_progreso(
+                    &nuevas,
+                    &raices_nuevas,
+                    &previa_tarea,
+                    &huellas_tarea,
+                    |pista| {
+                        let _ = tx_pistas.send(EventoEscaneo::Pista(pista.clone()));
+                    },
+                );
+                let _ = tx.send(EventoEscaneo::Fin(Box::new(resultado)));
+            });
+            let mut agrupador =
+                escaner::AgrupadorProgresivo::desde_coleccion(previa.as_ref());
+            let mut lote: Vec<crate::coleccion::models::Pista> = Vec::new();
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(MS_LOTE_ESCANEO))
+                    .await;
+                let vigente = this
+                    .update(cx, |this, _| this.generacion_escaneo == generacion)
+                    .unwrap_or(false);
+                if !vigente {
+                    break;
+                }
+                let mut llegaron = false;
+                let mut fin: Option<escaner::ResultadoEscaneo> = None;
+                let mut desconectado = false;
+                loop {
+                    match rx.try_recv() {
+                        Ok(EventoEscaneo::Pista(pista)) => {
+                            lote.push(pista);
+                            llegaron = true;
+                        }
+                        Ok(EventoEscaneo::Fin(resultado)) => fin = Some(*resultado),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            desconectado = true;
+                            break;
+                        }
+                    }
+                }
+                if let Some(resultado) = fin {
+                    let aviso_terminado = (!resultado.abortado).then(|| {
+                        texto_con(
+                            Clave::AvisoEscaneoTerminado,
+                            &[("{tiempo}", &duracion_escaneo(inicio_escaneo.elapsed()))],
+                        )
+                    });
+                    let previa_restaurar = std::sync::Arc::clone(&previa);
+                    let _ = this.update(cx, move |this, cx| {
+                        if this.generacion_escaneo != generacion {
+                            return;
+                        }
+                        if resultado.abortado {
+                            this.reemplazar_coleccion(previa_restaurar, cx);
+                        } else {
+                            this.huellas = std::sync::Arc::new(resultado.huellas);
+                            if resultado.cambios > 0 {
+                                this.reemplazar_coleccion(
+                                    std::sync::Arc::new(resultado.coleccion),
+                                    cx,
+                                );
+                                this.reconciliar_cola(cx);
+                            }
+                            this.guardar_indice(cx);
+                        }
+                        this.estado = if this.coleccion.albums.is_empty() {
+                            EstadoCarga::Vacio
+                        } else {
+                            EstadoCarga::Listo
+                        };
+                        this.terminar_escaneo(cx);
+                        if let Some(aviso) = aviso_terminado {
+                            this.mostrar_aviso(aviso, false, cx);
+                        }
+                    });
+                    break;
+                }
+                if llegaron {
+                    let lote = std::mem::take(&mut lote);
+                    let _ = this.update(cx, |this, cx| {
+                        if this.generacion_escaneo != generacion {
+                            return;
+                        }
+                        this.actualizar_coleccion_progresiva(lote, &mut agrupador, cx);
+                    });
+                }
+                if desconectado {
+                    let previa_restaurar = std::sync::Arc::clone(&previa);
+                    let _ = this.update(cx, move |this, cx| {
+                        if this.generacion_escaneo != generacion {
+                            return;
+                        }
+                        this.reemplazar_coleccion(previa_restaurar, cx);
+                        this.estado = if this.coleccion.albums.is_empty() {
+                            EstadoCarga::Vacio
+                        } else {
+                            EstadoCarga::Listo
+                        };
+                        this.terminar_escaneo(cx);
+                    });
+                    break;
+                }
+            }
+            drop(_tarea);
+        }));
+        self.reiniciar_observador(cx);
         cx.notify();
     }
 
@@ -701,7 +864,8 @@ impl Raiz {
         nuevos.descartar_carpetas_ausentes();
         let cambio_tema = anteriores.tema != nuevos.tema;
         let cambio_idioma = anteriores.idioma != nuevos.idioma;
-        let cambio_ruta = anteriores.carpetas() != nuevos.carpetas();
+        let carpetas_anteriores = anteriores.carpetas();
+        let cambio_ruta = carpetas_anteriores != nuevos.carpetas();
         let cambio_mica = anteriores.efecto_mica != nuevos.efecto_mica;
         let cambio_deteccion = anteriores.detectar_cambios != nuevos.detectar_cambios;
         let categoria = nuevos.categoria_inicial;
@@ -742,7 +906,7 @@ impl Raiz {
             modal.carpetas_borrador = self.ajustes.carpetas();
         }
         if cambio_ruta {
-            self.reiniciar_coleccion_y_escanear(cx);
+            self.actualizar_carpetas_coleccion(&carpetas_anteriores, cx);
         } else if cambio_deteccion {
             self.reiniciar_observador(cx);
             if self.ajustes.detectar_cambios {

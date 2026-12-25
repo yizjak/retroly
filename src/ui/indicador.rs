@@ -15,7 +15,7 @@ use gpui::{
     canvas, div, px, svg,
 };
 
-use crate::comps::tokens::{familia_ui, texto_tenue};
+use crate::comps::tokens::familia_ui;
 use crate::ui::seleccion::ZonaLista;
 use crate::recursos::{RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_PLAY};
 
@@ -70,12 +70,12 @@ pub(super) fn titulo_fila(
         .into_any_element()
 }
 
-/// Número de la fila con dos dígitos y color tenue.
-pub(super) fn numero_fila(numero: usize) -> Div {
+/// Número de la fila con dos dígitos y el color del contexto.
+pub(super) fn numero_fila(numero: usize, color: Hsla) -> Div {
     div()
         .flex_shrink_0()
         .text_size(px(TEXTO_S))
-        .text_color(texto_tenue())
+        .text_color(color)
         .font_family(familia_ui())
         .child(format!("{numero:02}"))
 }

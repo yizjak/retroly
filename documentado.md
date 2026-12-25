@@ -551,8 +551,7 @@ firma, componente, medida o pitfall va en este archivo.
   su interior. M: relleno de textos, filas de listas respecto a su contenedor y
   entre un deslizador y el elemento de al lado. L: entre rejillas, entre
   carátula y título y entre bloques. `PADDING_BARRA_TITULO`,
-  `SEPARACION_ICONO_TEXTO` y `PADDING_BOTON_TEXTO_COMPACTO` derivan de
-  `ESPACIO_S`; sidebar, barra del reproductor, mini, menús, modales, listas,
+  `SEPARACION_ICONO_TEXTO` derivan de `ESPACIO_S`; sidebar, barra del reproductor, mini, menús, modales, listas,
   letras, edición y ajustes usan las tres constantes.
 - **Escala tipográfica S/M/L/Título**: todos los tamaños de texto y las
   medidas que dependen de ellos viven en `tema.rs` (reexportados en
@@ -578,7 +577,10 @@ firma, componente, medida o pitfall va en este archivo.
   ancho de línea derivado de `ESPACIO_L/M/S`. Título grande con parallax:
   `TEXTO_TITULO_PARALLAX` 24 px que crece con `AUMENTO_TITULO_PARALLAX` 0,5
   (24→36 px) dentro de `ALTO_TITULO_PARALLAX` 64 px. `TamanoBoton` usa M en Sm
-  y Md, con `ALTO_BOTON_SM/MD` 28/32 px y `RELLENO_BOTON_SM/MD` 10/12 px.
+  y Md, con `ALTO_BOTON_SM/MD` 28/32 px y `RELLENO_BOTON_SM/MD` 10/12 px; todos
+  los botones de acción de las categorías y detalles usan `Sm` sin variante
+  compacta (misma caja, texto e icono que el detalle de álbum), y
+  `ALTO_BOTON_TEXTO_COMPACTO` 24 px solo fija el chip `BUCLE`.
   `Marquesina` usa M por defecto. Los interlineados se expresan en em
   (`INTERLINEADO_TITULO` 1,05; `INTERLINEADO_TEXTO` 1,4286;
   `INTERLINEADO_ETIQUETA_CASETE` 1,15; `INTERLINEADO_INSIGNIA` = 18/14) y se
@@ -814,7 +816,8 @@ firma, componente, medida o pitfall va en este archivo.
   lista → Cancelar → Aceptar → X. El editor
   observa sus campos y sigue el foco con `seguir_foco_modal` al tabular. Los
   campos editables usan `campo_texto_sin_marco` dentro de su envoltorio con
-  borde/fondo (evita el doble borde); `campo_texto` conserva su marco para
+  borde/fondo y `.px(ESPACIO_M)` (evita el doble borde y deja el texto con el
+  mismo aire lateral que `campo_texto`); `campo_texto` conserva su marco para
   usos sueltos.
   campos largos salen de `0..campos.len()-2` y los cortos de
   `campos.len()-2..` (en pista 4+2 y en álbum 3+2): solaparlos duplicaba ids de
@@ -1006,7 +1009,12 @@ firma, componente, medida o pitfall va en este archivo.
   desplegables de Ajustes/Bienvenida usan `PaletaAlbum::del_tema().hover()` para
   el hover de opciones y disparadores. `ColoresMenu` toma el texto tenue de
   la paleta (`paleta.texto_tenue`) para que el menú de la interfaz y el del
-  reproductor se lean igual.
+  reproductor se lean igual. `paleta_interfaz_estatica()` devuelve la paleta
+  completa de la pista en curso fuera de las páginas adaptadas (no solo sus
+  superficies), así los menús de las demás categorías, listas y cola usan el
+  mismo texto tenue que el detalle del álbum. Si la paleta del menú es la del
+  tema (`texto_tenue == tema::texto_tenue()`), `color_texto_menu` usa
+  `tema::texto()` (el texto claro) en vez del tenue.
 - **Despliegue por máscara**: `comps::overlays::panel_desplegable(panel, id,
   clave_medida, generacion, cerrando, CajaDespliegue, window, cx)` abre el panel
   con una máscara que crece desde `CajaDespliegue.esquina`; `avance_despliegue`
@@ -1596,6 +1604,9 @@ no recibe paleta usa los tokens de `comps::tokens` o del tema activo.
   la barra de título, la X de los modales, `BotonPixelado::fondo_hover` y el
   bloque de portada + título. `PaletaAlbum::hover_fila()` (10 % del acento) se
   usa en el hover/selección de filas y en el cursor de letras.
+  `PaletaAlbum::texto_numero()` mezcla `texto_tenue` con un 45 % de `acento`
+  (RGB opaco) y lo usan los números de pista de todas las listas, con la paleta
+  de su contexto.
 - **Botones y controles**: `BotonPixelado::paleta(PaletaAlbum)` y
   `BotonRetro` reciben la paleta de la vista; el contorno/relleno y la pulsación
   salen de `comps::controles` (sin el tema visual de `gpui-component`).
@@ -1876,8 +1887,19 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   huella cambió; el resto reutiliza su `Pista`. `Reescanear` hace un escaneo
   completo (escape para sistemas con `mtime` grueso) con el mismo recorrido
   incremental forzado a releer todo: conserva las pistas de raíces ausentes y
-  subcarpetas ilegibles, y los cambios de carpeta siempre lanzan uno, incremental
-  si esas carpetas ya tenían índice.
+  subcarpetas ilegibles. Al cambiar carpetas con una colección ya cargada,
+  `Raiz::actualizar_carpetas_coleccion` llama a
+  `escanear_raices_con_progreso(carpetas, raices_nuevas, previa, huellas,
+  progreso)`: recorre solo las raíces añadidas, reutiliza las pistas de las
+  raíces conservadas sin releerlas (aunque no se visiten) y descarta las que
+  quedan fuera de `carpetas`; después guarda el índice aunque no haya cambios
+  para persistir la lista nueva, sin borrar la caché ni detener el audio.
+  Mientras dura, `EstadoCarga::Escaneando` reutiliza el progreso en vivo del
+  primer escaneo (`AgrupadorProgresivo::desde_coleccion` parte de la colección
+  existente para añadir lotes cada 150 ms) y al terminar muestra
+  `AvisoEscaneoTerminado` con `duracion_escaneo`; un aborto restaura `previa`.
+  Si no hay colección cargada o hay un escaneo en curso, cae a
+  `reiniciar_coleccion_y_escanear`.
   `Raiz::escaneando`, `Raiz::comprobacion_pendiente`,
   `Raiz::tarea_escaneo` y `Raiz::generacion_escaneo` garantizan un solo
   escaneo a la vez: cada carga/reindexado/comprobación incrementa la generación,

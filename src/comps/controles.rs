@@ -25,9 +25,9 @@ use crate::comps::pintura::{
     anillo_foco_pixelado, franja_brillo, marco_pixelado, silueta_pixelada, sombra_plastica,
 };
 use crate::comps::tokens::{
-    ALTO_BOTON_MD, ALTO_BOTON_SM, ALTO_BOTON_TEXTO_COMPACTO, ICONO_L, ICONO_M, ICONO_REP,
+    ALTO_BOTON_MD, ALTO_BOTON_SM, ICONO_L, ICONO_M, ICONO_REP,
     ICONO_S, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE, LADO_BOTON_ICONO_PEQUENO,
-    LADO_BOTON_ICONO_REP, PADDING_BOTON_TEXTO_COMPACTO, RECORTE_BOTON, RECORTE_BOTON_GRANDE,
+    LADO_BOTON_ICONO_REP, RECORTE_BOTON, RECORTE_BOTON_GRANDE,
     RELLENO_BOTON_MD, RELLENO_BOTON_SM, SEPARACION_ICONO_TEXTO, acento, alto_linea, borde,
     familia_ui, panel, panel_alt, rojo_peligro, sobre_acento, sobre_rojo_peligro, texto,
 };
@@ -174,7 +174,6 @@ pub struct BotonRetro {
     icono_derecha: Option<&'static str>,
     colores: ColoresBoton,
     tamano: TamanoBoton,
-    compacto: bool,
     deshabilitado: bool,
     etiqueta_accesible: Option<SharedString>,
     ancho_reservado: Option<SharedString>,
@@ -192,7 +191,6 @@ impl BotonRetro {
             icono_derecha: None,
             colores: ColoresBoton::secundario(),
             tamano: TamanoBoton::Md,
-            compacto: false,
             deshabilitado: false,
             etiqueta_accesible: None,
             ancho_reservado: None,
@@ -220,11 +218,6 @@ impl BotonRetro {
 
     pub fn tamano(mut self, tamano: TamanoBoton) -> Self {
         self.tamano = tamano;
-        self
-    }
-
-    pub fn compacto(mut self) -> Self {
-        self.compacto = true;
         self
     }
 
@@ -267,16 +260,8 @@ impl BotonRetro {
 impl RenderOnce for BotonRetro {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let tamano_fuente = self.tamano.fuente();
-        let padding_base = if self.compacto {
-            PADDING_BOTON_TEXTO_COMPACTO
-        } else {
-            self.tamano.relleno_h()
-        };
-        let alto = if self.compacto {
-            ALTO_BOTON_TEXTO_COMPACTO
-        } else {
-            self.tamano.alto()
-        };
+        let padding_base = self.tamano.relleno_h();
+        let alto = self.tamano.alto();
         let etiqueta_vacia = self.etiqueta.is_empty();
         let con_icono = self.icono.is_some() || self.icono_derecha.is_some();
         // Sin etiqueta desaparece el hueco que dejaba el texto vacío; se

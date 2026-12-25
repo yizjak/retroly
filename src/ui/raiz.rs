@@ -278,9 +278,9 @@ pub(super) enum EstadoCarga {
 }
 
 /// Intervalo entre actualizaciones de la colección parcial del escaneo en vivo.
-const MS_LOTE_ESCANEO: u64 = 150;
+pub(super) const MS_LOTE_ESCANEO: u64 = 150;
 
-enum EventoEscaneo {
+pub(super) enum EventoEscaneo {
     Pista(Pista),
     Fin(Box<escaner::ResultadoEscaneo>),
 }
@@ -1454,7 +1454,7 @@ impl Raiz {
 
     /// Añade un lote al acumulador y actualiza la colección viva en el sitio:
     /// no clona todas las pistas acumuladas en cada lote.
-    fn actualizar_coleccion_progresiva(
+    pub(super) fn actualizar_coleccion_progresiva(
         &mut self,
         lote: Vec<Pista>,
         agrupador: &mut escaner::AgrupadorProgresivo,
@@ -2020,9 +2020,25 @@ impl Raiz {
         }
     }
 
+    /// Pistas para la cola aleatoria que arranca el botón de reproducción sin
+    /// pista en curso: respeta la carpeta elegida si hay varias, y usa toda la
+    /// colección con «Todas» o con una sola carpeta.
+    fn canciones_para_aleatorio_sin_cola(&self) -> Vec<Pista> {
+        let filtrar = self.ajustes.carpetas().len() > 1;
+        match self.carpeta_filtro.as_deref() {
+            Some(carpeta) if filtrar => self
+                .canciones
+                .iter()
+                .filter(|pista| pista.ruta.starts_with(carpeta))
+                .cloned()
+                .collect(),
+            _ => (*self.canciones).clone(),
+        }
+    }
+
     pub(super) fn alternar_reproduccion(&mut self, cx: &mut Context<Self>) {
         if self.cola.actual().is_none() {
-            let pistas = (*self.canciones).clone();
+            let pistas = self.canciones_para_aleatorio_sin_cola();
             if pistas.is_empty() {
                 return;
             }

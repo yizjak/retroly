@@ -743,7 +743,7 @@ impl Raiz {
         let paleta = self.paleta_interfaz_estatica();
         ColoresMenu {
             acento: color(paleta.acento),
-            tenue: color(paleta.texto_tenue),
+            tenue: color_texto_menu(&paleta),
             panel: color(paleta.panel_menu()),
             borde: color(paleta.borde),
             hover: color(paleta.hover()),
@@ -766,7 +766,7 @@ impl Raiz {
         };
         ColoresMenu {
             acento: color(paleta.acento),
-            tenue: color(paleta.texto_tenue),
+            tenue: color_texto_menu(&paleta),
             panel: color(paleta.panel_menu()),
             borde: color(paleta.borde),
             hover: color(paleta.hover()),
@@ -1038,7 +1038,7 @@ impl Raiz {
     fn items_menu_album(&self, _menu: &MenuAlbum) -> Vec<ItemMenu> {
         let paleta = self.paleta_interfaz_estatica();
         let acento_c = color(paleta.acento);
-        let tenue = color(paleta.texto_tenue);
+        let tenue = color_texto_menu(&paleta);
         let peligro_c = color(self.peligro_hex());
         vec![
             ItemMenu {
@@ -2687,6 +2687,11 @@ impl Raiz {
         )
     }
 
+    /// Paleta de los menús sin pedir un `Context` (para construir opciones).
+    ///
+    /// Fuera de una página adaptada usa la paleta completa de la pista en
+    /// curso, no solo sus superficies: el texto tenue del menú se lee igual
+    /// que en el detalle del álbum y en el reproductor.
     pub(super) fn paleta_interfaz_estatica(&self) -> crate::paleta_album::PaletaAlbum {
         use crate::paleta_album::PaletaAlbum;
         if self.pagina_con_paleta_adaptada() {
@@ -2719,14 +2724,7 @@ impl Raiz {
             let ruta = self.cola.actual().and_then(|pista| pista.caratula.clone());
             if let Some(ruta) = ruta {
                 if let Some(paletas) = self.paletas_album.get(&ruta).copied().flatten() {
-                    let paleta = paletas.segun_tema();
-                    return PaletaAlbum::del_tema_con_superficies(
-                        paleta.panel,
-                        paleta.panel_alt,
-                        paleta.acento,
-                        paleta.sobre_acento,
-                        paleta.borde,
-                    );
+                    return paletas.segun_tema();
                 }
                 if let Some(anterior) = self.ultima_paleta_interfaz {
                     return anterior;
@@ -2739,6 +2737,17 @@ impl Raiz {
     fn peligro_hex(&self) -> u32 {
         crate::tema::peligro()
     }
+}
+
+/// Color del texto de las opciones de menú: el tenue de la paleta de la portada
+/// o, si la paleta es la del tema, el texto claro para no quedar apagado.
+fn color_texto_menu(paleta: &PaletaAlbum) -> Hsla {
+    let hex = if paleta.texto_tenue == crate::tema::texto_tenue() {
+        crate::tema::texto()
+    } else {
+        paleta.texto_tenue
+    };
+    color(hex)
 }
 
 /// Fondo de hover de una opción de menú animado (`tema::MS_HOVER`,

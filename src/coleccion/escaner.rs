@@ -198,17 +198,17 @@ fn consolidar_artistas(albumes: &mut [(Album, bool)]) -> Vec<(String, usize)> {
 ///
 /// Las rutas repetidas (carpetas solapadas o la misma elegida dos veces) se
 /// ignoran para que una pista no aparezca duplicada. Es el escaneo completo que
-/// usa el botón `Reescanear` y los cambios de carpeta; relee todos los archivos
-/// aunque su huella no cambie, pero conserva las pistas de `previa` que viven en
-/// raíces ausentes o subcarpetas ilegibles. El arranque usa
-/// [`escanear_incremental`].
+/// usa el botón `Reescanear`; relee todos los archivos aunque su huella no
+/// cambie, pero conserva las pistas de `previa` que viven en raíces ausentes o
+/// subcarpetas ilegibles. El arranque usa [`escanear_incremental`] y los cambios
+/// de carpeta usan [`escanear_raices_con_progreso`].
 pub fn escanear(
     carpetas: &[PathBuf],
     previa: &Coleccion,
     huellas_previas: &BTreeMap<PathBuf, HuellaArchivo>,
 ) -> ResultadoEscaneo {
     let mut ninguno = |_: &Pista| {};
-    escanear_incremental_interno(carpetas, previa, huellas_previas, true, &mut ninguno)
+    escanear_incremental_interno(carpetas, previa, huellas_previas, true, &mut ninguno, None)
 }
 
 /// Escanea solo las diferencias respecto a `previa`.
@@ -222,7 +222,32 @@ pub fn escanear_incremental(
     huellas_previas: &BTreeMap<PathBuf, HuellaArchivo>,
 ) -> ResultadoEscaneo {
     let mut ninguno = |_: &Pista| {};
-    escanear_incremental_interno(carpetas, previa, huellas_previas, false, &mut ninguno)
+    escanear_incremental_interno(carpetas, previa, huellas_previas, false, &mut ninguno, None)
+}
+
+/// Escanea solo `raices_a_recorrer` y descarta las pistas que quedaron fuera de
+/// `carpetas` (carpetas quitadas).
+///
+/// Las pistas de las raíces que siguen configuradas pero no se recorren se
+/// conservan tal cual, sin releerlas ni contarlas como cambios. Se usa al
+/// añadir o quitar carpetas: añadir una carpeta nueva no reescanea las que ya
+/// estaban indexadas. Avisa de cada pista nueva en cuanto se lee para el
+/// progreso en vivo.
+pub fn escanear_raices_con_progreso(
+    carpetas: &[PathBuf],
+    raices_a_recorrer: &[PathBuf],
+    previa: &Coleccion,
+    huellas_previas: &BTreeMap<PathBuf, HuellaArchivo>,
+    mut progreso: impl FnMut(&Pista),
+) -> ResultadoEscaneo {
+    escanear_incremental_interno(
+        carpetas,
+        previa,
+        huellas_previas,
+        false,
+        &mut progreso,
+        Some(raices_a_recorrer),
+    )
 }
 
 /// Como [`escanear_incremental`], avisando de cada pista nueva o modificada en
@@ -233,7 +258,14 @@ pub fn escanear_incremental_con_progreso(
     huellas_previas: &BTreeMap<PathBuf, HuellaArchivo>,
     mut progreso: impl FnMut(&Pista),
 ) -> ResultadoEscaneo {
-    escanear_incremental_interno(carpetas, previa, huellas_previas, false, &mut progreso)
+    escanear_incremental_interno(
+        carpetas,
+        previa,
+        huellas_previas,
+        false,
+        &mut progreso,
+        None,
+    )
 }
 
 fn escanear_incremental_interno(
@@ -242,6 +274,7 @@ fn escanear_incremental_interno(
     huellas_previas: &BTreeMap<PathBuf, HuellaArchivo>,
     forzar: bool,
     progreso: &mut dyn FnMut(&Pista),
+    raices_a_recorrer: Option<&[PathBuf]>,
 ) -> ResultadoEscaneo {
     // Las pistas previas se consultan por referencia (`&Pista`): no se clonan al
     // construir el mapa, solo al reunirlas en la colección nueva. Así un escaneo
@@ -272,7 +305,9 @@ fn escanear_incremental_interno(
         }
     }
 
-    if accesibles.is_empty() {
+    // Un cambio de carpetas puede quedar en solo bajas (o en una raíz nueva
+    // ausente): no se aborta como en un escaneo normal sin raíces accesibles.
+    if accesibles.is_empty() && raices_a_recorrer.is_none() {
         return ResultadoEscaneo {
             coleccion: Coleccion::default(),
             huellas: huellas_previas.clone(),
@@ -281,6 +316,24 @@ fn escanear_incremental_interno(
         };
     }
 
+    let (a_recorrer, sin_recorrer): (Vec<&PathBuf>, Vec<&PathBuf>) = match raices_a_recorrer {
+        Some(seleccion) => {
+            let seleccion: HashSet<&Path> = seleccion.iter().map(PathBuf::as_path).collect();
+            let a_recorrer: Vec<&PathBuf> = accesibles
+                .iter()
+                .copied()
+                .filter(|carpeta| seleccion.contains(carpeta.as_path()))
+                .collect();
+            let sin_recorrer: Vec<&PathBuf> = accesibles
+                .iter()
+                .copied()
+                .filter(|carpeta| !seleccion.contains(carpeta.as_path()))
+                .collect();
+            (a_recorrer, sin_recorrer)
+        }
+        None => (accesibles.clone(), Vec::new()),
+    };
+
     let mut pistas = Vec::new();
     let mut huellas = BTreeMap::new();
     let mut vistas = HashSet::new();
@@ -288,7 +341,7 @@ fn escanear_incremental_interno(
     let mut ilegibles: Vec<PathBuf> = Vec::new();
     let mut cambios = 0usize;
 
-    for carpeta in raices_sin_solapamiento(&accesibles) {
+    for carpeta in raices_sin_solapamiento(&a_recorrer) {
         for entrada in WalkDir::new(carpeta).follow_links(true) {
             let entrada = match entrada {
                 Ok(entrada) => entrada,
@@ -376,7 +429,11 @@ fn escanear_incremental_interno(
     // ahora mismo no está disponible o en una subcarpeta ilegible, y hay que
     // conservarlo.
     for (ruta, pista) in previas {
-        if conservar_no_visitada(ruta, &ausentes, &accesibles, &ilegibles) {
+        let conservar = conservar_no_visitada(ruta, &ausentes, &accesibles, &ilegibles)
+            || sin_recorrer
+                .iter()
+                .any(|carpeta| ruta.starts_with(carpeta));
+        if conservar {
             if let Some(huella) = huellas_previas.get(ruta) {
                 huellas.insert(ruta.to_path_buf(), huella.clone());
             }
@@ -507,6 +564,21 @@ pub struct AgrupadorProgresivo {
 impl AgrupadorProgresivo {
     pub fn nuevo() -> Self {
         Self::default()
+    }
+
+    /// Prepara el agrupador con una colección ya cargada para añadirle pistas
+    /// nuevas sin perder los álbumes ni los artistas existentes.
+    pub fn desde_coleccion(coleccion: &Coleccion) -> Self {
+        let mut agrupador = Self::default();
+        for (indice, album) in coleccion.albums.iter().enumerate() {
+            if let Some(pista) = album.pistas.first() {
+                agrupador.indice_album.insert(clave_album(pista), indice);
+            }
+            agrupador
+                .desde_tag
+                .push(artista_del_album(&album.pistas).1);
+        }
+        agrupador
     }
 
     /// Añade un lote de pistas sin resolver a `coleccion`.
@@ -913,6 +985,55 @@ mod pruebas {
     }
 
     #[test]
+    fn agregar_carpeta_solo_escanea_la_nueva_y_quitarla_retira_sus_pistas() {
+        let raiz = carpeta_temporal();
+        let a = raiz.join("a");
+        let b = raiz.join("b");
+        std::fs::create_dir_all(&a).expect("crea la carpeta a");
+        std::fs::create_dir_all(&b).expect("crea la carpeta b");
+        escribir_flac_sin_audio(&a.join("uno.flac"));
+        escribir_flac_sin_audio(&b.join("dos.flac"));
+
+        let inicial = escanear_incremental(&[a.clone()], &Coleccion::default(), &BTreeMap::new());
+        assert!(!inicial.abortado);
+        assert_eq!(inicial.coleccion.total_pistas, 1);
+
+        // Se estropea el archivo de A: si al añadir B se releyera A, su pista
+        // cambiaría o fallaría. Debe reutilizarse la anterior sin tocarla.
+        std::fs::write(a.join("uno.flac"), b"basura").expect("estropea uno.flac");
+        let agregado = escanear_raices_con_progreso(
+            &[a.clone(), b.clone()],
+            std::slice::from_ref(&b),
+            &inicial.coleccion,
+            &inicial.huellas,
+            |_| {},
+        );
+        assert!(!agregado.abortado);
+        assert_eq!(agregado.coleccion.total_pistas, 2);
+        assert_eq!(agregado.cambios, 1);
+        assert_eq!(agregado.huellas.len(), 2);
+
+        // Al quitar A, sus pistas desaparecen y B se conserva sin releerse.
+        let quitado = escanear_raices_con_progreso(
+            std::slice::from_ref(&b),
+            &[],
+            &agregado.coleccion,
+            &agregado.huellas,
+            |_| {},
+        );
+        assert!(!quitado.abortado);
+        assert_eq!(quitado.coleccion.total_pistas, 1);
+        assert_eq!(quitado.cambios, 1);
+        assert!(quitado.coleccion.albums[0]
+            .pistas
+            .iter()
+            .all(|pista| pista.ruta.starts_with(&b)));
+        assert_eq!(quitado.huellas.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&raiz);
+    }
+
+    #[test]
     fn una_raiz_ausente_no_borra_la_coleccion() {
         let previa = agrupar(vec![pista("Uno", "Daft Punk", "Discovery", "", 1)]);
         let ausente = carpeta_temporal().join("no-existe");
@@ -1034,6 +1155,26 @@ mod pruebas {
             .artistas
             .iter()
             .any(|(artista, total)| artista == "Zeta" && *total == 1));
+    }
+
+    #[test]
+    fn el_agrupador_progresivo_parte_de_una_coleccion_existente() {
+        let base = agrupar(vec![pista("Uno", "Zeta", "Primero", "", 1)]);
+        let mut coleccion = base.clone();
+        let mut agrupador = AgrupadorProgresivo::desde_coleccion(&base);
+
+        agrupador.agregar(
+            &mut coleccion,
+            vec![
+                pista("Dos", "Zeta", "Primero", "", 2),
+                pista("Tres", "Alfa", "Segundo", "", 1),
+            ],
+        );
+
+        assert_eq!(coleccion.albums.len(), 2);
+        assert_eq!(coleccion.albums[0].titulo, "Primero");
+        assert_eq!(coleccion.albums[0].pistas.len(), 2);
+        assert_eq!(coleccion.total_pistas, 3);
     }
 
     #[test]

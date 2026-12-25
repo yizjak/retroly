@@ -84,7 +84,8 @@ impl Raiz {
     /// «Todas» + una entrada por carpeta raíz configurada.
     fn items_foco_orden(&self) -> usize {
         if self.popup_carpetas {
-            return 1 + self.ajustes.carpetas().len();
+            let carpetas = self.ajustes.carpetas().len();
+            return if carpetas == 1 { 0 } else { 1 + carpetas };
         }
         let opciones = self.opciones_orden();
         if opciones == 0 {
@@ -161,7 +162,8 @@ impl Raiz {
         _cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let abierto = self.orden_abierto && !self.orden_cerrando && self.popup_carpetas;
-        let activo = self.carpeta_filtro.is_some();
+        let activo =
+            self.carpeta_filtro.is_some() && self.ajustes.carpetas().len() > 1;
         let icono = if abierto || activo {
             RUTA_ICONO_CARPETA_ABIERTA
         } else {
@@ -340,7 +342,7 @@ impl Raiz {
         let indice = self.indice_foco_orden.unwrap_or(0);
         if self.popup_carpetas {
             let carpetas = self.ajustes.carpetas();
-            if indice > carpetas.len() {
+            if carpetas.len() == 1 || indice > carpetas.len() {
                 return;
             }
             let carpeta = (indice > 0).then(|| carpetas[indice - 1].clone());
@@ -646,30 +648,52 @@ impl Raiz {
         };
         let carpetas = self.ajustes.carpetas();
         let mut items = div().flex().flex_col().w_full();
-        items = items.child(opcion_orden(
-            0,
-            cadena(Clave::CarpetasTodas),
-            self.carpeta_filtro.is_none(),
-            enfocado == Some(0),
-            paleta,
-            debil.clone(),
-            |this, cx| this.fijar_carpeta_filtro(None, cx),
-        ));
-        for (posicion, ruta) in carpetas.iter().enumerate() {
-            let indice = posicion + 1;
-            let activa = self.carpeta_filtro.as_deref() == Some(ruta.as_path());
-            let ruta_click = ruta.clone();
+        if carpetas.len() == 1 {
+            let ruta = &carpetas[0];
+            items = items.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .h(px(ALTO_ITEM))
+                    .px(px(ESPACIO_S))
+                    .text_size(px(TEXTO_M))
+                    .text_color(color(texto()))
+                    .font_family(familia_ui())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .truncate()
+                            .child(nombre_carpeta(ruta)),
+                    ),
+            );
+        } else {
             items = items.child(opcion_orden(
-                indice,
-                nombre_carpeta(ruta),
-                activa,
-                enfocado == Some(indice),
+                0,
+                cadena(Clave::CarpetasTodas),
+                self.carpeta_filtro.is_none(),
+                enfocado == Some(0),
                 paleta,
                 debil.clone(),
-                move |this, cx| {
-                    this.fijar_carpeta_filtro(Some(ruta_click.clone()), cx);
-                },
+                |this, cx| this.fijar_carpeta_filtro(None, cx),
             ));
+            for (posicion, ruta) in carpetas.iter().enumerate() {
+                let indice = posicion + 1;
+                let activa = self.carpeta_filtro.as_deref() == Some(ruta.as_path());
+                let ruta_click = ruta.clone();
+                items = items.child(opcion_orden(
+                    indice,
+                    nombre_carpeta(ruta),
+                    activa,
+                    enfocado == Some(indice),
+                    paleta,
+                    debil.clone(),
+                    move |this, cx| {
+                        this.fijar_carpeta_filtro(Some(ruta_click.clone()), cx);
+                    },
+                ));
+            }
         }
         let cabecera = div()
             .flex()
@@ -683,8 +707,10 @@ impl Raiz {
                     .font_family(familia_ui())
                     .child(cadena(Clave::AjustesPestanaCarpetas)),
             );
-        let alto_estimado =
-            PADDING_PANEL * 2.0 + ALTO_ITEM * (carpetas.len() + 1) as f32 + ESPACIO_S + 24.0;
+        let alto_estimado = PADDING_PANEL * 2.0
+            + ALTO_ITEM * if carpetas.len() == 1 { 1 } else { carpetas.len() + 1 } as f32
+            + ESPACIO_S
+            + 24.0;
         let contenido = div()
             .id("popup_carpetas")
             .flex()

@@ -319,7 +319,10 @@ Reglas:
 - [x] Índice persistido para arranque instantáneo; escaneo incremental por
   tamaño + `mtime` (v6). `Reescanear` es completo y relee todos los archivos,
   pero conserva las pistas de raíces ausentes o subcarpetas ilegibles; cambiar
-  carpeta reindexa; una colección confirmada vacía borra el índice. Un solo
+  carpeta no reescanea las conservadas: al añadir solo se recorre la carpeta
+  nueva con progreso en vivo (`escanear_raices_con_progreso`) y aviso
+  «Terminado en Xs», y al quitar se retiran sus pistas sin limpiar la caché; una
+  colección confirmada vacía borra el índice. Un solo
   escaneo a la vez con generación, tarea cancelable y comprobación pendiente:
   cargas viejas no pisan una colección recién reiniciada. Con índice, la
   colección se pinta al instante y el incremental corre en silencio (sin
@@ -504,10 +507,13 @@ Reglas:
 - [x] Barra de título unificada: volver animado (220 ms) en detalles, isotipo de
   tres capas, título medido y recortado con `…`, buscador animado con foco al
   final y `Esc`, orden con invertir/resetear, botón «Carpetas» junto a «Ordenar»
-  (misma aparición) con desplegable «Todas» + carpetas raíz indexadas que filtra
-  álbumes, canciones, artistas, favoritos y sus detalles por ruta, botón con
-  fondo persistente e icono `carpeta_abierta` si hay carpeta activa o está
-  desplegado, y cuadro de orden y de carpetas excluyentes; botones de ventana y Snap Layouts, superficies translúcidas y
+  (misma aparición) con desplegable «Todas» + carpetas raíz indexadas (con una
+  sola carpeta muestra solo su nombre, no interactivo) que filtra álbumes,
+  canciones, artistas, favoritos y sus detalles por ruta (y la cola aleatoria
+  que arranca play/aleatorio sin pista en barra y mini), botón con fondo
+  persistente e icono `carpeta_abierta` si hay carpeta activa (con más de una
+  carpeta) o mientras el menú está desplegado, y cuadro de orden y de carpetas
+  excluyentes; botones de ventana y Snap Layouts, superficies translúcidas y
   degradado de scroll.
 - [x] Búsqueda coherente en todas las vistas (máx. 40 caracteres, se recoge si
   está vacía) y estados vacíos/sin resultados con «Quitar búsqueda».
@@ -521,7 +527,8 @@ Reglas:
   álbum/artista/lista con scroll único, carátula 187→93,5 px, título multilínea
   por palabras, cabecera que cambia el rótulo por el nombre al taparse y acciones
   centradas con `flex_wrap`.
-- [x] Filas de pista con número real, estrella, check, duración, indicador de
+- [x] Filas de pista con número real teñido con la paleta del contexto
+  (`PaletaAlbum::texto_numero()`), estrella, check, duración, indicador de
   tres puntos, resaltado de título activo (píldora de acento), hover/selección
   opacos en barra inset y redondeada (`resalte_fila`, para no tocar la esquina
   redondeada con Mica), cursor de teclado y `flex_shrink_0`.
@@ -536,8 +543,11 @@ Reglas:
   teclado completo y bloqueo de rueda de detrás. Buscador y orden son
   excluyentes. El panel sale de `PaletaAlbum::panel_menu()` (panel de la
   paleta mezclado al 50 % con el del tema) y el borde/hover de la paleta
-  (`borde`/`hover()`), igual que el menú del reproductor; el cuadro de orden y
-  los desplegables de Ajustes/Bienvenida usan la misma fórmula con su paleta.
+  (`borde`/`hover()`), igual que el menú del reproductor; el texto del menú usa
+  el tenue de la paleta completa de la pista en curso fuera de las páginas
+  adaptadas (para leerse igual que en el detalle del álbum) y el texto claro del
+  tema cuando la paleta es la del tema; el cuadro de orden
+  y los desplegables de Ajustes/Bienvenida usan la misma fórmula con su paleta.
 - [x] Modales con silueta pixelada, resalte de acento, entrada/salida 160 ms
   (`ease_out_quint`, respeta `reduce_motion`), foco atrapado con `Tab`, X como
   último tab stop, «Esc» junto a la X, Cancelar con icono y confirmar destructivo

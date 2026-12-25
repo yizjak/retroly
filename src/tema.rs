@@ -99,10 +99,8 @@ pub const MARGEN_ICONO_GRANDE: f32 = 6.0;
 pub const LADO_BOTON_ICONO: f32 = ICONO_M + MARGEN_ICONO * 2.0;
 /// Hueco entre un icono y la etiqueta que lo acompaña.
 pub const SEPARACION_ICONO_TEXTO: f32 = ESPACIO_S;
-/// Caja compacta de los botones de texto de las barras.
+/// Alto del chip `BUCLE` de la barra de título.
 pub const ALTO_BOTON_TEXTO_COMPACTO: f32 = 24.0;
-/// Relleno horizontal de la caja compacta anterior.
-pub const PADDING_BOTON_TEXTO_COMPACTO: f32 = ESPACIO_S;
 /// Caja y relleno horizontal de `BotonRetro` en sus dos tamaños.
 pub const ALTO_BOTON_SM: f32 = 28.0;
 pub const ALTO_BOTON_MD: f32 = 32.0;
