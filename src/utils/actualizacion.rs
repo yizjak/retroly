@@ -2,9 +2,8 @@
 //! versión de Microsoft Store y cómo instalar/relanzar en cada SO.
 //!
 //! - Windows no-MSIX: lanza en oculto un PowerShell que espera al PID actual,
-//!   ejecuta en silencio el instalador (el `.exe` con `/quiet`, que a su vez
-//!   lanza `msiexec /qn /norestart`; o `msiexec /i <msi> /passive /norestart`
-//!   si llegó un `.msi` de una release antigua) y, si termina bien, abre
+//!   ejecuta en silencio el instalador (`msiexec /i <msi> /qn /norestart`, o el
+//!   `.exe` con `/quiet` si esa release lo trae) y, si termina bien, abre
 //!   `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`.
 //! - Linux: si corre como AppImage (`$APPIMAGE`) y la carpeta es escribible,
 //!   copia el nuevo AppImage al lado, conserva el bit ejecutable, lo renombra
@@ -84,13 +83,13 @@ fn instalar_windows(archivo: &Path) -> Result<Instalacion, String> {
         )
     } else {
         format!(
-            "$p = Start-Process msiexec -ArgumentList '/i','\"{archivo_ps}\"','/passive','/norestart' -Wait -PassThru;"
+            "$p = Start-Process msiexec -ArgumentList '/i','\"{archivo_ps}\"','/qn','/norestart' -Wait -PassThru;"
         )
     };
     let comando = format!(
         "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
          {paso} \
-         if ($p.ExitCode -eq 0 -and (Test-Path '{exe_ps}')) {{ Start-Process '{exe_ps}' }}"
+         if ($p.ExitCode -in 0,3010 -and (Test-Path '{exe_ps}')) {{ Start-Process '{exe_ps}' }}"
     );
 
     std::process::Command::new("powershell.exe")

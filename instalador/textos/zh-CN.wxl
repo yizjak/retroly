@@ -2,14 +2,15 @@
 <WixLocalization Culture="zh-CN" Codepage="65001" SummaryInformationCodepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
   <String Id="RetrolyTitulo" Value="安装 [ProductName]" />
   <String Id="RetrolyBienvenidaTitulo" Value="{\WixUI_Font_Bigger}欢迎安装 [ProductName]" />
-  <String Id="RetrolyBienvenidaTexto" Value="此向导仅将为当前用户账户安装 [ProductName]，无需管理员权限。&#xD;&#xA;&#xD;&#xA;点击“下一步”选择快捷方式并安装。" />
+  <String Id="RetrolyBienvenidaTexto" Value="此向导仅将为当前用户账户安装 [ProductName]，无需管理员权限。&#xD;&#xA;&#xD;&#xA;点击“下一步”继续。" />
   <String Id="RetrolyOpcionesTitulo" Value="{\WixUI_Font_Title}快捷方式" />
   <String Id="RetrolyOpcionesTexto" Value="选择 [ProductName] 快捷方式的创建位置。" />
   <String Id="RetrolyOpcionInicio" Value="在“开始”菜单中创建快捷方式" />
   <String Id="RetrolyOpcionEscritorio" Value="在桌面上创建快捷方式" />
   <String Id="RetrolyConfirmarTitulo" Value="{\WixUI_Font_Title}准备安装" />
   <String Id="RetrolyConfirmarTexto" Value="点击“安装”开始。" />
-  <String Id="RetrolyConfirmarResumen" Value="[ProductName] 将安装到：&#xD;&#xA;[INSTALLFOLDER]&#xD;&#xA;&#xD;&#xA;完成后，可在最后一步打开 Retroly。" />
+  <String Id="RetrolyConfirmarResumen" Value="[ProductName] 将安装到：&#xD;&#xA;[INSTALLFOLDER]" />
+  <String Id="RetrolyDescripcion" Value="复古未来主义播放器" />
   <String Id="RetrolyAbrir" Value="打开 Retroly" />
   <String Id="RetrolyFeatureInicio" Value="开始菜单快捷方式" />
   <String Id="RetrolyFeatureEscritorio" Value="桌面快捷方式" />

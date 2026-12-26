@@ -125,6 +125,7 @@ fn ancho_panel_desplegable(campo: DesplegableAjustes, window: &Window) -> f32 {
 pub(super) enum PestanaAjustes {
     General,
     Carpetas,
+    App,
 }
 
 #[derive(Debug, Clone)]
@@ -281,6 +282,7 @@ pub(super) struct EstadoAjustes {
     pub foco_cerrar: FocusHandle,
     pub foco_general: FocusHandle,
     pub foco_carpetas: FocusHandle,
+    pub foco_app: FocusHandle,
     pub focos_tema: [FocusHandle; 3],
     pub foco_idioma: FocusHandle,
     pub focos_idioma_opcion: [FocusHandle; 4],
@@ -336,6 +338,7 @@ impl EstadoAjustes {
             foco_cerrar: tab(),
             foco_general: tab(),
             foco_carpetas: tab(),
+            foco_app: tab(),
             focos_tema: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             foco_idioma: tab(),
             focos_idioma_opcion: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
@@ -1233,6 +1236,8 @@ impl Raiz {
             self.cambiar_pestana_ajustes(PestanaAjustes::General, cx);
         } else if modal.foco_carpetas.is_focused(window) {
             self.cambiar_pestana_ajustes(PestanaAjustes::Carpetas, cx);
+        } else if modal.foco_app.is_focused(window) {
+            self.cambiar_pestana_ajustes(PestanaAjustes::App, cx);
         } else if let Some(indice) = modal.focos_tema.iter().position(|f| f.is_focused(window)) {
             let tema = [TemaAplicacion::Claro, TemaAplicacion::Oscuro, TemaAplicacion::Sistema][indice];
             self.aplicar_tema(tema, window, cx);
@@ -1346,6 +1351,7 @@ impl Raiz {
         } else {
             focos.push(modal.foco_general.clone());
             focos.push(modal.foco_carpetas.clone());
+            focos.push(modal.foco_app.clone());
             if modal.pestana == PestanaAjustes::General {
                 focos.extend(modal.focos_tema.iter().cloned());
                 focos.push(modal.foco_idioma.clone());
@@ -1365,18 +1371,19 @@ impl Raiz {
                 focos.push(modal.foco_cache.clone());
                 focos.push(modal.foco_restablecer.clone());
                 focos.push(modal.foco_resetear.clone());
-                if !crate::utils::actualizacion::es_tienda() {
-                    focos.push(modal.foco_autoactualizar.clone());
-                    focos.push(modal.foco_buscar_actualizacion.clone());
-                }
-                focos.extend(modal.foco_enlaces.iter().cloned());
-            } else {
+            } else if modal.pestana == PestanaAjustes::Carpetas {
                 focos.push(modal.foco_agregar.clone());
                 focos.push(modal.foco_defecto.clone());
                 focos.push(modal.foco_cancelar.clone());
                 focos.push(modal.foco_aplicar.clone());
                 focos.push(modal.foco_detectar.clone());
                 focos.push(modal.foco_reindexar.clone());
+            } else {
+                focos.extend(modal.foco_enlaces.iter().cloned());
+                if !crate::utils::actualizacion::es_tienda() {
+                    focos.push(modal.foco_autoactualizar.clone());
+                    focos.push(modal.foco_buscar_actualizacion.clone());
+                }
             }
             focos.push(modal.foco_cerrar.clone());
         }
@@ -1419,6 +1426,7 @@ impl Raiz {
             foco_cerrar,
             foco_general,
             foco_carpetas,
+            foco_app,
             scroll_handle,
             dialogo_actual,
             foco_dialogo_cancelar,
@@ -1436,6 +1444,7 @@ impl Raiz {
                 modal.foco_cerrar.clone(),
                 modal.foco_general.clone(),
                 modal.foco_carpetas.clone(),
+                modal.foco_app.clone(),
                 modal.scroll.clone(),
                 modal.dialogo.clone(),
                 modal.foco_dialogo_cancelar.clone(),
@@ -1479,6 +1488,7 @@ impl Raiz {
         );
         let debil_tab_general = debil.clone();
         let debil_tab_carpetas = debil.clone();
+        let debil_tab_app = debil.clone();
         // Mismo diseño que las pestañas del lector de letras (punto 5 del pulido):
         // borde inferior de 2 px, padding 14×8, texto LabelSmall y anillo opaco.
         let hover_tab = color(PaletaAlbum::del_tema().hover());
@@ -1539,12 +1549,20 @@ impl Raiz {
                 foco_carpetas,
                 debil_tab_carpetas,
                 PestanaAjustes::Carpetas,
+            ))
+            .child(pestana_boton(
+                "ajustes_tab_app",
+                cadena(Clave::AjustesPestanaApp).into(),
+                pestana == PestanaAjustes::App,
+                foco_app,
+                debil_tab_app,
+                PestanaAjustes::App,
             ));
 
-        let mut cuerpo: AnyElement = if pestana == PestanaAjustes::General {
-            self.render_ajustes_general(&debil, window, cx)
-        } else {
-            self.render_ajustes_carpetas(&debil, cx)
+        let mut cuerpo: AnyElement = match pestana {
+            PestanaAjustes::General => self.render_ajustes_general(&debil, window, cx),
+            PestanaAjustes::Carpetas => self.render_ajustes_carpetas(&debil, cx),
+            PestanaAjustes::App => self.render_ajustes_app(&debil, cx),
         };
         let _ = &mut cuerpo;
 
@@ -2089,7 +2107,6 @@ impl Raiz {
         let panel_alt_c = color(panel_alt_tema());
         let texto_c = color(texto_tema());
         let tenue_c = color(texto_tenue_tema());
-        let peligro_c = color(peligro_tema());
         let tema_actual = self.ajustes.tema;
         let idioma_actual = self.ajustes.idioma;
         let categoria_actual = self.ajustes.categoria_inicial;
@@ -2714,6 +2731,30 @@ impl Raiz {
                     .update(cx, |this, cx| this.iniciar_resetear_ajustes(cx))
                     .ok();
             });
+        let fila_peligro = |titulo: Clave, boton: AnyElement| {
+            tarjeta_ajuste(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(ESPACIO_M))
+                    .w_full()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(TEXTO_M))
+                            .text_color(texto_c)
+                            .child(cadena(titulo)),
+                    )
+                    .child(boton)
+                    .into_any_element(),
+                false,
+                borde_c,
+                panel_c,
+            )
+            .into_any_element()
+        };
         let zona = div()
             .flex()
             .flex_col()
@@ -2725,236 +2766,35 @@ impl Raiz {
                     .text_color(tenue_c)
                     .child(cadena(Clave::AjustesZonaPeligro)),
             )
-            .child(
-                tarjeta_ajuste(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(ESPACIO_M))
-                        .w_full()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(ESPACIO_S))
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .child(
-                                    div()
-                                        .text_size(px(TEXTO_M))
-                                        .text_color(texto_c)
-                                        .child(cadena(Clave::AjustesCache)),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(TEXTO_S))
-                                        .text_color(tenue_c)
-                                        .child(cadena(Clave::AjustesCacheAyuda)),
-                                ),
-                        )
-                        .child(cache)
-                        .into_any_element(),
-                    false,
-                    borde_c,
-                    panel_c,
-                )
-                .into_any_element(),
-            )
-            .child(
-                tarjeta_ajuste(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(ESPACIO_M))
-                        .w_full()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(px(TEXTO_S))
-                                .text_color(tenue_c)
-                                .child(cadena(Clave::AjustesRestablecerAyuda)),
-                        )
-                        .child(restablecer)
-                        .into_any_element(),
-                    false,
-                    borde_c,
-                    panel_c,
-                )
-                .into_any_element(),
-            )
-            .child(
-                tarjeta_ajuste(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(ESPACIO_M))
-                        .w_full()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(px(TEXTO_S))
-                                .text_color(tenue_c)
-                                .child(cadena(Clave::AjustesResetearAyuda)),
-                        )
-                        .child(resetear)
-                        .into_any_element(),
-                    false,
-                    borde_c,
-                    panel_c,
-                )
-                .into_any_element(),
-            )
+            .child(fila_peligro(Clave::AjustesCache, cache.into_any_element()))
+            .child(fila_peligro(
+                Clave::AjustesRestablecerTitulo,
+                restablecer.into_any_element(),
+            ))
+            .child(fila_peligro(
+                Clave::AjustesResetearTitulo,
+                resetear.into_any_element(),
+            ))
             .into_any_element();
         tarjetas.push(zona);
+        div().flex().flex_col().gap(px(ESPACIO_M)).w_full().children(tarjetas).into_any_element()
+    }
 
-        // Actualizaciones (arriba de Créditos). La versión MSIX de Microsoft
-        // Store no tiene controles: se actualiza desde la Store.
-        if crate::utils::actualizacion::es_tienda() {
-            tarjetas.push(
-                tarjeta_ajuste(
-                    div()
-                        .w_full()
-                        .text_size(px(TEXTO_M))
-                        .text_color(tenue_c)
-                        .child(cadena(Clave::AjustesActualizacionesTienda))
-                        .into_any_element(),
-                    false,
-                    borde_c,
-                    panel_c,
-                )
-                .into_any_element(),
-            );
-        } else {
-            let debil_auto = debil.clone();
-            let debil_auto_card = debil.clone();
-            let debil_buscar = debil.clone();
-            let fase = self.actualizacion.fase.clone();
-            let (etiqueta_boton, boton_deshabilitado): (SharedString, bool) = match &fase {
-                FaseActualizacion::Buscando => {
-                    (cadena(Clave::AjustesActualizacionBuscando).into(), true)
-                }
-                FaseActualizacion::Descargando => {
-                    (cadena(Clave::AjustesActualizacionDescargando).into(), true)
-                }
-                FaseActualizacion::Lista { .. } => {
-                    (cadena(Clave::AjustesActualizacionInstalar).into(), false)
-                }
-                FaseActualizacion::Instalando => {
-                    (cadena(Clave::AjustesActualizacionInstalando).into(), true)
-                }
-                _ => (cadena(Clave::AjustesBuscarActualizacion).into(), false),
-            };
-            let estado_texto: SharedString = match &fase {
-                FaseActualizacion::AlDia => {
-                    cadena(Clave::AjustesActualizacionAlDia).into()
-                }
-                FaseActualizacion::Error => {
-                    cadena(Clave::AjustesActualizacionError).into()
-                }
-                FaseActualizacion::Lista { version, .. } => texto_con(
-                    Clave::AjustesActualizacionDisponible,
-                    &[("{version}", version)],
-                )
-                .into(),
-                _ => SharedString::from(""),
-            };
-            let interruptor = Interruptor::nuevo(
-                "toggle_actualizacion_automatica",
-                self.ajustes.actualizacion_automatica,
-            )
-            .etiqueta(cadena(Clave::AjustesActualizacionesAutomaticas))
-            .foco(modal.foco_autoactualizar.clone())
-            .on_change(move |valor, _, cx| {
-                debil_auto
-                    .update(cx, |this, cx| {
-                        this.ajustes.actualizacion_automatica = valor;
-                        this.persistir_ajustes(cx);
-                        cx.notify();
-                    })
-                    .ok();
-            });
-            let boton = BotonRetro::nuevo("buscar_actualizacion", etiqueta_boton)
-                .tamano(TamanoBoton::Sm)
-                .foco(modal.foco_buscar_actualizacion.clone())
-                .deshabilitado(boton_deshabilitado)
-                .on_click(move |_, _, cx| {
-                    debil_buscar
-                        .update(cx, |this, cx| {
-                            if this.actualizacion.fase.lista() {
-                                this.instalar_actualizacion(cx);
-                            } else {
-                                this.comprobar_actualizacion(true, cx);
-                            }
-                        })
-                        .ok();
-                });
-            let boton = div()
-                .id("buscar_actualizacion_wrap")
-                .flex()
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .child(boton);
-            let mut tarjeta = tarjeta_ajuste(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(ESPACIO_M))
-                    .w_full()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(ESPACIO_M))
-                            .w_full()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_size(px(TEXTO_M))
-                                    .text_color(texto_c)
-                                    .child(cadena(Clave::AjustesActualizacionesAutomaticas)),
-                            )
-                            .child(interruptor),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(ESPACIO_M))
-                            .w_full()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .text_size(px(TEXTO_S))
-                                    .text_color(tenue_c)
-                                    .child(estado_texto),
-                            )
-                            .child(boton),
-                    )
-                    .into_any_element(),
-                false,
-                borde_c,
-                panel_c,
-            )
-            .id("tarjeta_actualizacion");
-            let foco_card = modal.foco_autoactualizar.clone();
-            let alternar = !self.ajustes.actualizacion_automatica;
-            tarjeta = tarjeta.on_click(move |_, window, cx| {
-                foco_card.focus(window, cx);
-                debil_auto_card
-                    .update(cx, |this, cx| {
-                        this.ajustes.actualizacion_automatica = alternar;
-                        this.persistir_ajustes(cx);
-                        cx.notify();
-                    })
-                    .ok();
-            });
-            tarjetas.push(tarjeta.into_any_element());
-        }
+    fn render_ajustes_app(
+        &mut self,
+        debil: &gpui::WeakEntity<Raiz>,
+        _cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(modal) = self.ajustes_modal.as_ref() else {
+            return div().into_any_element();
+        };
+        let acento = color(acento_tema());
+        let borde_c = color(borde_tema());
+        let panel_c = color(panel_tema());
+        let panel_alt_c = color(panel_alt_tema());
+        let texto_c = color(texto_tema());
+        let tenue_c = color(texto_tenue_tema());
+        let mut tarjetas = Vec::<AnyElement>::new();
 
         // Créditos
         let debil_dev = debil.clone();
@@ -3135,7 +2975,152 @@ impl Raiz {
             .child(privacidad);
         tarjetas.push(creditos.into_any_element());
 
-        let _ = (peligro_c, panel_c);
+        // Actualizaciones. La versión MSIX de Microsoft Store no tiene
+        // controles: se actualiza desde la Store.
+        if crate::utils::actualizacion::es_tienda() {
+            tarjetas.push(
+                tarjeta_ajuste(
+                    div()
+                        .w_full()
+                        .text_size(px(TEXTO_M))
+                        .text_color(tenue_c)
+                        .child(cadena(Clave::AjustesActualizacionesTienda))
+                        .into_any_element(),
+                    false,
+                    borde_c,
+                    panel_c,
+                )
+                .into_any_element(),
+            );
+        } else {
+            let debil_auto = debil.clone();
+            let debil_auto_card = debil.clone();
+            let debil_buscar = debil.clone();
+            let fase = self.actualizacion.fase.clone();
+            let (etiqueta_boton, boton_deshabilitado): (SharedString, bool) = match &fase {
+                FaseActualizacion::Buscando => {
+                    (cadena(Clave::AjustesActualizacionBuscando).into(), true)
+                }
+                FaseActualizacion::Descargando => {
+                    (cadena(Clave::AjustesActualizacionDescargando).into(), true)
+                }
+                FaseActualizacion::Lista { .. } => {
+                    (cadena(Clave::AjustesActualizacionInstalar).into(), false)
+                }
+                FaseActualizacion::Instalando => {
+                    (cadena(Clave::AjustesActualizacionInstalando).into(), true)
+                }
+                _ => (cadena(Clave::AjustesBuscarActualizacion).into(), false),
+            };
+            let estado_texto: SharedString = match &fase {
+                FaseActualizacion::AlDia => {
+                    cadena(Clave::AjustesActualizacionAlDia).into()
+                }
+                FaseActualizacion::Error => {
+                    cadena(Clave::AjustesActualizacionError).into()
+                }
+                FaseActualizacion::Lista { version, .. } => texto_con(
+                    Clave::AjustesActualizacionDisponible,
+                    &[("{version}", version)],
+                )
+                .into(),
+                _ => SharedString::from(""),
+            };
+            let interruptor = Interruptor::nuevo(
+                "toggle_actualizacion_automatica",
+                self.ajustes.actualizacion_automatica,
+            )
+            .etiqueta(cadena(Clave::AjustesActualizacionesAutomaticas))
+            .foco(modal.foco_autoactualizar.clone())
+            .on_change(move |valor, _, cx| {
+                debil_auto
+                    .update(cx, |this, cx| {
+                        this.ajustes.actualizacion_automatica = valor;
+                        this.persistir_ajustes(cx);
+                        cx.notify();
+                    })
+                    .ok();
+            });
+            let boton = BotonRetro::nuevo("buscar_actualizacion", etiqueta_boton)
+                .tamano(TamanoBoton::Sm)
+                .foco(modal.foco_buscar_actualizacion.clone())
+                .deshabilitado(boton_deshabilitado)
+                .on_click(move |_, _, cx| {
+                    debil_buscar
+                        .update(cx, |this, cx| {
+                            if this.actualizacion.fase.lista() {
+                                this.instalar_actualizacion(cx);
+                            } else {
+                                this.comprobar_actualizacion(true, cx);
+                            }
+                        })
+                        .ok();
+                });
+            let boton = div()
+                .id("buscar_actualizacion_wrap")
+                .flex()
+                .on_click(|_, _, cx| cx.stop_propagation())
+                .child(boton);
+            let mut tarjeta = tarjeta_ajuste(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(ESPACIO_M))
+                    .w_full()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(ESPACIO_M))
+                            .w_full()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(TEXTO_M))
+                                    .text_color(texto_c)
+                                    .child(cadena(Clave::AjustesActualizacionesAutomaticas)),
+                            )
+                            .child(interruptor),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(ESPACIO_M))
+                            .w_full()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .text_size(px(TEXTO_S))
+                                    .text_color(tenue_c)
+                                    .child(estado_texto),
+                            )
+                            .child(boton),
+                    )
+                    .into_any_element(),
+                false,
+                borde_c,
+                panel_c,
+            )
+            .id("tarjeta_actualizacion");
+            let foco_card = modal.foco_autoactualizar.clone();
+            let alternar = !self.ajustes.actualizacion_automatica;
+            tarjeta = tarjeta.on_click(move |_, window, cx| {
+                foco_card.focus(window, cx);
+                debil_auto_card
+                    .update(cx, |this, cx| {
+                        this.ajustes.actualizacion_automatica = alternar;
+                        this.persistir_ajustes(cx);
+                        cx.notify();
+                    })
+                    .ok();
+            });
+            tarjetas.push(tarjeta.into_any_element());
+        }
+
         div().flex().flex_col().gap(px(ESPACIO_M)).w_full().children(tarjetas).into_any_element()
     }
 

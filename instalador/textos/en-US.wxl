@@ -2,14 +2,15 @@
 <WixLocalization Culture="en-US" Codepage="65001" SummaryInformationCodepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
   <String Id="RetrolyTitulo" Value="Installing [ProductName]" />
   <String Id="RetrolyBienvenidaTitulo" Value="{\WixUI_Font_Bigger}Welcome to the [ProductName] installer" />
-  <String Id="RetrolyBienvenidaTexto" Value="This wizard will install [ProductName] for your user account only, without asking for administrator permissions.&#xD;&#xA;&#xD;&#xA;Click Next to choose shortcuts and install." />
+  <String Id="RetrolyBienvenidaTexto" Value="This wizard will install [ProductName] for your user account only, without asking for administrator permissions.&#xD;&#xA;&#xD;&#xA;Click Next to continue." />
   <String Id="RetrolyOpcionesTitulo" Value="{\WixUI_Font_Title}Shortcuts" />
   <String Id="RetrolyOpcionesTexto" Value="Choose where to create shortcuts to [ProductName]." />
   <String Id="RetrolyOpcionInicio" Value="Create a shortcut in the &amp;Start menu" />
   <String Id="RetrolyOpcionEscritorio" Value="Create a shortcut on the &amp;desktop" />
   <String Id="RetrolyConfirmarTitulo" Value="{\WixUI_Font_Title}Ready to install" />
   <String Id="RetrolyConfirmarTexto" Value="Click Install to begin." />
-  <String Id="RetrolyConfirmarResumen" Value="[ProductName] will be installed to:&#xD;&#xA;[INSTALLFOLDER]&#xD;&#xA;&#xD;&#xA;When finished, you can open Retroly from the last step." />
+  <String Id="RetrolyConfirmarResumen" Value="[ProductName] will be installed to:&#xD;&#xA;[INSTALLFOLDER]" />
+  <String Id="RetrolyDescripcion" Value="A retro-futuristic player" />
   <String Id="RetrolyAbrir" Value="Open Retroly" />
   <String Id="RetrolyFeatureInicio" Value="Start menu shortcut" />
   <String Id="RetrolyFeatureEscritorio" Value="Desktop shortcut" />
