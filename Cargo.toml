@@ -1,6 +1,6 @@
 [package]
 name = "Retroly"
-version = "0.3.5"
+version = "0.3.6"
 edition = "2024"
 description = "Reproductor de musica minimalista con estetica retro-futurista"
 authors = ["Yizjak <retroly@yizjak.com>"]

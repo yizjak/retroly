@@ -84,7 +84,8 @@ impl Raiz {
     /// «Todas» + una entrada por carpeta raíz configurada.
     fn items_foco_orden(&self) -> usize {
         if self.popup_carpetas {
-            return 1 + self.ajustes.carpetas().len();
+            let carpetas = self.ajustes.carpetas().len();
+            return if carpetas <= 1 { 0 } else { 1 + carpetas };
         }
         let opciones = self.opciones_orden();
         if opciones == 0 {
@@ -152,8 +153,9 @@ impl Raiz {
             .child(div().relative().child(boton).child(captura))
     }
 
-    /// Botón de carpetas, al lado de Ordenar y con las mismas reglas de
-    /// aparición. Queda con fondo persistente mientras hay una carpeta activa.
+    /// Botón de carpetas, al lado de Ordenar; solo se dibuja con más de una
+    /// carpeta configurada. Queda con fondo persistente mientras hay una
+    /// carpeta activa.
     pub(super) fn render_boton_carpetas(
         &mut self,
         paleta: PaletaAlbum,
@@ -227,6 +229,9 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ajustes.carpetas().len() <= 1 {
+            return;
+        }
         self.alternar_popup_barra(true, window, cx);
     }
 
@@ -340,7 +345,7 @@ impl Raiz {
         let indice = self.indice_foco_orden.unwrap_or(0);
         if self.popup_carpetas {
             let carpetas = self.ajustes.carpetas();
-            if indice > carpetas.len() {
+            if carpetas.len() <= 1 || indice > carpetas.len() {
                 return;
             }
             let carpeta = (indice > 0).then(|| carpetas[indice - 1].clone());
@@ -637,6 +642,10 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let carpetas = self.ajustes.carpetas();
+        if carpetas.len() <= 1 {
+            return None;
+        }
         let paleta = self.paleta_interfaz(cx);
         let debil = cx.entity().downgrade();
         let enfocado = if modo_teclado() {
@@ -644,7 +653,6 @@ impl Raiz {
         } else {
             None
         };
-        let carpetas = self.ajustes.carpetas();
         let mut items = div().flex().flex_col().w_full();
         items = items.child(opcion_orden(
             0,
@@ -683,8 +691,10 @@ impl Raiz {
                     .font_family(familia_ui())
                     .child(cadena(Clave::AjustesPestanaCarpetas)),
             );
-        let alto_estimado =
-            PADDING_PANEL * 2.0 + ALTO_ITEM * (carpetas.len() + 1) as f32 + ESPACIO_S + 24.0;
+        let alto_estimado = PADDING_PANEL * 2.0
+            + ALTO_ITEM * (carpetas.len() + 1) as f32
+            + ESPACIO_S
+            + 24.0;
         let contenido = div()
             .id("popup_carpetas")
             .flex()

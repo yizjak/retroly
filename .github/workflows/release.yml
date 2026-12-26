@@ -1,8 +1,10 @@
 name: Release
 
 # Publica un release al empujar un tag vX.Y.Z (debe coincidir con Cargo.toml):
-#   retroly.msi           instalador Windows (WiX, por usuario, sin firmar)
-#   retroly_portable.exe  ejecutable portable x64 (sin firmar)
+#   retroly_<versión>.exe instalador Windows (lanzador con el MSI incrustado,
+#                         por usuario, sin firmar)
+#   retroly.msi           MSI por usuario (compatibilidad con actualizadores
+#                         antiguos que buscan este nombre, sin firmar)
 #   retroly.appimage      Linux x86_64 (linuxdeploy + appimagetool)
 #   SHA256SUMS.txt        hashes SHA-256 de los tres anteriores
 # El actualizador de la app lee el release "latest" y verifica con SHA256SUMS.txt.
@@ -44,22 +46,22 @@ jobs:
       - name: Instalar WiX v5
         run: dotnet tool install --global wix --version 5.*
 
+      - name: Instalar extensiones de WiX
+        run: |
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+          wix extension add -g WixToolset.Util.wixext/5.0.2
+
       - name: Generar MSI
         shell: pwsh
         run: ./scripts/instalador.ps1 -Version "$env:VERSION"
-
-      - name: Preparar assets
-        shell: pwsh
-        run: |
-          Copy-Item -LiteralPath target/release/Retroly.exe -Destination target/release/retroly_portable.exe -Force
 
       - name: Subir artefactos Windows
         uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
+            target/release/retroly_${{ env.VERSION }}.exe
             target/release/retroly.msi
-            target/release/retroly_portable.exe
           if-no-files-found: error
 
   linux:
@@ -117,16 +119,19 @@ jobs:
           set -euo pipefail
           cd assets
           ls -l
-          sha256sum retroly.msi retroly_portable.exe retroly.appimage > SHA256SUMS.txt
+          version="${GITHUB_REF_NAME#v}"
+          sha256sum "retroly_${version}.exe" retroly.msi retroly.appimage > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Publicar release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
           gh release create "$GITHUB_REF_NAME" \
+            "assets/retroly_${version}.exe" \
             assets/retroly.msi \
-            assets/retroly_portable.exe \
             assets/retroly.appimage \
             assets/SHA256SUMS.txt \
             --title "Retroly $GITHUB_REF_NAME" \

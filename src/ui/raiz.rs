@@ -278,9 +278,9 @@ pub(super) enum EstadoCarga {
 }
 
 /// Intervalo entre actualizaciones de la colección parcial del escaneo en vivo.
-const MS_LOTE_ESCANEO: u64 = 150;
+pub(super) const MS_LOTE_ESCANEO: u64 = 150;
 
-enum EventoEscaneo {
+pub(super) enum EventoEscaneo {
     Pista(Pista),
     Fin(Box<escaner::ResultadoEscaneo>),
 }
@@ -309,7 +309,7 @@ pub(super) struct TransicionCategoria {
     direccion: f32,
     /// Categoría pendiente mientras la página actual sale; `None` cuando ya
     /// se mostró el destino (fase de entrada).
-    destino: Option<CategoriaColeccion>,
+    pub(super) destino: Option<CategoriaColeccion>,
 }
 
 /// Sentido del desplazamiento entre dos categorías según su orden en el
@@ -1167,12 +1167,16 @@ impl Raiz {
         self.caratula_grande_actual = None;
         self.caratula_grande_anterior = None;
         let carpetas = self.ajustes.carpetas();
-        if self
-            .carpeta_filtro
-            .as_ref()
-            .is_some_and(|filtro| !carpetas.contains(filtro))
+        if carpetas.len() <= 1
+            || self
+                .carpeta_filtro
+                .as_ref()
+                .is_some_and(|filtro| !carpetas.contains(filtro))
         {
             self.carpeta_filtro = None;
+        }
+        if carpetas.len() <= 1 && self.popup_carpetas {
+            self.cerrar_ordenar_sin_foco(cx);
         }
         if carpetas.is_empty() {
             self.generacion_escaneo = self.generacion_escaneo.wrapping_add(1);
@@ -1454,7 +1458,7 @@ impl Raiz {
 
     /// Añade un lote al acumulador y actualiza la colección viva en el sitio:
     /// no clona todas las pistas acumuladas en cada lote.
-    fn actualizar_coleccion_progresiva(
+    pub(super) fn actualizar_coleccion_progresiva(
         &mut self,
         lote: Vec<Pista>,
         agrupador: &mut escaner::AgrupadorProgresivo,
@@ -2020,9 +2024,25 @@ impl Raiz {
         }
     }
 
+    /// Pistas para la cola aleatoria que arranca el botón de reproducción sin
+    /// pista en curso: respeta la carpeta elegida si hay varias, y usa toda la
+    /// colección con «Todas» o con una sola carpeta.
+    fn canciones_para_aleatorio_sin_cola(&self) -> Vec<Pista> {
+        let filtrar = self.ajustes.carpetas().len() > 1;
+        match self.carpeta_filtro.as_deref() {
+            Some(carpeta) if filtrar => self
+                .canciones
+                .iter()
+                .filter(|pista| pista.ruta.starts_with(carpeta))
+                .cloned()
+                .collect(),
+            _ => (*self.canciones).clone(),
+        }
+    }
+
     pub(super) fn alternar_reproduccion(&mut self, cx: &mut Context<Self>) {
         if self.cola.actual().is_none() {
-            let pistas = (*self.canciones).clone();
+            let pistas = self.canciones_para_aleatorio_sin_cola();
             if pistas.is_empty() {
                 return;
             }
@@ -3845,7 +3865,9 @@ impl Raiz {
                 }
                 if self.permite_ordenar() {
                     handles.push(self.foco_boton_ordenar.clone());
-                    handles.push(self.foco_boton_carpetas.clone());
+                    if self.ajustes.carpetas().len() > 1 {
+                        handles.push(self.foco_boton_carpetas.clone());
+                    }
                 }
                 if matches!(self.vista, Vista::Principal)
                     && self.categoria == CategoriaColeccion::ColaActual

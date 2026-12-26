@@ -224,6 +224,7 @@ impl Raiz {
         // Geometría antes de construir: el ancho del título y del buscador
         // depende de las acciones que quepan a la derecha.
         let con_orden = !bloqueado && self.permite_ordenar();
+        let con_carpetas = con_orden && self.ajustes.carpetas().len() > 1;
         let buscador_en_barra = !bloqueado && self.permite_busqueda();
         let mostrar_bucle = !bloqueado
             && matches!(self.vista, Vista::Principal)
@@ -235,8 +236,12 @@ impl Raiz {
             otros_hijos += 1;
         }
         if con_orden {
-            otros_acciones += 2.0 * LADO_BOTON_ICONO;
-            otros_hijos += 2;
+            otros_acciones += LADO_BOTON_ICONO;
+            otros_hijos += 1;
+        }
+        if con_carpetas {
+            otros_acciones += LADO_BOTON_ICONO;
+            otros_hijos += 1;
         }
         if !cfg!(target_os = "linux") {
             otros_acciones += 3.0 * LADO_BOTON_ICONO;
@@ -509,7 +514,9 @@ impl Raiz {
 
         if con_orden {
             acciones = acciones.child(self.render_boton_ordenar(paleta, debil.clone(), cx));
-            acciones = acciones.child(self.render_boton_carpetas(paleta, debil.clone(), cx));
+            if con_carpetas {
+                acciones = acciones.child(self.render_boton_carpetas(paleta, debil.clone(), cx));
+            }
         }
 
         if mostrar_bucle {

@@ -743,7 +743,7 @@ impl Raiz {
         let paleta = self.paleta_interfaz_estatica();
         ColoresMenu {
             acento: color(paleta.acento),
-            tenue: color(paleta.texto_tenue),
+            tenue: color_texto_menu(&paleta),
             panel: color(paleta.panel_menu()),
             borde: color(paleta.borde),
             hover: color(paleta.hover()),
@@ -766,7 +766,7 @@ impl Raiz {
         };
         ColoresMenu {
             acento: color(paleta.acento),
-            tenue: color(paleta.texto_tenue),
+            tenue: color_texto_menu(&paleta),
             panel: color(paleta.panel_menu()),
             borde: color(paleta.borde),
             hover: color(paleta.hover()),
@@ -1038,7 +1038,7 @@ impl Raiz {
     fn items_menu_album(&self, _menu: &MenuAlbum) -> Vec<ItemMenu> {
         let paleta = self.paleta_interfaz_estatica();
         let acento_c = color(paleta.acento);
-        let tenue = color(paleta.texto_tenue);
+        let tenue = color_texto_menu(&paleta);
         let peligro_c = color(self.peligro_hex());
         vec![
             ItemMenu {
@@ -1807,6 +1807,7 @@ impl Raiz {
             )
             .child(div().h(px(1.0)).mx(px(ESPACIO_S)).mb(px(ESPACIO_S)).bg(borde_c));
 
+        let mut items_submenu = div().flex().flex_col().w_full();
         let mut lista_items = div().flex().flex_col().flex_1().min_h(px(0.0)).w_full();
         for (indice, item) in items.iter().enumerate() {
             let activo = if indice == 0 {
@@ -1856,7 +1857,7 @@ impl Raiz {
                 },
             );
             if indice == 0 {
-                contenido = contenido.child(visual);
+                items_submenu = items_submenu.child(visual);
             } else {
                 lista_items = lista_items.child(visual);
             }
@@ -1874,7 +1875,7 @@ impl Raiz {
         }
         let scroll = self.scroll_submenu_listas.clone();
         let scroll_rueda = self.scroll_submenu_listas.clone();
-        contenido = contenido.child(
+        items_submenu = items_submenu.child(
             div()
                 .relative()
                 .flex()
@@ -1896,6 +1897,7 @@ impl Raiz {
                 )
                 .child(RuedaSuave::nueva("rueda_submenu_listas", scroll_rueda)),
         );
+        contenido = contenido.child(items_submenu);
         let panel = div()
             .occlude()
             .absolute()
@@ -1980,10 +1982,11 @@ impl Raiz {
                     .child(cadena(Clave::MenuAnadirCola)),
             )
             .child(div().h(px(1.0)).mx(px(ESPACIO_S)).mb(px(ESPACIO_S)).bg(borde_c));
+        let mut lista_items = div().flex().flex_col().w_full();
         for (indice, item) in items.iter().enumerate() {
             let activo = submenu_hover == Some(indice) || submenu_foco == Some(indice);
             let enfocado = self.modo_teclado && submenu_foco == Some(indice);
-            contenido = contenido.child(item_menu_visual(
+            lista_items = lista_items.child(item_menu_visual(
                 SharedString::from(format!("submenu_cola_item_{indice}")),
                 item.icono,
                 item.etiqueta.clone(),
@@ -2019,6 +2022,7 @@ impl Raiz {
                 },
             ));
         }
+        contenido = contenido.child(lista_items);
         let panel = div()
             .occlude()
             .absolute()
@@ -2687,6 +2691,11 @@ impl Raiz {
         )
     }
 
+    /// Paleta de los menús sin pedir un `Context` (para construir opciones).
+    ///
+    /// Fuera de una página adaptada usa la paleta completa de la pista en
+    /// curso, no solo sus superficies: el texto tenue del menú se lee igual
+    /// que en el detalle del álbum y en el reproductor.
     pub(super) fn paleta_interfaz_estatica(&self) -> crate::paleta_album::PaletaAlbum {
         use crate::paleta_album::PaletaAlbum;
         if self.pagina_con_paleta_adaptada() {
@@ -2719,14 +2728,7 @@ impl Raiz {
             let ruta = self.cola.actual().and_then(|pista| pista.caratula.clone());
             if let Some(ruta) = ruta {
                 if let Some(paletas) = self.paletas_album.get(&ruta).copied().flatten() {
-                    let paleta = paletas.segun_tema();
-                    return PaletaAlbum::del_tema_con_superficies(
-                        paleta.panel,
-                        paleta.panel_alt,
-                        paleta.acento,
-                        paleta.sobre_acento,
-                        paleta.borde,
-                    );
+                    return paletas.segun_tema();
                 }
                 if let Some(anterior) = self.ultima_paleta_interfaz {
                     return anterior;
@@ -2739,6 +2741,17 @@ impl Raiz {
     fn peligro_hex(&self) -> u32 {
         crate::tema::peligro()
     }
+}
+
+/// Color del texto de las opciones de menú: el tenue de la paleta de la portada
+/// o, si la paleta es la del tema, el texto claro para no quedar apagado.
+fn color_texto_menu(paleta: &PaletaAlbum) -> Hsla {
+    let hex = if paleta.texto_tenue == crate::tema::texto_tenue() {
+        crate::tema::texto()
+    } else {
+        paleta.texto_tenue
+    };
+    color(hex)
 }
 
 /// Fondo de hover de una opción de menú animado (`tema::MS_HOVER`,

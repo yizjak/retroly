@@ -225,6 +225,7 @@ impl Raiz {
         let sobre_acento = color(paleta.sobre_acento);
         let color_texto = color(paleta.texto);
         let color_tenue = color(paleta.texto_tenue);
+        let color_numero = color(paleta.texto_numero());
         let hover_fila = color(paleta.hover_fila());
         let panel_alt_c = color(panel_alt());
 
@@ -517,7 +518,7 @@ impl Raiz {
                         hover_fila,
                         seleccionada || es_cursor,
                     ))
-                    .child(numero_fila(numero));
+                    .child(numero_fila(numero, color_numero));
                 if modo_seleccion {
                     fila = fila.child(casilla_seleccion(seleccionada, acento, color_tenue));
                 }
@@ -790,6 +791,7 @@ impl Raiz {
         let sobre_acento = color(paleta.sobre_acento);
         let color_texto = color(paleta.texto);
         let color_tenue = color(paleta.texto_tenue);
+        let color_numero = color(paleta.texto_numero());
         let hover_fila = color(paleta.hover_fila());
 
         let nombre_artista = artista_visible(artista).to_string();
@@ -941,7 +943,7 @@ impl Raiz {
                     hover_fila,
                     seleccionada || es_cursor,
                 ))
-                .child(numero_fila(indice + 1));
+                .child(numero_fila(indice + 1, color_numero));
             if modo_seleccion {
                 fila = fila.child(casilla_seleccion(seleccionada, acento, color_tenue));
             }

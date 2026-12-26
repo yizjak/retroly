@@ -613,6 +613,7 @@ impl Raiz {
         let sobre_acento = color(paleta.sobre_acento);
         let color_texto = color(paleta.texto);
         let color_tenue = color(paleta.texto_tenue);
+        let color_numero = color(paleta.texto_numero());
         let hover_fila = color(paleta.hover_fila());
         let origen = OrigenCola::Canciones;
         let debil = cx.entity().downgrade();
@@ -710,7 +711,7 @@ impl Raiz {
                                     hover_fila,
                                     seleccionada || es_cursor,
                                 ))
-                                .child(numero_fila(indice + 1));
+                                .child(numero_fila(indice + 1, color_numero));
                             if modo_seleccion {
                                 fila = fila.child(casilla_seleccion(marcada, acento, color_tenue));
                             }
@@ -1122,7 +1123,6 @@ impl Raiz {
         let id_aleatorio = SharedString::from(format!("aleatorio_{id}"));
         let boton_play = BotonRetro::nuevo(id_play, etiqueta)
             .tamano(TamanoBoton::Sm)
-            .compacto()
             .reservar_ancho(ancho_reservado)
             .icono(icono)
             .colores(colores_primario(&paleta))
@@ -1143,7 +1143,6 @@ impl Raiz {
         let origen_aleatorio = origen.clone();
         let boton_aleatorio = BotonRetro::nuevo(id_aleatorio, cadena(Clave::ComunAleatorio))
             .tamano(TamanoBoton::Sm)
-            .compacto()
             .icono(RUTA_ICONO_MEZCLAR)
             .colores(colores_secundario(&paleta))
             .foco(focos[1].clone())
@@ -1177,7 +1176,6 @@ impl Raiz {
                 .child(
                     BotonRetro::nuevo("exportar_favoritos", cadena(Clave::ComunExportar))
                         .tamano(TamanoBoton::Sm)
-                        .compacto()
                         .icono(RUTA_ICONO_GUARDAR)
                         .colores(colores_secundario(&paleta))
                         .foco(focos[2].clone())
@@ -1190,7 +1188,6 @@ impl Raiz {
                 .child(
                     BotonRetro::nuevo("importar_favoritos", cadena(Clave::ComunImportar))
                         .tamano(TamanoBoton::Sm)
-                        .compacto()
                         .icono(RUTA_ICONO_IMPORTAR)
                         .colores(colores_secundario(&paleta))
                         .foco(focos[3].clone())
@@ -1225,11 +1222,8 @@ impl Raiz {
         let fondo_c = color(crate::tema::fondo());
         let focos_accion = self.focos_accion_contenido.clone();
 
-        let crear = |id: &'static str,
-                     compacto: bool,
-                     debil: gpui::WeakEntity<Raiz>,
-                     foco: FocusHandle| {
-            let mut boton = BotonRetro::nuevo(id, cadena(Clave::ComunCrear))
+        let crear = |id: &'static str, debil: gpui::WeakEntity<Raiz>, foco: FocusHandle| {
+            BotonRetro::nuevo(id, cadena(Clave::ComunCrear))
                 .tamano(TamanoBoton::Sm)
                 .icono(RUTA_ICONO_MAS)
                 .colores(colores_secundario(&paleta))
@@ -1240,17 +1234,10 @@ impl Raiz {
                             this.abrir_formulario_lista(None, None, window, cx)
                         })
                         .ok();
-                });
-            if compacto {
-                boton = boton.compacto();
-            }
-            boton
+                })
         };
-        let importar = |id: &'static str,
-                        compacto: bool,
-                        debil: gpui::WeakEntity<Raiz>,
-                        foco: FocusHandle| {
-            let mut boton = BotonRetro::nuevo(id, cadena(Clave::ComunImportar))
+        let importar = |id: &'static str, debil: gpui::WeakEntity<Raiz>, foco: FocusHandle| {
+            BotonRetro::nuevo(id, cadena(Clave::ComunImportar))
                 .tamano(TamanoBoton::Sm)
                 .icono(RUTA_ICONO_IMPORTAR)
                 .colores(colores_secundario(&paleta))
@@ -1259,11 +1246,7 @@ impl Raiz {
                     debil
                         .update(cx, |this, cx| this.importar_listas(cx))
                         .ok();
-                });
-            if compacto {
-                boton = boton.compacto();
-            }
-            boton
+                })
         };
 
         let total = self.listas.listas.len();
@@ -1291,13 +1274,11 @@ impl Raiz {
                 )
                 .child(crear(
                     "listas_vacias_crear",
-                    false,
                     debil.clone(),
                     focos_accion[0].clone(),
                 ))
                 .child(importar(
                     "listas_vacias_importar",
-                    false,
                     debil.clone(),
                     focos_accion[1].clone(),
                 ))
@@ -1315,13 +1296,11 @@ impl Raiz {
             .pb(px(ESPACIO_S))
             .child(crear(
                 "listas_crear",
-                true,
                 debil.clone(),
                 focos_accion[0].clone(),
             ))
             .child(importar(
                 "listas_importar",
-                true,
                 debil.clone(),
                 focos_accion[1].clone(),
             ));
@@ -1506,6 +1485,7 @@ impl Raiz {
         let sobre_acento = color(paleta.sobre_acento);
         let color_texto = color(paleta.texto);
         let color_tenue = color(paleta.texto_tenue);
+        let color_numero = color(paleta.texto_numero());
         let hover_fila = color(paleta.hover_fila());
         let borde_c = color(borde());
         let panel_alt_c = color(panel_alt());
@@ -1780,6 +1760,7 @@ impl Raiz {
                                 ancho: ancho_fantasma,
                                 acento,
                                 sobre_acento,
+                                color_numero,
                             };
                             let entidad = cx.new(|_| fantasma);
                             *celda_fantasma_asa.borrow_mut() = Some(entidad.downgrade());
@@ -1816,7 +1797,7 @@ impl Raiz {
                         .flex_shrink_0()
                         .gap(px(ESPACIO_S))
                         .child(asa)
-                        .child(numero_fila(indice + 1)),
+                        .child(numero_fila(indice + 1, color_numero)),
                 );
             if modo_seleccion {
                 fila = fila.child(casilla_seleccion(marcada, acento, color_tenue));
@@ -2043,6 +2024,7 @@ impl Raiz {
         let sobre_acento = color(paleta.sobre_acento);
         let color_texto = color(paleta.texto);
         let color_tenue = color(paleta.texto_tenue);
+        let color_numero = color(paleta.texto_numero());
         let hover_fila = color(paleta.hover_fila());
         let debil_filas = debil.clone();
         let cursor = self.cursor_lista.clone();
@@ -2159,6 +2141,7 @@ impl Raiz {
                                             ancho: ancho_fantasma,
                                             acento,
                                             sobre_acento,
+                                            color_numero,
                                         };
                                         let entidad = cx.new(|_| fantasma);
                                         *celda_fantasma_asa.borrow_mut() =
@@ -2197,7 +2180,7 @@ impl Raiz {
                                     .flex_shrink_0()
                                     .gap(px(ESPACIO_S))
                                     .child(asa)
-                                    .child(numero_fila(indice + 1)),
+                                    .child(numero_fila(indice + 1, color_numero)),
                             );
                         if modo_seleccion {
                             fila = fila.child(casilla_seleccion(marcada, acento, color_tenue));
@@ -2343,6 +2326,7 @@ pub(crate) struct FantasmaFila {
     pub ancho: f32,
     pub acento: Hsla,
     pub sobre_acento: Hsla,
+    pub color_numero: Hsla,
 }
 
 impl Render for FantasmaFila {
@@ -2375,7 +2359,7 @@ impl Render for FantasmaFila {
                                     .text_color(self.acento),
                             ),
                     )
-                    .child(numero_fila(posicion + 1)),
+                    .child(numero_fila(posicion + 1, self.color_numero)),
             );
         if self.es_favorito {
             contenido = contenido.child(estrella(self.acento));

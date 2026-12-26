@@ -1,9 +1,11 @@
 //! Parser del formato LRC usado por LRCLib.
 //!
 //! Admite marcas `[mm:ss]`, `[mm:ss.xx]` y varias marcas por línea, además del
-//! metadato `[offset:±ms]`. Las líneas con texto vacío se tratan como
-//! instrumentales, los huecos largos reciben una línea `♪` y la introducción
-//! tardía también se marca con `♪` desde el segundo 0.
+//! metadato `[offset:±ms]`. También acepta marcas inline `<mm:ss.xx>` (LRC
+//! mejorado): se usan para situar la línea si no trae marca propia y se quitan
+//! del texto visible sin alterar el archivo. Las líneas con texto vacío se
+//! tratan como instrumentales, los huecos largos reciben una línea `♪` y la
+//! introducción tardía también se marca con `♪` desde el segundo 0.
 
 use super::modelo::LineaLetra;
 
@@ -28,14 +30,18 @@ pub fn analizar(texto: &str) -> Vec<LineaLetra> {
             resto = &resto[consumido..];
         }
 
+        let (texto_linea, primer_angulo) = quitar_marcas_angulo(resto);
         if tiempos.is_empty() {
-            if let Some(valor) = leer_offset(resto) {
-                offset = valor;
-            }
-            continue;
+            let Some(inicio_ms) = primer_angulo else {
+                if let Some(valor) = leer_offset(resto) {
+                    offset = valor;
+                }
+                continue;
+            };
+            tiempos.push(inicio_ms);
         }
 
-        let texto = resto.trim();
+        let texto = texto_linea.trim();
         let instrumental = texto.is_empty();
         let texto = if instrumental {
             "♪".to_string()
@@ -59,6 +65,11 @@ pub fn analizar(texto: &str) -> Vec<LineaLetra> {
     lineas
 }
 
+/// Quita las marcas inline `<mm:ss.xx>` de un texto ya extraído.
+pub fn limpiar_marcas(texto: &str) -> String {
+    quitar_marcas_angulo(texto).0.trim().to_string()
+}
+
 /// Convierte una letra plana en líneas sin tiempo.
 pub fn analizar_plana(texto: &str) -> Vec<LineaLetra> {
     texto
@@ -74,13 +85,29 @@ pub fn analizar_plana(texto: &str) -> Vec<LineaLetra> {
         .collect()
 }
 
+/// ¿La letra trae marcas de tiempo `[mm:ss]` o `<mm:ss>` en alguna línea?
+pub fn tiene_tiempos(texto: &str) -> bool {
+    texto.lines().any(|linea| {
+        leer_marca(linea.trim_start()).is_some() || contiene_marca_angulo(linea)
+    })
+}
+
 /// Lee una marca `[mm:ss]` al principio de `texto`.
 ///
 /// Devuelve los milisegundos y cuántos caracteres consume la marca.
 fn leer_marca(texto: &str) -> Option<(u64, usize)> {
-    let sin_corchete = texto.strip_prefix('[')?;
-    let cierre = sin_corchete.find(']')?;
-    let dentro = &sin_corchete[..cierre];
+    leer_marca_entre(texto, '[', ']')
+}
+
+/// Lee una marca inline `<mm:ss.xx>` al principio de `texto`.
+fn leer_marca_angulo(texto: &str) -> Option<(u64, usize)> {
+    leer_marca_entre(texto, '<', '>')
+}
+
+fn leer_marca_entre(texto: &str, apertura: char, cierre: char) -> Option<(u64, usize)> {
+    let sin_apertura = texto.strip_prefix(apertura)?;
+    let fin = sin_apertura.find(cierre)?;
+    let dentro = &sin_apertura[..fin];
 
     let (minutos, resto) = dentro.split_once(':')?;
     let minutos: u64 = minutos.trim().parse().ok()?;
@@ -117,8 +144,43 @@ fn leer_marca(texto: &str) -> Option<(u64, usize)> {
         .saturating_add(segundos * 1_000)
         .saturating_add(fraccion_ms);
 
-    // Corchete de apertura, contenido y corchete de cierre.
-    Some((milisegundos, cierre + 2))
+    // Apertura y cierre son ASCII de un byte.
+    Some((milisegundos, fin + 2))
+}
+
+fn contiene_marca_angulo(texto: &str) -> bool {
+    let mut resto = texto;
+    while let Some(pos) = resto.find('<') {
+        if leer_marca_angulo(&resto[pos..]).is_some() {
+            return true;
+        }
+        resto = &resto[pos + 1..];
+    }
+    false
+}
+
+/// Quita las marcas inline `<mm:ss.xx>` del texto y devuelve la primera que
+/// encontró (sirve de inicio de línea si no había marca `[mm:ss]`).
+fn quitar_marcas_angulo(texto: &str) -> (String, Option<u64>) {
+    let mut salida = String::with_capacity(texto.len());
+    let mut resto = texto;
+    let mut primera = None;
+
+    while let Some(pos) = resto.find('<') {
+        salida.push_str(&resto[..pos]);
+        let desde = &resto[pos..];
+        if let Some((ms, consumido)) = leer_marca_angulo(desde) {
+            if primera.is_none() {
+                primera = Some(ms);
+            }
+            resto = &desde[consumido..];
+        } else {
+            salida.push('<');
+            resto = &desde[1..];
+        }
+    }
+    salida.push_str(resto);
+    (salida, primera)
 }
 
 /// Lee el metadato `[offset:±ms]`.
@@ -313,5 +375,38 @@ mod pruebas {
 
         assert_eq!(lineas.len(), 1);
         assert!(lineas[0].instrumental);
+    }
+
+    #[test]
+    fn quita_marcas_inline_sin_pintar_codigos() {
+        let lineas = analizar("[00:15.05]<00:15.054>Hanging <00:15.726>round <00:16.166>these");
+
+        assert_eq!(lineas.len(), 2);
+        assert!(lineas[0].instrumental);
+        assert_eq!(lineas[1].inicio_ms, 15_050);
+        assert_eq!(lineas[1].texto, "Hanging round these");
+    }
+
+    #[test]
+    fn marcas_inline_sin_marca_de_linea_situan_la_linea() {
+        let lineas = analizar("<00:03.00>Hola <00:03.50>mundo\n<00:05.00>Otra");
+
+        assert_eq!(textos(&lineas), vec!["Hola mundo", "Otra"]);
+        assert_eq!(lineas[0].inicio_ms, 3_000);
+        assert_eq!(lineas[1].inicio_ms, 5_000);
+    }
+
+    #[test]
+    fn conserva_angulos_que_no_son_marcas() {
+        let lineas = analizar("[00:01.00]Hola <3 y <coro>");
+
+        assert_eq!(lineas[0].texto, "Hola <3 y <coro>");
+    }
+
+    #[test]
+    fn detecta_marcas_de_tiempo() {
+        assert!(tiene_tiempos("[00:01.00]Hola"));
+        assert!(tiene_tiempos("<00:01.00>Hola"));
+        assert!(!tiene_tiempos("Solo texto\n[ar:Artista]"));
     }
 }

@@ -115,6 +115,12 @@ impl PaletaAlbum {
         mezclar_rgb(self.panel_alt, self.acento, 0.16)
     }
 
+    /// Color opaco de los números de pista: el texto tenue teñido con el acento
+    /// de la paleta, para que cada lista lo pinte con su color de contexto.
+    pub fn texto_numero(&self) -> u32 {
+        mezclar_rgb(self.texto_tenue, self.acento, 0.45)
+    }
+
     /// Fondo de hover de las filas de pista: como [`Self::hover`], con menos
     /// acento (10 %) para que una fila entera no pese más que el cromo.
     ///
@@ -329,6 +335,20 @@ mod pruebas {
 
         assert_eq!(paletas.oscura.fondo, rgb_de_argb(paletas.oscura.fondo));
         assert_eq!(paletas.clara.fondo, rgb_de_argb(paletas.clara.fondo));
+    }
+
+    #[test]
+    fn el_numero_de_pista_tiñe_el_tenue_con_el_acento_de_su_paleta() {
+        let tema = PaletaAlbum::del_tema();
+        assert_eq!(
+            tema.texto_numero(),
+            mezclar_rgb(tema.texto_tenue, tema.acento, 0.45)
+        );
+
+        let paletas = PaletasCaratula::desde_pixeles(&[0xFFFF0000; 64]).expect("paletas");
+        let paleta = paletas.oscura;
+        assert_ne!(paleta.texto_numero(), paleta.texto_tenue);
+        assert_eq!(paleta.texto_numero() & 0xFF00_0000, 0);
     }
 
     #[test]

@@ -52,6 +52,8 @@ const MAX_BYTES_LETRA_MEMORIA: usize = 200_000;
 const MS_PAUSA_MANUAL_LETRAS: u64 = 4_000;
 /// Líneas que avanza `Página arriba/abajo` en el karaoke.
 const LINEAS_POR_PAGINA: usize = 5;
+/// Id sintético del resultado con la letra sincronizada incrustada en el archivo.
+const ID_LETRA_ARCHIVO: u64 = u64::MAX;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum FaseLetras {
@@ -151,14 +153,47 @@ fn vista_previa(resultado: &ResultadoBusqueda) -> Vec<String> {
 
 /// Interpreta la letra incrustada como LRC si tiene marcas de tiempo.
 fn lineas_de_texto(texto: &str) -> (Vec<LineaLetra>, bool) {
-    let lineas = lrc::analizar(texto);
-    let sincronizada = lineas.iter().any(|linea| linea.inicio_ms > 0 || linea.instrumental);
-    if lineas.is_empty() {
-        (lrc::analizar_plana(texto), false)
-    } else if sincronizada {
-        (lineas, true)
-    } else {
-        (lrc::analizar_plana(texto), false)
+    if lrc::tiene_tiempos(texto) {
+        let lineas = lrc::analizar(texto);
+        if !lineas.is_empty() {
+            return (lineas, true);
+        }
+    }
+    (lrc::analizar_plana(texto), false)
+}
+
+/// Resultado normalizado de la letra sincronizada incrustada en la pista.
+fn resultado_archivo(pista: &Pista, texto: &str) -> Option<ResultadoBusqueda> {
+    let (lineas, sincronizada) = lineas_de_texto(texto);
+    if !sincronizada || lineas.is_empty() {
+        return None;
+    }
+    let duracion_ms = u64::try_from(pista.duracion.as_millis()).unwrap_or(u64::MAX);
+    Some(ResultadoBusqueda {
+        letra: Letra {
+            id: ID_LETRA_ARCHIVO,
+            titulo: pista.titulo.clone(),
+            artista: pista.artista.clone(),
+            album: pista.album.clone(),
+            duracion_ms,
+            sincronia: Sincronia::Linea,
+            lineas,
+            enlace: String::new(),
+            creada: 0,
+        },
+        instrumental: false,
+    })
+}
+
+/// Coloca la letra del archivo al principio de los resultados; sin ella no
+/// queda ningún resultado sintético viejo.
+fn con_letra_archivo(
+    resultados: &mut Vec<ResultadoBusqueda>,
+    archivo: Option<ResultadoBusqueda>,
+) {
+    resultados.retain(|resultado| resultado.letra.id != ID_LETRA_ARCHIVO);
+    if let Some(archivo) = archivo {
+        resultados.insert(0, archivo);
     }
 }
 
@@ -255,9 +290,13 @@ impl Raiz {
     ) {
         let clave = cache_letras::clave(&consulta);
         let pin = self.pines_letras.obtener(&clave);
+        // El id sintético del archivo no existe en LRCLib: no se pide por red.
+        let pin_red = pin.filter(|id| *id != ID_LETRA_ARCHIVO);
 
         if !forzar {
-            if let Some(resultados) = self.letras_memoria.get(&clave).cloned() {
+            if let Some(mut resultados) = self.letras_memoria.get(&clave).cloned() {
+                let archivo = self.resultado_letra_archivo();
+                con_letra_archivo(&mut resultados, archivo);
                 let seleccion = servicio::elegir(&resultados, pin);
                 self.letras_estado = EstadoLetras {
                     fase: FaseLetras::Listo,
@@ -277,30 +316,40 @@ impl Raiz {
         self.letras_generacion = self.letras_generacion.wrapping_add(1);
         let generacion = self.letras_generacion;
         let clave_estado = clave.clone();
+        let archivo = self.resultado_letra_archivo();
+        let resultados_iniciales: Vec<ResultadoBusqueda> = archivo.into_iter().collect();
+        let seleccion_inicial = if resultados_iniciales.is_empty() {
+            None
+        } else {
+            servicio::elegir(&resultados_iniciales, pin)
+        };
 
         self.letras_estado = EstadoLetras {
             fase: FaseLetras::Buscando,
             clave: Some(clave_estado.clone()),
             consulta: Some(consulta.clone()),
-            resultados: Vec::new(),
-            seleccion: None,
+            resultados: resultados_iniciales,
+            seleccion: seleccion_inicial,
             desde_cache: false,
         };
         cx.notify();
 
         cx.spawn(async move |this, cx| {
             let respuesta = cx
-                .background_spawn(async move { servicio::cargar(&consulta, forzar, pin) })
+                .background_spawn(async move { servicio::cargar(&consulta, forzar, pin_red) })
                 .await;
             this.update(cx, |this, cx| {
                 if this.letras_generacion != generacion {
                     return;
                 }
                 let desde_cache = matches!(&respuesta, Respuesta::Cacheado(_));
+                let sin_conexion = matches!(&respuesta, Respuesta::SinConexion);
                 match respuesta {
-                    Respuesta::Cacheado(resultados) | Respuesta::Red(resultados) => {
-                        let seleccion = servicio::elegir(&resultados, pin);
+                    Respuesta::Cacheado(mut resultados) | Respuesta::Red(mut resultados) => {
                         this.recordar_letras(clave_estado, resultados.clone());
+                        let archivo = this.resultado_letra_archivo();
+                        con_letra_archivo(&mut resultados, archivo);
+                        let seleccion = servicio::elegir(&resultados, pin);
                         this.letras_estado.fase = FaseLetras::Listo;
                         this.letras_estado.resultados = resultados;
                         this.letras_estado.seleccion = seleccion;
@@ -308,11 +357,23 @@ impl Raiz {
                         this.letras_pausa_seguir = false;
                         this.letras_animando = false;
                     }
-                    Respuesta::Vacio => {
-                        this.letras_estado.fase = FaseLetras::SinResultados;
-                    }
-                    Respuesta::SinConexion => {
-                        this.letras_estado.fase = FaseLetras::SinConexion;
+                    Respuesta::Vacio | Respuesta::SinConexion => {
+                        if let Some(archivo) = this.resultado_letra_archivo() {
+                            let resultados = vec![archivo];
+                            let seleccion = servicio::elegir(&resultados, pin);
+                            this.letras_estado.fase = FaseLetras::Listo;
+                            this.letras_estado.resultados = resultados;
+                            this.letras_estado.seleccion = seleccion;
+                            this.letras_estado.desde_cache = false;
+                            this.letras_pausa_seguir = false;
+                            this.letras_animando = false;
+                        } else {
+                            this.letras_estado.fase = if sin_conexion {
+                                FaseLetras::SinConexion
+                            } else {
+                                FaseLetras::SinResultados
+                            };
+                        }
                     }
                 }
                 cx.notify();
@@ -384,6 +445,13 @@ impl Raiz {
         self.letra_archivo_cache
             .as_ref()
             .and_then(|(_, letra)| letra.clone())
+    }
+
+    /// Resultado sintético con la letra sincronizada incrustada en el archivo.
+    pub(crate) fn resultado_letra_archivo(&mut self) -> Option<ResultadoBusqueda> {
+        let pista = self.cola.actual()?.clone();
+        let texto = self.letra_archivo_actual()?;
+        resultado_archivo(&pista, &texto)
     }
 
     /// Letra visible según la pestaña activa: líneas, si es sincronizada y la
@@ -699,12 +767,40 @@ impl Raiz {
             }
         }
 
-        let cuerpo: AnyElement = if pestana_activa == PestanaLetras::DelArchivo && lineas.is_empty() {
-            mensaje_letras(
-                cadena(Clave::LetrasSinDetectadas),
-                "",
-                tenue_c,
-            )
+        let cuerpo: AnyElement =
+            if pestana_activa == PestanaLetras::DelArchivo && sincronizada {
+                let debil_ver = debil.clone();
+                let ver = BotonRetro::nuevo(
+                    "letras_ver_sincronizada",
+                    cadena(Clave::LetrasVerSincronizada),
+                )
+                .colores(ColoresBoton::primario_paleta(&paleta))
+                .on_click(move |_, _, cx| {
+                    debil_ver
+                        .update(cx, |this, cx| this.ver_letra_archivo_sincronizada(cx))
+                        .ok();
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(ESPACIO_M))
+                    .flex_1()
+                    .w_full()
+                    .h_full()
+                    .px(px(ESPACIO_L))
+                    .text_color(tenue_c)
+                    .child(
+                        div()
+                            .text_size(px(TEXTO_M))
+                            .text_align(gpui::TextAlign::Center)
+                            .child(cadena(Clave::LetrasSincronizadaArchivoAviso)),
+                    )
+                    .child(ver)
+                    .into_any_element()
+            } else if pestana_activa == PestanaLetras::DelArchivo && lineas.is_empty() {
+            mensaje_letras(cadena(Clave::LetrasSinDetectadas), "", tenue_c)
         } else if pestana_activa == PestanaLetras::Sincronizadas
             && lineas.is_empty()
         {
@@ -802,32 +898,37 @@ impl Raiz {
                     .child(interior);
                 columna = columna.child(fila);
             }
-            if pestana_activa == PestanaLetras::Sincronizadas && letra.is_some() {
+            if pestana_activa == PestanaLetras::Sincronizadas
+                && let Some(letra_actual) = letra.as_ref()
+            {
+                let es_archivo = letra_actual.id == ID_LETRA_ARCHIVO;
                 let debil_atrib = debil.clone();
+                let mut atrib = div()
+                    .id("atribucion_letras_sinc")
+                    .text_size(px(TEXTO_S))
+                    .text_color(tenue_c)
+                    .child(if es_archivo {
+                        cadena(Clave::LetrasDeArchivo)
+                    } else if sincronizada {
+                        cadena(Clave::LetrasDeLrclib)
+                    } else {
+                        cadena(Clave::LetrasDeLrclibSinSincronizar)
+                    });
+                if !es_archivo {
+                    atrib = atrib
+                        .cursor(CursorStyle::PointingHand)
+                        .on_click(move |_, _, _cx| {
+                            let _ = &debil_atrib;
+                            crate::utils::enlace::abrir(crate::letras::lrclib::ENLACE_LRCLIB);
+                        });
+                }
                 columna = columna.child(
                     div()
                         .w_full()
                         .pt(px(ESPACIO_L))
                         .flex()
                         .justify_center()
-                        .child(
-                            div()
-                                .id("atribucion_letras_sinc")
-                                .cursor(CursorStyle::PointingHand)
-                                .text_size(px(TEXTO_S))
-                                .text_color(tenue_c)
-                                .on_click(move |_, _, _cx| {
-                                    let _ = &debil_atrib;
-                                    crate::utils::enlace::abrir(
-                                        crate::letras::lrclib::ENLACE_LRCLIB,
-                                    );
-                                })
-                                .child(if sincronizada {
-                                    cadena(Clave::LetrasDeLrclib)
-                                } else {
-                                    cadena(Clave::LetrasDeLrclibSinSincronizar)
-                                }),
-                        ),
+                        .child(atrib),
                 );
             }
             let handle_rueda = handle.clone();
@@ -1007,20 +1108,16 @@ impl Raiz {
                 }
             }
             PestanaLetras::Sincronizadas => {
-                let mut partes: Vec<String> = Vec::new();
-                if let Some(resultado) = letra.as_ref() {
-                    if resultado.sincronia == Sincronia::Linea {
-                        partes.push(cadena(Clave::LetrasSincronizada).to_string());
-                    } else {
-                        partes.push(cadena(Clave::LetrasSinSincronizar).to_string());
-                    }
-                } else if buscando {
-                    partes.push(cadena(Clave::LetrasBuscandoMayus).to_string());
+                if letra
+                    .as_ref()
+                    .is_some_and(|letra| letra.id == ID_LETRA_ARCHIVO)
+                {
+                    cadena(Clave::LetrasPestanaArchivo).to_string()
+                } else if self.letras_estado.desde_cache {
+                    cadena(Clave::LetrasCache).to_string()
+                } else {
+                    String::new()
                 }
-                if self.letras_estado.desde_cache {
-                    partes.push(cadena(Clave::LetrasCache).to_string());
-                }
-                partes.join(" · ")
             }
         };
         let etiqueta_buscar = if buscando {
@@ -1210,14 +1307,8 @@ impl Raiz {
         }
     }
 
-    pub(crate) fn elegir_letra(&mut self, indice: usize, cx: &mut Context<Self>) {
-        let Some(resultado) = self.letras_estado.resultados.get(indice).cloned() else {
-            return;
-        };
-        let Some(clave) = self.letras_estado.clave.clone() else {
-            return;
-        };
-        self.pines_letras.fijar(clave, resultado.letra.id);
+    fn fijar_pin_letras(&mut self, clave: String, id: u64, cx: &mut Context<Self>) {
+        self.pines_letras.fijar(clave, id);
         if let Err(error) = self.pines_letras.guardar() {
             let aviso = texto_con(
                 Clave::AvisoLetraPinError,
@@ -1225,6 +1316,35 @@ impl Raiz {
             );
             self.mostrar_aviso(aviso, true, cx);
         }
+    }
+
+    /// «Ver sincronizada»: cambia a `SINCRONIZADAS` mostrando la letra del
+    /// archivo aunque el usuario hubiera fijado otra de LRCLib.
+    pub(crate) fn ver_letra_archivo_sincronizada(&mut self, cx: &mut Context<Self>) {
+        if let Some(archivo) = self.resultado_letra_archivo() {
+            let clave = self.letras_estado.clave.clone().or_else(|| {
+                self.consulta_letras()
+                    .map(|consulta| cache_letras::clave(&consulta))
+            });
+            if let Some(clave) = clave {
+                self.fijar_pin_letras(clave, ID_LETRA_ARCHIVO, cx);
+            }
+            con_letra_archivo(&mut self.letras_estado.resultados, Some(archivo.clone()));
+            self.letras_estado.fase = FaseLetras::Listo;
+            self.letras_estado.seleccion = Some(archivo);
+            self.letras_estado.desde_cache = false;
+        }
+        self.elegir_pestana_letras(PestanaLetras::Sincronizadas, cx);
+    }
+
+    pub(crate) fn elegir_letra(&mut self, indice: usize, cx: &mut Context<Self>) {
+        let Some(resultado) = self.letras_estado.resultados.get(indice).cloned() else {
+            return;
+        };
+        let Some(clave) = self.letras_estado.clave.clone() else {
+            return;
+        };
+        self.fijar_pin_letras(clave, resultado.letra.id, cx);
         self.letras_estado.fase = FaseLetras::Listo;
         self.letras_estado.seleccion = Some(resultado);
         self.letras_estado.desde_cache = false;
@@ -1562,6 +1682,7 @@ impl Raiz {
                     let elegida = seleccion == Some(indice);
                     let es_cursor = lista_activa && cursor_lista == Some(indice);
                     let en_uso = seleccionada_id == Some(resultado.letra.id);
+                    let es_archivo = resultado.letra.id == ID_LETRA_ARCHIVO;
                     let debil_tarjeta = debil.clone();
                     let debil_usar = debil.clone();
                     let sincronizada = resultado.letra.sincronia == Sincronia::Linea;
@@ -1570,10 +1691,20 @@ impl Raiz {
                     } else {
                         cadena(Clave::LetrasSinSincronizar)
                     };
-                    let interprete = if resultado.letra.album.trim().is_empty() {
-                        resultado.letra.artista.clone()
+                    let titulo_resultado = if es_archivo {
+                        cadena(Clave::LetrasSincronizadaArchivo).to_string()
                     } else {
-                        format!("{} — {}", resultado.letra.artista, resultado.letra.album)
+                        resultado.letra.titulo.clone()
+                    };
+                    let artista_resultado = if es_archivo {
+                        crate::idioma::artista_visible(&resultado.letra.artista)
+                    } else {
+                        resultado.letra.artista.as_str()
+                    };
+                    let interprete = if resultado.letra.album.trim().is_empty() {
+                        artista_resultado.to_string()
+                    } else {
+                        format!("{} — {}", artista_resultado, resultado.letra.album)
                     };
                     let total = crate::utils::formatear::duracion(Duration::from_millis(
                         resultado.letra.duracion_ms,
@@ -1597,7 +1728,7 @@ impl Raiz {
                                         .font_family(FAMILIA_FUENTE)
                                         .text_size(px(TEXTO_M))
                                         .text_color(texto_c)
-                                        .child(resultado.letra.titulo.clone()),
+                                        .child(titulo_resultado),
                                 )
                                 .child(
                                     div()
@@ -1848,10 +1979,14 @@ fn mensaje_letras(titulo: &str, detalle: &str, color: Hsla) -> AnyElement {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{consulta_sugerida, indice_linea_activa, mover_cursor_letras};
+    use super::{
+        ID_LETRA_ARCHIVO, con_letra_archivo, consulta_sugerida, indice_linea_activa,
+        mover_cursor_letras, resultado_archivo,
+    };
     use crate::coleccion::escaner::ARTISTA_DESCONOCIDO;
     use crate::coleccion::models::Pista;
-    use crate::letras::modelo::LineaLetra;
+    use crate::letras::modelo::{Letra, LineaLetra, ResultadoBusqueda, Sincronia};
+    use crate::letras::servicio;
 
     #[test]
     fn el_cursor_de_letras_respeta_los_limites_del_karaoke() {
@@ -1915,6 +2050,53 @@ mod pruebas {
         assert_eq!(consulta_sugerida(&pista), "Titulo Album");
         let repetida = pista_base("Mismo", "Mismo", "Mismo");
         assert_eq!(consulta_sugerida(&repetida), "Mismo");
+    }
+
+    #[test]
+    fn la_letra_del_archivo_va_primero_y_se_elige_por_defecto() {
+        let pista = pista_base("Titulo", "Artista", "Album");
+        let archivo = resultado_archivo(
+            &pista,
+            "[00:15.05]<00:15.054>Hanging <00:15.726>round",
+        )
+        .expect("LRC incrustado sincronizado");
+        assert_eq!(archivo.letra.id, ID_LETRA_ARCHIVO);
+        assert_eq!(archivo.letra.sincronia, Sincronia::Linea);
+        assert_eq!(archivo.letra.lineas[1].texto, "Hanging round");
+
+        let lrclib = ResultadoBusqueda {
+            letra: Letra {
+                id: 7,
+                titulo: "Titulo".to_string(),
+                artista: "Artista".to_string(),
+                album: "Album".to_string(),
+                duracion_ms: 60_000,
+                sincronia: Sincronia::Linea,
+                lineas: Vec::new(),
+                enlace: String::new(),
+                creada: 0,
+            },
+            instrumental: false,
+        };
+        let mut resultados = vec![lrclib];
+        con_letra_archivo(&mut resultados, Some(archivo));
+
+        assert_eq!(resultados[0].letra.id, ID_LETRA_ARCHIVO);
+        assert_eq!(
+            servicio::elegir(&resultados, None).unwrap().letra.id,
+            ID_LETRA_ARCHIVO
+        );
+        assert_eq!(servicio::elegir(&resultados, Some(7)).unwrap().letra.id, 7);
+        assert_eq!(
+            servicio::elegir(&resultados, Some(ID_LETRA_ARCHIVO))
+                .unwrap()
+                .letra
+                .id,
+            ID_LETRA_ARCHIVO
+        );
+
+        // La letra sin marcas de tiempo no se ofrece como sincronizada.
+        assert!(resultado_archivo(&pista, "Solo texto\nen dos líneas").is_none());
     }
 }
 

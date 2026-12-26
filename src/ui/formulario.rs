@@ -674,6 +674,7 @@ impl Raiz {
             .child(
                 div()
                     .w_full()
+                    .px(px(ESPACIO_M))
                     .rounded(px(6.0))
                     .border_1()
                     .border_color(if enfocado { acento } else { borde_c })

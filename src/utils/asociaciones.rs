@@ -208,18 +208,20 @@ pub fn registrar() -> anyhow::Result<()> {
     let comando = format!("\"{exe}\" \"%1\"");
     let icono = format!("\"{exe}\",2");
 
+    let mut cambio = false;
+
     // ProgID del tipo de archivo.
     let progid = format!("Software\\Classes\\{PROGID}");
-    escribir_sz(&progid, None, texto(Clave::AsociacionTipo))?;
-    escribir_sz(&progid, Some("FriendlyTypeName"), texto(Clave::AsociacionTipo))?;
-    escribir_sz(&format!("{progid}\\DefaultIcon"), None, &icono)?;
-    escribir_sz(&format!("{progid}\\shell\\open\\command"), None, &comando)?;
-    escribir_sz(&format!("{progid}\\shell\\play"), None, texto(Clave::ComunReproducir))?;
-    escribir_sz(&format!("{progid}\\shell\\play\\command"), None, &comando)?;
+    cambio |= escribir_sz(&progid, None, texto(Clave::AsociacionTipo))?;
+    cambio |= escribir_sz(&progid, Some("FriendlyTypeName"), texto(Clave::AsociacionTipo))?;
+    cambio |= escribir_sz(&format!("{progid}\\DefaultIcon"), None, &icono)?;
+    cambio |= escribir_sz(&format!("{progid}\\shell\\open\\command"), None, &comando)?;
+    cambio |= escribir_sz(&format!("{progid}\\shell\\play"), None, texto(Clave::ComunReproducir))?;
+    cambio |= escribir_sz(&format!("{progid}\\shell\\play\\command"), None, &comando)?;
 
     // Extensión → OpenWithProgids (menú «Abrir con…»).
     for extension in EXTENSIONES {
-        escribir_vacio(
+        cambio |= escribir_vacio(
             &format!("Software\\Classes\\.{extension}\\OpenWithProgids"),
             PROGID,
         )?;
@@ -227,44 +229,48 @@ pub fn registrar() -> anyhow::Result<()> {
 
     // Aplicación (entrada en «Abrir con…» y tipos soportados).
     let aplicacion = format!("Software\\Classes\\Applications\\{EJECUTABLE}");
-    escribir_sz(&aplicacion, Some("FriendlyAppName"), NOMBRE_APP)?;
-    escribir_sz(&format!("{aplicacion}\\DefaultIcon"), None, &icono)?;
-    escribir_sz(&format!("{aplicacion}\\shell\\open\\command"), None, &comando)?;
+    cambio |= escribir_sz(&aplicacion, Some("FriendlyAppName"), NOMBRE_APP)?;
+    cambio |= escribir_sz(&format!("{aplicacion}\\DefaultIcon"), None, &icono)?;
+    cambio |= escribir_sz(&format!("{aplicacion}\\shell\\open\\command"), None, &comando)?;
     // Multiselección: todos los archivos en un solo proceso (cola temporal).
-    escribir_sz(
+    cambio |= escribir_sz(
         &format!("{aplicacion}\\shell\\open"),
         Some("MultiSelectModel"),
         "Player",
     )?;
     for extension in EXTENSIONES {
-        escribir_vacio(
+        cambio |= escribir_vacio(
             &format!("{aplicacion}\\SupportedTypes"),
             &format!(".{extension}"),
         )?;
     }
 
     // Capabilities: lo que lista la pantalla de «aplicaciones predeterminadas».
-    escribir_sz(RUTA_CAPABILITIES, Some("ApplicationName"), NOMBRE_APP)?;
-    escribir_sz(
+    cambio |= escribir_sz(RUTA_CAPABILITIES, Some("ApplicationName"), NOMBRE_APP)?;
+    cambio |= escribir_sz(
         RUTA_CAPABILITIES,
         Some("ApplicationDescription"),
         texto(Clave::AsociacionDescripcion),
     )?;
-    escribir_sz(RUTA_CAPABILITIES, Some("ApplicationIcon"), &icono)?;
+    cambio |= escribir_sz(RUTA_CAPABILITIES, Some("ApplicationIcon"), &icono)?;
     for extension in EXTENSIONES {
-        escribir_sz(
+        cambio |= escribir_sz(
             &format!("{RUTA_CAPABILITIES}\\FileAssociations"),
             Some(&format!(".{extension}")),
             PROGID,
         )?;
     }
-    escribir_sz(
+    cambio |= escribir_sz(
         "Software\\RegisteredApplications",
         Some(APP_REGISTRO),
         RUTA_CAPABILITIES,
     )?;
 
-    notificar_cambio();
+    // Solo avisar al Explorador si algo cambió: evita refrescar todos los
+    // iconos del escritorio en cada arranque.
+    if cambio {
+        notificar_cambio();
+    }
     Ok(())
 }
 
@@ -383,10 +389,17 @@ fn crear_clave(ruta: &str) -> anyhow::Result<windows::Win32::System::Registry::H
 }
 
 /// Escribe un valor `REG_SZ`; `nombre` `None` escribe el valor `(Default)`.
+/// Devuelve `true` solo si el valor cambió (no reescribe si ya coincide).
 #[cfg(windows)]
-fn escribir_sz(ruta: &str, nombre: Option<&str>, valor: &str) -> anyhow::Result<()> {
+fn escribir_sz(ruta: &str, nombre: Option<&str>, valor: &str) -> anyhow::Result<bool> {
     use windows::core::HSTRING;
     use windows::Win32::System::Registry::{REG_SZ, RegCloseKey, RegSetValueExW};
+
+    if leer_valor(ruta, nombre.unwrap_or(""))
+        .is_some_and(|(tipo, datos)| tipo == REG_SZ && texto_utf16(&datos).as_deref() == Some(valor))
+    {
+        return Ok(false);
+    }
 
     let clave = crear_clave(ruta)?;
     let nombre_h = HSTRING::from(nombre.unwrap_or(""));
@@ -396,17 +409,22 @@ fn escribir_sz(ruta: &str, nombre: Option<&str>, valor: &str) -> anyhow::Result<
     unsafe {
         let _ = RegCloseKey(clave);
     }
-    comprobar(estado)
+    comprobar(estado)?;
+    Ok(true)
 }
 
-/// Escribe un valor vacío (`REG_NONE`) con el nombre indicado.
+/// Escribe un valor vacío (`REG_NONE`) con el nombre indicado si no existe.
 ///
 /// Se usa para las entradas de `OpenWithProgids` y `SupportedTypes`, donde solo
-/// importa la existencia del nombre.
+/// importa la existencia del nombre. Devuelve `true` si lo creó.
 #[cfg(windows)]
-fn escribir_vacio(ruta: &str, nombre: &str) -> anyhow::Result<()> {
+fn escribir_vacio(ruta: &str, nombre: &str) -> anyhow::Result<bool> {
     use windows::core::HSTRING;
     use windows::Win32::System::Registry::{REG_NONE, RegCloseKey, RegSetValueExW};
+
+    if leer_valor(ruta, nombre).is_some() {
+        return Ok(false);
+    }
 
     let clave = crear_clave(ruta)?;
     let nombre_h = HSTRING::from(nombre);
@@ -415,7 +433,76 @@ fn escribir_vacio(ruta: &str, nombre: &str) -> anyhow::Result<()> {
     unsafe {
         let _ = RegCloseKey(clave);
     }
-    comprobar(estado)
+    comprobar(estado)?;
+    Ok(true)
+}
+
+/// Lee un valor `HKCU` (tipo y bytes) sin crear claves ni tocarlas.
+#[cfg(windows)]
+fn leer_valor(ruta: &str, nombre: &str) -> Option<(windows::Win32::System::Registry::REG_VALUE_TYPE, Vec<u8>)> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
+    };
+
+    let mut clave = HKEY::default();
+    let ruta_h = HSTRING::from(ruta);
+    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &ruta_h, None, KEY_QUERY_VALUE, &mut clave) }
+        != ERROR_SUCCESS
+    {
+        return None;
+    }
+
+    let nombre_h = HSTRING::from(nombre);
+    let mut tipo = windows::Win32::System::Registry::REG_VALUE_TYPE::default();
+    let mut longitud = 0u32;
+    let estado = unsafe {
+        RegQueryValueExW(clave, &nombre_h, None, Some(&mut tipo), None, Some(&mut longitud))
+    };
+    if estado != ERROR_SUCCESS {
+        unsafe {
+            let _ = RegCloseKey(clave);
+        }
+        return None;
+    }
+
+    let mut datos = vec![0u8; longitud as usize];
+    let estado = unsafe {
+        RegQueryValueExW(
+            clave,
+            &nombre_h,
+            None,
+            Some(&mut tipo),
+            Some(datos.as_mut_ptr()),
+            Some(&mut longitud),
+        )
+    };
+    unsafe {
+        let _ = RegCloseKey(clave);
+    }
+    if estado != ERROR_SUCCESS {
+        return None;
+    }
+    datos.truncate(longitud as usize);
+    Some((tipo, datos))
+}
+
+/// Decodifica un `REG_SZ` en UTF-16 little-endian sin el terminador nulo.
+#[cfg(windows)]
+fn texto_utf16(datos: &[u8]) -> Option<String> {
+    if datos.len() % 2 != 0 {
+        return None;
+    }
+    let unidades: Vec<u16> = datos
+        .chunks_exact(2)
+        .map(|par| u16::from_le_bytes([par[0], par[1]]))
+        .collect();
+    let fin = unidades
+        .iter()
+        .rposition(|&unidad| unidad != 0)
+        .map_or(0, |indice| indice + 1);
+    String::from_utf16(&unidades[..fin]).ok()
 }
 
 /// Borra una clave completa (con sus subclaves y valores).
@@ -487,4 +574,16 @@ fn bytes_utf16(texto: &str) -> Vec<u8> {
         .chain(std::iter::once(0))
         .flat_map(|unidad| unidad.to_le_bytes())
         .collect()
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::{bytes_utf16, texto_utf16};
+
+    #[test]
+    fn texto_utf16_redondea_y_descarta_terminador() {
+        assert_eq!(texto_utf16(&bytes_utf16("Retroly.exe")).as_deref(), Some("Retroly.exe"));
+        assert_eq!(texto_utf16(&bytes_utf16("")).as_deref(), Some(""));
+        assert_eq!(texto_utf16(&[0x41]), None);
+    }
 }
