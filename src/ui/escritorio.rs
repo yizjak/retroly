@@ -663,8 +663,8 @@ impl Raiz {
                 f32::from(bounds.size.width),
                 f32::from(bounds.size.height),
             );
-            if nuevo.0 >= crate::utils::ventana::ANCHO_MINIMO_VENTANA
-                && nuevo.1 >= crate::utils::ventana::ALTO_MINIMO_VENTANA
+            if nuevo.0 >= crate::tema::escalar(crate::utils::ventana::ANCHO_MINIMO_VENTANA)
+                && nuevo.1 >= crate::tema::escalar(crate::utils::ventana::ALTO_MINIMO_VENTANA)
             {
                 let distinto = self.ajustes.tamano_ventana.map_or(true, |(ancho, alto)| {
                     (ancho - nuevo.0).abs() >= 0.5 || (alto - nuevo.1).abs() >= 0.5

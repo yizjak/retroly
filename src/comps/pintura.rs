@@ -3,8 +3,9 @@
 //! la rejilla del dispositivo.
 
 use gpui::{
-    Bounds, Div, Hsla, Pixels, Point, Window, canvas, div, fill, point, px, size,
+    Bounds, Div, Hsla, Pixels, Point, Window, canvas, div, fill, point, size,
 };
+use crate::comps::tokens::px;
 use gpui::prelude::*;
 
 use crate::tema::{anillo_foco, medidas_pixeladas_en_escala};
@@ -66,13 +67,14 @@ pub(crate) fn bordes_marco(
 
 /// Ajusta el paso y el grosor del pixel art a la rejilla del dispositivo.
 pub fn medidas_pixeladas(window: &Window, paso: f32, grosor: f32) -> (f32, f32, f32) {
-    medidas_pixeladas_en_escala(paso, grosor, window.scale_factor())
+    let zoom = crate::tema::escala_ui();
+    medidas_pixeladas_en_escala(paso * zoom, grosor * zoom, window.scale_factor())
 }
 
 /// Origen alineado a la rejilla de píxeles del dispositivo.
 pub fn origen_dispositivo(window: &Window, origen: Point<Pixels>) -> Point<Pixels> {
     let escala = window.scale_factor();
-    let ajustar = |valor: Pixels| px((f32::from(valor) * escala).round() / escala);
+    let ajustar = |valor: Pixels| gpui::px((f32::from(valor) * escala).round() / escala);
     point(ajustar(origen.x), ajustar(origen.y))
 }
 
@@ -89,8 +91,8 @@ fn pintar_rect(
         return;
     }
     let area = Bounds::new(
-        point(origen.x + px(x), origen.y + px(y)),
-        size(px(ancho), px(alto)),
+        point(origen.x + gpui::px(x), origen.y + gpui::px(y)),
+        size(gpui::px(ancho), gpui::px(alto)),
     );
     window.paint_quad(fill(area, color));
 }

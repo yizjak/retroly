@@ -561,7 +561,7 @@ firma, componente, medida o pitfall va en este archivo.
   `elegir_carpeta`, `elegir_imagen`, `elegir_listas` y
   `elegir_ruta_guardado` lo pasan como dueño para que Windows/Linux monten el
   diálogo sobre la ventana correcta.
-- **Espaciados estándar S/M/L**: `tema::ESPACIO_S` (6 px), `ESPACIO_M` (12 px)
+- **Espaciados estándar S/M/L**: `tema::ESPACIO_S` (8 px), `ESPACIO_M` (12 px)
   y `ESPACIO_L` (16 px) son el único lugar donde se cambian los espaciados de la
   interfaz (reexportados en `comps::tokens`). S: entre botones, al borde de la
   ventana, entre líneas de texto de elementos distintos y del borde de menús a
@@ -570,6 +570,31 @@ firma, componente, medida o pitfall va en este archivo.
   carátula y título y entre bloques. `PADDING_BARRA_TITULO`,
   `SEPARACION_ICONO_TEXTO` derivan de `ESPACIO_S`; sidebar, barra del reproductor, mini, menús, modales, listas,
   letras, edición y ajustes usan las tres constantes.
+- **Zoom de interfaz**: `ajustes::EscalaInterfaz` (`S` 0,875 / `M` 1,0 por
+  defecto / `L` 1,25) vive en `Ajustes::escala_ui` y se aplica con
+  `tema::aplicar_escala`; `tema::escala_ui()` devuelve el factor vivo y
+  `tema::escalar`/`escalar_con` lo aplican. `comps::tokens::px(valor)` es el
+  `px` escalado que importan `ui/` y `comps/` (nunca el de `gpui`); `fu(valor)`
+  da el `f32` lógico escalado y `a_diseno(valor)` devuelve a unidades de diseño
+  una medida lógica (viewport, bounds, `layout.width`). Reglas para código nuevo:
+  (1) lo que sale de `bounds`, `viewport_size`, offsets de scroll o eventos ya
+  está en píxeles lógicos y no se envuelve en `px()`; si se compara con tokens,
+  pásalo antes por `a_diseno`; (2) las APIs que emiten geometría de ejecución
+  (pintura de canvas, `CajaDespliegue`, `Bounds::new`, `ScrollHandle::set_offset`,
+  `window.resize`) usan `gpui::px` con valores lógicos o `fu(design)`; (3)
+  `CajaDespliegue` y las estimaciones/medidas de texto de menús y desplegables
+  van en unidades de diseño; (4) pixel art y marcos redondeados reciben
+  `scale_factor × escala_ui()` para caer en la rejilla del dispositivo.
+  `Raiz::aplicar_escala_ui` persiste, refresca ventanas y redimensiona la mini;
+  `Ctrl +` / `Ctrl -` avanzan/retroceden la escala en principal y mini. Al
+  crear la ventana principal, `window_min_size` y `calcular_bounds` usan el
+  mínimo escalado; GPUI 0.3 no permite actualizarlo en caliente.
+- **Ancho máximo de modales**: `modal_animado_con_fondo` da al wrapper animado
+  `w_full()` dentro del padding `MARGEN_MODAL` del overlay, de modo que su
+  `max_w_full()` resuelve contra un ancho definido y el panel nunca supera el
+  ancho útil de la ventana. `panel_modal_con_acento` lleva `min_w(0)` para
+  poder encogerse; el contenido interno debe ser flexible (sin anchos fijos
+  mayores que el panel) y envolver o truncar.
 - **Escala tipográfica S/M/L/Título**: todos los tamaños de texto y las
   medidas que dependen de ellos viven en `tema.rs` (reexportados en
   `comps::tokens`). El antiguo paso L (16 px) se integró en M y el antiguo XL

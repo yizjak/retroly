@@ -9,8 +9,8 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AnimationExt as _, AnyElement, ClickEvent, Context, Entity, FocusHandle, Hsla, IntoElement,
-    ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div, px,
-};
+    ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div, };
+use crate::comps::tokens::{a_diseno, px};
 use gpui_base::input::{Input, InputBase, InputEvent, InputState};
 
 use crate::comps::campo::{enfocar_al_final, nuevo_estado};
@@ -510,7 +510,7 @@ impl Raiz {
             let celda_ancho = Rc::clone(&self.ancho_info_barra);
             let medidor = canvas(
                 move |bounds, window, _| {
-                    let ancho = f32::from(bounds.size.width);
+                    let ancho = a_diseno(f32::from(bounds.size.width));
                     if (ancho - celda_ancho.get()).abs() > 0.5 {
                         celda_ancho.set(ancho);
                         window.request_animation_frame();
@@ -718,8 +718,8 @@ impl Raiz {
                             // derecha de los tres puntos; el render resta su
                             // alto real para dejarlo justo encima del botón.
                             let posicion = gpui::Point::new(
-                                px(f32::from(rect.origin.x + rect.size.width)),
-                                px(f32::from(rect.origin.y)),
+                                gpui::px(f32::from(rect.origin.x + rect.size.width)),
+                                gpui::px(f32::from(rect.origin.y)),
                             );
                             debil_menu
                                 .update(cx, |this, cx| {
@@ -1317,7 +1317,7 @@ mod pruebas {
 
     #[test]
     fn los_textos_de_la_barra_solo_avanzan_si_chocan_con_el_transporte() {
-        assert_eq!(ancho_textos_barra(400.0), 336.0);
+        assert_eq!(ancho_textos_barra(400.0), 332.0);
         assert_eq!(ancho_textos_barra(50.0), 0.0);
     }
 

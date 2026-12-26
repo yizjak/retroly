@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use crate::ajustes::TemaAplicacion;
+use crate::ajustes::{EscalaInterfaz, TemaAplicacion};
 
 pub const FAMILIA_FUENTE: &str = "DotMatrix Var";
 pub const FAMILIA_UI: &str = "Kode Mono";
@@ -255,6 +255,26 @@ static ACTIVO_BORDE: AtomicU32 = AtomicU32::new(PALETA_OSCURA.borde);
 static ACTIVO_PELIGRO: AtomicU32 = AtomicU32::new(PALETA_OSCURA.peligro);
 static ACTIVO_SOBRE_ACENTO: AtomicU32 = AtomicU32::new(PALETA_OSCURA.sobre_acento);
 static ACTIVO_OSCURO: AtomicBool = AtomicBool::new(true);
+/// Factor de zoom de la interfaz en milésimas (1000 = M).
+static ACTIVO_ESCALA: AtomicU32 = AtomicU32::new(1000);
+
+pub fn aplicar_escala(escala: EscalaInterfaz) {
+    ACTIVO_ESCALA.store((escala.factor() * 1000.0).round() as u32, Ordering::Relaxed);
+}
+
+pub fn escala_ui() -> f32 {
+    ACTIVO_ESCALA.load(Ordering::Relaxed) as f32 / 1000.0
+}
+
+/// Escala una medida de diseño al zoom vigente.
+pub fn escalar(valor: f32) -> f32 {
+    escalar_con(valor, escala_ui())
+}
+
+/// Versión pura de [`escalar`] para pruebas y cálculos sin el estado global.
+pub fn escalar_con(valor: f32, factor: f32) -> f32 {
+    valor * factor
+}
 
 pub fn fondo() -> u32 {
     ACTIVO_FONDO.load(Ordering::Relaxed)
@@ -346,7 +366,7 @@ mod pruebas {
         MARGEN_ICONO, MARGEN_ICONO_GRANDE, MARGEN_ICONO_PEQUENO, RELACION_ISO, RELLENO_BOTON_MD,
         RELLENO_BOTON_SM, TEXTO_BUSCADOR, TEXTO_KARAOKE, TEXTO_KARAOKE_ACTIVO, TEXTO_L, TEXTO_M,
         TEXTO_S, TEXTO_TITULO, TEXTO_TITULO_PARALLAX, ajustar_a_dispositivo, alto_linea,
-        alto_titulo_h4, medidas_marco_en_escala, medidas_pixeladas_en_escala,
+        alto_titulo_h4, escalar_con, medidas_marco_en_escala, medidas_pixeladas_en_escala,
     };
 
     #[test]
@@ -396,7 +416,7 @@ mod pruebas {
         );
         assert_eq!(ALTO_SEEK, LADO_BOTON_ICONO_PEQUENO);
         assert_eq!(ALTO_DESPLEGABLE, LADO_BOTON_ICONO);
-        assert_eq!(ALTO_BUSCADOR, 28.0);
+        assert_eq!(ALTO_BUSCADOR, 32.0);
         assert_eq!(ALTO_INSIGNIA, 22.0);
         assert_eq!(alto_linea(TEXTO_M, INTERLINEADO_INSIGNIA), 18.0);
     }
@@ -491,5 +511,22 @@ mod pruebas {
             assert_eq!(p, paso);
             assert_eq!(m, paso / 2.0);
         }
+    }
+
+    #[test]
+    fn el_zoom_escala_las_medidas_de_diseno_en_proporcion() {
+        for factor in [0.875, 1.0, 1.25] {
+            assert_eq!(escalar_con(TEXTO_M, factor), TEXTO_M * factor);
+            assert_eq!(
+                escalar_con(ANCHO_CARACTER_TIEMPO, factor),
+                ANCHO_CARACTER_TIEMPO * factor
+            );
+            assert_eq!(
+                escalar_con(LADO_BOTON_ICONO, factor),
+                LADO_BOTON_ICONO * factor
+            );
+        }
+        assert!(escalar_con(LADO_PORTADA_LISTA, 0.875) < LADO_PORTADA_LISTA);
+        assert!(escalar_con(LADO_PORTADA_LISTA, 1.25) > LADO_PORTADA_LISTA);
     }
 }

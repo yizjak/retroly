@@ -9,8 +9,9 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, CursorStyle, Entity, FocusHandle, Focusable, Hsla, IntoElement, Point,
-    SharedString, Styled, Window, div, px, svg,
+    SharedString, Styled, Window, div, svg,
 };
+use crate::comps::tokens::{a_diseno, px};
 use gpui_base::input::{InputEvent, InputState};
 
 use crate::ajustes::PestanaLetras;
@@ -528,7 +529,7 @@ impl Raiz {
         let vista = handle.bounds();
         let centro_vista = f32::from(vista.origin.y + vista.size.height / 2.0);
         let destino = (actual - (centro - centro_vista)).clamp(-maximo, 0.0);
-        let punto = Point::new(px(0.0), px(destino));
+        let punto = Point::new(gpui::px(0.0), gpui::px(destino));
         handle.set_offset(punto);
         self.letras_offset_esperado = Some(punto);
         window.refresh();
@@ -692,7 +693,7 @@ impl Raiz {
                 .map(|esperado| {
                     Point::new(
                         esperado.x,
-                        px(f32::from(esperado.y).clamp(-f32::from(maximo), 0.0)),
+                        gpui::px(f32::from(esperado.y).clamp(-f32::from(maximo), 0.0)),
                     )
                 })
                 .unwrap_or(self.letras_offset_auto);
@@ -741,7 +742,7 @@ impl Raiz {
                             } else {
                                 actual + restante * fraccion
                             };
-                            let punto = Point::new(offset_actual.x, px(nuevo));
+                            let punto = Point::new(offset_actual.x, gpui::px(nuevo));
                             self.scroll_letra_sinc.set_offset(punto);
                             self.letras_offset_esperado = Some(punto);
                             self.letras_animando = true;
@@ -842,7 +843,7 @@ impl Raiz {
                 .on_children_prepainted(move |bounds, _window, _cx| {
                     *medidas_letras.borrow_mut() = bounds;
                 });
-            let ancho_linea = (f32::from(window.viewport_size().width)
+            let ancho_linea = (a_diseno(f32::from(window.viewport_size().width))
                 - 2.0 * ESPACIO_L
                 - 2.0 * ESPACIO_M
                 - 2.0 * ESPACIO_S)
@@ -1171,7 +1172,8 @@ impl Raiz {
         let etiqueta = if etiqueta_pista.is_empty() {
             div().into_any_element()
         } else {
-            let ancho_etiqueta = (f32::from(window.viewport_size().width) - 48.0).max(80.0);
+            let ancho_etiqueta =
+                (a_diseno(f32::from(window.viewport_size().width)) - 48.0).max(80.0);
             div()
                 .flex()
                 .justify_center()

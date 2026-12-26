@@ -496,10 +496,10 @@ Reglas:
   karaoke 17/22 redondeado y parallax 24→36 con tokens propios; excepciones
   compactas `TEXTO_BUSCADOR`/`ALTO_BUSCADOR` 28 y `ALTO_CAMPO_COMPACTO` 20) e
   iconos en enteros agrupados en `ICONO_S` 14 (seek de barra, contraer/expandir
-  sidebar, botones de ventana de la barra principal y topbar de la mini),
-  `ICONO_M` 16 (por defecto, barra de título principal y cabecera de la
-  inmersiva: menús, acciones, filas y bocina mini), `ICONO_L` 18 (sidebar,
-  transporte de mini y barra, recentrar, curvas del casete) e `ICONO_REP` 22
+  sidebar y topbar de la mini),
+  `ICONO_M` 16 (por defecto, sidebar, barra de título principal y cabecera de
+  la inmersiva: menús, acciones, filas, botones de ventana y bocina mini), `ICONO_L` 18
+  (transporte de mini y barra, recentrar, curvas del casete) e `ICONO_REP` 22
   (solo anterior, play/pausa/aleatorio y siguiente de la inmersiva); cajas de botón
   22/26/30 y reproducción 34; play 44; mini: transporte 18 en caja 36, bocina 16 en caja 26,
   columna 48; ojo, curvas de portada y cinta del casete quedan relativos a su
@@ -519,6 +519,14 @@ Reglas:
 - [x] Espaciados estándar S/M/L (`tema::ESPACIO_S/M/L`) en toda la interfaz:
   sidebar, barra del reproductor, mini, menús, modales, listas, letras, edición
   y ajustes.
+- [x] Zoom de interfaz S/M/L (`EscalaInterfaz`, `Ajustes::escala_ui`): factor
+  global aplicado en `tema.rs` sobre las medidas de diseño mediante
+  `comps::tokens::px/fu/a_diseno`; tarjeta «Tamaño de la interfaz» en Ajustes
+  justo debajo de «Categoría al abrir» (S / M por defecto / L), persistente,
+  atajos globales `Ctrl +` / `Ctrl -` (también en la mini), mini y mínimos de
+  ventana escalados, pixel art alineado a la rejilla del dispositivo con
+  `scale_factor × zoom`, y geometría de ejecución (bounds, scroll, puntero,
+  medidas de texto) sin doble escala. `Restablecer` vuelve a M.
 - [x] Tarjeta principal con esquinas izquierdas redondeadas a escala de
   dispositivo, borde y máscara opaca en las cuñas; vidrio del sidebar en toda la
   fila; Mica Alt en caliente claro/oscuro en Windows.
@@ -794,7 +802,6 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 
 ### Planes pendientes
 
-- [ ] Zoom de interfaz S/M/L (plan en `zoom_plan.md`).
 - [ ] Notificaciones del sistema al cambiar de pista.
 - [ ] Empaquetado `.app` (macOS).
 
@@ -808,7 +815,7 @@ añádelo a esta tabla. No crees abstracciones de un solo uso.
 
 | Módulo | Qué resuelve | API principal |
 |---|---|---|
-| `comps/tokens.rs` | Colores, tipografía, medidas y duraciones GPUI desde `tema.rs`. | `color`, `fondo`, `panel`, `panel_alt`, `texto`, `texto_tenue`, `acento`, `borde`, `peligro`, `sobre_acento`, `con_alfa`, `panel_traslucido`, `familia_ui`, `familia_titulo`, `ALTO_DEGRADADO_SCROLL`, `PASO_RUEDA`, `MS_SCROLL_SUAVE` |
+| `comps/tokens.rs` | Colores, tipografía, medidas y duraciones GPUI desde `tema.rs`. | `color`, `fondo`, `panel`, `panel_alt`, `texto`, `texto_tenue`, `acento`, `borde`, `peligro`, `sobre_acento`, `con_alfa`, `panel_traslucido`, `familia_ui`, `familia_titulo`, `px`, `fu`, `a_diseno`, `ALTO_DEGRADADO_SCROLL`, `PASO_RUEDA`, `MS_SCROLL_SUAVE` |
 | `comps/pintura.rs` | Siluetas, marcos y brillos pixelados alineados a la rejilla del dispositivo. | `silueta_pixelada`, `marco_pixelado`, `sombra_plastica`, `franja_brillo`, `anillo_foco_pixelado`, `pintar_silueta`, `pintar_marco` |
 | `comps/controles.rs` | Botones, interruptor, tooltip anclado y foco visual. | `BotonRetro`, `BotonPixelado`, `Interruptor`, `ColoresBoton`, `BurbujaTooltip`, `TooltipAnclado`, `TooltipsRoot`, `con_tooltip_div`, `ocultar_tooltips` |
 | `comps/campo.rs` | Campo de texto sobre `InputState`/`InputBase`; `campo_texto_sin_marco` para envoltorios con marco propio. | `nuevo_estado`, `campo_texto`, `campo_texto_sin_marco`, `enfocar_al_final`, `fijar_seleccion_input` |
@@ -832,7 +839,9 @@ Reglas:
 
 - **Modales**: `comps::overlays::modal_animado` + `panel_modal` y piezas de
   chrome; estado/animación (`DialogoEliminar`, `generacion`, `cerrando`) en
-  `Raiz` o en la vista dueña.
+  `Raiz` o en la vista dueña. El wrapper animado de `modal_animado` ocupa el
+  ancho útil de la ventana (`w_full` dentro del margen del overlay), así el
+  panel se limita al 100% visible y su contenido flexible se adapta.
 - **Menús y desplegables**: `bloqueo_rueda` para clic fuera/rueda; `RuedaSuave`
   para scroll interno; hover animado con muelle; no usar `.cursor_pointer()` en
   filas/botones. Los paneles usan `panel_desplegable` para abrir con máscara

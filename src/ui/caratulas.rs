@@ -9,8 +9,9 @@ use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Div, ElementId, Entity, Hsla,
     ImageAssetLoader, ImageCache, ImageCacheError, ImageCacheItem, ObjectFit, RenderImage, Resource,
-    Window, div, ease_out_quint, hash, img, px, svg,
+    Window, div, ease_out_quint, hash, img, svg,
 };
+use crate::comps::tokens::px;
 
 use crate::comps::tokens::texto_tenue;
 use crate::recursos::RUTA_ICONO_CURVAS;

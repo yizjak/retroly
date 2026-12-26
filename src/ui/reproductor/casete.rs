@@ -12,8 +12,9 @@ use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, BoxShadow, Corners, DevicePixels,
     FontWeight, Hsla, IntoElement, Point, RenderImage, SvgSize, Transformation, canvas, div,
-    ease_out_quint, fill, img, linear_color_stop, linear_gradient, point, px, radians, size, svg,
+    ease_out_quint, fill, img, linear_color_stop, linear_gradient, point, radians, size, svg,
 };
+use crate::comps::tokens::{a_diseno, px};
 use std::f32::consts::TAU;
 
 use crate::comps::tokens::mezclar_hsla;
@@ -202,7 +203,7 @@ pub(crate) fn inclinacion_desde_puntero(
     let fuera_x = (dx.abs() - mitad_ancho).max(0.0);
     let fuera_y = (dy.abs() - mitad_alto).max(0.0);
     let distancia = (fuera_x * fuera_x + fuera_y * fuera_y).sqrt();
-    let cercania = (1.0 - distancia / ZONA_FANTASMA).clamp(0.0, 1.0);
+    let cercania = (1.0 - distancia / crate::tema::escalar(ZONA_FANTASMA)).clamp(0.0, 1.0);
     Inclinacion { x, y, cercania }
 }
 
@@ -492,19 +493,19 @@ fn pintar_anillo(
         return;
     }
     let (cx, cy) = caja.punto(anillo.cx, anillo.cy);
-    let cx = f32::from(bounds.origin.x) + cx;
-    let cy = f32::from(bounds.origin.y) + cy;
-    let lado = anillo.d_out * caja.escala;
-    let d_hub = anillo.d_hub * caja.escala;
+    let cx = f32::from(bounds.origin.x) + crate::tema::escalar(cx);
+    let cy = f32::from(bounds.origin.y) + crate::tema::escalar(cy);
+    let lado = crate::tema::escalar(anillo.d_out * caja.escala);
+    let d_hub = crate::tema::escalar(anillo.d_hub * caja.escala);
     let grosor = (lado - d_hub) * 0.5;
     let area = Bounds::new(
-        point(px(cx - lado * 0.5), px(cy - lado * 0.5)),
-        size(px(lado), px(lado)),
+        point(gpui::px(cx - lado * 0.5), gpui::px(cy - lado * 0.5)),
+        size(gpui::px(lado), gpui::px(lado)),
     );
     window.paint_quad(
         fill(area, Hsla::transparent_black())
-            .corner_radii(px(lado * 0.5))
-            .border_widths(px(grosor))
+            .corner_radii(gpui::px(lado * 0.5))
+            .border_widths(gpui::px(grosor))
             .border_color(color),
     );
 }
@@ -754,8 +755,8 @@ fn pintar_cruz(
     if cercania <= 0.001 {
         return;
     }
-    let ancho = f32::from(bounds.size.width);
-    let alto = f32::from(bounds.size.height);
+    let ancho = a_diseno(f32::from(bounds.size.width));
+    let alto = a_diseno(f32::from(bounds.size.height));
     let lado = ancho.min(alto);
     if lado <= 0.0 {
         return;
@@ -770,9 +771,9 @@ fn pintar_cruz(
         (inclinacion.x * 0.5 + 0.5) * ancho,
         (inclinacion.y * 0.5 + 0.5) * alto,
     );
-    let cx = f32::from(bounds.origin.x) + cx;
-    let cy = f32::from(bounds.origin.y) + cy;
-    let largo = lado * CRUZ_LARGO * caja.escala;
+    let cx = f32::from(bounds.origin.x) + crate::tema::escalar(cx);
+    let cy = f32::from(bounds.origin.y) + crate::tema::escalar(cy);
+    let largo = crate::tema::escalar(lado * CRUZ_LARGO * caja.escala);
     let grosor = (largo * CRUZ_GROSOR).max(1.0);
     let nucleo = (grosor * 2.4).max(3.0);
     let transparente = base.opacity(0.0);
@@ -782,8 +783,8 @@ fn pintar_cruz(
         let t = (capa + 1) as f32 / CRUZ_HALO_CAPAS as f32;
         let radio = nucleo * (0.9 + 2.1 * t);
         let area = Bounds::new(
-            point(px(cx - radio), px(cy - radio)),
-            size(px(radio * 2.0), px(radio * 2.0)),
+            point(gpui::px(cx - radio), gpui::px(cy - radio)),
+            size(gpui::px(radio * 2.0), gpui::px(radio * 2.0)),
         );
         window.paint_quad(
             fill(
@@ -793,7 +794,7 @@ fn pintar_cruz(
                     ..base
                 },
             )
-            .corner_radii(px(radio)),
+            .corner_radii(gpui::px(radio)),
         );
     }
 
@@ -802,15 +803,15 @@ fn pintar_cruz(
         ..base
     };
     let mitad = largo * 0.5;
-    let radio = px(grosor * 0.5);
-    let cero = px(0.0);
+    let radio = gpui::px(grosor * 0.5);
+    let cero = gpui::px(0.0);
 
     // Barra vertical: dos mitades con la caída a transparente en las puntas.
     window.paint_quad(
         fill(
             Bounds::new(
-                point(px(cx - grosor * 0.5), px(cy - largo * 0.5)),
-                size(px(grosor), px(mitad)),
+                point(gpui::px(cx - grosor * 0.5), gpui::px(cy - largo * 0.5)),
+                size(gpui::px(grosor), gpui::px(mitad)),
             ),
             linear_gradient(
                 180.0,
@@ -828,8 +829,8 @@ fn pintar_cruz(
     window.paint_quad(
         fill(
             Bounds::new(
-                point(px(cx - grosor * 0.5), px(cy)),
-                size(px(grosor), px(mitad)),
+                point(gpui::px(cx - grosor * 0.5), gpui::px(cy)),
+                size(gpui::px(grosor), gpui::px(mitad)),
             ),
             linear_gradient(
                 180.0,
@@ -849,8 +850,8 @@ fn pintar_cruz(
     window.paint_quad(
         fill(
             Bounds::new(
-                point(px(cx - largo * 0.5), px(cy - grosor * 0.5)),
-                size(px(mitad), px(grosor)),
+                point(gpui::px(cx - largo * 0.5), gpui::px(cy - grosor * 0.5)),
+                size(gpui::px(mitad), gpui::px(grosor)),
             ),
             linear_gradient(
                 90.0,
@@ -868,8 +869,8 @@ fn pintar_cruz(
     window.paint_quad(
         fill(
             Bounds::new(
-                point(px(cx), px(cy - grosor * 0.5)),
-                size(px(mitad), px(grosor)),
+                point(gpui::px(cx), gpui::px(cy - grosor * 0.5)),
+                size(gpui::px(mitad), gpui::px(grosor)),
             ),
             linear_gradient(
                 90.0,
@@ -887,8 +888,8 @@ fn pintar_cruz(
 
     // Núcleo brillante.
     let centro = Bounds::new(
-        point(px(cx - nucleo * 0.5), px(cy - nucleo * 0.5)),
-        size(px(nucleo), px(nucleo)),
+        point(gpui::px(cx - nucleo * 0.5), gpui::px(cy - nucleo * 0.5)),
+        size(gpui::px(nucleo), gpui::px(nucleo)),
     );
     window.paint_quad(
         fill(
@@ -898,7 +899,7 @@ fn pintar_cruz(
                 ..base
             },
         )
-        .corner_radii(px(nucleo * 0.5)),
+        .corner_radii(gpui::px(nucleo * 0.5)),
     );
 }
 

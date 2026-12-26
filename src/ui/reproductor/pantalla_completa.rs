@@ -13,8 +13,9 @@ use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Bounds, Context, FocusHandle, Hsla, IntoElement,
     ParentElement, Point, SharedString, Styled, Window, WindowControlArea,
-    canvas, div, img, px, svg,
+    canvas, div, img, svg,
 };
+use crate::comps::tokens::{a_diseno, px};
 
 use crate::ajustes::PestanaLetras;
 use crate::comps::controles::BotonPixelado;
@@ -897,8 +898,9 @@ impl Raiz {
         let panel_alt_c = color(paleta.panel_alt);
         let debil = cx.entity().downgrade();
 
-        let ancho_ventana = f32::from(window.viewport_size().width);
-        let alto_ventana = f32::from(window.viewport_size().height);
+        let alto_ventana = a_diseno(f32::from(window.viewport_size().height));
+        let menu_fallback_x =
+            f32::from(window.viewport_size().width) - crate::tema::escalar(8.0);
         let reproduciendo = self.reproduciendo;
         let repetir_actual = self.repetir_actual;
         let porcentaje_volumen = (self.volumen * 100.0).round() as i32;
@@ -980,11 +982,14 @@ impl Raiz {
                                 // menú queda alineado a la derecha y su máscara
                                 // crece desde esa esquina.
                                 Point::new(
-                                    px(f32::from(rect.right())),
-                                    px(f32::from(rect.bottom()) + 4.0),
+                                    gpui::px(f32::from(rect.right())),
+                                    gpui::px(f32::from(rect.bottom()) + crate::tema::escalar(4.0)),
                                 )
                             } else {
-                                Point::new(px(ancho_ventana - 8.0), px(48.0))
+                                Point::new(
+                                    gpui::px(menu_fallback_x),
+                                    gpui::px(crate::tema::escalar(48.0)),
+                                )
                             };
                             debil_menu
                                 .update(cx, |this, cx| {
@@ -1486,8 +1491,8 @@ impl Raiz {
                     .flex()
                     .items_center()
                     .gap(px(ESPACIO_M))
-                    .left(px(transporte_x))
-                    .top(px(transporte_y))
+                    .left(gpui::px(transporte_x))
+                    .top(gpui::px(transporte_y))
                     .child(boton_anterior)
                     .child(boton_play)
                     .child(boton_siguiente),
@@ -1665,8 +1670,8 @@ impl Raiz {
         let borde_c = color(paleta.borde);
         let panel_alt_c = color(paleta.panel_alt);
         let debil = cx.entity().downgrade();
-        let ancho_ventana = f32::from(window.viewport_size().width);
-        let alto_ventana = f32::from(window.viewport_size().height);
+        let ancho_ventana = a_diseno(f32::from(window.viewport_size().width));
+        let alto_ventana = a_diseno(f32::from(window.viewport_size().height));
         let reproduciendo = self.reproduciendo;
         let total = pista.as_ref().map(|p| p.duracion).unwrap_or_default();
         let avance = self.posicion.as_secs_f32()
@@ -1724,8 +1729,11 @@ impl Raiz {
         let relleno_h = relleno_horizontal_casetera(alto_casete);
         let ancho_casete = (alto_casete * (890.0 / 564.0))
             .min((ancho_ventana - 40.0 - 2.0 * relleno_h).max(1.0));
-        let clave_placas =
-            ClavePlacasCasete::nueva(paleta.acento, ancho_casete, window.scale_factor());
+        let clave_placas = ClavePlacasCasete::nueva(
+            paleta.acento,
+            ancho_casete,
+            window.scale_factor() * crate::tema::escala_ui(),
+        );
         let placas_casete = self.placas_casete_para_render(clave_placas, cx);
         let ancho_casetera = ancho_casete + 2.0 * relleno_h;
         let carrete_disponible =
@@ -1866,7 +1874,11 @@ impl Raiz {
         let debil_foco = self.foco_casetera.clone();
         let enfocada = self.modo_teclado && debil_foco.is_focused(window);
         let (marco, radio_interior, radio_exterior) =
-            crate::tema::medidas_marco_en_escala(10.0, 3.0, window.scale_factor());
+            crate::tema::medidas_marco_en_escala(
+                10.0,
+                3.0,
+                window.scale_factor() * crate::tema::escala_ui(),
+            );
         let opacidad_velo = self.opacidad_velo_casetera;
         // Con el foco de teclado sobre la carátula se muestra el mismo ojo que
         // el hover, para que Enter/abrirlo sea evidente.

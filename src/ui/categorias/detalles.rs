@@ -14,14 +14,14 @@ use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, Context, DispatchPhase, Font, FontStyle,
     FontWeight, Hsla, IntoElement, MouseButton, ParentElement, Pixels, ScrollEvent, ScrollHandle,
-    SharedString, Styled, TextRun, Window, canvas, div, ease_out_quint, px,
-};
+    SharedString, Styled, TextRun, Window, canvas, div, ease_out_quint, };
+use crate::comps::tokens::px;
 use crate::comps::controles::{BotonRetro, TamanoBoton};
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, sombra_inferior, sombra_superior_bajo_barra,
 };
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, TOLERANCIA_FIN_SCROLL, familia_titulo, sombra_resplandor_album,
+    ALTO_BARRA_TITULO, TOLERANCIA_FIN_SCROLL, a_diseno, familia_titulo, sombra_resplandor_album,
 };
 use crate::tema::panel_alt;
 use crate::ui::caratulas::{RADIO_PORTADA, portada_con_marco};
@@ -106,7 +106,7 @@ pub(crate) fn lineas_titulo_detalle(
             std::slice::from_ref(&run),
             None,
         );
-        f32::from(layout.width)
+        a_diseno(f32::from(layout.width))
     };
 
     let mut lineas = Vec::new();
@@ -233,7 +233,7 @@ impl Raiz {
         let lineas = lineas_titulo_detalle(
             &titulo,
             ancho_titulo_detalle(
-                f32::from(window.viewport_size().width),
+                a_diseno(f32::from(window.viewport_size().width)),
                 self.ancho_lateral,
             ),
             window,
@@ -243,7 +243,7 @@ impl Raiz {
         let artista = artista_visible(&album.artista).to_string();
         let caratula = album.caratula.clone();
         let handle = self.scroll_unificado.clone();
-        let desplazamiento = f32::from(-handle.offset().y).max(0.0);
+        let desplazamiento = a_diseno(f32::from(-handle.offset().y)).max(0.0);
         let lado = if caratula.is_some() {
             lado_caratula_detalle(desplazamiento)
         } else {
@@ -643,7 +643,7 @@ impl Raiz {
 
         let offset = handle.offset();
         let maximo = handle.max_offset();
-        let sombra_sup = offset.y < px(-0.5);
+        let sombra_sup = offset.y < gpui::px(-0.5);
         let sombra_inf = f32::from(maximo.y) > 0.5
             && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
         let entidad = cx.entity().downgrade();
@@ -653,7 +653,7 @@ impl Raiz {
 
         let radio_tarjeta = crate::tema::ajustar_a_dispositivo(
             crate::tema::RADIO_TARJETA,
-            window.scale_factor(),
+            window.scale_factor() * crate::tema::escala_ui(),
         );
         let bounds_capa = self.bounds_detalle.clone();
         let mut capa = div()
@@ -696,12 +696,12 @@ impl Raiz {
                 // tiene 1 px de borde izquierdo): restar solo `ancho_lateral`
                 // dejaba la portada animada 1 px desplazada al aterrizar.
                 let capa_rect = self.bounds_detalle.get();
-                let base_x = if capa_rect.size.width > px(0.5) {
+                let base_x = if f32::from(capa_rect.size.width) > 0.5 {
                     f32::from(capa_rect.origin.x)
                 } else {
-                    self.ancho_lateral
+                    crate::tema::escalar(self.ancho_lateral)
                 };
-                let base_y = if capa_rect.size.height > px(0.5) {
+                let base_y = if f32::from(capa_rect.size.height) > 0.5 {
                     f32::from(capa_rect.origin.y)
                 } else {
                     0.0
@@ -748,10 +748,10 @@ impl Raiz {
                 let generacion = transicion.generacion;
                 let animada = div()
                     .absolute()
-                    .left(px(x0))
-                    .top(px(y0))
-                    .w(px(w0))
-                    .h(px(h0))
+                    .left(gpui::px(x0))
+                    .top(gpui::px(y0))
+                    .w(gpui::px(w0))
+                    .h(gpui::px(h0))
                     .child(portada)
                     .with_animation(
                         SharedString::from(format!("caratula_album_{generacion}")),
@@ -760,10 +760,10 @@ impl Raiz {
                         move |el, progreso| {
                             let x = x0 + (x1 - x0) * progreso;
                             let y = y0 + (y1 - y0) * progreso;
-                            el.left(px(x))
-                                .top(px(y))
-                                .w(px(w0 + (w1 - w0) * progreso))
-                                .h(px(h0 + (h1 - h0) * progreso))
+                            el.left(gpui::px(x))
+                                .top(gpui::px(y))
+                                .w(gpui::px(w0 + (w1 - w0) * progreso))
+                                .h(gpui::px(h0 + (h1 - h0) * progreso))
                         },
                     );
                 capa = capa.child(animada);
@@ -798,7 +798,7 @@ impl Raiz {
         let lineas = lineas_titulo_detalle(
             &nombre_artista,
             ancho_titulo_detalle(
-                f32::from(window.viewport_size().width),
+                a_diseno(f32::from(window.viewport_size().width)),
                 self.ancho_lateral,
             ),
             window,
@@ -1085,7 +1085,7 @@ impl Raiz {
 
         let offset = handle.offset();
         let maximo = handle.max_offset();
-        let sombra_sup = offset.y < px(-0.5);
+        let sombra_sup = offset.y < gpui::px(-0.5);
         let sombra_inf = f32::from(maximo.y) > 0.5
             && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
         let entidad = cx.entity().downgrade();
@@ -1094,7 +1094,7 @@ impl Raiz {
         let handle_barra = handle.clone();
         let radio_tarjeta = crate::tema::ajustar_a_dispositivo(
             crate::tema::RADIO_TARJETA,
-            window.scale_factor(),
+            window.scale_factor() * crate::tema::escala_ui(),
         );
         div()
             .relative()

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{Context, Window};
 
+use crate::comps::tokens::a_diseno;
 use crate::coleccion::models::Album;
 use crate::ui::raiz::{Raiz, Vista};
 use crate::ajustes::CategoriaColeccion;
@@ -392,7 +393,7 @@ impl Raiz {
     /// Zona, total y columnas de la lista visible para el teclado.
     pub(super) fn contexto_cursor(&self, window: &Window) -> Option<(ZonaLista, usize, usize)> {
         let ancho_contenido =
-            (f32::from(window.viewport_size().width) - self.ancho_lateral).max(1.0);
+            (a_diseno(f32::from(window.viewport_size().width)) - self.ancho_lateral).max(1.0);
         match &self.vista {
             Vista::Principal => match self.categoria {
                 CategoriaColeccion::Albumes => {

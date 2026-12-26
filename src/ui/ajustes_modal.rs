@@ -14,10 +14,12 @@ use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, Div,
     FocusHandle, Font, FontStyle, Hsla, IntoElement, MouseButton, ParentElement, Pixels,
-    SharedString, Stateful, Styled, TextRun, Window, canvas, div, ease_out_quint, px, svg,
+    SharedString, Stateful, Styled, TextRun, Window, canvas, div, ease_out_quint, svg,
 };
+use crate::comps::tokens::px;
 use crate::ajustes::{
-    self, Ajustes, CategoriaColeccion, IdiomaPreferido, ModoColores, TemaAplicacion,
+    self, Ajustes, CategoriaColeccion, EscalaInterfaz, IdiomaPreferido, ModoColores,
+    TemaAplicacion,
 };
 use crate::coleccion::escaner;
 use crate::comps::controles::{BotonRetro, ColoresBoton, Interruptor, TamanoBoton};
@@ -31,9 +33,7 @@ use crate::comps::overlays::{
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, muestreo_scroll, sombras_scroll_dinamicas_inset,
 };
-use crate::comps::tokens::{
-    MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, familia_titulo, familia_ui, sombra_menu,
-};
+use crate::comps::tokens::{MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, a_diseno, familia_titulo, familia_ui, sombra_menu};
 use crate::ui::raiz::{EstadoCarga, EventoEscaneo, MS_LOTE_ESCANEO, Raiz};
 use crate::ui::tema::color;
 use crate::idioma::{self, Clave, texto as cadena, texto_con};
@@ -92,7 +92,7 @@ fn ancho_texto_desplegable(texto: &str, window: &Window) -> f32 {
         std::slice::from_ref(&run),
         None,
     );
-    f32::from(layout.width)
+    a_diseno(f32::from(layout.width))
 }
 
 /// Texto más ancho entre las opciones del desplegable.
@@ -284,6 +284,7 @@ pub(super) struct EstadoAjustes {
     pub foco_carpetas: FocusHandle,
     pub foco_app: FocusHandle,
     pub focos_tema: [FocusHandle; 3],
+    pub focos_zoom: [FocusHandle; 3],
     pub foco_idioma: FocusHandle,
     pub focos_idioma_opcion: [FocusHandle; 4],
     pub foco_categoria: FocusHandle,
@@ -340,6 +341,7 @@ impl EstadoAjustes {
             foco_carpetas: tab(),
             foco_app: tab(),
             focos_tema: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            focos_zoom: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             foco_idioma: tab(),
             focos_idioma_opcion: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             foco_categoria: tab(),
@@ -448,6 +450,36 @@ impl Raiz {
         self.persistir_ajustes(cx);
         cx.refresh_windows();
         cx.notify();
+    }
+
+    pub(super) fn aplicar_escala_ui(
+        &mut self,
+        escala: EscalaInterfaz,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ajustes.escala_ui == escala {
+            return;
+        }
+        self.ajustes.escala_ui = escala;
+        crate::tema::aplicar_escala(escala);
+        crate::ui::tema::instalar_tema_base(cx);
+        self.persistir_ajustes(cx);
+        self.redimensionar_mini_para_escala(cx);
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    fn redimensionar_mini_para_escala(&mut self, cx: &mut Context<Self>) {
+        let Some(manejador) = self.mini_handle else {
+            return;
+        };
+        let ancho = crate::tema::escalar(crate::ui::reproductor::mini::ANCHO_MINI);
+        let alto = crate::tema::escalar(crate::ui::reproductor::mini::ALTO_MINI);
+        //NoRevisadoLinux: redimensionar la mini en caliente y el `WM_NORMAL_HINTS` de X11.
+        let _ = manejador.update(cx, |_, window, _| {
+            window.resize(gpui::size(gpui::px(ancho), gpui::px(alto)));
+            crate::utils::ventana::fijar_tamano_fijo(window, ancho, alto);
+        });
     }
 
     fn cambiar_pestana_ajustes(&mut self, pestana: PestanaAjustes, cx: &mut Context<Self>) {
@@ -880,6 +912,7 @@ impl Raiz {
         let cambio_ruta = carpetas_anteriores != nuevos.carpetas();
         let cambio_mica = anteriores.efecto_mica != nuevos.efecto_mica;
         let cambio_deteccion = anteriores.detectar_cambios != nuevos.detectar_cambios;
+        let cambio_escala = anteriores.escala_ui != nuevos.escala_ui;
         let categoria = nuevos.categoria_inicial;
         self.ajustes = nuevos;
         self.vista_casete_suelto = self.ajustes.casete_clasico;
@@ -897,6 +930,11 @@ impl Raiz {
         if cambio_idioma {
             let idioma = self.ajustes.idioma;
             self.cambiar_idioma(idioma, cx);
+        }
+        if cambio_escala {
+            crate::tema::aplicar_escala(self.ajustes.escala_ui);
+            self.redimensionar_mini_para_escala(cx);
+            cx.refresh_windows();
         }
         self.categoria = categoria;
         self.vista = crate::ui::raiz::Vista::Principal;
@@ -1261,6 +1299,9 @@ impl Raiz {
             if let Some(foco) = foco {
                 window.focus(&foco, cx);
             }
+        } else if let Some(indice) = modal.focos_zoom.iter().position(|f| f.is_focused(window)) {
+            let escala = [EscalaInterfaz::S, EscalaInterfaz::M, EscalaInterfaz::L][indice];
+            self.aplicar_escala_ui(escala, cx);
         } else if modal.foco_detectar.is_focused(window) {
             let activo = !self.ajustes.detectar_cambios;
             self.alternar_deteccion(activo, cx);
@@ -1356,6 +1397,7 @@ impl Raiz {
                 focos.extend(modal.focos_tema.iter().cloned());
                 focos.push(modal.foco_idioma.clone());
                 focos.push(modal.foco_categoria.clone());
+                focos.extend(modal.focos_zoom.iter().cloned());
                 focos.extend(modal.focos_nivel.iter().cloned());
                 if modal.nivel_colores == ModoColores::Personalizado {
                     focos.extend(modal.focos_areas.iter().cloned());
@@ -1809,9 +1851,9 @@ impl Raiz {
                 };
                 let rect = bounds.get();
                 let viewport = window.viewport_size();
-                let ancho_viewport = f32::from(viewport.width);
-                let alto_viewport = f32::from(viewport.height);
-                let derecha = f32::from(rect.right());
+                let ancho_viewport = a_diseno(f32::from(viewport.width));
+                let alto_viewport = a_diseno(f32::from(viewport.height));
+                let derecha = a_diseno(f32::from(rect.right()));
                 let ancho_panel = ancho_panel_desplegable(campo, window)
                     .min((ancho_viewport - 16.0).max(80.0));
                 let alto_panel = opciones.len() as f32 * ALTO_OPCION_DESPLEGABLE + 8.0;
@@ -1823,12 +1865,13 @@ impl Raiz {
                     (ancho_viewport - ancho_panel) / 2.0
                 };
                 let direccion_arriba = f32::from(rect.size.width) > 0.5
-                    && f32::from(rect.bottom()) + alto_panel + MARGEN_PANEL_DESPLEGABLE
+                    && a_diseno(f32::from(rect.bottom())) + alto_panel + MARGEN_PANEL_DESPLEGABLE
                         > alto_viewport - 8.0;
                 let arriba = if direccion_arriba {
-                    (f32::from(rect.top()) - alto_panel - MARGEN_PANEL_DESPLEGABLE).max(8.0)
+                    (a_diseno(f32::from(rect.top())) - alto_panel - MARGEN_PANEL_DESPLEGABLE)
+                        .max(8.0)
                 } else if f32::from(rect.size.width) > 0.5 {
-                    f32::from(rect.bottom()) + MARGEN_PANEL_DESPLEGABLE
+                    a_diseno(f32::from(rect.bottom())) + MARGEN_PANEL_DESPLEGABLE
                 } else {
                     120.0
                 };
@@ -2206,6 +2249,12 @@ impl Raiz {
             .into_any_element(),
         );
 
+        tarjetas.push(render_tarjeta_escala(
+            self.ajustes.escala_ui,
+            modal.focos_zoom.clone(),
+            debil.clone(),
+        ));
+
         // Colores de la interfaz: tres tarjetas con
         // check arriba y nombre centrado; la descripción del nivel activo va
         // debajo, centrada en una sola línea.
@@ -2308,7 +2357,7 @@ impl Raiz {
             .child(
                 div().w_full().flex().justify_center().child(
                     div()
-                        .whitespace_nowrap()
+                        .text_center()
                         .text_size(px(TEXTO_M))
                         .text_color(tenue_c)
                         .child(cadena(descripcion_nivel)),
@@ -3576,6 +3625,92 @@ pub(super) fn render_tarjeta_tema(
     .into_any_element()
 }
 
+/// Tarjeta del tamaño global de la interfaz (S / M / L).
+fn render_tarjeta_escala(
+    escala_actual: EscalaInterfaz,
+    focos: [FocusHandle; 3],
+    debil: gpui::WeakEntity<Raiz>,
+) -> AnyElement {
+    let borde_c = color(borde_tema());
+    let panel_c = color(panel_tema());
+    let texto_c = color(texto_tema());
+
+    let chip = |id: &'static str,
+                etiqueta: &'static str,
+                valor: EscalaInterfaz,
+                foco: FocusHandle,
+                debil: gpui::WeakEntity<Raiz>| {
+        let activo = valor == escala_actual;
+        BotonRetro::nuevo(id, etiqueta)
+            .tamano(TamanoBoton::Sm)
+            .colores(if activo {
+                ColoresBoton::primario_paleta(&PaletaAlbum::del_tema())
+            } else {
+                ColoresBoton::secundario()
+            })
+            .foco(foco)
+            .on_click(move |_, _window, cx| {
+                debil
+                    .update(cx, |this, cx| this.aplicar_escala_ui(valor, cx))
+                    .ok();
+            })
+    };
+
+    tarjeta_ajuste(
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .gap(px(ESPACIO_L))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(ESPACIO_S))
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(
+                        div()
+                            .text_size(px(TEXTO_M))
+                            .text_color(texto_c)
+                            .child(cadena(Clave::AjustesZoom)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(ESPACIO_S))
+                    .child(chip(
+                        "escala_s",
+                        cadena(Clave::AjustesZoomS),
+                        EscalaInterfaz::S,
+                        focos[0].clone(),
+                        debil.clone(),
+                    ))
+                    .child(chip(
+                        "escala_m",
+                        cadena(Clave::AjustesZoomM),
+                        EscalaInterfaz::M,
+                        focos[1].clone(),
+                        debil.clone(),
+                    ))
+                    .child(chip(
+                        "escala_l",
+                        cadena(Clave::AjustesZoomL),
+                        EscalaInterfaz::L,
+                        focos[2].clone(),
+                        debil,
+                    )),
+            )
+            .into_any_element(),
+        false,
+        borde_c,
+        panel_c,
+    )
+    .into_any_element()
+}
+
 /// Disparador de desplegable de Ajustes y Bienvenida: caja con etiqueta,
 /// flecha que gira, foco y canvas de anclaje.
 #[allow(clippy::too_many_arguments)]
@@ -3885,9 +4020,9 @@ impl Raiz {
         let seleccionado = indice_idioma(idioma_actual);
         let rect = bounds.get();
         let viewport = window.viewport_size();
-        let ancho_viewport = f32::from(viewport.width);
-        let alto_viewport = f32::from(viewport.height);
-        let derecha = f32::from(rect.right());
+        let ancho_viewport = a_diseno(f32::from(viewport.width));
+        let alto_viewport = a_diseno(f32::from(viewport.height));
+        let derecha = a_diseno(f32::from(rect.right()));
         let ancho_panel = ancho_panel_desplegable(DesplegableAjustes::Idioma, window)
             .min((ancho_viewport - 16.0).max(80.0));
         let alto_panel = opciones.len() as f32 * ALTO_OPCION_DESPLEGABLE + 8.0;
@@ -3899,12 +4034,12 @@ impl Raiz {
             (ancho_viewport - ancho_panel) / 2.0
         };
         let direccion_arriba = f32::from(rect.size.width) > 0.5
-            && f32::from(rect.bottom()) + alto_panel + MARGEN_PANEL_DESPLEGABLE
+            && a_diseno(f32::from(rect.bottom())) + alto_panel + MARGEN_PANEL_DESPLEGABLE
                 > alto_viewport - 8.0;
         let arriba = if direccion_arriba {
-            (f32::from(rect.top()) - alto_panel - MARGEN_PANEL_DESPLEGABLE).max(8.0)
+            (a_diseno(f32::from(rect.top())) - alto_panel - MARGEN_PANEL_DESPLEGABLE).max(8.0)
         } else if f32::from(rect.size.width) > 0.5 {
-            f32::from(rect.bottom()) + MARGEN_PANEL_DESPLEGABLE
+            a_diseno(f32::from(rect.bottom())) + MARGEN_PANEL_DESPLEGABLE
         } else {
             120.0
         };

@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{
     App, Bounds, DispatchPhase, FocusHandle, IntoElement, KeyDownEvent, Keystroke, Modifiers,
-    MouseDownEvent, Pixels, Point, ScrollEvent, ScrollHandle, Styled, Window, canvas, point, px,
-    size,
+    MouseDownEvent, Pixels, Point, ScrollEvent, ScrollHandle, Styled, Window, canvas, point, size,
 };
+use crate::comps::tokens::px;
 
 // Acciones de `Tab`/`Shift+Tab` que sustituyen a las de `gpui-base::Root`.
 // En GPUI 0.3 las acciones de teclado se resuelven antes que los listeners de

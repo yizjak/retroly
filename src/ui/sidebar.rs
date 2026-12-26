@@ -6,15 +6,16 @@ use gpui::prelude::*;
 use gpui::{
     AnimationExt as _, AnyElement, Context, Div, FocusHandle, Hsla, IntoElement, ParentElement,
     SharedString, SpringAnimation, SpringConfig, Stateful, Styled, Window, WindowControlArea,
-    div, px, svg,
+    div, svg,
 };
+use crate::comps::tokens::px;
 
 use crate::ajustes::CategoriaColeccion;
 use crate::comps::controles::TooltipAnclado;
 use crate::comps::foco::anillo_visible;
 use crate::comps::pintura::silueta_pixelada;
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, ICONO_L, ICONO_S, LADO_BOTON_ICONO, PADDING_BARRA_TITULO,
+    ALTO_BARRA_TITULO, ICONO_M, ICONO_S, LADO_BOTON_ICONO, PADDING_BARRA_TITULO,
     SEPARACION_ICONO_TEXTO, familia_ui,
 };
 use crate::ui::raiz::{CATEGORIAS_SIDEBAR, Raiz};
@@ -516,7 +517,7 @@ fn fila_categoria(
 
     let icono_el = svg()
         .path(icono)
-        .size(px(ICONO_L))
+        .size(px(ICONO_M))
         .flex_shrink_0()
         .text_color(color_icono);
     let icono_el = if seleccionada || mostrar_textos {
@@ -619,7 +620,7 @@ fn fila_accion(
     let opacidad_pista = if hovered { 1.0 } else { 0.6 };
     let icono_el = svg()
         .path(icono)
-        .size(px(ICONO_L))
+        .size(px(ICONO_M))
         .flex_shrink_0()
         .text_color(color_icono);
     let icono_el = if mostrar_textos {

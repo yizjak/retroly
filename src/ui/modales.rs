@@ -8,8 +8,9 @@ use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, FocusHandle, Hsla, IntoElement, ParentElement, SharedString, Styled,
-    Window, div, px, svg,
+    Window, div, svg,
 };
+use crate::comps::tokens::px;
 
 use crate::ajustes::{self, IdiomaPreferido, MAX_CARPETAS, TemaAplicacion};
 use crate::comps::controles::{BotonRetro, ColoresBoton, TamanoBoton};
@@ -85,13 +86,15 @@ const REPRODUCCION: [(Tecla, Clave); 7] = [
     (Tecla::Fija("Ctrl + ↓"), Clave::AtajosBajarVolumen),
 ];
 
-const INTERFAZ: [(Tecla, Clave); 7] = [
+const INTERFAZ: [(Tecla, Clave); 9] = [
     (Tecla::Fija("f1"), Clave::AtajosAbrirAtajos),
     (Tecla::Fija("f2"), Clave::AtajosAbrirAjustes),
     (Tecla::Fija("Ctrl + Enter"), Clave::AtajosVistaInmersiva),
     (Tecla::Fija("Ctrl + F"), Clave::AtajosBuscador),
     (Tecla::Fija("Ctrl + O"), Clave::AtajosOrden),
     (Tecla::Fija("Ctrl + Tab"), Clave::AtajosCategoriaSiguiente),
+    (Tecla::Fija("Ctrl + +"), Clave::AtajosZoomMas),
+    (Tecla::Fija("Ctrl + -"), Clave::AtajosZoomMenos),
     (Tecla::Fija("Esc"), Clave::AtajosCerrarDialogo),
 ];
 

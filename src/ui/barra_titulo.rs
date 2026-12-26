@@ -10,14 +10,15 @@ use gpui::{
     Animation, AnimationExt as _, AnyElement, Background, Context, CursorStyle, Div, Font,
     FontStyle, FontWeight, Hsla, IntoElement, MouseButton, ParentElement, SharedString, Stateful,
     Styled, TextRun, Window, WindowControlArea, div, ease_out_quint, linear_color_stop,
-    linear_gradient, px, svg,
+    linear_gradient, svg,
 };
+use crate::comps::tokens::{a_diseno, px};
 use gpui_base::input::{Input, InputBase};
 
 use crate::comps::controles::{BotonPixelado, Interruptor, TooltipAnclado};
 use crate::comps::tokens::{
     ALTO_BARRA_TITULO, ALTO_BOTON_TEXTO_COMPACTO, ALTO_BUSCADOR, ALTO_ISO, ANCHO_ISO, ICONO_M,
-    ICONO_S, LADO_BOTON_ICONO, PADDING_BARRA_TITULO, TEXTO_BUSCADOR, con_alfa, familia_ui,
+    LADO_BOTON_ICONO, PADDING_BARRA_TITULO, TEXTO_BUSCADOR, con_alfa, familia_ui,
 };
 use crate::ui::raiz::{Raiz, Vista};
 use crate::ui::tema::color;
@@ -132,7 +133,7 @@ fn ancho_texto_titulo(texto: &str, window: &Window) -> f32 {
         std::slice::from_ref(&run),
         None,
     );
-    f32::from(layout.width)
+    a_diseno(f32::from(layout.width))
 }
 
 /// Recorta el título midiendo con la misma fuente del texto.
@@ -247,7 +248,7 @@ impl Raiz {
             otros_acciones += 3.0 * LADO_BOTON_ICONO;
             otros_hijos += 3;
         }
-        let ancho_contenido = f32::from(window.viewport_size().width)
+        let ancho_contenido = a_diseno(f32::from(window.viewport_size().width))
             - if bloqueado { 0.0 } else { self.ancho_lateral };
         let resumen_categoria = if bloqueado {
             None
@@ -294,8 +295,9 @@ impl Raiz {
                 None => match &self.vista {
                     Vista::Album(indice) => {
                         let album = self.coleccion.albums.get(*indice);
-                        let desplazamiento =
-                            f32::from(-self.scroll_unificado.offset().y).max(0.0);
+                        let desplazamiento = a_diseno(
+                            f32::from(-self.scroll_unificado.offset().y).max(0.0),
+                        );
                         let mostrar_nombre = album.is_some_and(|album| {
                             crate::ui::categorias::detalles::titulo_detalle_en_barra(
                                 desplazamiento,
@@ -312,8 +314,9 @@ impl Raiz {
                         }
                     }
                     Vista::Artista(artista) => {
-                        let desplazamiento =
-                            f32::from(-self.scroll_unificado.offset().y).max(0.0);
+                        let desplazamiento = a_diseno(
+                            f32::from(-self.scroll_unificado.offset().y).max(0.0),
+                        );
                         if crate::ui::categorias::detalles::titulo_detalle_en_barra(
                             desplazamiento,
                             false,
@@ -326,8 +329,9 @@ impl Raiz {
                     }
                     Vista::Lista(id) => {
                         let lista = self.listas.obtener(*id);
-                        let desplazamiento =
-                            f32::from(-self.scroll_unificado.offset().y).max(0.0);
+                        let desplazamiento = a_diseno(
+                            f32::from(-self.scroll_unificado.offset().y).max(0.0),
+                        );
                         let tiene_caratula = lista
                             .is_some_and(|lista| lista.caratula_ruta().is_some());
                         if crate::ui::categorias::detalles::titulo_detalle_en_barra(
@@ -589,7 +593,7 @@ impl Raiz {
                 },
             )
             .paleta(paleta)
-            .glifo(ICONO_S)
+            .glifo(ICONO_M)
             .etiqueta(cadena(Clave::ComunMinimizar))
             .foco(self.foco_minimizar_barra.clone());
             let boton_max = BotonPixelado::nuevo(
@@ -605,7 +609,7 @@ impl Raiz {
                 },
             )
             .paleta(paleta)
-            .glifo(ICONO_S)
+            .glifo(ICONO_M)
             .etiqueta(if maximizada {
                 cadena(Clave::ComunRestaurar)
             } else {
@@ -624,7 +628,7 @@ impl Raiz {
                 },
             )
             .paleta(paleta)
-            .glifo(ICONO_S)
+            .glifo(ICONO_M)
             .etiqueta(cadena(Clave::ComunCerrar))
             .fondo_hover(ROJO_CERRAR_VENTANA)
             .icono_hover(ICONO_CERRAR_HOVER)
@@ -661,7 +665,7 @@ impl Raiz {
 
         let radio_tarjeta = crate::tema::ajustar_a_dispositivo(
             crate::tema::RADIO_TARJETA,
-            window.scale_factor(),
+            window.scale_factor() * crate::tema::escala_ui(),
         );
         div()
             .relative()

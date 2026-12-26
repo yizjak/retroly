@@ -16,8 +16,8 @@ use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, Context, Entity, FocusHandle,
     Focusable, Hsla, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, Pixels, Point, Render,
-    SharedString, Styled, Subscription, UniformListScrollHandle, Window, div, point, px,
-};
+    SharedString, Styled, Subscription, UniformListScrollHandle, Window, div, point, };
+use crate::comps::tokens::px;
 use gpui_base::input::{InputEvent, InputState};
 
 use crate::ajustes::{
@@ -4309,6 +4309,22 @@ impl Raiz {
         let sin_mods = !mods.control && !mods.shift && !mods.alt && !mods.platform;
         crate::comps::controles::ocultar_tooltips(window, cx);
 
+        // Zoom de interfaz global: `Ctrl +` agranda y `Ctrl -` reduce.
+        if mods.control && !mods.alt && !mods.platform {
+            if matches!(clave, "+" | "=") {
+                let escala = self.ajustes.escala_ui.siguiente();
+                self.aplicar_escala_ui(escala, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if matches!(clave, "-" | "_") {
+                let escala = self.ajustes.escala_ui.anterior();
+                self.aplicar_escala_ui(escala, cx);
+                cx.stop_propagation();
+                return;
+            }
+        }
+
         // Primer `Tab` puro en la app: enciende el modo teclado, muestra el
         // aviso y pinta el cursor. En campos de texto solo salta al siguiente
         // control; las combinaciones (`Ctrl+Tab`, `Alt+Tab`...) no cuentan.
@@ -5421,9 +5437,9 @@ impl Raiz {
             .unwrap_or(arrastre.indice)
             .min(total - 1);
         let offset_y = match arrastre.tipo {
-            TipoArrastreFila::Cola => f32::from(
+            TipoArrastreFila::Cola => crate::comps::tokens::a_diseno(f32::from(
                 self.handle_cola.0.borrow().base_handle.offset().y,
-            ),
+            )),
             TipoArrastreFila::Lista => {
                 if self.busqueda_activa() {
                     return;
@@ -5431,7 +5447,7 @@ impl Raiz {
                 0.0
             }
         };
-        let y = f32::from(posicion.y - bounds.top());
+        let y = crate::comps::tokens::a_diseno(f32::from(posicion.y - bounds.top()));
         let destino = crate::ui::seleccion::indice_destino_arrastre(
             y,
             offset_y,
@@ -5618,7 +5634,7 @@ impl Raiz {
         };
         let radio = crate::tema::ajustar_a_dispositivo(
             crate::tema::RADIO_TARJETA,
-            window.scale_factor(),
+            window.scale_factor() * crate::tema::escala_ui(),
         );
 
         let sidebar = self.render_sidebar(window, cx);
