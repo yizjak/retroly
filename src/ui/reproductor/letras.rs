@@ -9,8 +9,9 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, CursorStyle, Entity, FocusHandle, Focusable, Hsla, IntoElement, Point,
-    SharedString, Styled, Window, div, px, svg,
+    SharedString, Styled, Window, div, svg,
 };
+use crate::comps::tokens::{a_diseno, px};
 use gpui_base::input::{InputEvent, InputState};
 
 use crate::ajustes::PestanaLetras;
@@ -528,7 +529,7 @@ impl Raiz {
         let vista = handle.bounds();
         let centro_vista = f32::from(vista.origin.y + vista.size.height / 2.0);
         let destino = (actual - (centro - centro_vista)).clamp(-maximo, 0.0);
-        let punto = Point::new(px(0.0), px(destino));
+        let punto = Point::new(gpui::px(0.0), gpui::px(destino));
         handle.set_offset(punto);
         self.letras_offset_esperado = Some(punto);
         window.refresh();
@@ -692,7 +693,7 @@ impl Raiz {
                 .map(|esperado| {
                     Point::new(
                         esperado.x,
-                        px(f32::from(esperado.y).clamp(-f32::from(maximo), 0.0)),
+                        gpui::px(f32::from(esperado.y).clamp(-f32::from(maximo), 0.0)),
                     )
                 })
                 .unwrap_or(self.letras_offset_auto);
@@ -741,7 +742,7 @@ impl Raiz {
                             } else {
                                 actual + restante * fraccion
                             };
-                            let punto = Point::new(offset_actual.x, px(nuevo));
+                            let punto = Point::new(offset_actual.x, gpui::px(nuevo));
                             self.scroll_letra_sinc.set_offset(punto);
                             self.letras_offset_esperado = Some(punto);
                             self.letras_animando = true;
@@ -842,7 +843,7 @@ impl Raiz {
                 .on_children_prepainted(move |bounds, _window, _cx| {
                     *medidas_letras.borrow_mut() = bounds;
                 });
-            let ancho_linea = (f32::from(window.viewport_size().width)
+            let ancho_linea = (a_diseno(f32::from(window.viewport_size().width))
                 - 2.0 * ESPACIO_L
                 - 2.0 * ESPACIO_M
                 - 2.0 * ESPACIO_S)
@@ -1098,27 +1099,19 @@ impl Raiz {
         // Barra de estado al pie: estado y botón de solo icono centrados.
         let debil_buscar = debil.clone();
         let buscando = self.letras_estado.fase == FaseLetras::Buscando;
-        let estado_txt: String = match pestana_activa {
-            PestanaLetras::DelArchivo => {
-                let sinc = letra.is_some() || lineas.iter().any(|l| l.inicio_ms > 0);
-                if sinc {
-                    cadena(Clave::LetrasSincronizada).to_string()
-                } else {
-                    cadena(Clave::LetrasSinSincronizar).to_string()
-                }
+        let estado_txt: String = if pestana_activa == PestanaLetras::Sincronizadas {
+            if letra
+                .as_ref()
+                .is_some_and(|letra| letra.id == ID_LETRA_ARCHIVO)
+            {
+                cadena(Clave::LetrasPestanaArchivo).to_string()
+            } else if self.letras_estado.desde_cache {
+                cadena(Clave::LetrasCache).to_string()
+            } else {
+                String::new()
             }
-            PestanaLetras::Sincronizadas => {
-                if letra
-                    .as_ref()
-                    .is_some_and(|letra| letra.id == ID_LETRA_ARCHIVO)
-                {
-                    cadena(Clave::LetrasPestanaArchivo).to_string()
-                } else if self.letras_estado.desde_cache {
-                    cadena(Clave::LetrasCache).to_string()
-                } else {
-                    String::new()
-                }
-            }
+        } else {
+            String::new()
         };
         let etiqueta_buscar = if buscando {
             cadena(Clave::LetrasBuscandoPuntos).to_string()
@@ -1179,7 +1172,8 @@ impl Raiz {
         let etiqueta = if etiqueta_pista.is_empty() {
             div().into_any_element()
         } else {
-            let ancho_etiqueta = (f32::from(window.viewport_size().width) - 48.0).max(80.0);
+            let ancho_etiqueta =
+                (a_diseno(f32::from(window.viewport_size().width)) - 48.0).max(80.0);
             div()
                 .flex()
                 .justify_center()
@@ -1196,17 +1190,18 @@ impl Raiz {
         };
 
         let _ = (sobre_acento, borde_c);
-        div()
+        let mut lector = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h(px(0.0))
             .w_full()
             .child(tabs)
-            .child(cuerpo)
-            .child(pie)
-            .child(etiqueta)
-            .into_any_element()
+            .child(cuerpo);
+        if pestana_activa == PestanaLetras::Sincronizadas {
+            lector = lector.child(pie);
+        }
+        lector.child(etiqueta).into_any_element()
     }
 
     // -----------------------------------------------------------------
@@ -1685,80 +1680,42 @@ impl Raiz {
                     let es_archivo = resultado.letra.id == ID_LETRA_ARCHIVO;
                     let debil_tarjeta = debil.clone();
                     let debil_usar = debil.clone();
-                    let sincronizada = resultado.letra.sincronia == Sincronia::Linea;
-                    let insignia = if sincronizada {
-                        cadena(Clave::LetrasSincronizada)
-                    } else {
-                        cadena(Clave::LetrasSinSincronizar)
-                    };
-                    let titulo_resultado = if es_archivo {
-                        cadena(Clave::LetrasSincronizadaArchivo).to_string()
-                    } else {
-                        resultado.letra.titulo.clone()
-                    };
-                    let artista_resultado = if es_archivo {
-                        crate::idioma::artista_visible(&resultado.letra.artista)
-                    } else {
-                        resultado.letra.artista.as_str()
-                    };
-                    let interprete = if resultado.letra.album.trim().is_empty() {
-                        artista_resultado.to_string()
-                    } else {
-                        format!("{} — {}", artista_resultado, resultado.letra.album)
-                    };
-                    let total = crate::utils::formatear::duracion(Duration::from_millis(
-                        resultado.letra.duracion_ms,
-                    ));
-                    let mut datos = div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(ESPACIO_S))
-                        .min_w(px(0.0))
-                        .flex_1()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(ESPACIO_S))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .truncate()
-                                        .font_family(FAMILIA_FUENTE)
-                                        .text_size(px(TEXTO_M))
-                                        .text_color(texto_c)
-                                        .child(titulo_resultado),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(TEXTO_S))
-                                        .text_color(if sincronizada { acento } else { tenue_c })
-                                        .child(insignia),
-                                ),
+                    let boton = if elegida {
+                        let etiqueta = if en_uso {
+                            cadena(Clave::LetrasEnUso)
+                        } else {
+                            cadena(Clave::LetrasUsarEsta)
+                        };
+                        Some(
+                            BotonRetro::nuevo(
+                                SharedString::from(format!("letra_usar_{indice}")),
+                                etiqueta,
+                            )
+                            .tamano(TamanoBoton::Sm)
+                            .colores(if en_uso {
+                                ColoresBoton {
+                                    background: acento,
+                                    foreground: sobre_acento,
+                                    hover_background: acento,
+                                    border: None,
+                                }
+                            } else {
+                                ColoresBoton {
+                                    background: acento_opaco,
+                                    foreground: acento,
+                                    hover_background: acento_hover,
+                                    border: Some(acento),
+                                }
+                            })
+                            .on_click(move |_, _, cx| {
+                                debil_usar
+                                    .update(cx, |this, cx| this.elegir_letra(indice, cx))
+                                    .ok();
+                            }),
                         )
-                        .child(
-                            div()
-                                .text_size(px(TEXTO_S))
-                                .text_color(tenue_c)
-                                .truncate()
-                                .child(interprete),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(TEXTO_S))
-                                .text_color(tenue_c)
-                                .child(total),
-                        );
-                    for linea in vista_previa(resultado) {
-                        datos = datos.child(
-                            div()
-                                .text_size(px(TEXTO_M))
-                                .text_color(tenue_c)
-                                .truncate()
-                                .child(linea),
-                        );
-                    }
+                    } else {
+                        None
+                    };
                     let mut tarjeta = div()
                         .id(SharedString::from(format!("letra_resultado_{indice}")))
                         .relative()
@@ -1783,42 +1740,112 @@ impl Raiz {
                                     }
                                 })
                                 .ok();
-                        })
-                        .child(datos);
-                    if elegida {
-                        let etiqueta = if en_uso {
-                            cadena(Clave::LetrasEnUso)
-                        } else {
-                            cadena(Clave::LetrasUsarEsta)
-                        };
-                        let boton = BotonRetro::nuevo(
-                            SharedString::from(format!("letra_usar_{indice}")),
-                            etiqueta,
-                        )
-                        .tamano(TamanoBoton::Sm)
-                        .colores(if en_uso {
-                            ColoresBoton {
-                                background: acento,
-                                foreground: sobre_acento,
-                                hover_background: acento,
-                                border: None,
-                            }
-                        } else {
-                            ColoresBoton {
-                                background: acento_opaco,
-                                foreground: acento,
-                                hover_background: acento_hover,
-                                border: Some(acento),
-                            }
-                        })
-                        .on_click(move |_, _, cx| {
-                            debil_usar
-                                .update(cx, |this, cx| this.elegir_letra(indice, cx))
-                                .ok();
                         });
-                        tarjeta = tarjeta.child(
-                            div().flex().justify_end().w_full().mt(px(ESPACIO_S)).child(boton),
-                        );
+                    if es_archivo {
+                        let mut fila = div()
+                            .flex()
+                            .items_center()
+                            .gap(px(ESPACIO_M))
+                            .w_full()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .truncate()
+                                    .font_family(FAMILIA_FUENTE)
+                                    .text_size(px(TEXTO_M))
+                                    .text_color(texto_c)
+                                    .child(cadena(Clave::LetrasPestanaArchivo)),
+                            );
+                        if let Some(boton) = boton {
+                            fila = fila.child(boton);
+                        }
+                        tarjeta = tarjeta.child(fila);
+                    } else {
+                        let sincronizada = resultado.letra.sincronia == Sincronia::Linea;
+                        let insignia = if sincronizada {
+                            cadena(Clave::LetrasSincronizada)
+                        } else {
+                            cadena(Clave::LetrasSinSincronizar)
+                        };
+                        let interprete = if resultado.letra.album.trim().is_empty() {
+                            resultado.letra.artista.clone()
+                        } else {
+                            format!("{} — {}", resultado.letra.artista, resultado.letra.album)
+                        };
+                        let total = crate::utils::formatear::duracion(Duration::from_millis(
+                            resultado.letra.duracion_ms,
+                        ));
+                        let mut datos = div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(ESPACIO_S))
+                            .min_w(px(0.0))
+                            .flex_1()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(ESPACIO_S))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .truncate()
+                                            .font_family(FAMILIA_FUENTE)
+                                            .text_size(px(TEXTO_M))
+                                            .text_color(texto_c)
+                                            .child(resultado.letra.titulo.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(TEXTO_S))
+                                            .text_color(if sincronizada { acento } else { tenue_c })
+                                            .child(insignia),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(TEXTO_S))
+                                    .text_color(tenue_c)
+                                    .truncate()
+                                    .child(interprete),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(TEXTO_S))
+                                    .text_color(tenue_c)
+                                    .child(total),
+                            );
+                        let previa = vista_previa(resultado);
+                        if !previa.is_empty() {
+                            let mut lineas_previas = div().flex().flex_col();
+                            for linea in previa {
+                                lineas_previas = lineas_previas.child(
+                                    div()
+                                        .text_size(px(TEXTO_M))
+                                        .line_height(px(crate::tema::alto_linea(
+                                            TEXTO_M,
+                                            crate::tema::INTERLINEADO_TITULO,
+                                        )))
+                                        .text_color(tenue_c)
+                                        .truncate()
+                                        .child(linea),
+                                );
+                            }
+                            datos = datos.child(lineas_previas);
+                        }
+                        tarjeta = tarjeta.child(datos);
+                        if let Some(boton) = boton {
+                            tarjeta = tarjeta.child(
+                                div()
+                                    .flex()
+                                    .justify_end()
+                                    .w_full()
+                                    .mt(px(ESPACIO_S))
+                                    .child(boton),
+                            );
+                        }
                     }
                     if es_cursor {
                         tarjeta = tarjeta.child(anillo_foco_pixelado(2.0));

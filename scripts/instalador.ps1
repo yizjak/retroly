@@ -1,30 +1,21 @@
 ﻿<#
 .SYNOPSIS
-    Empaqueta Retroly como MSI y como instalador `.exe` de Windows (por usuario
-    y sin firmar).
+    Empaqueta Retroly como instalador MSI (WiX v5), por usuario y sin firmar.
 
 .DESCRIPTION
-    Toma `target\release\Retroly.exe` ya compilado y genera dos archivos:
+    Toma `target\release\Retroly.exe` ya compilado y genera
+    `target\release\retroly.msi` con `instalador\Retroly.wxs`: asistente en
+    español, inglés y chino (sigue el idioma de Windows; inglés por defecto,
+    MSI base) con bienvenida, accesos directos en Inicio/Escritorio, confirmar,
+    progreso y fin con «Abrir Retroly». Instala en
+    `%LOCALAPPDATA%\Programs\Retroly` (sin administrador) y crea la entrada en
+    «Aplicaciones instaladas». La versión se lee de `Cargo.toml` salvo que se
+    pase `-Version`; el ProductCode se deriva de ella para que las tres
+    compilaciones de idioma compartan identidad y las transformaciones de
+    idioma se incrusten en el MSI base.
 
-    - `target\release\retroly.msi` con `instalador\Retroly.wxs`: asistente en
-      español, inglés y chino (sigue el idioma de Windows; inglés por defecto,
-      MSI base) con bienvenida, accesos directos en Inicio/Escritorio, confirmar,
-      progreso y fin con «Abrir Retroly». Instala en
-      `%LOCALAPPDATA%\Programs\Retroly` (sin administrador) y crea la entrada en
-      «Aplicaciones instaladas». Se conserva con ese nombre como asset
-      compatible para los actualizadores antiguos.
-    - `target\release\retroly_<versión>.exe`: lanzador nativo
-      (`instalador\lanzador.rs`, compilado con `rustc`) que incrusta el MSI. Al
-      abrirlo ejecuta `msiexec /i` con el asistente completo; con `/quiet` (o
-      `/silent`) ejecuta `msiexec /qn /norestart` para la actualización
-      silenciosa desde la app. Es el instalador que se publica y descarga.
-
-    La versión se lee de `Cargo.toml` salvo que se pase `-Version`; el
-    ProductCode se deriva de ella para que las tres compilaciones de idioma
-    compartan identidad y las transformaciones de idioma se incrusten en el MSI
-    base.
-
-    Requiere WiX v5 con las extensiones UI y Util y `rustc` en el PATH:
+    Requiere el SDK de .NET (no basta el runtime; `winget install
+    Microsoft.DotNet.SDK.8`) y WiX v5 con las extensiones UI y Util:
       dotnet tool install --global wix --version 5.*
       wix extension add -g WixToolset.UI.wixext/5.0.2
       wix extension add -g WixToolset.Util.wixext/5.0.2
@@ -34,10 +25,6 @@
 
 .PARAMETER Salida
     Ruta del `.msi`. Por defecto `target\release\retroly.msi`.
-
-.PARAMETER SalidaExe
-    Ruta del instalador `.exe`. Por defecto
-    `target\release\retroly_<versión>.exe`.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\instalador.ps1
@@ -52,8 +39,7 @@
 [CmdletBinding()]
 param(
     [string]$Version = '',
-    [string]$Salida = '',
-    [string]$SalidaExe = ''
+    [string]$Salida = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,7 +48,6 @@ $raiz = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $raiz 'target\release\Retroly.exe'
 $wxs = Join-Path $raiz 'instalador\Retroly.wxs'
 $textos = Join-Path $raiz 'instalador\textos'
-$lanzador = Join-Path $raiz 'instalador\lanzador.rs'
 
 if (-not $Version) {
     $texto = [System.IO.File]::ReadAllText((Join-Path $raiz 'Cargo.toml'))
@@ -77,10 +62,6 @@ if (-not $Salida) {
     $Salida = Join-Path $raiz 'target\release\retroly.msi'
 }
 $Salida = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Salida)
-if (-not $SalidaExe) {
-    $SalidaExe = Join-Path $raiz "target\release\retroly_$Version.exe"
-}
-$SalidaExe = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($SalidaExe)
 
 if (-not (Test-Path -LiteralPath $exe)) {
     throw "No existe '$exe'. Ejecuta antes: cargo build --release"
@@ -88,14 +69,8 @@ if (-not (Test-Path -LiteralPath $exe)) {
 if (-not (Test-Path -LiteralPath $wxs)) {
     throw "No existe '$wxs'."
 }
-if (-not (Test-Path -LiteralPath $lanzador)) {
-    throw "No existe '$lanzador'."
-}
 if (-not (Get-Command wix -ErrorAction SilentlyContinue)) {
-    throw 'No se encontró `wix`. Instálalo con: dotnet tool install --global wix --version 5.*'
-}
-if (-not (Get-Command rustc -ErrorAction SilentlyContinue)) {
-    throw 'No se encontró `rustc`. Instala el toolchain de Rust.'
+    throw 'No se encontró `wix`. Instala el SDK de .NET (`winget install Microsoft.DotNet.SDK.8`), abre una consola nueva y ejecuta: dotnet tool install --global wix --version 5.* (luego añade las extensiones UI y Util; ver cabecera del script).'
 }
 
 $carpeta = Split-Path -Parent $Salida
@@ -233,27 +208,6 @@ if (-not (Test-Path -LiteralPath $Salida)) {
     throw "No se generó '$Salida'."
 }
 
-$carpetaExe = Split-Path -Parent $SalidaExe
-if (-not (Test-Path -LiteralPath $carpetaExe)) {
-    New-Item -ItemType Directory -Force -Path $carpetaExe | Out-Null
-}
-Remove-Item -LiteralPath $SalidaExe -Force -ErrorAction SilentlyContinue
-$env:RETROLY_MSI = $Salida
-try {
-    Write-Host ''
-    Write-Host "=== rustc (retroly_$Version.exe) ===" -ForegroundColor Cyan
-    & rustc --edition 2021 -O $lanzador -o $SalidaExe
-    if ($LASTEXITCODE -ne 0) {
-        throw '`rustc` falló al compilar el lanzador.'
-    }
-} finally {
-    Remove-Item Env:RETROLY_MSI -ErrorAction SilentlyContinue
-}
-if (-not (Test-Path -LiteralPath $SalidaExe)) {
-    throw "No se generó '$SalidaExe'."
-}
-
 Write-Host ''
-Write-Host "MSI compatible sin firmar (por usuario, en-US/es-ES/zh-CN): $Salida" -ForegroundColor Green
-Write-Host "Instalador EXE sin firmar (por usuario, retroly_$Version.exe): $SalidaExe" -ForegroundColor Green
+Write-Host "MSI sin firmar (por usuario, en-US/es-ES/zh-CN): $Salida" -ForegroundColor Green
 Write-Host 'Windows puede avisar de SmartScreen al descargarlo («Más información → Ejecutar de todas formas»).'

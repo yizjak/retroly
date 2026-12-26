@@ -10,8 +10,9 @@ use gpui::prelude::*;
 use gpui::{
     AnimationExt as _, Bounds, Context, Entity, FocusHandle, IntoElement, KeyDownEvent, MouseButton, ParentElement,
     Pixels, Render, SharedString, Styled, Subscription, Window, WindowBounds, WindowControlArea,
-    WindowOptions, canvas, div, img, point, px, size, svg,
+    WindowOptions, canvas, div, img, point, size, svg,
 };
+use crate::comps::tokens::px;
 use gpui_base::input::{InputEvent, InputState};
 
 use crate::ajustes::Ajustes;
@@ -46,7 +47,7 @@ pub const ALTO_MINI: f32 = 160.0;
 const RELLENO_COLUMNA_MINI: f32 = ESPACIO_S;
 /// Iconos y cajas del carril de la mini, agrupados con la escala general:
 /// transporte algo mayor que el de la barra grande y bocina en el estándar.
-const GAP_TRANSPORTE_MINI: f32 = ESPACIO_S;
+const GAP_TRANSPORTE_MINI: f32 = 4.0;
 const LADO_TRANSPORTE_MINI: f32 = 36.0;
 const EXTRA_TRANSPORTE_MINI: f32 = LADO_TRANSPORTE_MINI - LADO_BOTON_ICONO_GRANDE;
 const ANCHO_COLUMNA_VOLUMEN: f32 = LADO_TRANSPORTE_MINI + RELLENO_COLUMNA_MINI * 2.0;
@@ -194,8 +195,8 @@ impl Mini {
                 let ancho = f32::from(bounds.size.width);
                 let alto = f32::from(bounds.size.height);
                 if window.is_maximized()
-                    || (ancho - ANCHO_MINI).abs() > 4.0
-                    || (alto - ALTO_MINI).abs() > 4.0
+                    || (ancho - crate::tema::escalar(ANCHO_MINI)).abs() > 4.0
+                    || (alto - crate::tema::escalar(ALTO_MINI)).abs() > 4.0
                 {
                     return;
                 }
@@ -365,6 +366,26 @@ impl Mini {
                 }
                 cx.stop_propagation();
             }
+            "+" | "=" if mods.control && !mods.alt && !mods.platform => {
+                let raiz = self.raiz.clone();
+                window.defer(cx, move |_window, cx| {
+                    raiz.update(cx, |raiz, cx| {
+                        let escala = raiz.ajustes.escala_ui.siguiente();
+                        raiz.aplicar_escala_ui(escala, cx);
+                    });
+                });
+                cx.stop_propagation();
+            }
+            "-" | "_" if mods.control && !mods.alt && !mods.platform => {
+                let raiz = self.raiz.clone();
+                window.defer(cx, move |_window, cx| {
+                    raiz.update(cx, |raiz, cx| {
+                        let escala = raiz.ajustes.escala_ui.anterior();
+                        raiz.aplicar_escala_ui(escala, cx);
+                    });
+                });
+                cx.stop_propagation();
+            }
             "space" if sin_mods => {
                 self.raiz.update(cx, |raiz, cx| raiz.alternar_reproduccion(cx));
                 cx.stop_propagation();
@@ -457,7 +478,9 @@ impl Render for Mini {
             let maximizada = window.is_maximized();
             if maximizada && !self.maximizada_vista {
                 window.zoom_window();
-                window.resize(size(px(ANCHO_MINI), px(ALTO_MINI)));
+                let ancho = crate::tema::escalar(ANCHO_MINI);
+                let alto = crate::tema::escalar(ALTO_MINI);
+                window.resize(size(gpui::px(ancho), gpui::px(alto)));
             }
             self.maximizada_vista = maximizada;
         }
@@ -1131,7 +1154,7 @@ impl Render for Mini {
         let fondo_raiz = fondo_card;
         let radio = crate::tema::ajustar_a_dispositivo(
             crate::tema::RADIO_TARJETA,
-            window.scale_factor(),
+            window.scale_factor() * crate::tema::escala_ui(),
         );
         let contenido_tarjeta = div()
             .relative()
@@ -1304,8 +1327,9 @@ impl Raiz {
             }
             self.mini_handle = None;
         }
-        let (ancho, alto) = (ANCHO_MINI, ALTO_MINI);
-        let tamano = size(px(ancho), px(alto));
+        let ancho = crate::tema::escalar(ANCHO_MINI);
+        let alto = crate::tema::escalar(ALTO_MINI);
+        let tamano = size(gpui::px(ancho), gpui::px(alto));
         // Con posición guardada se intenta restaurar en su monitor; al
         // arrancar oculta manda el monitor de la invocación.
         let desde_arranque = !self.ventana_visible || !window.is_visible();
@@ -1392,7 +1416,7 @@ impl Raiz {
             self.ajustes.mini_posicion = Some(centrada);
             self.persistir_ajustes(cx);
         }
-        let bounds = Bounds::new(point(px(origen.0), px(origen.1)), tamano);
+        let bounds = Bounds::new(point(gpui::px(origen.0), gpui::px(origen.1)), tamano);
         //NoRevisadoLinux: decoraciones del servidor en Linux, como la principal.
         #[cfg(target_os = "linux")]
         let window_decorations = Some(crate::utils::ventana::decoraciones_linux());

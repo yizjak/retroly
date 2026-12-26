@@ -15,8 +15,9 @@ use gpui::{
     Hitbox, HitboxBehavior, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, ScrollDelta, ScrollEvent, ScrollHandle,
     SharedString, Styled, UniformListScrollHandle, Window, canvas, div, ease_out_quint, fill,
-    linear_color_stop, linear_gradient, point, px, size, uniform_list,
+    linear_color_stop, linear_gradient, point, size, uniform_list,
 };
+use crate::comps::tokens::{fu, px};
 use crate::comps::foco::marcar_raton;
 use crate::comps::tokens::{
     ALTO_BARRA_TITULO, ALTO_DEGRADADO_SCROLL, MS_SCROLL_SUAVE, PASO_RUEDA, acento,
@@ -113,7 +114,7 @@ struct EstadoRueda {
 pub(crate) fn delta_inmediato(delta: &ScrollDelta) -> f32 {
     match delta {
         ScrollDelta::Pixels(pixeles) => f32::from(pixeles.y),
-        ScrollDelta::Lines(lineas) => lineas.y * PASO_RUEDA,
+        ScrollDelta::Lines(lineas) => lineas.y * fu(PASO_RUEDA),
     }
 }
 
@@ -172,7 +173,7 @@ fn programar_frame(
         let maximo = f32::from(handle.max_offset().y).max(0.0);
         let destino = hasta.clamp(-maximo, 0.0);
         if cx.reduce_motion() {
-            handle.set_offset(point(handle.offset().x, px(destino)));
+            handle.set_offset(point(handle.offset().x, gpui::px(destino)));
             estado.update(cx, |estado, _| {
                 estado.ultimo = destino;
                 estado.animando = false;
@@ -184,7 +185,7 @@ fn programar_frame(
         let t = (inicio.elapsed().as_secs_f32() / duracion).clamp(0.0, 1.0);
         let y = actual + (destino - actual) * progreso_rueda(t);
         let x = handle.offset().x;
-        handle.set_offset(point(x, px(y)));
+        handle.set_offset(point(x, gpui::px(y)));
         estado.update(cx, |estado, _| {
             estado.ultimo = y;
             if t >= 1.0 {
@@ -248,7 +249,7 @@ impl RenderOnce for RuedaSuave {
                                 });
                                 let maximo = f32::from(handle_evento.max_offset().y).max(0.0);
                                 let actual = f32::from(handle_evento.offset().y);
-                                let delta = lineas.y * PASO_RUEDA;
+                                let delta = lineas.y * fu(PASO_RUEDA);
                                 if delta < 0.0 && maximo + actual <= TOLERANCIA_FIN_SCROLL {
                                     return;
                                 }
@@ -320,7 +321,7 @@ impl RenderOnce for RuedaSuave {
                             });
                             if (nuevo - actual).abs() > 0.001 {
                                 let x = handle_evento.offset().x;
-                                handle_evento.set_offset(point(x, px(nuevo)));
+                                handle_evento.set_offset(point(x, gpui::px(nuevo)));
                                 window.refresh();
                             }
                         },
@@ -516,12 +517,12 @@ impl Metricas {
         let maximo_axis = f32::from(maximo.y);
         let vista_axis = f32::from(vista.height);
         let largo_total = f32::from(bounds.size.height);
-        let largo_pista = (largo_total - 2.0 * MARGEN_BORDE).max(0.0);
+        let largo_pista = (largo_total - 2.0 * fu(MARGEN_BORDE)).max(0.0);
         let contenido = vista_axis + maximo_axis;
 
         let largo_rodillo = if contenido > 0.0 {
             (largo_pista * vista_axis / contenido)
-                .clamp(LARGO_MINIMO.min(largo_pista), largo_pista)
+                .clamp(fu(LARGO_MINIMO).min(largo_pista), largo_pista)
         } else {
             largo_pista
         };
@@ -553,20 +554,23 @@ impl Metricas {
 
 /// Rectángulo del rodillo para un grosor dado.
 fn recto_rodillo(bounds: Bounds<Pixels>, metricas: &Metricas, grosor: f32) -> Bounds<Pixels> {
+    let grosor_px = fu(grosor);
+    let margen = fu(MARGEN_BORDE);
     let avance = (metricas.largo_pista - metricas.largo_rodillo) * metricas.avance;
-    let x = f32::from(bounds.right()) - MARGEN_BORDE - grosor;
-    let y = f32::from(bounds.top()) + MARGEN_BORDE + avance;
+    let x = f32::from(bounds.right()) - margen - grosor_px;
+    let y = f32::from(bounds.top()) + margen + avance;
     Bounds::new(
-        point(px(x), px(y)),
-        size(px(grosor), px(metricas.largo_rodillo)),
+        point(gpui::px(x), gpui::px(y)),
+        size(gpui::px(grosor_px), gpui::px(metricas.largo_rodillo)),
     )
 }
 
 /// Franja sensible de la barra dentro del área desplazable.
 fn bounds_franja(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    let ancho = fu(ANCHO_FRANJA);
     Bounds::new(
-        point(px(f32::from(bounds.right()) - ANCHO_FRANJA), bounds.top()),
-        size(px(ANCHO_FRANJA), bounds.size.height),
+        point(gpui::px(f32::from(bounds.right()) - ancho), bounds.top()),
+        size(gpui::px(ancho), bounds.size.height),
     )
 }
 
@@ -583,7 +587,7 @@ fn offset_para_posicion(
     bounds: Bounds<Pixels>,
     metricas: &Metricas,
 ) -> f32 {
-    let inicio = f32::from(bounds.top()) + MARGEN_BORDE;
+    let inicio = f32::from(bounds.top()) + fu(MARGEN_BORDE);
     let puntero = f32::from(posicion.y) - inicio;
     let ancla = puntero - metricas.largo_rodillo / 2.0;
     let fraccion = (ancla / metricas.disponible()).clamp(0.0, 1.0);
@@ -604,7 +608,7 @@ fn offset_para_arrastre(
 
 fn aplicar_offset(handle: &ScrollHandle, offset_logico: f32) {
     let mut offset = handle.offset();
-    offset.y = px(-offset_logico);
+    offset.y = gpui::px(-offset_logico);
     handle.set_offset(offset);
 }
 
@@ -953,7 +957,7 @@ pub fn sombra_superior(id: &'static str, fondo: gpui::Hsla, visible: bool) -> An
 
 /// Opacidad de una sombra de scroll según el tramo restante/desplazado.
 fn alfa_sombra(tramo: f32) -> f32 {
-    (tramo / ALTO_DEGRADADO_SCROLL).clamp(0.0, 1.0)
+    (tramo / fu(ALTO_DEGRADADO_SCROLL)).clamp(0.0, 1.0)
 }
 
 /// Sombras superior e inferior de un scroll propio que leen el offset y el
@@ -971,6 +975,8 @@ pub fn sombras_scroll_dinamicas_inset(
         move |bounds, _, window, _| {
             let offset = handle.offset();
             let maximo = handle.max_offset().y;
+            let inset = fu(inset);
+            let alto_sombra = fu(ALTO_DEGRADADO_SCROLL);
             let ancho = (f32::from(bounds.size.width) - 2.0 * inset).max(0.0);
             let izquierda = f32::from(bounds.origin.x) + inset;
             let abajo = f32::from(bounds.origin.y + bounds.size.height);
@@ -980,10 +986,10 @@ pub fn sombras_scroll_dinamicas_inset(
                 let alfa = alfa_sombra(restante);
                 let region = Bounds::new(
                     point(
-                        px(izquierda),
-                        px(abajo - ALTO_DEGRADADO_SCROLL),
+                        gpui::px(izquierda),
+                        gpui::px(abajo - alto_sombra),
                     ),
-                    size(px(ancho), px(ALTO_DEGRADADO_SCROLL)),
+                    size(gpui::px(ancho), gpui::px(alto_sombra)),
                 );
                 window.paint_quad(fill(
                     region,
@@ -998,8 +1004,8 @@ pub fn sombras_scroll_dinamicas_inset(
             if desplazado > 0.5 {
                 let alfa = alfa_sombra(desplazado);
                 let region = Bounds::new(
-                    point(px(izquierda), px(arriba)),
-                    size(px(ancho), px(ALTO_DEGRADADO_SCROLL)),
+                    point(gpui::px(izquierda), gpui::px(arriba)),
+                    size(gpui::px(ancho), gpui::px(alto_sombra)),
                 );
                 window.paint_quad(fill(
                     region,
@@ -1115,7 +1121,7 @@ where
     let base = handle.0.borrow().base_handle.clone();
     let offset = base.offset();
     let maximo = base.max_offset();
-    let sombra_sup = offset.y < px(-0.5);
+    let sombra_sup = offset.y < gpui::px(-0.5);
     let sombra_inf = f32::from(maximo.y) > 0.5
         && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
     let bajo_barra = tope_superior >= ALTO_BARRA_TITULO - 0.5;

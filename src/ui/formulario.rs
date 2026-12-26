@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable, Hsla, IntoElement,
-    ParentElement, SharedString, Styled, Subscription, Window, div, px,
-};
+    ParentElement, SharedString, Styled, Subscription, Window, div, };
+use crate::comps::tokens::px;
 use gpui_base::input::{InputEvent, InputState};
 
 use crate::coleccion::metadata;

@@ -12,8 +12,9 @@ use std::time::Instant;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Div, Hsla, IntoElement, ParentElement, Pixels, Point, SharedString, Styled,
-    canvas, div, px, svg,
+    canvas, div, svg,
 };
+use crate::comps::tokens::px;
 
 use crate::comps::tokens::familia_ui;
 use crate::ui::seleccion::ZonaLista;

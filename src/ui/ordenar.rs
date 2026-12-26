@@ -8,8 +8,9 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Bounds, Context, Div, Hsla, IntoElement, MouseButton, ParentElement, Pixels,
-    SharedString, Stateful, Styled, Window, canvas, div, px, svg,
+    SharedString, Stateful, Styled, Window, canvas, div, svg,
 };
+use crate::comps::tokens::{a_diseno, px};
 
 use crate::ajustes::{
     CategoriaColeccion, OrdenAlbumes, OrdenArtistas, OrdenCanciones, OrdenFavoritos,
@@ -856,19 +857,20 @@ fn panel_popup_barra(
     window: &mut Window,
     cx: &mut Context<Raiz>,
 ) -> AnyElement {
-    let (izquierda, arriba, ancla_derecha) = if bounds.size.width > px(0.0) {
-        let derecha = f32::from(bounds.origin.x + bounds.size.width);
-        let izquierda = (derecha - ANCHO_POPUP).max(8.0);
-        let arriba = f32::from(bounds.origin.y + bounds.size.height) + 8.0;
-        (izquierda, arriba, derecha)
-    } else {
-        let derecha = f32::from(window.viewport_size().width) - 12.0;
-        (
-            (derecha - ANCHO_POPUP).max(8.0),
-            ALTO_BARRA_TITULO + 4.0,
-            derecha,
-        )
-    };
+    let (izquierda, arriba, ancla_derecha) =
+        if f32::from(bounds.size.width) > 0.5 && f32::from(bounds.size.height) > 0.5 {
+            let derecha = a_diseno(f32::from(bounds.origin.x + bounds.size.width));
+            let izquierda = (derecha - ANCHO_POPUP).max(8.0);
+            let arriba = a_diseno(f32::from(bounds.origin.y + bounds.size.height)) + 8.0;
+            (izquierda, arriba, derecha)
+        } else {
+            let derecha = a_diseno(f32::from(window.viewport_size().width)) - 12.0;
+            (
+                (derecha - ANCHO_POPUP).max(8.0),
+                ALTO_BARRA_TITULO + 4.0,
+                derecha,
+            )
+        };
     let panel = div()
         .occlude()
         .absolute()

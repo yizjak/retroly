@@ -11,8 +11,9 @@ use gpui::prelude::*;
 use gpui::{
     AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, DispatchPhase, Hsla,
     IntoElement, MouseButton, ParentElement, Pixels, Point, ScrollEvent, ScrollHandle,
-    SharedString, SpringAnimation, SpringConfig, Stateful, Styled, Window, canvas, div, px, svg,
+    SharedString, SpringAnimation, SpringConfig, Stateful, Styled, Window, canvas, div, svg,
 };
+use crate::comps::tokens::{a_diseno, px};
 
 use crate::comps::interaccion::Marquesina;
 use crate::comps::overlays::{CajaDespliegue, EsquinaDespliegue, panel_desplegable};
@@ -1429,38 +1430,40 @@ impl Raiz {
         let borde_c = colores.borde;
         let debil = cx.entity().downgrade();
         let viewport = window.viewport_size();
-        let ancho_px = f32::from(viewport.width);
-        let alto_px = f32::from(viewport.height);
+        let ancho_px = a_diseno(f32::from(viewport.width));
+        let alto_px = a_diseno(f32::from(viewport.height));
 
         let items = self.items_menu_principal(&menu);
         let opciones = items.len();
         let con_divisor = items.iter().any(|item| item.divisor_antes);
         let alto_items = (alto_px - 76.0).max(120.0);
         let alto_estimado = alto_menu(opciones, con_divisor).min(alto_items + 64.0);
+        let pos_x = a_diseno(f32::from(menu.posicion.x));
+        let pos_y = a_diseno(f32::from(menu.posicion.y));
         let arriba_ancla = menu.anclar_arriba;
         let izquierda = if arriba_ancla || menu.anclar_derecha {
             // `posicion.x` es el borde derecho del botón que ancla el menú.
-            (f32::from(menu.posicion.x) - ANCHO_MENU)
+            (pos_x - ANCHO_MENU)
                 .min(ancho_px - ANCHO_MENU - MARGEN_MENU)
                 .max(MARGEN_MENU)
         } else {
-            f32::from(menu.posicion.x)
+            pos_x
                 .min(ancho_px - ANCHO_MENU - MARGEN_MENU)
                 .max(MARGEN_MENU)
         };
         let arriba = if arriba_ancla {
             // `posicion.y` es el borde superior del botón: el menú queda
             // encima, alineado por abajo con él.
-            (f32::from(menu.posicion.y) - alto_estimado - MARGEN_MENU)
+            (pos_y - alto_estimado - MARGEN_MENU)
                 .min(alto_px - alto_estimado - MARGEN_MENU)
                 .max(MARGEN_MENU)
         } else {
-            f32::from(menu.posicion.y)
+            pos_y
                 .min(alto_px - alto_estimado - MARGEN_MENU)
                 .max(MARGEN_MENU)
         };
-        let direccion_arriba = arriba_ancla
-            || f32::from(menu.posicion.y) + alto_estimado + MARGEN_MENU > alto_px;
+        let direccion_arriba =
+            arriba_ancla || pos_y + alto_estimado + MARGEN_MENU > alto_px;
 
         let mut columna = div().flex().flex_col().w_full();
         let mut divisor_pendiente = false;
@@ -1604,7 +1607,7 @@ impl Raiz {
             .child(contenido);
 
         let generacion = self.generacion_menu_cancion;
-        let desde_derecha = f32::from(menu.posicion.x) > izquierda + 0.5;
+        let desde_derecha = pos_x > izquierda + 0.5;
         let esquina = match (desde_derecha, direccion_arriba) {
             (false, false) => EsquinaDespliegue::ArribaIzquierda,
             (true, false) => EsquinaDespliegue::ArribaDerecha,
@@ -2142,13 +2145,14 @@ impl Raiz {
         let debil = cx.entity().downgrade();
         let bounds = self.bounds_opciones_album.get();
         let viewport = window.viewport_size();
-        let ancho_px = f32::from(viewport.width);
-        let alto_px = f32::from(viewport.height);
+        let ancho_px = a_diseno(f32::from(viewport.width));
+        let alto_px = a_diseno(f32::from(viewport.height));
         let items = self.items_menu_album(&menu);
         let alto = alto_menu_sin_cabecera(items.len());
-        let valido = bounds.size.width > px(0.0) && bounds.size.height > px(0.0);
+        let valido = f32::from(bounds.size.width) > 0.5
+            && f32::from(bounds.size.height) > 0.5;
         let derecha = if valido {
-            f32::from(bounds.origin.x + bounds.size.width)
+            a_diseno(f32::from(bounds.origin.x + bounds.size.width))
         } else {
             ancho_px - 12.0
         };
@@ -2156,13 +2160,13 @@ impl Raiz {
             .max(MARGEN_MENU)
             .min(ancho_px - ANCHO_MENU_ALBUM - MARGEN_MENU);
         let debajo = if valido {
-            f32::from(bounds.origin.y + bounds.size.height) + 6.0
+            a_diseno(f32::from(bounds.origin.y + bounds.size.height)) + 6.0
         } else {
             44.0
         };
         let direccion_arriba = valido && debajo + alto + MARGEN_MENU > alto_px;
         let arriba = if direccion_arriba {
-            (f32::from(bounds.origin.y) - alto - 6.0).max(MARGEN_MENU)
+            (a_diseno(f32::from(bounds.origin.y)) - alto - 6.0).max(MARGEN_MENU)
         } else {
             debajo
         };
@@ -2517,18 +2521,18 @@ impl Raiz {
         let fondo_c = colores.panel;
         let debil = cx.entity().downgrade();
         let viewport = window.viewport_size();
-        let ancho_px = f32::from(viewport.width);
-        let alto_px = f32::from(viewport.height);
+        let ancho_px = a_diseno(f32::from(viewport.width));
+        let alto_px = a_diseno(f32::from(viewport.height));
         let bounds = self.bounds_opciones_lista.get();
         let ancho = 200.0;
         let opciones = 4.0;
         let alto = alto_menu_sin_cabecera(opciones as usize);
-        let derecha = f32::from(bounds.origin.x + bounds.size.width);
+        let derecha = a_diseno(f32::from(bounds.origin.x + bounds.size.width));
         let izquierda = (derecha - ancho).max(8.0).min(ancho_px - ancho - 8.0);
-        let debajo = f32::from(bounds.origin.y + bounds.size.height) + 6.0;
+        let debajo = a_diseno(f32::from(bounds.origin.y + bounds.size.height)) + 6.0;
         let direccion_arriba = debajo + alto + 8.0 > alto_px;
         let arriba = if direccion_arriba {
-            (f32::from(bounds.origin.y) - alto - 6.0).max(8.0)
+            (a_diseno(f32::from(bounds.origin.y)) - alto - 6.0).max(8.0)
         } else {
             debajo
         };

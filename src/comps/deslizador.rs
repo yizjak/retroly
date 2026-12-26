@@ -17,8 +17,9 @@ use gpui::prelude::*;
 use gpui::{
     App, Bounds, DispatchPhase, Div, FocusHandle, Hsla, IntoElement, MouseButton, ParentElement,
     Pixels, Render, RenderOnce, Rgba, ScrollDelta, ScrollEvent, Styled, Window, div,
-    linear_color_stop, linear_gradient, px, relative,
+    linear_color_stop, linear_gradient, relative,
 };
+use crate::comps::tokens::px;
 
 use crate::comps::pintura::{franja_brillo, silueta_pixelada};
 use crate::comps::tokens::{

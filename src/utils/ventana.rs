@@ -374,8 +374,12 @@ fn calcular_bounds(
     let alto_pantalla = area.size.height.as_f32().max(1.0);
 
     let (ancho, alto) = tamano.unwrap_or((1100.0, 750.0));
-    let ancho = ancho.max(ANCHO_MINIMO_VENTANA).min(ancho_pantalla);
-    let alto = alto.max(ALTO_MINIMO_VENTANA).min(alto_pantalla);
+    let ancho = ancho
+        .max(crate::tema::escalar(ANCHO_MINIMO_VENTANA))
+        .min(ancho_pantalla);
+    let alto = alto
+        .max(crate::tema::escalar(ALTO_MINIMO_VENTANA))
+        .min(alto_pantalla);
 
     let centro_dentro = |x: f32, y: f32| {
         let centro_x = x + ancho / 2.0;
@@ -456,8 +460,8 @@ pub fn bounds_iniciales(
 
     let Some(pantalla) = objetivo else {
         let (ancho, alto) = tamano.unwrap_or((1100.0, 750.0));
-        let ancho = ancho.max(ANCHO_MINIMO_VENTANA);
-        let alto = alto.max(ALTO_MINIMO_VENTANA);
+        let ancho = ancho.max(crate::tema::escalar(ANCHO_MINIMO_VENTANA));
+        let alto = alto.max(crate::tema::escalar(ALTO_MINIMO_VENTANA));
         return (
             Bounds::new(point(px(0.0), px(0.0)), size(px(ancho), px(alto))),
             None,

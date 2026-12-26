@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, Context, Entity, FocusHandle, Focusable, Hsla, IntoElement, ParentElement,
-    SharedString, Styled, Subscription, Window, div, px,
-};
+    SharedString, Styled, Subscription, Window, div, };
+use crate::comps::tokens::px;
 use gpui_base::input::{InputEvent, InputState};
 
 use crate::coleccion::models::{Album, Pista};
@@ -895,9 +895,14 @@ impl Raiz {
                 vista.origin.x,
                 vista.origin.y
                     + offset.y
-                    + px(posicion as f32 * (ALTO_FILA_FUSION + SEPARACION_FILAS_FUSION)),
+                    + gpui::px(crate::tema::escalar(
+                        posicion as f32 * (ALTO_FILA_FUSION + SEPARACION_FILAS_FUSION),
+                    )),
             ),
-            gpui::size(vista.size.width, px(ALTO_FILA_FUSION)),
+            gpui::size(
+                vista.size.width,
+                gpui::px(crate::tema::escalar(ALTO_FILA_FUSION)),
+            ),
         );
         let limite = fusion.scroll.max_offset().y;
         if let Some(nuevo) =

@@ -7,8 +7,9 @@ use std::time::Duration;
 use gpui::{
     AnimationExt as _, App, AppContext as _, IntoElement, ParentElement, QuitMode, Styled,
     TaskExt as _, TitlebarOptions, Window, WindowAppearance, WindowBackgroundAppearance,
-    WindowBounds, WindowOptions, div, ease_out_quint, px, size,
+    WindowBounds, WindowOptions, div, ease_out_quint, size,
 };
+use crate::comps::tokens::px;
 
 use crate::ajustes::TemaAplicacion;
 use crate::arranque::{self, Proceso};
@@ -92,6 +93,7 @@ pub fn iniciar(cx: &mut App, proceso: Proceso) {
         WindowAppearance::Dark | WindowAppearance::VibrantDark
     );
     crate::tema::aplicar_tema(ajustes.tema, aparece_oscuro);
+    crate::tema::aplicar_escala(ajustes.escala_ui);
     crate::ui::tema::instalar_tema_base(cx);
     arranque::registrar_integracion(&ajustes);
 

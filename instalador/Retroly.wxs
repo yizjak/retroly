@@ -36,8 +36,10 @@
 
     <Icon Id="Retroly.ico" SourceFile="$(var.Raiz)\recursos\app_icono\256x256.ico" />
     <Property Id="ARPPRODUCTICON" Value="Retroly.ico" />
-    <Property Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" />
     <Property Id="ARPNOMODIFY" Value="1" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.Raiz)\instalador\bitmaps\retroly_dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.Raiz)\instalador\bitmaps\retroly_banner.bmp" />
     <Property Id="INSTALAR_INICIO" Value="1" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.RetrolyAbrir)" />
@@ -83,7 +85,7 @@
         Id="AccesoInicio"
         Directory="ProgramMenuFolder"
         Name="Retroly"
-        Description="Reproductor de música minimalista"
+        Description="!(loc.RetrolyDescripcion)"
         Target="[#ArchivoExe]"
         WorkingDirectory="INSTALLFOLDER"
         Icon="Retroly.ico" />
@@ -95,7 +97,7 @@
         Id="AccesoEscritorio"
         Directory="DesktopFolder"
         Name="Retroly"
-        Description="Reproductor de música minimalista"
+        Description="!(loc.RetrolyDescripcion)"
         Target="[#ArchivoExe]"
         WorkingDirectory="INSTALLFOLDER"
         Icon="Retroly.ico" />

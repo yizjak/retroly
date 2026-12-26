@@ -3,7 +3,22 @@
 //! Los valores salen de [`crate::tema`]; aquí solo se traducen a `Hsla` de
 //! GPUI y a constantes de estilo. No se fija ningún color propio.
 
-use gpui::{BoxShadow, Hsla, Point, SharedString, px, rgba};
+use gpui::{BoxShadow, Hsla, Point, SharedString, rgba};
+
+/// Medida de diseño (en unidades de M) escalada al zoom de interfaz vigente.
+pub fn px(valor: f32) -> gpui::Pixels {
+    gpui::px(crate::tema::escalar(valor))
+}
+
+/// Medida de diseño en `f32` ya escalada, para aritmética previa a `px`.
+pub fn fu(valor: f32) -> f32 {
+    crate::tema::escalar(valor)
+}
+
+/// Devuelve una medida lógica medida en pantalla a unidades de diseño.
+pub fn a_diseno(valor: f32) -> f32 {
+    valor / crate::tema::escala_ui()
+}
 
 #[allow(unused_imports)]
 pub use crate::ui::tema::color;

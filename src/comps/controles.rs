@@ -14,8 +14,9 @@ use std::time::Duration;
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, ClickEvent, Context, CursorStyle,
     Div, Entity, FocusHandle, Hsla, IntoElement, MouseButton, ParentElement, Pixels, Render,
-    RenderOnce, SharedString, Stateful, Styled, TextRun, WeakEntity, Window, canvas, div, px, svg,
+    RenderOnce, SharedString, Stateful, Styled, TextRun, WeakEntity, Window, canvas, div, svg,
 };
+use crate::comps::tokens::{a_diseno, px};
 use gpui::prelude::*;
 use gpui_base::motion::{Transition, transition};
 use gpui_base::{Placement, RootPlugin, TooltipOverlay, TooltipRequest};
@@ -154,11 +155,11 @@ pub(crate) fn desfase_vertical_optico_texto(
     let layout = sistema.layout_line(etiqueta, tamano, std::slice::from_ref(&run), None);
     let id = sistema.resolve_font(&fuente);
     let cap_height = f32::from(sistema.cap_height(id, tamano));
-    desfase_vertical_optico(
+    a_diseno(desfase_vertical_optico(
         f32::from(layout.ascent),
         f32::from(layout.descent).abs(),
         cap_height,
-    )
+    ))
 }
 
 fn desfase_vertical_optico(ascent: f32, descent: f32, cap_height: f32) -> f32 {

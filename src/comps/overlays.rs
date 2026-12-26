@@ -16,8 +16,9 @@ use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, BoxShadow, ClickEvent, Div, FocusHandle,
     IntoElement, ParentElement, SharedString, Stateful, Styled, Window, div, ease_out_quint,
-    point, px, rgba,
+    point, rgba,
 };
+use crate::comps::tokens::{a_diseno, px};
 
 use crate::comps::controles::{BotonPixelado, BotonRetro, ColoresBoton, TamanoBoton};
 use crate::comps::pintura::silueta_pixelada;
@@ -143,7 +144,7 @@ pub fn panel_desplegable(
         let Some(bounds) = bounds.first() else {
             return;
         };
-        let alto = f32::from(bounds.size.height);
+        let alto = a_diseno(f32::from(bounds.size.height));
         if alto <= 0.5 {
             return;
         }
@@ -353,6 +354,7 @@ pub fn panel_modal_con_acento(acento_color: gpui::Hsla) -> Div {
         .w(px(560.0))
         .max_w_full()
         .max_h_full()
+        .min_w(px(0.0))
         .min_h(px(0.0))
         .overflow_hidden()
         .child(silueta_pixelada(panel(), RECORTE_MODAL))
@@ -374,8 +376,8 @@ pub fn panel_modal_con_acento(acento_color: gpui::Hsla) -> Div {
 
 /// Alto máximo de un modal dentro de la ventana, con tope opcional.
 pub fn alto_modal(window: &Window, tope: f32) -> gpui::Pixels {
-    let disponible =
-        (f32::from(window.viewport_size().height) - MARGEN_MODAL * 2.0).max(0.0);
+    let disponible = (a_diseno(f32::from(window.viewport_size().height)) - MARGEN_MODAL * 2.0)
+        .max(0.0);
     px(disponible.min(tope))
 }
 
@@ -469,6 +471,11 @@ pub fn modal_animado_con_fondo(
                 .flex()
                 .items_center()
                 .justify_center()
+                .w_full()
+                .max_w_full()
+                .max_h_full()
+                .min_w(px(0.0))
+                .min_h(px(0.0))
                 .on_children_prepainted(move |bounds, _, _| {
                     if natural_medida.get().is_none()
                         && let Some(bounds) = bounds.first()
@@ -493,8 +500,8 @@ pub fn modal_animado_con_fondo(
                         let escala =
                             ESCALA_MODAL_INICIAL + (1.0 - ESCALA_MODAL_INICIAL) * avance;
                         if let Some(size) = natural_escala.get() {
-                            el.w(px(f32::from(size.width) * escala))
-                                .h(px(f32::from(size.height) * escala))
+                            el.w(gpui::px(f32::from(size.width) * escala))
+                                .h(gpui::px(f32::from(size.height) * escala))
                         } else {
                             el
                         }

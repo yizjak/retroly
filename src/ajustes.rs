@@ -30,6 +30,43 @@ pub enum TemaAplicacion {
     Sistema,
 }
 
+/// Tamaño global de la interfaz (S, M o L). M es el tamaño base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EscalaInterfaz {
+    S,
+    #[default]
+    M,
+    L,
+}
+
+impl EscalaInterfaz {
+    /// Multiplicador global de la interfaz.
+    pub fn factor(self) -> f32 {
+        match self {
+            Self::S => 0.875,
+            Self::M => 1.0,
+            Self::L => 1.25,
+        }
+    }
+
+    /// Escala inmediatamente mayor (`Ctrl +`), o la misma si ya es L.
+    pub fn siguiente(self) -> Self {
+        match self {
+            Self::S => Self::M,
+            Self::M | Self::L => Self::L,
+        }
+    }
+
+    /// Escala inmediatamente menor (`Ctrl -`), o la misma si ya es S.
+    pub fn anterior(self) -> Self {
+        match self {
+            Self::L => Self::M,
+            Self::M | Self::S => Self::S,
+        }
+    }
+}
+
 /// Idioma de la interfaz elegido por el usuario.
 ///
 /// `Auto` resuelve el idioma del sistema una vez al arrancar; si no es español,
@@ -270,6 +307,9 @@ pub struct Ajustes {
     /// Tema visual de la aplicación.
     #[serde(default)]
     pub tema: TemaAplicacion,
+    /// Tamaño global de la interfaz (S, M o L).
+    #[serde(default)]
+    pub escala_ui: EscalaInterfaz,
     /// Idioma de la interfaz (`auto`, `espanol`, `ingles` o `chino`).
     #[serde(default)]
     pub idioma: IdiomaPreferido,
@@ -465,6 +505,7 @@ impl Default for Ajustes {
             carpetas_extra: Vec::new(),
             detectar_cambios: detectar_cambios_por_defecto(),
             tema: TemaAplicacion::default(),
+            escala_ui: EscalaInterfaz::default(),
             idioma: IdiomaPreferido::default(),
             categoria_inicial: CategoriaColeccion::default(),
             orden_albumes: OrdenAlbumes::default(),
@@ -930,5 +971,32 @@ mod pruebas {
         assert_eq!(antiguo.orden_canciones, OrdenCanciones::default());
         assert!(!antiguo.invertir_albumes);
         assert!(!antiguo.invertir_canciones);
+    }
+
+    #[test]
+    fn la_escala_de_interfaz_se_persiste_y_por_defecto_es_m() {
+        let mut ajustes = Ajustes::default();
+        assert_eq!(ajustes.escala_ui, EscalaInterfaz::M);
+        assert_eq!(ajustes.escala_ui.factor(), 1.0);
+
+        ajustes.escala_ui = EscalaInterfaz::L;
+        let json = serde_json::to_string(&ajustes).expect("serializa los ajustes");
+        assert!(json.contains("\"escala_ui\":\"l\""));
+        let leido: Ajustes = serde_json::from_str(&json).expect("lee los ajustes");
+        assert_eq!(leido.escala_ui, EscalaInterfaz::L);
+
+        let antiguo: Ajustes = serde_json::from_str("{}").expect("lee un config antiguo");
+        assert_eq!(antiguo.escala_ui, EscalaInterfaz::M);
+        assert_eq!(antiguo.idioma, IdiomaPreferido::Auto);
+
+        assert_eq!(EscalaInterfaz::S.factor(), 0.875);
+        assert_eq!(EscalaInterfaz::M.factor(), 1.0);
+        assert_eq!(EscalaInterfaz::L.factor(), 1.25);
+        assert_eq!(EscalaInterfaz::S.siguiente(), EscalaInterfaz::M);
+        assert_eq!(EscalaInterfaz::M.siguiente(), EscalaInterfaz::L);
+        assert_eq!(EscalaInterfaz::L.siguiente(), EscalaInterfaz::L);
+        assert_eq!(EscalaInterfaz::L.anterior(), EscalaInterfaz::M);
+        assert_eq!(EscalaInterfaz::M.anterior(), EscalaInterfaz::S);
+        assert_eq!(EscalaInterfaz::S.anterior(), EscalaInterfaz::S);
     }
 }

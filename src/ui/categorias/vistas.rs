@@ -11,8 +11,9 @@ use std::sync::Arc;
 use gpui::{
     AnimationExt as _, AnyElement, BoxShadow, Bounds, Context, CursorStyle, Div, FocusHandle,
     Hsla, IntoElement, MouseButton, ParentElement, Pixels, Render, SharedString, Styled, Window,
-    canvas, div, point, px, svg,
+    canvas, div, point, svg,
 };
+use crate::comps::tokens::px;
 use gpui::prelude::*;
 
 use crate::ajustes::CategoriaColeccion;
@@ -25,7 +26,7 @@ use crate::comps::scroll::{
 };
 use crate::comps::tokens::{
     ALTO_BARRA_TITULO, ALTO_INSIGNIA, ICONO_M, INTERLINEADO_INSIGNIA, LADO_PORTADA_LISTA,
-    TOLERANCIA_FIN_SCROLL, alto_linea, familia_ui, sombra_resplandor_album,
+    TOLERANCIA_FIN_SCROLL, a_diseno, alto_linea, familia_ui, sombra_resplandor_album,
 };
 use crate::tema::{ANCHO_MAX_LISTA_PISTAS, borde, panel_alt, texto_tenue};
 use crate::ui::caratulas::portada;
@@ -129,7 +130,7 @@ impl Raiz {
                 let sin_cabecera = self.vista_sin_cabecera();
                 let radio_tarjeta = crate::tema::ajustar_a_dispositivo(
                     crate::tema::RADIO_TARJETA,
-                    window.scale_factor(),
+                    window.scale_factor() * crate::tema::escala_ui(),
                 );
                 div()
                     .relative()
@@ -232,7 +233,7 @@ impl Raiz {
         let modo_teclado_grid = self.modo_teclado;
 
         let ancho_contenido =
-            (f32::from(window.viewport_size().width) - self.ancho_lateral).max(1.0);
+            (a_diseno(f32::from(window.viewport_size().width)) - self.ancho_lateral).max(1.0);
         let ancho = (ancho_contenido - 2.0 * MARGEN_GRILLA).max(LADO_PORTADA);
         let columnas_deseadas = (((ancho + SEPARACION_GRILLA)
             / (LADO_PORTADA + SEPARACION_GRILLA))
@@ -458,7 +459,7 @@ impl Raiz {
         let acento = color(paleta.acento);
         let total = artistas.len();
         let ancho_contenido =
-            (f32::from(window.viewport_size().width) - self.ancho_lateral).max(1.0);
+            (a_diseno(f32::from(window.viewport_size().width)) - self.ancho_lateral).max(1.0);
         let ancho = (ancho_contenido - 2.0 * MARGEN_ARTISTAS)
             .max(ANCHO_MIN_TARJETA)
             .min(ANCHO_MAX_LISTA_PISTAS);
@@ -1326,7 +1327,7 @@ impl Raiz {
         let cursor_grid = self.cursor_lista.clone();
         let modo_teclado_grid = self.modo_teclado;
         let ancho_contenido =
-            (f32::from(window.viewport_size().width) - self.ancho_lateral).max(1.0);
+            (a_diseno(f32::from(window.viewport_size().width)) - self.ancho_lateral).max(1.0);
         let ancho = (ancho_contenido - 2.0 * MARGEN_ARTISTAS)
             .max(200.0)
             .min(ANCHO_MAX_LISTA_PISTAS);
@@ -1507,7 +1508,7 @@ impl Raiz {
         let lineas = crate::ui::categorias::detalles::lineas_titulo_detalle(
             &lista.nombre,
             crate::ui::categorias::detalles::ancho_titulo_detalle(
-                f32::from(window.viewport_size().width),
+                a_diseno(f32::from(window.viewport_size().width)),
                 self.ancho_lateral,
             ),
             window,
@@ -1515,7 +1516,7 @@ impl Raiz {
         self.alto_titulo_detalle =
             lineas.len().max(1) as f32 * crate::tema::alto_titulo_h4();
         let handle = self.scroll_unificado.clone();
-        let desplazamiento = f32::from(-handle.offset().y).max(0.0);
+        let desplazamiento = a_diseno(f32::from(-handle.offset().y)).max(0.0);
         let caratula = lista.caratula_ruta();
         let tiene_caratula = caratula.is_some();
         let lado = if tiene_caratula {
@@ -1676,7 +1677,7 @@ impl Raiz {
         let celda_fantasma = self.fantasma_fila.clone();
         let activo_arrastre = visibles > 1 && !self.busqueda_activa();
         let ancho_fantasma = {
-            let ancho = f32::from(self.bounds_detalle.get().size.width);
+            let ancho = a_diseno(f32::from(self.bounds_detalle.get().size.width));
             let ancho = if ancho > 0.0 { ancho } else { 480.0 };
             ancho.min(ANCHO_MAX_LISTA_PISTAS)
         };
@@ -1967,7 +1968,7 @@ impl Raiz {
         }
         let offset = handle.offset();
         let maximo = handle.max_offset();
-        let sombra_sup = offset.y < px(-0.5);
+        let sombra_sup = offset.y < gpui::px(-0.5);
         let sombra_inf = f32::from(maximo.y) > 0.5
             && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
         let entidad = cx.entity().downgrade();
@@ -1977,7 +1978,7 @@ impl Raiz {
         let _ = (borde_c, panel_alt_c);
         let radio_tarjeta = crate::tema::ajustar_a_dispositivo(
             crate::tema::RADIO_TARJETA,
-            window.scale_factor(),
+            window.scale_factor() * crate::tema::escala_ui(),
         );
         div()
             .relative()
@@ -2048,7 +2049,7 @@ impl Raiz {
         let orden_rutas: Arc<Vec<PathBuf>> =
             Arc::new(pistas.iter().map(|p| p.ruta.clone()).collect());
         let ancho_fantasma = {
-            let ancho = f32::from(self.bounds_lista_arrastre.get().size.width);
+            let ancho = a_diseno(f32::from(self.bounds_lista_arrastre.get().size.width));
             let ancho = if ancho > 0.0 { ancho } else { 480.0 };
             ancho.min(ANCHO_MAX_LISTA_PISTAS)
         };

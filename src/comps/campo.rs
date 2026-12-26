@@ -6,7 +6,8 @@
 
 use crate::tema::{ALTO_CAMPO, TEXTO_M};
 use crate::tema::{ESPACIO_M};
-use gpui::{App, Entity, Hsla, IntoElement, Window, px};
+use gpui::{App, Entity, Hsla, IntoElement, Window};
+use crate::comps::tokens::px;
 use gpui::prelude::*;
 use gpui_base::input::{Input, InputBase, InputEditorStyle, InputState};
 pub use gpui_base::input::Position;

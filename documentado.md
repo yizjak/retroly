@@ -430,9 +430,10 @@ firma, componente, medida o pitfall va en este archivo.
   se elige esa primera (la del archivo); su id sintético no se pide a LRCLib
   (`pin_red` lo filtra). `DEL ARCHIVO` con letra sincronizada muestra el aviso
   con el botón «Ver sincronizada» que fija el pin en `ID_LETRA_ARCHIVO`, mete
-  la letra del archivo en los resultados y cambia a `SINCRONIZADAS`; ahí la
-  barra de estado solo muestra `DEL ARCHIVO` o `En caché` (vacía si no, sin
-  `SINCRONIZADA`) y la atribución es `LETRA DEL ARCHIVO` sin enlace. El karaoke sigue la línea activa con
+  la letra del archivo en los resultados y cambia a `SINCRONIZADAS`; ahí el pie
+  solo muestra `DEL ARCHIVO` o `En caché` (vacío si no, sin `SINCRONIZADA`) y
+  la atribución es `LETRA DEL ARCHIVO` sin enlace; `DEL ARCHIVO` no pinta pie
+  de estado ni botón de búsqueda. El karaoke sigue la línea activa con
   `indice_linea_activa` y `paso_seguimiento_letras` (lerp 0.2 por frame,
   `letras_animando` unicidad de cadena). El modal `ElegirLetra` usa
   `InputState` con caret al final, `Tab` atrapado entre campo/buscar/lista/X y
@@ -440,10 +441,11 @@ firma, componente, medida o pitfall va en este archivo.
   `Enter` activa su cursor por tarjetas (`mover_cursor` y bounds de
   `on_children_prepainted` para `desplazamiento_a_visible`), `Enter` elige la
   del cursor y `Esc` vuelve al panel antes de cerrar. Las tarjetas usan
-  `RuedaSuave` y `BarraScroll`; la del archivo se titula «Sincronizada del
-  archivo» y participa con el mismo botón «Usar esta»/«En uso» (por defecto
-  está en uso). `elegir_letra` fija el pin, guarda,
-  enciende el lector y cierra el modal. La atribución del modal «Letras encontradas» es un enlace
+  `RuedaSuave` y `BarraScroll`; la del archivo se titula `DEL ARCHIVO`, no
+  pinta previa ni metadatos (solo título y botón de acción a la derecha) y
+  participa con el mismo botón «Usar esta»/«En uso» (por defecto está en uso);
+  las demás pintan la previa de 2 líneas con `INTERLINEADO_TITULO`. `elegir_letra` fija el pin, guarda,
+  enciende el lector y cierra el modal. La atribución del modal «Buscar letras» es un enlace
   centrado (icono `RUTA_ICONO_ENLACE` + texto) con `PointingHand` y clic solo en
   el propio enlace, no en todo el ancho del pie.
 - **Mini**: `Mini` es una entidad propia de una segunda ventana
@@ -559,7 +561,7 @@ firma, componente, medida o pitfall va en este archivo.
   `elegir_carpeta`, `elegir_imagen`, `elegir_listas` y
   `elegir_ruta_guardado` lo pasan como dueño para que Windows/Linux monten el
   diálogo sobre la ventana correcta.
-- **Espaciados estándar S/M/L**: `tema::ESPACIO_S` (6 px), `ESPACIO_M` (12 px)
+- **Espaciados estándar S/M/L**: `tema::ESPACIO_S` (8 px), `ESPACIO_M` (12 px)
   y `ESPACIO_L` (16 px) son el único lugar donde se cambian los espaciados de la
   interfaz (reexportados en `comps::tokens`). S: entre botones, al borde de la
   ventana, entre líneas de texto de elementos distintos y del borde de menús a
@@ -568,6 +570,31 @@ firma, componente, medida o pitfall va en este archivo.
   carátula y título y entre bloques. `PADDING_BARRA_TITULO`,
   `SEPARACION_ICONO_TEXTO` derivan de `ESPACIO_S`; sidebar, barra del reproductor, mini, menús, modales, listas,
   letras, edición y ajustes usan las tres constantes.
+- **Zoom de interfaz**: `ajustes::EscalaInterfaz` (`S` 0,875 / `M` 1,0 por
+  defecto / `L` 1,25) vive en `Ajustes::escala_ui` y se aplica con
+  `tema::aplicar_escala`; `tema::escala_ui()` devuelve el factor vivo y
+  `tema::escalar`/`escalar_con` lo aplican. `comps::tokens::px(valor)` es el
+  `px` escalado que importan `ui/` y `comps/` (nunca el de `gpui`); `fu(valor)`
+  da el `f32` lógico escalado y `a_diseno(valor)` devuelve a unidades de diseño
+  una medida lógica (viewport, bounds, `layout.width`). Reglas para código nuevo:
+  (1) lo que sale de `bounds`, `viewport_size`, offsets de scroll o eventos ya
+  está en píxeles lógicos y no se envuelve en `px()`; si se compara con tokens,
+  pásalo antes por `a_diseno`; (2) las APIs que emiten geometría de ejecución
+  (pintura de canvas, `CajaDespliegue`, `Bounds::new`, `ScrollHandle::set_offset`,
+  `window.resize`) usan `gpui::px` con valores lógicos o `fu(design)`; (3)
+  `CajaDespliegue` y las estimaciones/medidas de texto de menús y desplegables
+  van en unidades de diseño; (4) pixel art y marcos redondeados reciben
+  `scale_factor × escala_ui()` para caer en la rejilla del dispositivo.
+  `Raiz::aplicar_escala_ui` persiste, refresca ventanas y redimensiona la mini;
+  `Ctrl +` / `Ctrl -` avanzan/retroceden la escala en principal y mini. Al
+  crear la ventana principal, `window_min_size` y `calcular_bounds` usan el
+  mínimo escalado; GPUI 0.3 no permite actualizarlo en caliente.
+- **Ancho máximo de modales**: `modal_animado_con_fondo` da al wrapper animado
+  `w_full()` dentro del padding `MARGEN_MODAL` del overlay, de modo que su
+  `max_w_full()` resuelve contra un ancho definido y el panel nunca supera el
+  ancho útil de la ventana. `panel_modal_con_acento` lleva `min_w(0)` para
+  poder encogerse; el contenido interno debe ser flexible (sin anchos fijos
+  mayores que el panel) y envolver o truncar.
 - **Escala tipográfica S/M/L/Título**: todos los tamaños de texto y las
   medidas que dependen de ellos viven en `tema.rs` (reexportados en
   `comps::tokens`). El antiguo paso L (16 px) se integró en M y el antiguo XL
@@ -766,7 +793,8 @@ firma, componente, medida o pitfall va en este archivo.
 - **Selector de nivel de color**: las tres tarjetas (`focos_nivel`) son
   `focusable()` y muestran `anillo_foco_pixelado` al enfocarse en modo teclado;
   `Tab`/flechas recorren el modal en el orden visual (colores → áreas si
-  Personalizado → resplandor → asociaciones → zona de peligro → créditos → X),
+  Personalizado → resplandor → asociaciones → zona de peligro → X; en Carpetas
+  las acciones de carpetas; en App créditos (enlaces) → actualizaciones),
   sin bucles locales; `Enter`/`Espacio` aplican el nivel con
   `fijar_nivel_colores`; los cuatro interruptores de área (`Interruptor` con
   `enfocable(personalizado)`) se añaden al recorrido de foco y se alternan con
@@ -775,7 +803,7 @@ firma, componente, medida o pitfall va en este archivo.
   (enfocando su `Interruptor`), y `Interruptor` detiene la propagación al
   pulsarse para no alternar dos veces; los botones dentro de una tarjeta con
   interruptor (asociar, buscar actualización) cortan su clic.
-- **Pestañas de Ajustes**: `General` y `Carpetas` usan el diseño de pestañas de
+- **Pestañas de Ajustes**: `General`, `Carpetas` y `App` usan el diseño de pestañas de
   letras (fila centrada, padding 14×8, gap 6, borde inferior de 2 px, texto 12
   px medium, hover/foco opaco y anillo de foco pixelado en modo teclado).
 - **Foco de modales**: Ajustes, Atajos e Info de pista enfocan su panel al
@@ -2175,11 +2203,13 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 
 - **Herramienta**: `winget install Microsoft.WinAppCli` (preview; probado con
   0.8.0). Todo lo orquesta `scripts\win.ps1`: pregunta qué hacer (`local`,
-  `msix`, subir versión, sincronizar con WSL o quitar archivos nulos) y, en
-  `local`/`msix`, si se firma (`firmar` o `sinfirmar`); también acepta `-Modo`
-  (`local`, `msix`, `version`, `wsl`, `nul`), `-Firma`, `-Version` y `-Arch`, y
-  para WSL `-ModoWsl`, `-Distro`,
-  `-Destino` y `-SinBorrar`. La subida de versión (`-Modo version`, `-Version`
+  `msix`, subir versión, crear instalador MSI, sincronizar con WSL o quitar
+  archivos nulos) y, en `local`/`msix`/`msi`, si se firma (`firmar` o
+  `sinfirmar`); también acepta `-Modo` (`local`, `msix`, `msi`, `version`,
+  `wsl`, `nul`), `-Firma`, `-Version` y `-Arch`, y para WSL `-ModoWsl`,
+  `-Distro`, `-Destino` y `-SinBorrar`. `msi` compila release, llama a
+  `scripts\instalador.ps1` y, si se elige, firma el `.msi` con el certificado
+  autofirmado local. La subida de versión (`-Modo version`, `-Version`
   opcional) actualiza `Cargo.toml`/`Cargo.lock` (`A.B.C`) y
   `msix\Package.appxmanifest` (`A.B.C.D`) con confirmación previa; Enter sube
   el tercer componente (0.2.9 → 0.3.0; 0.9.9 → 1.0.0). No hay carpeta
@@ -2268,19 +2298,17 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 
 ---
 
-### Release en GitHub (instalador EXE, MSI compatible, AppImage)
+### Release en GitHub (MSI, AppImage)
 
 - **Workflow** `.github/workflows/release.yml`: se dispara al empujar un tag
   `vX.Y.Z`; falla si no coincide con `version` de `Cargo.toml`. Jobs
   `windows` (`windows-latest`), `linux` (`ubuntu-22.04`) y `release` (descarga
   artefactos, genera `SHA256SUMS.txt` con `sha256sum` y publica con
   `gh release create --generate-notes --latest`). Permisos:
-  `contents: write`. Assets: `retroly_<versión>.exe` (instalador principal),
-  `retroly.msi` (compatibilidad con actualizadores antiguos que buscan ese
-  nombre), `retroly.appimage` y `SHA256SUMS.txt` (con los tres). Los nombres sin
-  versión que siguen en `releases/latest/download/<nombre>` son `retroly.msi`,
-  `retroly.appimage` y `SHA256SUMS.txt`; el `.exe` versionado se enlaza desde la
-  página de releases. No hay versión portable oficial. Sin firma de código.
+  `contents: write`. Assets con nombre fijo (`releases/latest/download/<nombre>`):
+  `retroly.msi` (instalador Windows), `retroly.appimage` (Linux) y
+  `SHA256SUMS.txt` (con los dos). No se publica `.exe` versionado ni versión
+  portable oficial. Sin firma de código.
 - **MSI (WiX v5)**: `instalador/Retroly.wxs` +
   `instalador/textos/{es-ES,en-US,zh-CN}.wxl` + `scripts/instalador.ps1` (lee
   la versión de `Cargo.toml` y deriva un `ProductCode` estable de
@@ -2316,19 +2344,24 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   `WIXUI_EXITDIALOGOPTIONALCHECKBOX`/`...TEXT` («Abrir Retroly», marcado por
   defecto) y `WixShellExec` (`BinaryRef="Wix4UtilCA_X64"`, objetivo
   `[#ArchivoExe]`) lo lanza con `DoAction` al pulsar Finalizar.
+  Máscaras propias en `instalador/bitmaps/`: `retroly_dialog.bmp` (493×312 px,
+  `RetrolyBmpDialog`) con `recursos/casete/logo.png` girado 90° a la izquierda
+  en el lateral de la bienvenida, y `retroly_banner.bmp` (493×58 px,
+  `RetrolyBmpBanner`) con `recursos/app_icono/256x256.png` a la derecha en
+  Opciones y Confirmar. Las medidas son píxeles a 96 DPI y equivalen a los
+  370×234 y 370×44 DLU de los controles `Bitmap` de WiX; el fondo es blanco
+  para que los textos (Tahoma negro) se lean igual que con los bitmaps de WiX
+  (493×312 / 493×58). `WixUIDialogBmp`/`WixUIBannerBmp` sustituyen los de la
+  extensión UI, así que también los usan las pantallas estándar (progreso, fin,
+  cancelar, error y mantenimiento), no solo Bienvenida/Opciones/Confirmar.
   `ARPNOMODIFY=1`; el asistente solo se muestra con `NOT Installed` (instalación
   nueva o actualización) y reparar/quitar usan los diálogos estándar de progreso
   y fin. No toca asociaciones ni datos del usuario; el registro solo guarda las
   claves keypath de los accesos directos y se limpia al desinstalar. Sigue sin
   firma y `msiexec /qn` instala en silencio (Inicio sí, Escritorio no).
-  Además, `scripts/instalador.ps1` compila `instalador/lanzador.rs` con `rustc
-  --edition 2021 -O` (variable de entorno `RETROLY_MSI` con la ruta del MSI) y
-  genera `retroly_<versión>.exe` (`-SalidaExe`): ejecutable de subsistema
-  Windows que incrusta el MSI; sin argumentos ejecuta `msiexec /i` con el
-  asistente completo y con `/quiet`, `/silent` o `/qn` ejecuta `msiexec /qn
-  /norestart`, propaga el código de salida y borra el temporal. `retroly.msi`
-  se sigue publicando como asset compatible para actualizadores antiguos.
-  `scripts/instalador.ps1` en UTF-8 con BOM (PS 5.1).
+  `retroly.msi` se publica con ese nombre fijo para no romper a los
+  actualizadores antiguos (ni al 0.3.6, que busca primero un `.exe` versionado y
+  cae al MSI si no existe). `scripts/instalador.ps1` en UTF-8 con BOM (PS 5.1).
 - **AppImage**: `scripts/linux.sh [wsl|linux] appimage` compila release y llama
   a `scripts/appimage.sh [binario] [salida]`. Descarga `linuxdeploy` y
   `appimagetool` (AppImage continuos) en `target/appimage/herramientas` y los
@@ -2357,18 +2390,20 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   `actualizacion.json` (datos): `ultimo_chequeo`
   (segundos UNIX; un fallo también lo guarda) y `pendiente {version, notas}`
   para el modal «Actualizado»; la actualización lista vive en
-  `cache/actualizaciones/{retroly_<versión>.exe|retroly.msi|retroly.appimage,lista.json}`
-  y se restaura al arrancar sin red (`cargar_lista` limpia la caché si ya no es
-  más nueva). `INTERVALO_COMPROBACION` = 24 h; `toca_comprobar(None)` es true.
-  Los actualizadores antiguos (que solo conocen `retroly.msi`) siguen
-  actualizándose porque cada release publica ese MSI compatible y su hash.
+  `cache/actualizaciones/{retroly.msi|retroly.appimage,lista.json}` (o el `.exe`
+  versionado si alguna release lo trajera) y se restaura al arrancar sin red
+  (`cargar_lista` limpia la caché si ya no es más nueva).
+  `INTERVALO_COMPROBACION` = 24 h; `toca_comprobar(None)` es true. Las releases
+  publican solo `retroly.msi`, así que tanto los actualizadores antiguos como el
+  0.3.6 (que prefiere `retroly_<versión>.exe` y cae al MSI) se actualizan con
+  ese asset.
 - **Frontera** `utils/actualizacion.rs`: `es_tienda()` =
   `asociaciones::empaquetado()` (MSIX); `soportada()` = Windows no-MSIX o
   Linux. `instalar()` Windows: PowerShell oculto (`CREATE_NO_WINDOW`) espera al
-  PID actual y ejecuta en silencio el archivo descargado: si es `.exe`, lo
-  lanza con `'/quiet' -Wait` (el lanzador ejecuta `msiexec /qn /norestart`); si
-  es `.msi` (release antigua o caída), `msiexec /i <msi> /passive /norestart
-  -Wait`; si sale 0, abre `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`. Linux
+  PID actual y ejecuta en silencio el archivo descargado: si es `.msi`,
+  `msiexec /i <msi> /qn /norestart -Wait`; si es el `.exe` de una release que
+  lo traiga, lo lanza con `'/quiet' -Wait`; si sale 0 o 3010, abre
+  `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`. Linux
   (`//NoRevisadoLinux`): si `$APPIMAGE` existe y su carpeta es escribible copia
   al lado con `chmod 755` y `rename()`, y relanza con un `sh` que espera al PID
   (la instancia única cerraría la nueva si arrancara antes); si no, guarda en
@@ -2381,7 +2416,7 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   Si hay versión nueva: aviso «Descargando actualización» y descarga en segundo
   plano; al terminar, `Lista` habilita la fila «Actualizar» del sidebar (encima
   de ATAJOS, icono `play.svg`, solo visible en ese estado, también en
-  `handles_seccion`) y en Ajustes (encima de Créditos) el botón pasa a
+  `handles_seccion`) y en Ajustes → App (debajo de Créditos) el botón pasa a
   «Instalar». En Ajustes: interruptor «Actualizaciones automáticas» y botón
   manual -> «Buscando…» deshabilitado -> «Descargando…» deshabilitado ->
   «Instalar»; línea de estado para «al día»/error/«Nueva versión X lista».

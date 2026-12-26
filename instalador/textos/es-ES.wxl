@@ -2,14 +2,15 @@
 <WixLocalization Culture="es-ES" Codepage="65001" SummaryInformationCodepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
   <String Id="RetrolyTitulo" Value="Instalación de [ProductName]" />
   <String Id="RetrolyBienvenidaTitulo" Value="{\WixUI_Font_Bigger}Bienvenido a la instalación de [ProductName]" />
-  <String Id="RetrolyBienvenidaTexto" Value="Este asistente instalará [ProductName] solo para tu cuenta de usuario, sin pedir permisos de administrador.&#xD;&#xA;&#xD;&#xA;Haz clic en Siguiente para elegir los accesos directos e instalar." />
+  <String Id="RetrolyBienvenidaTexto" Value="Este asistente instalará [ProductName] solo para tu cuenta de usuario, sin pedir permisos de administrador.&#xD;&#xA;&#xD;&#xA;Haz clic en Siguiente para continuar." />
   <String Id="RetrolyOpcionesTitulo" Value="{\WixUI_Font_Title}Accesos directos" />
   <String Id="RetrolyOpcionesTexto" Value="Elige dónde quieres crear accesos directos a [ProductName]." />
   <String Id="RetrolyOpcionInicio" Value="Crear un acceso directo en el &amp;menú Inicio" />
   <String Id="RetrolyOpcionEscritorio" Value="Crear un acceso directo en el &amp;escritorio" />
   <String Id="RetrolyConfirmarTitulo" Value="{\WixUI_Font_Title}Listo para instalar" />
   <String Id="RetrolyConfirmarTexto" Value="Haz clic en Instalar para comenzar." />
-  <String Id="RetrolyConfirmarResumen" Value="[ProductName] se instalará en:&#xD;&#xA;[INSTALLFOLDER]&#xD;&#xA;&#xD;&#xA;Al terminar podrás abrir Retroly desde el último paso." />
+  <String Id="RetrolyConfirmarResumen" Value="[ProductName] se instalará en:&#xD;&#xA;[INSTALLFOLDER]" />
+  <String Id="RetrolyDescripcion" Value="Un reproductor retro-futurista" />
   <String Id="RetrolyAbrir" Value="Abrir Retroly" />
   <String Id="RetrolyFeatureInicio" Value="Acceso directo en el menú Inicio" />
   <String Id="RetrolyFeatureEscritorio" Value="Acceso directo en el escritorio" />

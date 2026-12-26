@@ -18,7 +18,7 @@ aquí solo se referencia (`ver documentado §X`). No dupliques detalle técnico.
 
 ## 🎯 Objetivo
 
-Reproductor de música minimalista en **Rust (2024) + GPUI** para **Windows 10/11**
+Reproductor de música retro-futurista en **Rust (2024) + GPUI** para **Windows 10/11**
 y **Linux** (X11/XWayland y WSLg). Lee **FLAC / WAV / MP3 / M4A / AAC** desde
 carpetas configurables.
 
@@ -445,10 +445,11 @@ Reglas:
   búsqueda en cascada (artista+título+álbum → sin álbum → nombre de archivo).
   Si la letra incrustada viene sincronizada (LRC `[mm:ss]` o marcas inline
   `<mm:ss.xx>`, que se ocultan sin tocar el archivo), se coloca primera en
-  `SINCRONIZADAS` y en los resultados como «Sincronizada del archivo», se
+  `SINCRONIZADAS` y en los resultados como `DEL ARCHIVO`, se
   selecciona por defecto (salvo pin del usuario), usa la misma dinámica de
-  karaoke que LRCLib y en el pie solo muestra `DEL ARCHIVO`, `En caché` o
-  vacío (nunca `SINCRONIZADA`); `DEL ARCHIVO`
+  karaoke que LRCLib y en el pie de `SINCRONIZADAS` solo muestra `DEL ARCHIVO`,
+  `En caché` o vacío (nunca `SINCRONIZADA`; `DEL ARCHIVO` no tiene pie de
+  estado ni botón de búsqueda); `DEL ARCHIVO`
   muestra «Esta letra sí está sincronizada en el archivo.» y el botón «Ver
   sincronizada» que lleva a `SINCRONIZADAS` y fija la letra del archivo aunque
   hubiera otra elegida por el usuario. Se puede cambiar a otra o buscar en
@@ -461,15 +462,17 @@ Reglas:
 - [x] Atribución a LRCLib con enlace y cursor de mano (en el modal es un
   enlace centrado con icono y clic solo en el enlace; con la letra del archivo
   muestra `LETRA DEL ARCHIVO` sin enlace), estados de búsqueda/sin
-  resultados/sin conexión, marca de caché/`DEL ARCHIVO`, barra de estado
-  (`SINCRONIZADA`/`SIN CRONIZAR`, `En caché`) y `BUSCAR` de solo icono.
+  resultados/sin conexión, marca `En caché` en el pie de `SINCRONIZADAS` y
+  `BUSCAR` de solo icono (solo en esa pestaña).
 - [x] Etiqueta al pie `título · artista` centrada, 14 px en acento y Kode Mono
-  con marquesina; modal «Letras encontradas» con consulta editable, refrescar,
-  vista previa, insignias y pin por pista; lista con foco de cuadro completo y
+  con marquesina; modal «Buscar letras» con consulta editable, refrescar,
+  vista previa (más compacta; sin previa en la del archivo), insignias y pin
+  por pista; lista con foco de cuadro completo y
   navegación por tarjetas con `Enter`/`Esc` como en fusión; memoria acotada,
   caché/pines persistentes con limpieza al borrar pistas, pestaña y visibilidad
-  recordadas. En «Letras encontradas» la letra sincronizada del archivo sale
-  primera, con botón «Usar esta»/«En uso» como el resto.
+  recordadas. En «Buscar letras» la letra sincronizada del archivo sale
+  primera con título `DEL ARCHIVO` (solo título y botón de acción), sin
+  previa, y con botón «Usar esta»/«En uso» como el resto.
 - [x] `DEL ARCHIVO` se atenúa sin letra embebida pero sigue pulsable.
 
 ### Favoritos y listas
@@ -493,10 +496,10 @@ Reglas:
   karaoke 17/22 redondeado y parallax 24→36 con tokens propios; excepciones
   compactas `TEXTO_BUSCADOR`/`ALTO_BUSCADOR` 28 y `ALTO_CAMPO_COMPACTO` 20) e
   iconos en enteros agrupados en `ICONO_S` 14 (seek de barra, contraer/expandir
-  sidebar, botones de ventana de la barra principal y topbar de la mini),
-  `ICONO_M` 16 (por defecto, barra de título principal y cabecera de la
-  inmersiva: menús, acciones, filas y bocina mini), `ICONO_L` 18 (sidebar,
-  transporte de mini y barra, recentrar, curvas del casete) e `ICONO_REP` 22
+  sidebar y topbar de la mini),
+  `ICONO_M` 16 (por defecto, sidebar, barra de título principal y cabecera de
+  la inmersiva: menús, acciones, filas, botones de ventana y bocina mini), `ICONO_L` 18
+  (transporte de mini y barra, recentrar, curvas del casete) e `ICONO_REP` 22
   (solo anterior, play/pausa/aleatorio y siguiente de la inmersiva); cajas de botón
   22/26/30 y reproducción 34; play 44; mini: transporte 18 en caja 36, bocina 16 en caja 26,
   columna 48; ojo, curvas de portada y cinta del casete quedan relativos a su
@@ -516,6 +519,14 @@ Reglas:
 - [x] Espaciados estándar S/M/L (`tema::ESPACIO_S/M/L`) en toda la interfaz:
   sidebar, barra del reproductor, mini, menús, modales, listas, letras, edición
   y ajustes.
+- [x] Zoom de interfaz S/M/L (`EscalaInterfaz`, `Ajustes::escala_ui`): factor
+  global aplicado en `tema.rs` sobre las medidas de diseño mediante
+  `comps::tokens::px/fu/a_diseno`; tarjeta «Tamaño de la interfaz» en Ajustes
+  justo debajo de «Categoría al abrir» (S / M por defecto / L), persistente,
+  atajos globales `Ctrl +` / `Ctrl -` (también en la mini), mini y mínimos de
+  ventana escalados, pixel art alineado a la rejilla del dispositivo con
+  `scale_factor × zoom`, y geometría de ejecución (bounds, scroll, puntero,
+  medidas de texto) sin doble escala. `Restablecer` vuelve a M.
 - [x] Tarjeta principal con esquinas izquierdas redondeadas a escala de
   dispositivo, borde y máscara opaca en las cuñas; vidrio del sidebar en toda la
   fila; Mica Alt en caliente claro/oscuro en Windows.
@@ -567,13 +578,13 @@ Reglas:
   último tab stop, «Esc» junto a la X, Cancelar con icono y confirmar destructivo
   en rojo con icono de eliminar; cabeceras a 2 líneas y pies fijos; cuerpo con
   scroll a sangre, `RuedaSuave` y sombras dinámicas.
-- [x] Ajustes con pestañas General/Carpetas dentro del scroll, títulos parallax
+- [x] Ajustes con pestañas General/Carpetas/App dentro del scroll, títulos parallax
   de Ajustes/Atajos, desplegables animados de idioma y categoría inicial (ancho
   medido por el texto más largo, alineados a la derecha del disparador y con
   anillo de foco), tarjetas de color (3 niveles enfocables con flechas/`Enter` +
   4 áreas animadas en Personalizado),
-  interruptores con anillo, zona de peligro, respaldo M3U8 y créditos con
-  isotipo animado (cinta).
+  interruptores con anillo, zona de peligro, respaldo M3U8 y pestaña App con
+  créditos (isotipo animado con cinta) y, debajo, actualizaciones.
 - [x] Marquesina infinita con espera 1200 ms, paso 130 ms/carácter, pausa 2000 ms
   y reinicio; estática si cabe; respeta `reduce_motion`; usada en tarjetas,
   barra, mini, menús y pie de letras.
@@ -656,7 +667,7 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   cabecera parallax), tema claro/oscuro/sistema en vivo y Mica Alt solo Windows.
 - [x] Idioma `AUTO`/`ESPAÑOL`/`ENGLISH`/`中文` persistido; `AUTO` cae a español;
   catálogo `recursos/textos/{es,en,zh}.json`.
-- [x] Pestañas `General` y `Carpetas`; rutas en borrador (`Aplicar`/`Cancelar`,
+- [x] Pestañas `General`, `Carpetas` y `App`; rutas en borrador (`Aplicar`/`Cancelar`,
   hasta cinco carpetas sin anidarse y categoría inicial). Sin carpeta válida, la bienvenida a
   pantalla completa sustituye el layout y bloquea la app hasta `Aplicar` o
   `Salir`; al arrancar con carpetas configuradas ausentes las muestra prefijadas
@@ -695,9 +706,10 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   `Borrar caché y letras` limpia memoria, pines y disco, y reinicia sin tocar
   ajustes, favoritos ni listas (volcando antes los ajustes pendientes). Los cambios de idioma refrescan tooltips del
   sistema y re-registran asociaciones.
-- [x] Créditos con isotipo de 54 px animado (cinta 250/1000 ms), versión,
-  licencia `AGPL-3.0`, enlaces a desarrollador/privacidad con icono de enlace,
-  «Hecho en Rust, con ♥ por Yizjak».
+- [x] Pestaña `App`: créditos arriba con isotipo de 54 px animado (cinta
+  250/1000 ms), versión, licencia `AGPL-3.0`, enlaces a desarrollador/privacidad
+  con icono de enlace y «Hecho en Rust, con ♥ por Yizjak»; debajo, la tarjeta de
+  actualizaciones (interruptor y botón).
 - [x] Persistencia centralizada con respaldo, escrituras atómicas con temporal
   único, guardado de ajustes agrupado (~400 ms) con volcado al cerrar, y registro
   de fallos.
@@ -764,28 +776,25 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 ### Distribución y releases
 
 - [x] Release en GitHub (`.github/workflows/release.yml`, tag `vX.Y.Z` = versión
-  de `Cargo.toml`): `retroly_<versión>.exe` (instalador Windows: lanzador
-  `instalador/lanzador.rs` con el MSI incrustado, `/quiet` para actualizar en
-  silencio), `retroly.msi` (compatible con actualizadores antiguos, WiX v5),
-  ambos generados por `scripts/instalador.ps1`, por usuario sin administrador y
-  sin firmar;
-  asistente en español, inglés y chino según el idioma de Windows (inglés por
-  defecto), con bienvenida, elección de accesos directos en
-  Inicio/Escritorio, confirmación, progreso y fin con «Abrir Retroly»;
-  `retroly.appimage` (linuxdeploy + appimagetool en Ubuntu 22.04 con
-  `scripts/linux.sh appimage` + `scripts/appimage.sh`) y `SHA256SUMS.txt`;
-  enlaces de descarga en el README.
+  de `Cargo.toml`): `retroly.msi` (WiX v5, `instalador/Retroly.wxs` +
+  `scripts/instalador.ps1`, por usuario sin administrador y sin firmar; asistente
+  en español, inglés y chino según el idioma de Windows (inglés por defecto), con
+  bienvenida, elección de accesos directos en Inicio/Escritorio, confirmación,
+  progreso y fin con «Abrir Retroly»), `retroly.appimage` (linuxdeploy +
+  appimagetool en Ubuntu 22.04 con `scripts/linux.sh appimage` +
+  `scripts/appimage.sh`) y `SHA256SUMS.txt`; enlaces de descarga en el README.
 - [x] Actualizador en la app (`src/actualizacion/`, `src/ui/actualizacion.rs`,
   `utils/actualizacion.rs`): comprobación diaria silenciosa (ajuste
   `actualizacion_automatica`, 24 h), botón «Buscar actualización» en Ajustes
   («Buscando…» → «Descargando…» → «Instalar»), aviso «Descargando actualización»,
   fila «Actualizar» en el sidebar solo cuando la actualización está lista,
   verificación SHA-256 (`sha2`) contra `SHA256SUMS.txt` y descarga en
-  `cache/actualizaciones` (en Windows elige `retroly_<versión>.exe` y cae a
-  `retroly.msi` si falta; en Linux `retroly.appimage`). Instalar guarda sesión
-  y notas, instala y relanza (instalador `.exe` con `/quiet` o MSI con
-  `msiexec /passive` en Windows; reemplazo del AppImage o guardado en Descargas
-  en Linux) y al reiniciar muestra una vez el modal «Actualizado», con las notas
+  `cache/actualizaciones` (en Windows `retroly.msi`, prefiriendo un
+  `retroly_<versión>.exe` si alguna release lo trae; en Linux
+  `retroly.appimage`). Instalar guarda sesión y notas, instala y relanza (MSI
+  con `msiexec /qn /norestart` o `.exe` con `/quiet` en Windows; reemplazo del
+  AppImage o guardado en Descargas en Linux) y al reiniciar muestra una vez el
+  modal «Actualizado», con las notas
   de la release interpretadas (títulos, viñetas y texto) y el enlace «Ver
   cambios en GitHub»; se cierra con X, Esc o Enter/Espacio sobre la X. La versión MSIX
   de Microsoft Store no tiene controles: en Ajustes muestra «Actualizaciones a
@@ -793,7 +802,6 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 
 ### Planes pendientes
 
-- [ ] Zoom de interfaz S/M/L (plan en `zoom_plan.md`).
 - [ ] Notificaciones del sistema al cambiar de pista.
 - [ ] Empaquetado `.app` (macOS).
 
@@ -807,7 +815,7 @@ añádelo a esta tabla. No crees abstracciones de un solo uso.
 
 | Módulo | Qué resuelve | API principal |
 |---|---|---|
-| `comps/tokens.rs` | Colores, tipografía, medidas y duraciones GPUI desde `tema.rs`. | `color`, `fondo`, `panel`, `panel_alt`, `texto`, `texto_tenue`, `acento`, `borde`, `peligro`, `sobre_acento`, `con_alfa`, `panel_traslucido`, `familia_ui`, `familia_titulo`, `ALTO_DEGRADADO_SCROLL`, `PASO_RUEDA`, `MS_SCROLL_SUAVE` |
+| `comps/tokens.rs` | Colores, tipografía, medidas y duraciones GPUI desde `tema.rs`. | `color`, `fondo`, `panel`, `panel_alt`, `texto`, `texto_tenue`, `acento`, `borde`, `peligro`, `sobre_acento`, `con_alfa`, `panel_traslucido`, `familia_ui`, `familia_titulo`, `px`, `fu`, `a_diseno`, `ALTO_DEGRADADO_SCROLL`, `PASO_RUEDA`, `MS_SCROLL_SUAVE` |
 | `comps/pintura.rs` | Siluetas, marcos y brillos pixelados alineados a la rejilla del dispositivo. | `silueta_pixelada`, `marco_pixelado`, `sombra_plastica`, `franja_brillo`, `anillo_foco_pixelado`, `pintar_silueta`, `pintar_marco` |
 | `comps/controles.rs` | Botones, interruptor, tooltip anclado y foco visual. | `BotonRetro`, `BotonPixelado`, `Interruptor`, `ColoresBoton`, `BurbujaTooltip`, `TooltipAnclado`, `TooltipsRoot`, `con_tooltip_div`, `ocultar_tooltips` |
 | `comps/campo.rs` | Campo de texto sobre `InputState`/`InputBase`; `campo_texto_sin_marco` para envoltorios con marco propio. | `nuevo_estado`, `campo_texto`, `campo_texto_sin_marco`, `enfocar_al_final`, `fijar_seleccion_input` |
@@ -831,7 +839,9 @@ Reglas:
 
 - **Modales**: `comps::overlays::modal_animado` + `panel_modal` y piezas de
   chrome; estado/animación (`DialogoEliminar`, `generacion`, `cerrando`) en
-  `Raiz` o en la vista dueña.
+  `Raiz` o en la vista dueña. El wrapper animado de `modal_animado` ocupa el
+  ancho útil de la ventana (`w_full` dentro del margen del overlay), así el
+  panel se limita al 100% visible y su contenido flexible se adapta.
 - **Menús y desplegables**: `bloqueo_rueda` para clic fuera/rueda; `RuedaSuave`
   para scroll interno; hover animado con muelle; no usar `.cursor_pointer()` en
   filas/botones. Los paneles usan `panel_desplegable` para abrir con máscara

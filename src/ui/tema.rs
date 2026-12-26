@@ -1,6 +1,7 @@
 //! Traducción del tema Retroly a los tokens de `gpui-base`.
 
-use gpui::{Hsla, px, rgb, rgba};
+use gpui::{Hsla, rgb, rgba};
+use crate::comps::tokens::px;
 use gpui_base::{
     ScrollbarMode, ScrollbarStyles, ScrollbarTheme, Theme, ThemeAppearance,
 };

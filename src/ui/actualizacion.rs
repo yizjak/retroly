@@ -10,8 +10,8 @@ use std::path::PathBuf;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, FocusHandle, IntoElement, SharedString, Window, div, px,
-};
+    AnyElement, App, Context, FocusHandle, IntoElement, SharedString, Window, div, };
+use crate::comps::tokens::px;
 
 use crate::actualizacion::notas::{BloqueNotas, NotasRelease, interpretar_notas};
 use crate::actualizacion::Release;

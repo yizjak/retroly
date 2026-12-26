@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt as _, App, ClickEvent, Font, Hsla, IntoElement,
-    ParentElement, RenderOnce, SharedString, Styled, TextRun, Window, div, ease_out_quint, px,
-    relative,
+    ParentElement, RenderOnce, SharedString, Styled, TextRun, Window, div, ease_out_quint, relative,
 };
+use crate::comps::tokens::{a_diseno, px};
 use gpui::prelude::*;
 
 use crate::comps::tokens::{
@@ -103,7 +103,7 @@ impl RenderOnce for Marquesina {
             std::slice::from_ref(&run),
             None,
         );
-        let ancho_texto = f32::from(layout.width);
+        let ancho_texto = a_diseno(f32::from(layout.width));
         let ancho_visible = match (self.ancho, self.ancho_max) {
             (Some(ancho), _) => ancho,
             (None, Some(max)) if max > 0.5 => ancho_texto.min(max),
