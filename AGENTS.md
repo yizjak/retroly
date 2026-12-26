@@ -321,8 +321,9 @@ Reglas:
   pero conserva las pistas de raíces ausentes o subcarpetas ilegibles; cambiar
   carpeta no reescanea las conservadas: al añadir solo se recorre la carpeta
   nueva con progreso en vivo (`escanear_raices_con_progreso`) y aviso
-  «Terminado en Xs», y al quitar se retiran sus pistas sin limpiar la caché; una
-  colección confirmada vacía borra el índice. Un solo
+  «Terminado en Xs»; al quitar solo se retiran sus pistas en memoria, sin estado
+  de escaneo ni aviso, y sin limpiar la caché; una colección confirmada vacía
+  borra el índice. Un solo
   escaneo a la vez con generación, tarea cancelable y comprobación pendiente:
   cargas viejas no pisan una colección recién reiniciada. Con índice, la
   colección se pinta al instante y el incremental corre en silencio (sin
@@ -442,21 +443,33 @@ Reglas:
 - [x] Pestañas `SINCRONIZADAS` → `DEL ARCHIVO` (abre en `SINCRONIZADAS`),
   búsqueda automática en LRCLib al abrir, cambiar de pestaña o de pista, y
   búsqueda en cascada (artista+título+álbum → sin álbum → nombre de archivo).
+  Si la letra incrustada viene sincronizada (LRC `[mm:ss]` o marcas inline
+  `<mm:ss.xx>`, que se ocultan sin tocar el archivo), se coloca primera en
+  `SINCRONIZADAS` y en los resultados como «Sincronizada del archivo», se
+  selecciona por defecto (salvo pin del usuario), usa la misma dinámica de
+  karaoke que LRCLib y en el pie solo muestra `DEL ARCHIVO`, `En caché` o
+  vacío (nunca `SINCRONIZADA`); `DEL ARCHIVO`
+  muestra «Esta letra sí está sincronizada en el archivo.» y el botón «Ver
+  sincronizada» que lleva a `SINCRONIZADAS` y fija la letra del archivo aunque
+  hubiera otra elegida por el usuario. Se puede cambiar a otra o buscar en
+  LRCLib.
 - [x] Letras con espaciado `ESPACIO_S` entre líneas y en el relleno de cada una.
 - [x] Karaoke con línea activa en píldora de acento, centrado suave,
   deslizamiento por frame y salto al pulsar una línea; scroll manual pausa el
   seguimiento 4 s y botón flotante `subir`/`bajar` para recentrar; navegación de
   líneas con teclado.
 - [x] Atribución a LRCLib con enlace y cursor de mano (en el modal es un
-  enlace centrado con icono y clic solo en el enlace), estados de búsqueda/sin
-  resultados/sin conexión, marca de caché, barra de estado
-  (`SINCRONIZADA`/`SIN CRONIZAR`, `CACHÉ`) y `BUSCAR` de solo icono.
+  enlace centrado con icono y clic solo en el enlace; con la letra del archivo
+  muestra `LETRA DEL ARCHIVO` sin enlace), estados de búsqueda/sin
+  resultados/sin conexión, marca de caché/`DEL ARCHIVO`, barra de estado
+  (`SINCRONIZADA`/`SIN CRONIZAR`, `En caché`) y `BUSCAR` de solo icono.
 - [x] Etiqueta al pie `título · artista` centrada, 14 px en acento y Kode Mono
   con marquesina; modal «Letras encontradas» con consulta editable, refrescar,
   vista previa, insignias y pin por pista; lista con foco de cuadro completo y
   navegación por tarjetas con `Enter`/`Esc` como en fusión; memoria acotada,
   caché/pines persistentes con limpieza al borrar pistas, pestaña y visibilidad
-  recordadas.
+  recordadas. En «Letras encontradas» la letra sincronizada del archivo sale
+  primera, con botón «Usar esta»/«En uso» como el resto.
 - [x] `DEL ARCHIVO` se atenúa sin letra embebida pero sigue pulsable.
 
 ### Favoritos y listas
@@ -497,7 +510,9 @@ Reglas:
 - [x] Cambio de categoría animado: la página actual sale 80 ms (fundido y 8 px
   hacia arriba/abajo según el orden del sidebar) y la nueva entra en 140 ms;
   clics rápidos durante la salida conservan el fundido y solo cambian el
-  destino; `reduce_motion` cambia al instante.
+  destino; el fondo resaltado de la categoría se desliza con un muelle crítico
+  hasta la elegida (también en clics rápidos, sin esperar la salida de la
+  página); `reduce_motion` cambia al instante.
 - [x] Espaciados estándar S/M/L (`tema::ESPACIO_S/M/L`) en toda la interfaz:
   sidebar, barra del reproductor, mini, menús, modales, listas, letras, edición
   y ajustes.
@@ -749,20 +764,28 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 ### Distribución y releases
 
 - [x] Release en GitHub (`.github/workflows/release.yml`, tag `vX.Y.Z` = versión
-  de `Cargo.toml`): `retroly.msi` (WiX v5, por usuario sin administrador,
-  `instalador/Retroly.wxs` + `scripts/instalador.ps1`, sin firmar),
-  `retroly_portable.exe`, `retroly.appimage` (linuxdeploy + appimagetool en
-  Ubuntu 22.04 con `scripts/linux.sh appimage` + `scripts/appimage.sh`) y
-  `SHA256SUMS.txt`; enlaces de descarga en el README.
+  de `Cargo.toml`): `retroly_<versión>.exe` (instalador Windows: lanzador
+  `instalador/lanzador.rs` con el MSI incrustado, `/quiet` para actualizar en
+  silencio), `retroly.msi` (compatible con actualizadores antiguos, WiX v5),
+  ambos generados por `scripts/instalador.ps1`, por usuario sin administrador y
+  sin firmar;
+  asistente en español, inglés y chino según el idioma de Windows (inglés por
+  defecto), con bienvenida, elección de accesos directos en
+  Inicio/Escritorio, confirmación, progreso y fin con «Abrir Retroly»;
+  `retroly.appimage` (linuxdeploy + appimagetool en Ubuntu 22.04 con
+  `scripts/linux.sh appimage` + `scripts/appimage.sh`) y `SHA256SUMS.txt`;
+  enlaces de descarga en el README.
 - [x] Actualizador en la app (`src/actualizacion/`, `src/ui/actualizacion.rs`,
   `utils/actualizacion.rs`): comprobación diaria silenciosa (ajuste
   `actualizacion_automatica`, 24 h), botón «Buscar actualización» en Ajustes
   («Buscando…» → «Descargando…» → «Instalar»), aviso «Descargando actualización»,
   fila «Actualizar» en el sidebar solo cuando la actualización está lista,
   verificación SHA-256 (`sha2`) contra `SHA256SUMS.txt` y descarga en
-  `cache/actualizaciones`. Instalar guarda sesión y notas, instala y relanza
-  (MSI por usuario en Windows; reemplazo del AppImage o guardado en Descargas en
-  Linux) y al reiniciar muestra una vez el modal «Actualizado», con las notas
+  `cache/actualizaciones` (en Windows elige `retroly_<versión>.exe` y cae a
+  `retroly.msi` si falta; en Linux `retroly.appimage`). Instalar guarda sesión
+  y notas, instala y relanza (instalador `.exe` con `/quiet` o MSI con
+  `msiexec /passive` en Windows; reemplazo del AppImage o guardado en Descargas
+  en Linux) y al reiniciar muestra una vez el modal «Actualizado», con las notas
   de la release interpretadas (títulos, viñetas y texto) y el enlace «Ver
   cambios en GitHub»; se cierra con X, Esc o Enter/Espacio sobre la X. La versión MSIX
   de Microsoft Store no tiene controles: en Ajustes muestra «Actualizaciones a
@@ -773,7 +796,6 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 - [ ] Zoom de interfaz S/M/L (plan en `zoom_plan.md`).
 - [ ] Notificaciones del sistema al cambiar de pista.
 - [ ] Empaquetado `.app` (macOS).
-- [ ] Modo portable (`Retroly\datos` y `Retroly\cache` junto al `.exe`).
 
 ---
 

@@ -309,7 +309,7 @@ pub(super) struct TransicionCategoria {
     direccion: f32,
     /// Categoría pendiente mientras la página actual sale; `None` cuando ya
     /// se mostró el destino (fase de entrada).
-    destino: Option<CategoriaColeccion>,
+    pub(super) destino: Option<CategoriaColeccion>,
 }
 
 /// Sentido del desplazamiento entre dos categorías según su orden en el

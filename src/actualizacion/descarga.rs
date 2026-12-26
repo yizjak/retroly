@@ -7,10 +7,10 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 
 use super::cliente;
-use super::modelo::{hash_de_sums, nombre_asset, Release};
+use super::modelo::{hash_de_sums, Release};
 use super::ErrorActualizacion;
 
-/// Tope de la descarga (un AppImage/MSI pesa decenas de MB).
+/// Tope de la descarga (un instalador/AppImage pesa decenas de MB).
 const MAX_DESCARGA_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Descarga el asset que toca, lo verifica contra `SHA256SUMS.txt` y lo deja
@@ -19,16 +19,16 @@ pub fn descargar_y_verificar(
     release: &Release,
     destino: &Path,
 ) -> Result<(), ErrorActualizacion> {
-    let url = release.url_asset().ok_or(ErrorActualizacion::SinAsset)?;
+    let asset = release.asset_actual().ok_or(ErrorActualizacion::SinAsset)?;
     let url_sums = release
         .url_sums
         .as_deref()
         .ok_or(ErrorActualizacion::SinHash)?;
     let sums = cliente::descargar_texto(url_sums)?;
-    let esperado = hash_de_sums(&sums, nombre_asset()).ok_or(ErrorActualizacion::SinHash)?;
+    let esperado = hash_de_sums(&sums, &asset.nombre).ok_or(ErrorActualizacion::SinHash)?;
 
     let mut respuesta = cliente::agente()
-        .get(url)
+        .get(&asset.url)
         .call()
         .map_err(|error| ErrorActualizacion::Red(error.to_string()))?;
     let mut lector = respuesta
@@ -82,11 +82,19 @@ mod pruebas {
     use super::*;
 
     fn release_falsa() -> Release {
+        use super::super::modelo::Asset;
+
         Release {
             version: super::super::modelo::Version::parse("0.0.1").unwrap(),
             notas: String::new(),
-            url_msi: Some("http://127.0.0.1:1/no".into()),
-            url_appimage: Some("http://127.0.0.1:1/no".into()),
+            windows: Some(Asset {
+                nombre: "retroly_0.0.1.exe".into(),
+                url: "http://127.0.0.1:1/no".into(),
+            }),
+            appimage: Some(Asset {
+                nombre: "retroly.appimage".into(),
+                url: "http://127.0.0.1:1/no".into(),
+            }),
             url_sums: None,
         }
     }

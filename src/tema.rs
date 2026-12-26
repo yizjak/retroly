@@ -26,7 +26,7 @@ pub struct Paleta {
 // Espaciados estándar de la interfaz (S, M y L): único lugar donde se cambian.
 /// Pequeño (S): entre botones, al borde de la ventana, entre líneas de texto de
 /// elementos distintos y del borde de menús a su interior.
-pub const ESPACIO_S: f32 = 6.0;
+pub const ESPACIO_S: f32 = 8.0;
 /// Mediano (M): relleno de textos, filas de listas respecto a su contenedor y
 /// entre un deslizador y el elemento de al lado.
 pub const ESPACIO_M: f32 = 12.0;

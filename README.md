@@ -112,10 +112,9 @@ Latest [Releases](https://github.com/yizjak/retroly/releases/latest):
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows 10/11 x64 | [retroly.msi](https://github.com/yizjak/retroly/releases/latest/download/retroly.msi) | Per-user installer, no admin (`%LOCALAPPDATA%\Programs\Retroly`). |
-| Windows 10/11 x64 | [retroly_portable.exe](https://github.com/yizjak/retroly/releases/latest/download/retroly_portable.exe) | No install; stores your data the same way. |
+| Windows 10/11 x64 | `retroly_<version>.exe` in [Releases](https://github.com/yizjak/retroly/releases/latest) | Per-user installer, no admin (`%LOCALAPPDATA%\Programs\Retroly`). |
 | Linux x86_64 | [retroly.appimage](https://github.com/yizjak/retroly/releases/latest/download/retroly.appimage) | `chmod +x retroly.appimage` and run it. |
-| Checksums | [SHA256SUMS.txt](https://github.com/yizjak/retroly/releases/latest/download/SHA256SUMS.txt) | `sha256sum -c SHA256SUMS.txt` or `certutil -hashfile retroly.msi SHA256`. |
+| Checksums | [SHA256SUMS.txt](https://github.com/yizjak/retroly/releases/latest/download/SHA256SUMS.txt) | `sha256sum -c SHA256SUMS.txt` or `certutil -hashfile retroly_<version>.exe SHA256`. |
 
 - Binaries are **not signed**: Windows may show the SmartScreen warning ("More info → Run anyway").
 - **Linux**: requires X11/XWayland, `libvulkan1` with a Vulkan driver and glibc ≥ 2.35. If FUSE is missing (`libfuse2`/`libfuse2t64`), run `./retroly.appimage --appimage-extract-and-run`.
@@ -145,7 +144,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1
 
 `scripts\win.ps1` asks whether to bump the version, build a local release, package a signed/unsigned MSIX into `target\release\`, sync with WSL or remove the `nul` file. Bumping updates `Cargo.toml`, `Cargo.lock` and the MSIX manifest. Building the MSIX requires [winapp](https://github.com/microsoft/winappcli).
 
-**GitHub releases** (`.github/workflows/release.yml`): pushing a `vX.Y.Z` tag matching `Cargo.toml` builds Windows and Linux and publishes `retroly.msi` (WiX v5 per-user, `scripts\instalador.ps1`, unsigned), `retroly_portable.exe`, `retroly.appimage` and `SHA256SUMS.txt`. The AppImage is built on Ubuntu 22.04 (glibc 2.35) with `scripts/linux.sh linux appimage` and `scripts/appimage.sh` (linuxdeploy + appimagetool).
+**GitHub releases** (`.github/workflows/release.yml`): pushing a `vX.Y.Z` tag matching `Cargo.toml` builds Windows and Linux and publishes `retroly_<version>.exe` (per-user installer, `scripts\instalador.ps1`, unsigned), `retroly.msi` (compatibility with older updaters), `retroly.appimage` and `SHA256SUMS.txt`. The AppImage is built on Ubuntu 22.04 (glibc 2.35) with `scripts/linux.sh linux appimage` and `scripts/appimage.sh` (linuxdeploy + appimagetool).
 
 ## License
 

@@ -208,7 +208,7 @@ claves! {
     AjustesCache => "ajustes.cache",
     AjustesCacheAyuda => "ajustes.cache.ayuda",
 
-    // Actualizaciones (solo Windows portable/MSI y Linux AppImage).
+    // Actualizaciones (solo Windows no-MSIX y Linux AppImage).
     AjustesActualizacionesAutomaticas => "ajustes.actualizaciones_automaticas",
     AjustesBuscarActualizacion => "ajustes.buscar_actualizacion",
     AjustesActualizacionBuscando => "ajustes.actualizacion.buscando",
@@ -299,7 +299,6 @@ claves! {
     LetrasPestanaLetras => "letras.pestana_letras",
     LetrasPestanaCasete => "letras.pestana_casete",
     LetrasBuscando => "letras.buscando",
-    LetrasBuscandoMayus => "letras.buscando_mayus",
     LetrasBuscandoPuntos => "letras.buscando_puntos",
     LetrasConsultandoDetalle => "letras.consultando_detalle",
     LetrasSinConexion => "letras.sin_conexion",
@@ -312,6 +311,10 @@ claves! {
     LetrasCache => "letras.cache",
     LetrasDeLrclib => "letras.de_lrclib",
     LetrasDeLrclibSinSincronizar => "letras.de_lrclib_sin_sincronizar",
+    LetrasDeArchivo => "letras.de_archivo",
+    LetrasSincronizadaArchivoAviso => "letras.sincronizada_archivo_aviso",
+    LetrasVerSincronizada => "letras.ver_sincronizada",
+    LetrasSincronizadaArchivo => "letras.sincronizada_archivo",
     LetrasEncontradas => "letras.encontradas",
     LetrasEnUso => "letras.en_uso",
     LetrasUsarEsta => "letras.usar_esta",

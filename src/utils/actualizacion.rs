@@ -2,7 +2,9 @@
 //! versión de Microsoft Store y cómo instalar/relanzar en cada SO.
 //!
 //! - Windows no-MSIX: lanza en oculto un PowerShell que espera al PID actual,
-//!   ejecuta `msiexec /i <msi> /passive /norestart` y, si termina bien, abre
+//!   ejecuta en silencio el instalador (el `.exe` con `/quiet`, que a su vez
+//!   lanza `msiexec /qn /norestart`; o `msiexec /i <msi> /passive /norestart`
+//!   si llegó un `.msi` de una release antigua) y, si termina bien, abre
 //!   `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`.
 //! - Linux: si corre como AppImage (`$APPIMAGE`) y la carpeta es escribible,
 //!   copia el nuevo AppImage al lado, conserva el bit ejecutable, lo renombra
@@ -29,7 +31,7 @@ pub fn es_tienda() -> bool {
 
 /// ¿La app puede actualizarse a sí misma en este sistema?
 ///
-/// La versión MSIX de la Store no; Windows portable/MSI y Linux AppImage sí.
+/// La versión MSIX de la Store no; Windows no-MSIX y Linux AppImage sí.
 pub fn soportada() -> bool {
     if es_tienda() {
         return false;
@@ -69,12 +71,25 @@ fn instalar_windows(archivo: &Path) -> Result<Instalacion, String> {
         .ok_or_else(|| "no se encontró LOCALAPPDATA".to_string())?;
 
     // Comillas simples de PowerShell: una comilla interna se duplica.
-    let msi_ps = archivo.display().to_string().replace('\'', "''");
+    let archivo_ps = archivo.display().to_string().replace('\'', "''");
     let exe_ps = exe.display().to_string().replace('\'', "''");
     let pid = std::process::id();
+    let es_ejecutable = archivo
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
+    let paso = if es_ejecutable {
+        format!(
+            "$p = Start-Process '{archivo_ps}' -ArgumentList '/quiet' -Wait -PassThru;"
+        )
+    } else {
+        format!(
+            "$p = Start-Process msiexec -ArgumentList '/i','\"{archivo_ps}\"','/passive','/norestart' -Wait -PassThru;"
+        )
+    };
     let comando = format!(
         "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
-         $p = Start-Process msiexec -ArgumentList '/i','\"{msi_ps}\"','/passive','/norestart' -Wait -PassThru; \
+         {paso} \
          if ($p.ExitCode -eq 0 -and (Test-Path '{exe_ps}')) {{ Start-Process '{exe_ps}' }}"
     );
 

@@ -561,20 +561,25 @@ impl Raiz {
             self.cerrar_ordenar_sin_foco(cx);
         }
 
-        self.tarea_escaneo = None;
-        self.generacion_escaneo = self.generacion_escaneo.wrapping_add(1);
-        let generacion = self.generacion_escaneo;
-        self.escaneando = true;
-        self.estado = EstadoCarga::Escaneando;
-        self.comprobacion_pendiente = false;
-        self.escaneo_segundo_plano = false;
-        self.ultima_comprobacion = Some(Instant::now());
-
         let raices_nuevas: Vec<PathBuf> = nuevas
             .iter()
             .filter(|carpeta| !anteriores.contains(carpeta))
             .cloned()
             .collect();
+        // Quitar carpetas solo descarta sus pistas en memoria: sin escaneo real
+        // no se muestra el estado de escaneo ni el aviso «Terminado en Xs».
+        let escanea_nuevas = !raices_nuevas.is_empty();
+        self.tarea_escaneo = None;
+        self.generacion_escaneo = self.generacion_escaneo.wrapping_add(1);
+        let generacion = self.generacion_escaneo;
+        self.escaneando = true;
+        if escanea_nuevas {
+            self.estado = EstadoCarga::Escaneando;
+        }
+        self.comprobacion_pendiente = false;
+        self.escaneo_segundo_plano = false;
+        self.ultima_comprobacion = Some(Instant::now());
+
         let previa = std::sync::Arc::clone(&self.coleccion);
         let huellas = std::sync::Arc::clone(&self.huellas);
         let inicio_escaneo = Instant::now();
@@ -627,7 +632,7 @@ impl Raiz {
                     }
                 }
                 if let Some(resultado) = fin {
-                    let aviso_terminado = (!resultado.abortado).then(|| {
+                    let aviso_terminado = (escanea_nuevas && !resultado.abortado).then(|| {
                         texto_con(
                             Clave::AvisoEscaneoTerminado,
                             &[("{tiempo}", &duracion_escaneo(inicio_escaneo.elapsed()))],

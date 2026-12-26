@@ -16,9 +16,11 @@ Jobs:
 
 1. **`windows`** (`windows-latest`)
    - `cargo build --release`.
-   - `scripts/instalador.ps1` (WiX v5) → `target/release/retroly.msi`.
-   - Copia `target/release/Retroly.exe` → `target/release/retroly_portable.exe`.
-   - Sube `retroly.msi` y `retroly_portable.exe` como artefactos.
+   - Instala WiX v5 y las extensiones UI y Util.
+   - `scripts/instalador.ps1` (WiX v5 + `rustc`) → `target/release/retroly_<versión>.exe`
+     (lanzador con el MSI incrustado) y `target/release/retroly.msi` (compatible
+     con actualizadores antiguos).
+   - Sube ambos como artefactos.
 2. **`linux`** (`ubuntu-22.04`, glibc 2.35)
    - Instala dependencias de compilación (`build-essential`, `pkg-config`,
      `patchelf`, `file`, `libfontconfig1-dev`, `libfreetype-dev`,
@@ -27,17 +29,20 @@ Jobs:
    - Sube el AppImage como artefacto.
 3. **`release`** (necesita los dos anteriores)
    - Descarga artefactos y genera `SHA256SUMS.txt` con `sha256sum`.
-   - `gh release create "$TAG" ... --generate-notes --latest` con los 4 assets.
+   - `gh release create "$TAG" ... --generate-notes --latest` con los assets.
 
-Assets publicados (nombres fijos, sin versión, para que sirvan los enlaces
-`releases/latest/download/<nombre>`):
+Assets publicados:
 
 | Asset | Contenido |
 |---|---|
-| `retroly.msi` | Instalador Windows x64, por usuario y sin administrador |
-| `retroly_portable.exe` | Ejecutable portable x64 (el `Retroly.exe` renombrado) |
+| `retroly_<versión>.exe` | Instalador Windows x64 (lanzador con el MSI incrustado), por usuario y sin administrador |
+| `retroly.msi` | MSI Windows x64, compatible con actualizadores antiguos que buscan este nombre |
 | `retroly.appimage` | Linux x86_64, un solo archivo |
 | `SHA256SUMS.txt` | SHA-256 de los tres anteriores |
+
+El `.exe` lleva la versión en el nombre, así que no tiene URL fija
+`releases/latest/download/...`; el README enlaza a la página de Releases. El
+MSI, el AppImage y `SHA256SUMS.txt` sí conservan su nombre fijo.
 
 No se firma ningún binario: Windows mostrará el aviso de SmartScreen. Las notas
 del release (`--generate-notes`, o las que edites en GitHub) son el texto que
@@ -79,11 +84,14 @@ SO) y `src/ui/actualizacion.rs` (UI y estado).
    - **Manual**: botón «Buscar actualización» en Ajustes (pestaña General,
      encima de Créditos).
 2. **Descarga**: al encontrar versión nueva sale el aviso «Descargando
-   actualización» y se descarga el asset del SO (`retroly.msi` en Windows,
-   `retroly.appimage` en Linux) más `SHA256SUMS.txt`. Se verifica el SHA-256
-   con `sha2`; si no coincide se borra y se marca error. Queda en
-   `cache/actualizaciones/` con `lista.json`, y al arrancar se restaura como
-   lista sin volver a la red.
+   actualización» y se descarga el asset del SO:
+   - **Windows**: `retroly_<versión>.exe` y, si esa release no lo trae,
+     `retroly.msi`.
+   - **Linux**: `retroly.appimage`.
+   Más `SHA256SUMS.txt`. Se verifica el SHA-256 de ese asset con `sha2`; si no
+   coincide se borra y se marca error. Queda en `cache/actualizaciones/` con su
+   nombre y `lista.json`, y al arrancar se restaura como lista sin volver a la
+   red.
 3. **Instalar** (solo al pulsar):
    - Sidebar: aparece la fila «Actualizar» (icono `play.svg`, encima de ATAJOS)
      únicamente cuando la actualización está descargada y lista.
@@ -92,10 +100,11 @@ SO) y `src/ui/actualizacion.rs` (UI y estado).
      día», error o «Nueva versión X lista».
    - Al pulsar «Actualizar»/«Instalar»: se guarda la sesión y los ajustes, se
      anota la versión y las notas del release (`pendiente` en
-     `actualizacion.json`) y se instala:
-     - **Windows**: PowerShell oculto espera al PID, ejecuta
-       `msiexec /i <msi> /passive /norestart` y, si termina bien, abre
-       `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`.
+     `actualizacion.json`) y se instala en silencio:
+     - **Windows**: PowerShell oculto espera al PID. Si el archivo es el `.exe`,
+       lo ejecuta con `/quiet` (el lanzador corre `msiexec /qn /norestart`); si
+       es un `.msi`, ejecuta `msiexec /i <msi> /passive /norestart`. Si termina
+       bien, abre `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`.
      - **Linux**: si corre como AppImage (`$APPIMAGE`) y la carpeta es
        escribible, copia el nuevo al lado, conserva el permiso de ejecución, lo
        renombra sobre el actual y lo relanza cuando sale el proceso viejo. Si no
@@ -105,6 +114,11 @@ SO) y `src/ui/actualizacion.rs` (UI y estado).
    arrancar se muestra una vez el modal «Actualizado» con las notas del release
    (texto plano, scroll suave) y se borra la marca. Si la instalación no llegó a
    completarse, no se muestra.
+
+**Versiones antiguas en producción**: su actualizador solo conoce el asset
+`retroly.msi` y ejecuta `msiexec /i <msi> /passive /norestart`. Cada release
+sigue publicando ese MSI compatible y su línea en `SHA256SUMS.txt`, así que
+pueden actualizarse sin cambiar nada en ellas.
 
 **Versión de Microsoft Store (MSIX)**: no tiene actualizador; no comprueba ni
 descarga nada y se ocultan el interruptor, el botón, la fila del sidebar y el
@@ -119,29 +133,38 @@ Requisitos: toolchain MSVC de `rust-toolchain.toml` (Windows) y, para el
 AppImage, Linux/WSL con las dependencias de `scripts/linux.sh preparar` y
 `curl`.
 
-### Windows portable
+### Instalador Windows (EXE + MSI compatible)
 
 ```powershell
-cargo build --release
-Copy-Item target\release\Retroly.exe target\release\retroly_portable.exe
-```
-
-### Instalador MSI (WiX v5, por usuario)
-
-```powershell
-dotnet tool install --global wix --version 5.*   # una vez
+dotnet tool install --global wix --version 5.*        # una vez
+wix extension add -g WixToolset.UI.wixext/5.0.2        # una vez
+wix extension add -g WixToolset.Util.wixext/5.0.2      # una vez
 cargo build --release
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\instalador.ps1
 ```
 
-- Lee la versión de `Cargo.toml` (`-Version` para forzarla) y genera
-  `target\release\retroly.msi` (`-Salida` para otra ruta).
-- Instala en `%LOCALAPPDATA%\Programs\Retroly` sin administrador, crea el acceso
-  directo en Inicio y la entrada en «Aplicaciones instaladas»; no toca
-  asociaciones ni datos y desinstalar no borra nada del usuario.
-- Fuente WiX: `instalador\Retroly.wxs` (`Scope="perUser"`, `UpgradeCode` fijo,
-  `MajorUpgrade`, icono `recursos\app_icono\256x256.ico`). El `.ps1` debe seguir
-  en UTF-8 **con BOM**.
+- Lee la versión de `Cargo.toml` (`-Version` para forzarla) y genera:
+  - `target\release\retroly_<versión>.exe` (`-SalidaExe` para otra ruta):
+    lanzador nativo de subsistema Windows que incrusta el MSI. Al abrirlo sin
+    argumentos ejecuta `msiexec /i` con el asistente completo; con `/quiet` o
+    `/silent` ejecuta `msiexec /qn /norestart`, propaga el código de salida y
+    borra el temporal.
+  - `target\release\retroly.msi` (`-Salida` para otra ruta): MSI compatible para
+    los actualizadores antiguos.
+- El MSI instala en `%LOCALAPPDATA%\Programs\Retroly` sin administrador, con
+  asistente en español, inglés y chino (según el idioma de Windows; inglés por
+  defecto) con bienvenida, elección de accesos directos en Inicio/Escritorio,
+  confirmación, progreso y fin con «Abrir Retroly». Crea la entrada en
+  «Aplicaciones instaladas»; no toca asociaciones ni datos y desinstalar no
+  borra nada del usuario.
+- Fuentes:
+  - `instalador\Retroly.wxs` (`Scope="perUser"`, `UpgradeCode` fijo,
+    `MajorUpgrade`, icono `recursos\app_icono\256x256.ico`).
+  - `instalador\textos\{es-ES,en-US,zh-CN}.wxl` y transformaciones de idioma
+    incrustadas en el MSI base.
+  - `instalador\lanzador.rs`, compilado con `rustc --edition 2021 -O` y la
+    variable `RETROLY_MSI` apuntando al MSI ya generado.
+- El `.ps1` debe seguir en UTF-8 **con BOM**.
 - No firmado: SmartScreen avisará al ejecutarlo desde otro equipo.
 
 ### AppImage (Linux)
@@ -172,12 +195,13 @@ bash scripts/linux.sh linux appimage
 Con los tres archivos en la misma carpeta (Git Bash o WSL):
 
 ```bash
-sha256sum retroly.msi retroly_portable.exe retroly.appimage > SHA256SUMS.txt
+version=0.3.6
+sha256sum "retroly_${version}.exe" retroly.msi retroly.appimage > SHA256SUMS.txt
 ```
 
 Formato estándar (`hash  nombre`), el mismo que verifica la app y que puede
 comprobar el usuario con `sha256sum -c SHA256SUMS.txt` o
-`certutil -hashfile retroly.msi SHA256`.
+`certutil -hashfile retroly_<versión>.exe SHA256`.
 
 ### MSIX para Microsoft Store (aparte)
 

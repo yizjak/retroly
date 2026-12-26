@@ -54,15 +54,11 @@ impl fmt::Display for Version {
     }
 }
 
-/// Asset que corresponde al sistema operativo que ejecuta la app.
-pub fn nombre_asset() -> &'static str {
-    if cfg!(windows) {
-        "retroly.msi"
-    } else if cfg!(target_os = "linux") {
-        "retroly.appimage"
-    } else {
-        "retroly.msi"
-    }
+/// Asset de una release (nombre de archivo y URL de descarga).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asset {
+    pub nombre: String,
+    pub url: String,
 }
 
 /// Release pública leída de `releases/latest`.
@@ -70,8 +66,9 @@ pub fn nombre_asset() -> &'static str {
 pub struct Release {
     pub version: Version,
     pub notas: String,
-    pub url_msi: Option<String>,
-    pub url_appimage: Option<String>,
+    /// Instalador de Windows: `retroly_<versión>.exe` o, si falta, `retroly.msi`.
+    pub windows: Option<Asset>,
+    pub appimage: Option<Asset>,
     pub url_sums: Option<String>,
 }
 
@@ -92,8 +89,10 @@ impl Release {
             .unwrap_or("")
             .to_string();
 
-        let mut url_msi = None;
-        let mut url_appimage = None;
+        let nombre_exe = format!("retroly_{version}.exe");
+        let mut windows_exe = None;
+        let mut windows_msi = None;
+        let mut appimage = None;
         let mut url_sums = None;
         if let Some(assets) = valor.get("assets").and_then(|v| v.as_array()) {
             for asset in assets {
@@ -103,11 +102,18 @@ impl Release {
                 ) else {
                     continue;
                 };
-                match nombre {
-                    "retroly.msi" => url_msi = Some(url.to_string()),
-                    "retroly.appimage" => url_appimage = Some(url.to_string()),
-                    "SHA256SUMS.txt" => url_sums = Some(url.to_string()),
-                    _ => {}
+                let crear = || Asset {
+                    nombre: nombre.to_string(),
+                    url: url.to_string(),
+                };
+                if nombre == nombre_exe {
+                    windows_exe = Some(crear());
+                } else if nombre == "retroly.msi" {
+                    windows_msi = Some(crear());
+                } else if nombre == "retroly.appimage" {
+                    appimage = Some(crear());
+                } else if nombre == "SHA256SUMS.txt" {
+                    url_sums = Some(url.to_string());
                 }
             }
         }
@@ -115,18 +121,18 @@ impl Release {
         Ok(Self {
             version,
             notas,
-            url_msi,
-            url_appimage,
+            windows: windows_exe.or(windows_msi),
+            appimage,
             url_sums,
         })
     }
 
-    /// URL del asset que toca descargar en este sistema.
-    pub fn url_asset(&self) -> Option<&str> {
+    /// Asset que toca descargar en este sistema.
+    pub fn asset_actual(&self) -> Option<&Asset> {
         if cfg!(windows) {
-            self.url_msi.as_deref()
+            self.windows.as_ref()
         } else if cfg!(target_os = "linux") {
-            self.url_appimage.as_deref()
+            self.appimage.as_ref()
         } else {
             None
         }
@@ -172,36 +178,65 @@ mod pruebas {
     #[test]
     fn release_parsea_assets_y_notas() {
         let json = r#"{
-            "tag_name": "v0.3.3",
+            "tag_name": "v0.3.6",
             "body": "- Novedades\n- Más cosas",
             "assets": [
+                {"name": "retroly_0.3.6.exe", "browser_download_url": "https://x/retroly_0.3.6.exe"},
                 {"name": "retroly.msi", "browser_download_url": "https://x/retroly.msi"},
                 {"name": "retroly.appimage", "browser_download_url": "https://x/retroly.appimage"},
                 {"name": "SHA256SUMS.txt", "browser_download_url": "https://x/SHA256SUMS.txt"}
             ]
         }"#;
         let release = Release::parse(json).unwrap();
-        assert_eq!(release.version, Version::parse("0.3.3").unwrap());
+        assert_eq!(release.version, Version::parse("0.3.6").unwrap());
         assert_eq!(release.notas, "- Novedades\n- Más cosas");
-        assert!(release.url_msi.is_some());
-        assert!(release.url_appimage.is_some());
+        let windows = release.windows.as_ref().unwrap();
+        assert_eq!(windows.nombre, "retroly_0.3.6.exe");
+        assert_eq!(windows.url, "https://x/retroly_0.3.6.exe");
+        assert_eq!(
+            release.appimage.as_ref().unwrap().nombre,
+            "retroly.appimage"
+        );
         assert!(release.url_sums.is_some());
-        assert!(release.url_asset().is_some());
+        assert!(release.asset_actual().is_some());
+    }
+
+    #[test]
+    fn release_usa_el_msi_si_falta_el_exe() {
+        let json = r#"{
+            "tag_name": "v0.3.6",
+            "body": "",
+            "assets": [
+                {"name": "retroly.msi", "browser_download_url": "https://x/retroly.msi"}
+            ]
+        }"#;
+        let release = Release::parse(json).unwrap();
+        let windows = release.windows.as_ref().unwrap();
+        assert_eq!(windows.nombre, "retroly.msi");
+        assert_eq!(windows.url, "https://x/retroly.msi");
     }
 
     #[test]
     fn hash_en_sums_encuentra_el_archivo() {
         let hash = "a".repeat(64);
         let sums = format!(
-            "{hash}  retroly.msi\n{} *retroly.appimage\n",
-            "b".repeat(64)
+            "{hash}  retroly_0.3.6.exe\n{}  retroly.msi\n{} *retroly.appimage\n",
+            "b".repeat(64),
+            "c".repeat(64)
         );
-        assert_eq!(hash_de_sums(&sums, "retroly.msi"), Some(hash));
+        assert_eq!(hash_de_sums(&sums, "retroly_0.3.6.exe"), Some(hash));
         assert_eq!(
-            hash_de_sums(&sums, "retroly.appimage"),
+            hash_de_sums(&sums, "retroly.msi"),
             Some("b".repeat(64))
         );
+        assert_eq!(
+            hash_de_sums(&sums, "retroly.appimage"),
+            Some("c".repeat(64))
+        );
         assert_eq!(hash_de_sums(&sums, "otro.bin"), None);
-        assert_eq!(hash_de_sums("no-valido  retroly.msi", "retroly.msi"), None);
+        assert_eq!(
+            hash_de_sums("no-valido  retroly.msi", "retroly.msi"),
+            None
+        );
     }
 }

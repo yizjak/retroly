@@ -1807,6 +1807,7 @@ impl Raiz {
             )
             .child(div().h(px(1.0)).mx(px(ESPACIO_S)).mb(px(ESPACIO_S)).bg(borde_c));
 
+        let mut items_submenu = div().flex().flex_col().w_full();
         let mut lista_items = div().flex().flex_col().flex_1().min_h(px(0.0)).w_full();
         for (indice, item) in items.iter().enumerate() {
             let activo = if indice == 0 {
@@ -1856,7 +1857,7 @@ impl Raiz {
                 },
             );
             if indice == 0 {
-                contenido = contenido.child(visual);
+                items_submenu = items_submenu.child(visual);
             } else {
                 lista_items = lista_items.child(visual);
             }
@@ -1874,7 +1875,7 @@ impl Raiz {
         }
         let scroll = self.scroll_submenu_listas.clone();
         let scroll_rueda = self.scroll_submenu_listas.clone();
-        contenido = contenido.child(
+        items_submenu = items_submenu.child(
             div()
                 .relative()
                 .flex()
@@ -1896,6 +1897,7 @@ impl Raiz {
                 )
                 .child(RuedaSuave::nueva("rueda_submenu_listas", scroll_rueda)),
         );
+        contenido = contenido.child(items_submenu);
         let panel = div()
             .occlude()
             .absolute()
@@ -1980,10 +1982,11 @@ impl Raiz {
                     .child(cadena(Clave::MenuAnadirCola)),
             )
             .child(div().h(px(1.0)).mx(px(ESPACIO_S)).mb(px(ESPACIO_S)).bg(borde_c));
+        let mut lista_items = div().flex().flex_col().w_full();
         for (indice, item) in items.iter().enumerate() {
             let activo = submenu_hover == Some(indice) || submenu_foco == Some(indice);
             let enfocado = self.modo_teclado && submenu_foco == Some(indice);
-            contenido = contenido.child(item_menu_visual(
+            lista_items = lista_items.child(item_menu_visual(
                 SharedString::from(format!("submenu_cola_item_{indice}")),
                 item.icono,
                 item.etiqueta.clone(),
@@ -2019,6 +2022,7 @@ impl Raiz {
                 },
             ));
         }
+        contenido = contenido.child(lista_items);
         let panel = div()
             .occlude()
             .absolute()

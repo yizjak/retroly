@@ -2,9 +2,10 @@
 //!
 //! - [`comprobar`] consulta `releases/latest` y devuelve la release solo si es
 //!   más nueva que `CARGO_PKG_VERSION`.
-//! - [`descargar`] baja el asset del SO (`retroly.msi` / `retroly.appimage`),
-//!   verifica su SHA-256 contra `SHA256SUMS.txt` y lo deja en la caché junto a
-//!   un `lista.json` para restaurar el estado «lista» tras reiniciar.
+//! - [`descargar`] baja el asset del SO (`retroly_<versión>.exe`, o
+//!   `retroly.msi` si falta, / `retroly.appimage`), verifica su SHA-256 contra
+//!   `SHA256SUMS.txt` y lo deja en la caché junto a un `lista.json` para
+//!   restaurar el estado «lista» tras reiniciar.
 //! - [`leer_pendiente`] / [`guardar_pendiente`] / [`borrar_pendiente`] y
 //!   [`toca_comprobar`] / [`marcar_chequeo`] persisten la marca del modal
 //!   «Actualizado» y la última comprobación diaria en `actualizacion.json`.
@@ -163,7 +164,8 @@ fn ruta_lista() -> Option<PathBuf> {
 pub fn descargar(release: &Release) -> Result<ListaActualizacion, ErrorActualizacion> {
     let carpeta = carpeta_descargas()
         .ok_or_else(|| ErrorActualizacion::Formato("no hay carpeta de caché".into()))?;
-    let destino = carpeta.join(modelo::nombre_asset());
+    let asset = release.asset_actual().ok_or(ErrorActualizacion::SinAsset)?;
+    let destino = carpeta.join(&asset.nombre);
     descarga::descargar_y_verificar(release, &destino)?;
 
     let lista = ListaActualizacion {

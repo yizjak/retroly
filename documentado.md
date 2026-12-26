@@ -418,8 +418,21 @@ firma, componente, medida o pitfall va en este archivo.
   (Tab/Shift+Tab atrapados, Esc por capas, Enter/Espacio en casetera y bocina).
 - **Letras**: `ui/reproductor/letras.rs` gestiona el estado
   (`FaseLetras`, `EstadoLetras`, `cache::clave`, `servicio::cargar`,
-  memoria de 6 entradas / 200 KB, pines `Pines`). `lineas_de_texto` decide si un
-  LRC incrustado es sincronizado; el karaoke sigue la línea activa con
+  memoria de 6 entradas / 200 KB, pines `Pines`). `lrc::analizar` lee marcas
+  `[mm:ss]` y también `<mm:ss.xx>` inline (LRC mejorado: la primera marca inline
+  sitúa la línea si no trae `[mm:ss]` y todas se quitan del texto visible sin
+  tocar el archivo; `cache::leer` limpia las líneas cacheadas con
+  `lrc::limpiar_marcas`). `lineas_de_texto` decide con `lrc::tiene_tiempos` si
+  una letra incrustada es sincronizada; `resultado_archivo` la normaliza como
+  `ResultadoBusqueda` con `ID_LETRA_ARCHIVO` (`u64::MAX`) y `con_letra_archivo`
+  la inserta siempre primera en los resultados (memoria, disco, red o caída
+  sin conexión/vacía). `servicio::elegir` respeta el pin del usuario; sin pin
+  se elige esa primera (la del archivo); su id sintético no se pide a LRCLib
+  (`pin_red` lo filtra). `DEL ARCHIVO` con letra sincronizada muestra el aviso
+  con el botón «Ver sincronizada» que fija el pin en `ID_LETRA_ARCHIVO`, mete
+  la letra del archivo en los resultados y cambia a `SINCRONIZADAS`; ahí la
+  barra de estado solo muestra `DEL ARCHIVO` o `En caché` (vacía si no, sin
+  `SINCRONIZADA`) y la atribución es `LETRA DEL ARCHIVO` sin enlace. El karaoke sigue la línea activa con
   `indice_linea_activa` y `paso_seguimiento_letras` (lerp 0.2 por frame,
   `letras_animando` unicidad de cadena). El modal `ElegirLetra` usa
   `InputState` con caret al final, `Tab` atrapado entre campo/buscar/lista/X y
@@ -427,7 +440,9 @@ firma, componente, medida o pitfall va en este archivo.
   `Enter` activa su cursor por tarjetas (`mover_cursor` y bounds de
   `on_children_prepainted` para `desplazamiento_a_visible`), `Enter` elige la
   del cursor y `Esc` vuelve al panel antes de cerrar. Las tarjetas usan
-  `RuedaSuave` y `BarraScroll`. `elegir_letra` fija el pin, guarda,
+  `RuedaSuave` y `BarraScroll`; la del archivo se titula «Sincronizada del
+  archivo» y participa con el mismo botón «Usar esta»/«En uso» (por defecto
+  está en uso). `elegir_letra` fija el pin, guarda,
   enciende el lector y cierra el modal. La atribución del modal «Letras encontradas» es un enlace
   centrado (icono `RUTA_ICONO_ENLACE` + texto) con `PointingHand` y clic solo en
   el propio enlace, no en todo el ancho del pie.
@@ -798,11 +813,14 @@ firma, componente, medida o pitfall va en este archivo.
 - **Lector de letras**: pestañas Sincronizadas → Del Archivo con borde inferior
   de 2 px, hover/foco opaco y atenuación 45 % solo en el texto de archivo sin
   letra; karaoke con píldora de acento, texto sobre-acento grande y líneas
-  normales tenues, con `ESPACIO_S` entre líneas y en el relleno de cada línea
-  (también en las del archivo), cursor con `hover_fila()` y centrado con las medidas reales
+  normales tenues, con `ESPACIO_S` entre líneas y en el relleno de cada línea,
+  cursor con `hover_fila()` y centrado con las medidas reales
   de `on_children_prepainted`; barra de estado centrada con BUSCAR de solo
-  icono grande; atribución LRCLib bajo las líneas y etiqueta de pista con
-  marquesina. El karaoke usa `VisibilidadBarra::AlAcercarse`.
+  icono grande; atribución LRCLib (o `LETRA DEL ARCHIVO` sin enlace) bajo las
+  líneas y etiqueta de pista con marquesina. Con letra incrustada sincronizada,
+  `DEL ARCHIVO` muestra el aviso y el botón «Ver sincronizada» (pasa a
+  `SINCRONIZADAS`) en lugar de las líneas. El karaoke usa
+  `VisibilidadBarra::AlAcercarse`.
 - **Editores y fusión**: `editor_scroll` y `fusion_albumes_lista` tienen
   `ScrollHandle`, `RuedaSuave` (id por generación), `BarraScroll` con acento,
   sombras y muestreo; el relleno de 20 px vive dentro del contenido para que el
@@ -985,6 +1003,17 @@ firma, componente, medida o pitfall va en este archivo.
   cabecera; `acciones_modal` y el pie del editor no llevan borde superior. GPUI
   0.3 no tiene transformación de escala en `div`; `modal_animado` aproxima el
   0.8↔1 escalando el hueco natural del panel junto con la opacidad.
+- **Resalte del sidebar**: `ui/sidebar.rs` pinta un único fondo absoluto tras
+  las filas (una `silueta_pixelada` de `ancho_fila` ×
+  `alto_linea(TEXTO_M, INTERLINEADO_TEXTO) + 2·RELLENO_FILA`; las filas fijan
+  ese alto) y mueve su `top` con `with_spring` y un id estable
+  (`resalte_categoria_sidebar`, `SpringConfig::new(987., 62.8, 1.)`, crítico
+  ~200 ms): al cambiar de categoría conserva posición y velocidad y
+  `reduce_motion` salta al destino. El objetivo es
+  `transicion_categoria.destino` si hay salida pendiente, para que el resalte
+  se mueva al pulsar y no espere los 80 ms de salida de la página; las filas
+  conservan su propio fondo de hover (desactivado en la seleccionada) y no se
+  pinta resalte si la categoría no está visible.
 - **Confirmación de borrado**: `DialogoEliminar` tiene `cerrando`,
   `generacion` y `permanente`; el id de `modal_animado` incluye la generación,
   la salida espera `espera_animacion_modal` y la acción se ejecuta al desmontar.
@@ -1741,9 +1770,10 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   `.flac`/`.wav`/`.mp3`/`.m4a`/`.aac`, `Applications\Retroly.exe`
   (`FriendlyAppName`, `DefaultIcon`, `SupportedTypes`, `MultiSelectModel =
   Player`) y `Capabilities` + `RegisteredApplications` para la pantalla de
-  aplicaciones predeterminadas. Tras escribir se llama a
-  `SHChangeNotify(SHCNE_ASSOCCHANGED)`. Se re-registra al arrancar (idempotente,
-  tolera un exe movido) y `Resetear` elimina las claves. Si el exe está empaquetado
+  aplicaciones predeterminadas. `registrar` compara cada valor antes de
+  escribirlo y solo llama a `SHChangeNotify(SHCNE_ASSOCCHANGED)` si algo cambió
+  (si no, el Explorador refresca todos los iconos en cada arranque). Se
+  re-registra al arrancar (tolera un exe movido) y `Resetear` elimina las claves. Si el exe está empaquetado
   (MSIX, `GetCurrentPackageFullName`), no se toca el registro: manda el
   manifiesto. Windows no permite fijar la app como predeterminada en silencio
   (`UserChoice` lleva un hash por usuario); «Establecer» abre
@@ -1894,10 +1924,12 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   raíces conservadas sin releerlas (aunque no se visiten) y descarta las que
   quedan fuera de `carpetas`; después guarda el índice aunque no haya cambios
   para persistir la lista nueva, sin borrar la caché ni detener el audio.
-  Mientras dura, `EstadoCarga::Escaneando` reutiliza el progreso en vivo del
-  primer escaneo (`AgrupadorProgresivo::desde_coleccion` parte de la colección
-  existente para añadir lotes cada 150 ms) y al terminar muestra
-  `AvisoEscaneoTerminado` con `duracion_escaneo`; un aborto restaura `previa`.
+  Si hay raíces nuevas, mientras dura `EstadoCarga::Escaneando` reutiliza el
+  progreso en vivo del primer escaneo (`AgrupadorProgresivo::desde_coleccion`
+  parte de la colección existente para añadir lotes cada 150 ms) y al terminar
+  muestra `AvisoEscaneoTerminado` con `duracion_escaneo`; si solo se quitaron
+  carpetas no entra en estado de escaneo ni muestra aviso (el barrido sin
+  raíces nuevas solo descarta pistas en memoria). Un aborto restaura `previa`.
   Si no hay colección cargada o hay un escaneo en curso, cae a
   `reiniciar_coleccion_y_escanear`.
   `Raiz::escaneando`, `Raiz::comprobacion_pendiente`,
@@ -2040,9 +2072,11 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   de 64 bits sobre `artista\0titulo\0album\0duracion_ms` (minúsculas y sin
   espacios extremos), no sobre la ruta. Escritura atómica (`.tmp` + rename) y
   purga por presupuesto de 25 MB desde el archivo más antiguo.
-- **Pines** (`<datos>/letras.json`): mapa clave → id de LRCLib, escrito con
-  `persistencia::escribir_json`. `servicio::elegir` prioriza el id fijado; si no
-  está en los resultados, `completar_pin` lo pide por id y actualiza la caché.
+- **Pines** (`<datos>/letras.json`): mapa clave → id de LRCLib (o
+  `ID_LETRA_ARCHIVO` = `u64::MAX` para la letra sincronizada del archivo),
+  escrito con `persistencia::escribir_json`. `servicio::elegir` prioriza el id
+  fijado; si no está en los resultados, `completar_pin` lo pide por id y
+  actualiza la caché (el id sintético del archivo nunca se pide).
 - **Limpieza**: al borrar pistas se borran las claves de caché/pin que ya no usa
   ninguna pista restante y las carátulas de álbumes desaparecidos que no
   compartan otras pistas (`cache::olvidar` y `Pines::eliminar` ya no son solo de
@@ -2234,25 +2268,67 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 
 ---
 
-### Release en GitHub (portable, MSI, AppImage)
+### Release en GitHub (instalador EXE, MSI compatible, AppImage)
 
 - **Workflow** `.github/workflows/release.yml`: se dispara al empujar un tag
   `vX.Y.Z`; falla si no coincide con `version` de `Cargo.toml`. Jobs
   `windows` (`windows-latest`), `linux` (`ubuntu-22.04`) y `release` (descarga
   artefactos, genera `SHA256SUMS.txt` con `sha256sum` y publica con
   `gh release create --generate-notes --latest`). Permisos:
-  `contents: write`. Nombres de asset fijos y sin versión (para
-  `releases/latest/download/<nombre>`): `retroly.msi`, `retroly_portable.exe`,
-  `retroly.appimage`, `SHA256SUMS.txt`. Sin firma de código.
-- **MSI (WiX v5)**: `instalador/Retroly.wxs` + `scripts/instalador.ps1` (lee la
-  versión de `Cargo.toml`, `wix build -arch x64 -d Version=… -d Raiz=… -o
-  target\release\retroly.msi`). Herramienta:
-  `dotnet tool install --global wix --version 5.*` (fijar v5; la v6 cambia
-  atributos como `Id`/`UpgradeStrategy`). `Package Scope="perUser"` y
+  `contents: write`. Assets: `retroly_<versión>.exe` (instalador principal),
+  `retroly.msi` (compatibilidad con actualizadores antiguos que buscan ese
+  nombre), `retroly.appimage` y `SHA256SUMS.txt` (con los tres). Los nombres sin
+  versión que siguen en `releases/latest/download/<nombre>` son `retroly.msi`,
+  `retroly.appimage` y `SHA256SUMS.txt`; el `.exe` versionado se enlaza desde la
+  página de releases. No hay versión portable oficial. Sin firma de código.
+- **MSI (WiX v5)**: `instalador/Retroly.wxs` +
+  `instalador/textos/{es-ES,en-US,zh-CN}.wxl` + `scripts/instalador.ps1` (lee
+  la versión de `Cargo.toml` y deriva un `ProductCode` estable de
+  `Retroly-<versión>`; compila un MSI por cultura con `wix build -arch x64
+  -culture <cultura> -loc <wxl> -d Version=… -d ProductCode=… -d Raiz=… -ext
+  WixToolset.UI.wixext -ext WixToolset.Util.wixext`, genera las
+  transformaciones `es-ES`/`zh-CN` con `wix msi transform <base> <idioma> -t
+  language` e incrusta ambas en el MSI base `en-US` como substorages `3082` y
+  `2052` de `_Storages`, con `Template` de Summary Information
+  `x64;1033,3082,2052`, usando `msi.dll` por P/Invoke desde PowerShell). El
+  MSI elige el idioma según el de Windows (inglés como base y alternativa si
+  Windows no aplica la transformación): es la técnica de transformaciones de
+  idioma incrustadas de Windows Installer, no documentada oficialmente pero
+  usada por InstallShield/Advanced Installer. Los `.wxl` usan
+  `Codepage="65001"` (base de datos UTF-8) y `SummaryInformationCodepage="1252"`
+  (el resumen solo tiene ASCII). Herramientas:
+  `dotnet tool install --global wix --version 5.*` y extensiones
+  `wix extension add -g WixToolset.UI.wixext/5.0.2` y `wix extension add -g
+  WixToolset.Util.wixext/5.0.2` (CI las instala en `release.yml`; fijar v5: la
+  v6 cambia atributos como `Id`/`UpgradeStrategy`). `Package Scope="perUser"` y
   `UpgradeCode` fijo, `MajorUpgrade`, `LocalAppDataFolder\Programs\Retroly`,
-  acceso directo en `ProgramMenuFolder`, icono `recursos\app_icono\256x256.ico`
-  (`ARPPRODUCTICON`), `LICENSE`/`NOTICE`/`LICENCIA_TERCEROS.md` copiados; no toca
-  registro ni datos. `scripts/instalador.ps1` en UTF-8 con BOM (PS 5.1).
+  icono `recursos\app_icono\256x256.ico` (`ARPPRODUCTICON`),
+  `LICENSE`/`NOTICE`/`LICENCIA_TERCEROS.md` copiados. Asistente propio
+  (`RetrolyUI`) en español, inglés y chino: Bienvenida → Opciones (accesos
+  directos) → Listo para instalar → progreso → fin; los textos propios salen de
+  `!(loc.Retroly…)` en los `.wxl` y los comunes de la extensión UI con
+  `-culture`. Los accesos directos son features opcionales con
+  componente propio (`FeatureInicio` en `ProgramMenuFolder`, activa por
+  defecto; `FeatureEscritorio` en `DesktopFolder`, ausente por defecto) y su
+  keypath es una clave en `HKCU\Software\Retroly\Instalador`; las casillas
+  `INSTALAR_INICIO`/`INSTALAR_ESCRITORIO` publican `AddLocal`/`Remove` al pulsar
+  Siguiente. El fin reutiliza `ExitDialog` con
+  `WIXUI_EXITDIALOGOPTIONALCHECKBOX`/`...TEXT` («Abrir Retroly», marcado por
+  defecto) y `WixShellExec` (`BinaryRef="Wix4UtilCA_X64"`, objetivo
+  `[#ArchivoExe]`) lo lanza con `DoAction` al pulsar Finalizar.
+  `ARPNOMODIFY=1`; el asistente solo se muestra con `NOT Installed` (instalación
+  nueva o actualización) y reparar/quitar usan los diálogos estándar de progreso
+  y fin. No toca asociaciones ni datos del usuario; el registro solo guarda las
+  claves keypath de los accesos directos y se limpia al desinstalar. Sigue sin
+  firma y `msiexec /qn` instala en silencio (Inicio sí, Escritorio no).
+  Además, `scripts/instalador.ps1` compila `instalador/lanzador.rs` con `rustc
+  --edition 2021 -O` (variable de entorno `RETROLY_MSI` con la ruta del MSI) y
+  genera `retroly_<versión>.exe` (`-SalidaExe`): ejecutable de subsistema
+  Windows que incrusta el MSI; sin argumentos ejecuta `msiexec /i` con el
+  asistente completo y con `/quiet`, `/silent` o `/qn` ejecuta `msiexec /qn
+  /norestart`, propaga el código de salida y borra el temporal. `retroly.msi`
+  se sigue publicando como asset compatible para actualizadores antiguos.
+  `scripts/instalador.ps1` en UTF-8 con BOM (PS 5.1).
 - **AppImage**: `scripts/linux.sh [wsl|linux] appimage` compila release y llama
   a `scripts/appimage.sh [binario] [salida]`. Descarga `linuxdeploy` y
   `appimagetool` (AppImage continuos) en `target/appimage/herramientas` y los
@@ -2273,20 +2349,26 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 - **Lógica sin UI** (`src/actualizacion/`): `cliente.rs` consulta
   `https://api.github.com/repos/yizjak/retroly/releases/latest` (ureq, timeout
   15 s, User-Agent `Retroly/<versión>`; constante `REPO_GITHUB`), `modelo.rs`
-  compara `X.Y.Z` con prefijo `v` opcional y elige el asset (`retroly.msi` en
-  Windows, `retroly.appimage` en Linux), `descarga.rs` baja en streaming con
-  tope de 512 MB, calcula SHA-256 con `sha2` y solo renombra si coincide con
-  `SHA256SUMS.txt`. Estados en `actualizacion.json` (datos): `ultimo_chequeo`
+  compara `X.Y.Z` con prefijo `v` opcional y elige el asset (`Asset {nombre,
+  url}`; en Windows `retroly_<versión>.exe` y, si falta, `retroly.msi`; en
+  Linux `retroly.appimage`; `Release::asset_actual()`), `descarga.rs` baja en
+  streaming con tope de 512 MB, calcula SHA-256 con `sha2` y solo renombra si
+  coincide con la línea de ese asset en `SHA256SUMS.txt`. Estados en
+  `actualizacion.json` (datos): `ultimo_chequeo`
   (segundos UNIX; un fallo también lo guarda) y `pendiente {version, notas}`
   para el modal «Actualizado»; la actualización lista vive en
-  `cache/actualizaciones/{retroly.msi|retroly.appimage,lista.json}` y se
-  restaura al arrancar sin red (`cargar_lista` limpia la caché si ya no es más
-  nueva). `INTERVALO_COMPROBACION` = 24 h; `toca_comprobar(None)` es true.
+  `cache/actualizaciones/{retroly_<versión>.exe|retroly.msi|retroly.appimage,lista.json}`
+  y se restaura al arrancar sin red (`cargar_lista` limpia la caché si ya no es
+  más nueva). `INTERVALO_COMPROBACION` = 24 h; `toca_comprobar(None)` es true.
+  Los actualizadores antiguos (que solo conocen `retroly.msi`) siguen
+  actualizándose porque cada release publica ese MSI compatible y su hash.
 - **Frontera** `utils/actualizacion.rs`: `es_tienda()` =
   `asociaciones::empaquetado()` (MSIX); `soportada()` = Windows no-MSIX o
   Linux. `instalar()` Windows: PowerShell oculto (`CREATE_NO_WINDOW`) espera al
-  PID actual, ejecuta `msiexec /i <msi> /passive /norestart -Wait` y, si sale 0,
-  abre `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`. Linux
+  PID actual y ejecuta en silencio el archivo descargado: si es `.exe`, lo
+  lanza con `'/quiet' -Wait` (el lanzador ejecuta `msiexec /qn /norestart`); si
+  es `.msi` (release antigua o caída), `msiexec /i <msi> /passive /norestart
+  -Wait`; si sale 0, abre `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`. Linux
   (`//NoRevisadoLinux`): si `$APPIMAGE` existe y su carpeta es escribible copia
   al lado con `chmod 755` y `rename()`, y relanza con un `sh` que espera al PID
   (la instancia única cerraría la nueva si arrancara antes); si no, guarda en

@@ -94,10 +94,16 @@ pub fn leer(clave: &str) -> Option<Vec<ResultadoBusqueda>> {
     }
 
     let mut resultados = entrada.resultados;
-    // Las entradas antiguas pueden no traer el `♪` de introducción.
+    // Las entradas antiguas pueden no traer el `♪` de introducción ni haber
+    // limpiado las marcas inline de una letra sincronizada.
     for resultado in &mut resultados {
         if resultado.letra.sincronia == Sincronia::Linea {
             lrc::preparar_entrada(&mut resultado.letra.lineas);
+        }
+        for linea in &mut resultado.letra.lineas {
+            if linea.texto.contains('<') {
+                linea.texto = lrc::limpiar_marcas(&linea.texto);
+            }
         }
     }
 

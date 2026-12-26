@@ -4,8 +4,9 @@ use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_M, ESPACIO_S};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Div, FocusHandle, Hsla, IntoElement, ParentElement, SharedString,
-    Stateful, Styled, Window, WindowControlArea, div, px, svg,
+    AnimationExt as _, AnyElement, Context, Div, FocusHandle, Hsla, IntoElement, ParentElement,
+    SharedString, SpringAnimation, SpringConfig, Stateful, Styled, Window, WindowControlArea,
+    div, px, svg,
 };
 
 use crate::ajustes::CategoriaColeccion;
@@ -33,6 +34,12 @@ const ANCHO_MIN_TEXTO: f32 = 140.0;
 const RECORTE_FILA: f32 = 4.0;
 /// Relleno de las filas (izquierda, derecha, arriba y abajo simétricos).
 const RELLENO_FILA: f32 = ESPACIO_S;
+/// Muelle crítico del resalte deslizante (~200 ms, sin rebote).
+const MUELLE_RESALTE: SpringConfig = SpringConfig::new(987.0, 62.8, 1.0);
+/// Alto de una fila de categoría: línea de texto base + relleno simétrico.
+fn alto_fila() -> f32 {
+    crate::tema::alto_linea(TEXTO_M, crate::tema::INTERLINEADO_TEXTO) + RELLENO_FILA * 2.0
+}
 
 /// Anillo de foco de 2 px fuera de la fila (no desplaza ni la recorta).
 fn anillo_fila() -> Div {
@@ -67,7 +74,13 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let actual = self.categoria;
+        // El resalte sigue al destino pendiente para moverse al pulsar, sin
+        // esperar a que la página actual termine de salir.
+        let actual = self
+            .transicion_categoria
+            .as_ref()
+            .and_then(|t| t.destino)
+            .unwrap_or(self.categoria);
         let contraida = self.barra_lateral_contraida;
         let mostrar_textos = self.ancho_lateral >= ANCHO_MIN_TEXTO;
         let opacidad_textos = self.opacidad_textos_lateral;
@@ -77,6 +90,7 @@ impl Raiz {
         let fondo_hover = color(paleta.hover());
         let texto_hover = color(paleta.acento);
         let ancho_fila = (self.ancho_lateral - RELLENO_FILA * 2.0).max(0.0);
+        let alto_fila = alto_fila();
         let debil = cx.entity().downgrade();
 
         // Botón de contraer/expandir: primer tab stop del sidebar. Gira 180°
@@ -205,6 +219,7 @@ impl Raiz {
         ];
 
         let mut cuerpo = div()
+            .relative()
             .flex()
             .flex_col()
             .flex_1()
@@ -213,6 +228,28 @@ impl Raiz {
             .p(px(RELLENO_FILA))
             .gap(px(ESPACIO_M))
             .items_center();
+
+        let posicion_resalte = CATEGORIAS_SIDEBAR
+            .iter()
+            .filter(|categoria| self.categoria_visible(**categoria))
+            .position(|categoria| *categoria == actual);
+        if let Some(posicion) = posicion_resalte {
+            let y = RELLENO_FILA + posicion as f32 * (alto_fila + ESPACIO_M);
+            cuerpo = cuerpo.child(
+                div()
+                    .absolute()
+                    .left(px(RELLENO_FILA))
+                    .top(px(0.0))
+                    .w(px(ancho_fila))
+                    .h(px(alto_fila))
+                    .child(silueta_pixelada(fondo_resalte, RECORTE_FILA))
+                    .with_spring(
+                        SharedString::from("resalte_categoria_sidebar"),
+                        SpringAnimation::new(MUELLE_RESALTE).to(y).with_epsilon(0.1),
+                        |el, y| el.top(px(y)),
+                    ),
+            );
+        }
 
         for (posicion, (icono, cantidad)) in filas.into_iter().enumerate() {
             let categoria = CATEGORIAS_SIDEBAR[posicion];
@@ -237,7 +274,7 @@ impl Raiz {
                 mostrar_textos,
                 opacidad_textos,
                 ancho_fila,
-                fondo_resalte,
+                alto_fila,
                 texto_resalte,
                 fondo_hover,
                 texto_hover,
@@ -454,7 +491,7 @@ fn fila_categoria(
     mostrar_textos: bool,
     opacidad_textos: f32,
     ancho_fila: f32,
-    fondo_resalte: Hsla,
+    alto_fila: f32,
     texto_resalte: Hsla,
     fondo_hover: Hsla,
     texto_hover: Hsla,
@@ -530,6 +567,12 @@ fn fila_categoria(
             )
         });
 
+    let hover_silueta = silueta_pixelada(fondo_hover, RECORTE_FILA).opacity(0.0);
+    let hover_silueta = if seleccionada {
+        hover_silueta
+    } else {
+        hover_silueta.group_hover(id, |estilo| estilo.opacity(1.0))
+    };
     let mut fila = div()
         .id(id)
         .group(id)
@@ -537,17 +580,10 @@ fn fila_categoria(
         .flex()
         .items_center()
         .w(px(ancho_fila))
-        .track_focus(foco);
-    if seleccionada {
-        fila = fila.child(silueta_pixelada(fondo_resalte, RECORTE_FILA));
-    } else {
-        fila = fila.child(
-            silueta_pixelada(fondo_hover, RECORTE_FILA)
-                .opacity(0.0)
-                .group_hover(id, |estilo| estilo.opacity(1.0)),
-        );
-    }
-    fila = fila.child(contenido);
+        .h(px(alto_fila))
+        .track_focus(foco)
+        .child(hover_silueta)
+        .child(contenido);
     if anillo_visible(Some(foco), window) {
         fila = fila.child(anillo_fila());
     }
