@@ -2365,13 +2365,23 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 - **AppImage**: `scripts/linux.sh [wsl|linux] appimage` compila release y llama
   a `scripts/appimage.sh [binario] [salida]`. Descarga `linuxdeploy` y
   `appimagetool` (AppImage continuos) en `target/appimage/herramientas` y los
-  ejecuta con `APPIMAGE_EXTRACT_AND_RUN=1` (sin FUSE); el AppDir queda en
+  ejecuta con `APPIMAGE_EXTRACT_AND_RUN=1` (sin FUSE); monta
   `target/appimage/AppDir` y la salida es `target/release/retroly.appimage`.
   linuxdeploy arrastra librerías no esenciales (xcb/xkbcommon/fontconfig/ALSA);
   glibc, X11, Mesa y Vulkan se dejan al sistema (requisitos del README). El
   AppImage del release se compila en Ubuntu 22.04 (glibc 2.35); compilarlo en
   el WSL Ubuntu 26.04 (glibc 2.43) solo sirve para distros muy nuevas. En CI se
   instala `patchelf` y `file` junto a las dependencias de compilación.
+- **Limpieza explícita de target**: opción «Hacer limpieza» en `scripts/win.ps1`
+  (`-Modo limpiar -Limpieza rutina|maxima`, o se pregunta) y en `scripts/linux.sh`
+  (`limpiar [rutina|maxima]`, o se pregunta). La rutina borra
+  `target/{debug,flycheck0}`, los archivos sueltos de la raíz de `target`
+  (salvo `.rustc_info.json`/`CACHEDIR.TAG`), todos los `*.pdb` de
+  `target/release` (o `$CARGO_TARGET_DIR/release` en Linux) y los temporales del
+  AppImage (`target/appimage/{AppDir,retroly.desktop,retroly.png}`), conservando
+  la caché de compilación release y `target/appimage/herramientas`. La máxima
+  ejecuta `cargo clean` (borra todo `target/`). No se ejecuta automáticamente al
+  compilar ni empaquetar.
 - **`.gitignore`**: además de `target/`, `nul`, `privado/` (claves, fuentes de
   diseño y datos locales), `*.pfx`, `*.msix*`, `*.appx*` y `ms_store_info.md`,
   ignora `datos/`, `cache/`, `*.log`, `*.tmp`, `.env*`, `*.vectorcraft`

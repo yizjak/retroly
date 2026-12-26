@@ -783,6 +783,10 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   progreso y fin con «Abrir Retroly»), `retroly.appimage` (linuxdeploy +
   appimagetool en Ubuntu 22.04 con `scripts/linux.sh appimage` +
   `scripts/appimage.sh`) y `SHA256SUMS.txt`; enlaces de descarga en el README.
+  Limpieza explícita en `scripts/win.ps1` y `scripts/linux.sh` («Hacer
+  limpieza»): rutina (debug, `flycheck0`, restos sueltos de la raíz, `*.pdb` de
+  release y temporales del AppDir, conservando la caché release) o máxima
+  (`cargo clean`).
 - [x] Actualizador en la app (`src/actualizacion/`, `src/ui/actualizacion.rs`,
   `utils/actualizacion.rs`): comprobación diaria silenciosa (ajuste
   `actualizacion_automatica`, 24 h), botón «Buscar actualización» en Ajustes

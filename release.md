@@ -192,6 +192,26 @@ Formato estándar (`hash  nombre`), el mismo que verifica la app y que puede
 comprobar el usuario con `sha256sum -c SHA256SUMS.txt` o
 `certutil -hashfile retroly.msi SHA256`.
 
+### Limpieza de `target/`
+
+Es una opción explícita, no se ejecuta tras compilar o empaquetar:
+
+- Windows: `scripts/win.ps1` → «Hacer limpieza», o
+  `.\scripts\win.ps1 -Modo limpiar -Limpieza rutina|maxima` (si se omite
+  `-Limpieza`, pregunta).
+- Linux/WSL: `bash scripts/linux.sh limpiar [rutina|maxima]` (sin tipo,
+  pregunta). También aparece en el menú interactivo como «Hacer limpieza».
+
+Tipos:
+
+- **Rutina**: borra `target/debug`, `target/flycheck0`, los archivos sueltos de
+  la raíz de `target` (salvo `.rustc_info.json`/`CACHEDIR.TAG`), todos los
+  `*.pdb` de `target/release` y los temporales del AppImage
+  (`target/appimage/{AppDir,retroly.desktop,retroly.png}`). Conserva la caché de
+  compilación release y `target/appimage/herramientas`; en Linux respeta
+  `CARGO_TARGET_DIR`.
+- **Máxima**: ejecuta `cargo clean` y borra todo `target/`.
+
 ### MSIX para Microsoft Store (aparte)
 
 No forma parte del release de GitHub ni del actualizador:
