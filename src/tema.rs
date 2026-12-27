@@ -214,6 +214,8 @@ pub const ANCHO_MAX_BARRA_FLOTANTE: f32 = 4.0 * LADO_PORTADA + 3.0 * ESPACIO_L;
 pub const ANCHO_RELATIVO_TOPE_BARRA_FLOTANTE: f32 = 0.9;
 /// Opacidad de la barra del reproductor flotante (deja ver el contenido detrás).
 pub const ALFA_BARRA_FLOTANTE: u8 = 0xE6;
+/// Radio de desenfoque del fondo de la barra flotante (solo Windows por ahora).
+pub const DESENFOQUE_BARRA_FLOTANTE: f32 = 24.0;
 /// Ancho de la portada en las cuadrículas.
 pub const LADO_PORTADA: f32 = 162.0;
 

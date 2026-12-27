@@ -960,8 +960,17 @@ firma, componente, medida o pitfall va en este archivo.
   `ESPACIO_S` abajo, radio `RADIO_TARJETA`, borde de 1 px y
   `sombra_barra_flotante()`; en Windows su fondo es
   `panel_traslucido(ALFA_BARRA_FLOTANTE)` (90 % opaco, deja ver el contenido de
-  la página, sin Mica) y en Linux `panel()` opaco. `occlude()` evita que la
-  rueda/el clic atraviesen al contenido; el popup de volumen y los
+  la página, sin Mica), y lleva `backdrop_blur(DESENFOQUE_BARRA_FLOTANTE)` con
+  el backport local Windows-only del PR #999 de `zed-industries/gpui`: el
+  núcleo `vendor/gpui` añade `BackdropBlur`/`Styled::backdrop_blur`/
+  `Window::paint_backdrop_blur`, segmentos y barreras en `Scene`, y
+  `vendor/gpui_renderer_d3d11` añade `directx_blur.rs`, los shaders
+  `backdrop_blur_*` (downsample, gaussian y composite), copia del backbuffer y
+  el pipeline D3D11. `vendor/gpui_renderer_wgpu` solo incorpora el brazo no-op
+  de `PrimitiveBatch::BackdropBlurs` para que Linux compile; en Linux la barra
+  es `panel()` opaco y sin blur. Igual que el PR original, en una ventana con
+  fondo transparente la zona desenfocada se pinta opaca (comprobar con Mica).
+  `occlude()` evita que la rueda/el clic atraviesen al contenido; el popup de volumen y los
   menús siguen saliendo por encima al no llevar `overflow_hidden`. El sidebar
   queda a todo el alto. Los scrolls no virtuales y la rejilla de álbumes suman
   `alto_reserva_barra()` al final del contenido; los `uniform_list` de

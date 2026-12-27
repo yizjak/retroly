@@ -1220,6 +1220,9 @@ impl Raiz {
                     .rounded(px(RADIO_TARJETA))
                     .border_1()
                     .border_color(borde_c)
+                    .when(cfg!(windows), |el| {
+                        el.backdrop_blur(px(crate::tema::DESENFOQUE_BARRA_FLOTANTE))
+                    })
                     .bg(fondo_barra)
                     .shadow(crate::comps::tokens::sombra_barra_flotante())
                     .on_hover(move |hovered, _window, cx| {
@@ -1312,6 +1315,87 @@ mod pruebas {
     use super::{
         ancho_textos_barra, ancho_tiempo, delta_volumen_rueda, porcentaje_desde_texto,
     };
+
+    #[test]
+    fn el_plan_de_desenfoque_acota_la_region_de_la_barra() {
+        use gpui::{
+            BackdropBlur, Bounds, ContentMask, Corners, DevicePixels, ScaledPixels, point, size,
+        };
+        let blur = BackdropBlur {
+            order: 0,
+            sigma: ScaledPixels(24.0),
+            bounds: Bounds {
+                origin: point(ScaledPixels(100.0), ScaledPixels(500.0)),
+                size: size(ScaledPixels(696.0), ScaledPixels(102.0)),
+            },
+            content_mask: ContentMask {
+                bounds: Bounds {
+                    origin: point(ScaledPixels(0.0), ScaledPixels(0.0)),
+                    size: size(ScaledPixels(1200.0), ScaledPixels(800.0)),
+                },
+            },
+            corner_radii: Corners::default(),
+            opacity: 1.0,
+            pad: 0,
+        };
+        let plan = blur
+            .plan(size(DevicePixels(1200), DevicePixels(800)))
+            .expect("la barra visible debe tener plan");
+        assert_eq!(plan.factor, 8);
+        assert_eq!((plan.sigma * 10.0).round(), 30.0);
+        assert_eq!(
+            (
+                plan.region.origin.x.0,
+                plan.region.origin.y.0,
+                plan.region.size.width.0,
+                plan.region.size.height.0
+            ),
+            (28, 428, 840, 246)
+        );
+        assert_eq!((plan.shrunk_size.width, plan.shrunk_size.height), (105, 31));
+    }
+
+    #[test]
+    fn el_desenfoque_en_capa_separa_los_lotes_y_segmentos() {
+        use gpui::{
+            BackdropBlur, Bounds, ContentMask, Corners, Quad, ScaledPixels, Scene, point, size,
+        };
+        let square = |x: f32| Bounds {
+            origin: point(ScaledPixels(x), ScaledPixels(0.0)),
+            size: size(ScaledPixels(10.0), ScaledPixels(10.0)),
+        };
+        let quad = |x: f32| Quad {
+            bounds: square(x),
+            content_mask: ContentMask { bounds: square(x) },
+            ..Default::default()
+        };
+        let blur = BackdropBlur {
+            order: 0,
+            sigma: ScaledPixels(1.0),
+            bounds: square(0.0),
+            content_mask: ContentMask { bounds: square(0.0) },
+            corner_radii: Corners::default(),
+            opacity: 1.0,
+            pad: 0,
+        };
+        let mut scene = Scene::default();
+        scene.push_layer();
+        scene.insert_primitive(quad(0.0));
+        scene.insert_primitive(blur);
+        scene.insert_primitive(quad(5.0));
+        scene.pop_layer();
+        scene.finish();
+        let labels: Vec<String> = scene.batches().map(|b| b.label()).collect();
+        assert_eq!(
+            labels,
+            ["quads (1)", "backdrop blurs (1)", "quads (1)"]
+        );
+        let segments: Vec<_> = scene
+            .segments()
+            .map(|segment| (segment.quads, segment.backdrop_blurs))
+            .collect();
+        assert_eq!(segments, [(0..1, 0..1), (1..2, 0..0)]);
+    }
 
     #[test]
     fn la_reserva_inferior_cubre_la_barra_flotante() {

@@ -133,8 +133,11 @@ src/
   `[patch.crates-io]` solo para desactivar `windows-manifest` (duplicaría el
   `.res` de `build.rs`, LNK1241); `vendor/gpui_platform_linux` elige el visual
   X11 opaco en vez del ARGB (gpui#192: ventana negra con lavapipe sobre Xvfb,
-  ver documentado §7.3). Revisar si upstream lo permite antes de volver a
-  crates.io.
+  ver documentado §7.3). `vendor/gpui`, `vendor/gpui_renderer_d3d11` y
+  `vendor/gpui_renderer_wgpu` son la 0.3.0 con el backport local del PR #999 de
+  `gpui` (`backdrop_blur`): el núcleo y D3D11 implementan el blur solo en
+  Windows; WGPU es un stub de compilación sin blur para Linux. Revisar si
+  upstream lo permite antes de volver a crates.io.
 
 ---
 
@@ -280,6 +283,12 @@ Reglas:
 - `vendor/gpui_platform_linux` está parcheado con `[patch.crates-io]` para
   elegir el visual X11 opaco; sin él la ventana sale negra con Vulkan software
   (lavapipe) sobre Xvfb (gpui#192, documentado §7.3).
+- `vendor/gpui`, `vendor/gpui_renderer_d3d11` y `vendor/gpui_renderer_wgpu` se
+  parchean con `[patch.crates-io]` para el backport Windows-only de
+  `backdrop_blur` del PR #999; el renderer WGPU solo añade el brazo no-op para
+  compilar en Linux (sin blur). Al actualizar GPUI, retirar o rehacer el
+  backport; `vendor/gpui` y `vendor/gpui_renderer_d3d11` deben conservar
+  `default-features = false` sin `windows-manifest`.
 - `trash` con `coinit_multithreaded` y `catch_unwind` (documentado §3.1).
 - `ureq` con rustls/ring/gzip + `json`, sin `platform-verifier`, `native-tls` ni
   `aws-lc` (documentado §5.5).
@@ -535,9 +544,11 @@ Reglas:
   con ancho máximo de cuatro carátulas de la grilla de álbumes con sus huecos
   (`ANCHO_MAX_BARRA_FLOTANTE`) y limitada al 90 % de la columna si no cabe, a
   `ESPACIO_S` del borde inferior, con esquinas redondeadas, borde de 1 px,
-  sombra suave y 90 % opaca en Windows (deja ver el contenido de la página; en
-  Linux opaca); el sidebar ocupa todo el alto y los scrolls reservan espacio
-  inferior para que la última fila quede por encima.
+  sombra suave, `backdrop_blur` de 24 px y 90 % opaca en Windows (deja ver el
+  contenido de la página desenfocado con el backport local Windows-only del
+  PR #999 en `vendor/gpui` + `vendor/gpui_renderer_d3d11`); en Linux opaca y sin
+  blur; el sidebar ocupa todo el alto y los scrolls reservan espacio inferior
+  para que la última fila quede por encima.
 - [x] Barra de título unificada: volver animado (220 ms) en detalles, isotipo de
   tres capas, título medido y recortado con `…`, buscador animado con foco al
   final y `Esc`, orden con invertir/resetear, botón «Carpetas» junto a «Ordenar»
