@@ -66,7 +66,6 @@
   "plural.cancion.plural": "songs",
 
   "albumes.sin_resultados": "No album matches your search",
-  "albumes.favoritos": "FAVORITE ALBUMS",
   "albumes.todos": "ALL",
   "albumes.vacios": "No albums",
   "albumes.vacios_detalle": "Your collection is empty",
@@ -258,6 +257,7 @@
   "menu.quitar_favoritos": "Remove from favorites",
   "menu.anadir_favoritos": "Add to favorites",
   "aviso.quitado_favoritos": "Removed from favorites",
+  "aviso.mover_favoritos_bloqueado": "Show everything to reorder your favorites",
   "aviso.anadido_favoritos": "Added to favorites",
   "menu.anadir_lista": "Add to Playlist",
   "menu.anadir_cola": "Add to Queue",
@@ -341,6 +341,7 @@
   "aviso.error_eliminar_varias": "Couldn't delete {cantidad} songs",
   "aviso.quitado_cola": "Removed from queue",
   "aviso.hecho": "Done",
+  "aviso.carpeta_no_valida": "Not added: it already exists, is inside another folder, or the limit was reached",
   "aviso.escaneo_terminado": "Finished in {tiempo}",
   "aviso.letra_pin_error": "Couldn't save the chosen lyrics: {error}",
 

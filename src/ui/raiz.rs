@@ -520,6 +520,9 @@ pub struct Raiz {
     pub(super) inicio_filas_grilla_albumes: f32,
     /// Álbum recién soltado y generación para animar su llegada a la lista.
     pub(super) album_soltado: Option<(usize, u64)>,
+    /// Álbum cuya portada se mantiene sin fundido tras soltarlo para que no
+    /// parpadee al remontar la tarjeta; se limpia al salir de la vista.
+    pub(super) album_portada_sin_fundido: Option<usize>,
     pub(super) generacion_album_soltado: u64,
     pub(super) resplandor_album: f32,
     pub(super) resplandor_reproduciendo: bool,
@@ -560,6 +563,7 @@ pub struct Raiz {
     pub(super) actualizacion: crate::ui::actualizacion::EstadoActualizacion,
     pub(super) bienvenida_abierta: bool,
     pub(super) bienvenida_carpetas: Vec<PathBuf>,
+    pub(super) bienvenida_carpetas_previas: Vec<PathBuf>,
     pub(super) bienvenida_tema: TemaAplicacion,
     pub(super) bienvenida_idioma: IdiomaPreferido,
     pub(super) foco_bienvenida_panel: FocusHandle,
@@ -779,6 +783,7 @@ impl Raiz {
         let favoritos_albumes = FavoritosAlbumes::cargar();
         let listas = Listas::cargar();
         let bienvenida_carpetas = ajustes.carpetas();
+        let bienvenida_carpetas_previas = bienvenida_carpetas.clone();
         let bienvenida_abierta = bienvenida_carpetas.is_empty()
             || !bienvenida_carpetas.iter().any(|ruta| ruta.is_dir());
         let bienvenida_tema = ajustes.tema;
@@ -993,6 +998,7 @@ impl Raiz {
             inicio_filas_favoritas_albumes: 0.0,
             inicio_filas_grilla_albumes: 0.0,
             album_soltado: None,
+            album_portada_sin_fundido: None,
             generacion_album_soltado: 0,
             resplandor_album: 0.0,
             resplandor_reproduciendo: false,
@@ -1030,6 +1036,7 @@ impl Raiz {
             actualizacion: crate::ui::actualizacion::EstadoActualizacion::nueva(),
             bienvenida_abierta,
             bienvenida_carpetas,
+            bienvenida_carpetas_previas,
             bienvenida_tema,
             bienvenida_idioma,
             foco_bienvenida_panel,
@@ -3140,6 +3147,7 @@ impl Raiz {
         self.foco_accion_contenido_pendiente = None;
         self.ultima_accion_contenido = 0;
         self.album_soltado = None;
+        self.album_portada_sin_fundido = None;
         self.cerrar_ordenar_sin_foco(cx);
         self.cerrar_menu_cancion_sin_animacion(cx);
         self.cerrar_menu_album_sin_animacion(cx);
@@ -3181,6 +3189,7 @@ impl Raiz {
         self.arrastre_fila = None;
         self.arrastre_album = None;
         self.album_soltado = None;
+        self.album_portada_sin_fundido = None;
         self.scroll_unificado
             .set_offset(gpui::point(px(0.0), px(0.0)));
         self.handle_detalle
@@ -3242,6 +3251,7 @@ impl Raiz {
         self.arrastre_fila = None;
         self.arrastre_album = None;
         self.album_soltado = None;
+        self.album_portada_sin_fundido = None;
         self.scroll_unificado
             .set_offset(gpui::point(px(0.0), px(0.0)));
         self.handle_detalle
@@ -3316,6 +3326,7 @@ impl Raiz {
         self.arrastre_fila = None;
         self.arrastre_album = None;
         self.album_soltado = None;
+        self.album_portada_sin_fundido = None;
         self.fantasma_fila.borrow_mut().take();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -3381,6 +3392,7 @@ impl Raiz {
         self.arrastre_fila = None;
         self.arrastre_album = None;
         self.album_soltado = None;
+        self.album_portada_sin_fundido = None;
         self.fantasma_fila.borrow_mut().take();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -3522,6 +3534,7 @@ impl Raiz {
                 .wrapping_add(1);
         }
         self.fundido_rejilla_albumes = FundidoRejillaAlbumes::nueva();
+        self.album_portada_sin_fundido = None;
     }
 
     pub(super) fn alternar_buscador(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -5647,11 +5660,27 @@ impl Raiz {
             plan_previo.slots,
             disposicion.inicio_filas_favoritas,
         );
-        let insercion = match plan_previo.hueco_destino {
-            Some(hueco) if visual > hueco => visual - 1,
-            _ => visual,
+        let total = visibles.len();
+        let insercion = if let Some(origen) = plan_previo.hueco_origen {
+            let hueco = plan_previo.hueco_destino.unwrap_or(origen);
+            let destino = if visual > hueco {
+                visual.saturating_sub(1)
+            } else {
+                visual
+            };
+            let destino = destino.min(total.saturating_sub(1));
+            if destino >= origen {
+                destino + 1
+            } else {
+                destino
+            }
+        } else {
+            match plan_previo.hueco_destino {
+                Some(hueco) if visual > hueco => visual - 1,
+                _ => visual,
+            }
         };
-        (true, insercion.min(visibles.len()))
+        (true, insercion.min(total))
     }
 
     /// Sigue el puntero durante el arrastre de una tarjeta de álbum.
@@ -5711,14 +5740,11 @@ impl Raiz {
 
     /// Aplica el arrastre de un favorito al soltar: reordena dentro de la
     /// sección o cancela si se suelta fuera.
-    pub(super) fn soltar_arrastre_album(
-        &mut self,
-        _posicion: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn soltar_arrastre_album(&mut self, cx: &mut Context<Self>) {
         let Some(estado) = self.arrastre_album.take() else {
             return;
         };
+        self.album_portada_sin_fundido = Some(estado.album);
         let mut cambiado = false;
         if estado.sobre_favoritos {
             let visibles = self.albumes_favoritos_visibles();
@@ -5914,6 +5940,7 @@ impl Raiz {
             self.arrastre_fila = None;
         self.arrastre_album = None;
         self.album_soltado = None;
+        self.album_portada_sin_fundido = None;
             self.fantasma_fila.borrow_mut().take();
             self.fijar_categoria(base.siguiente(), cx);
             cx.stop_propagation();
@@ -6235,7 +6262,7 @@ impl Raiz {
                 .update(cx, |this, cx| {
                     this.arrastre_fila.take();
                     this.fantasma_fila.borrow_mut().take();
-                    this.soltar_arrastre_album(posicion, cx);
+                    this.soltar_arrastre_album(cx);
                     if this.arrastrando_volumen {
                         this.arrastrando_volumen = false;
                         let popup = this.bounds_popup_volumen.get();

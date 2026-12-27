@@ -35,9 +35,8 @@ use crate::recursos::{
     RUTA_ISO_CINTA, RUTA_ISO_FONDO,
 };
 use crate::tema::{
-    ALTO_BARRA_TITULO, ALTO_ISO, ANCHO_CAMPO_PORCENTAJE, ANCHO_ISO, FAMILIA_FUENTE,
-    FAMILIA_UI, ICONO_M, ICONO_S, LADO_BOTON_ICONO_GRANDE, PADDING_BARRA_TITULO, borde, panel,
-    texto as texto_color, texto_tenue,
+    ALTO_BARRA_TITULO, ALTO_ISO, ANCHO_CAMPO_PORCENTAJE, ANCHO_ISO, FAMILIA_UI, ICONO_M, ICONO_S,
+    LADO_BOTON_ICONO_GRANDE, PADDING_BARRA_TITULO, panel,
 };
 
 pub const ANCHO_MINI: f32 = 360.0;
@@ -502,7 +501,6 @@ impl Render for Mini {
         crate::comps::foco::fijar_modo(self.modo_teclado);
         cx.set_cursor_hide_mode(crate::comps::foco::modo_cursor_teclado(self.modo_teclado));
         let debil = cx.entity().downgrade();
-        let debil_raiz = self.raiz.clone();
         let cache_caratulas = self.raiz.read(cx).cache_caratulas.clone();
         let (usa_color, usa_fondos, caratula, pin, titulo, artista, fraccion,
              tiempo_actual, tiempo_total, reproduciendo, puede_anterior, puede_siguiente,
@@ -533,7 +531,7 @@ impl Render for Mini {
                 pista.is_none(),
             )
         };
-        let mut paleta = if usa_color {
+        let paleta = if usa_color {
             self.raiz.update(cx, |raiz, cx| raiz.paleta_pantalla(caratula.as_ref(), cx))
         } else {
             PaletaAlbum::del_tema()
@@ -553,7 +551,6 @@ impl Render for Mini {
         let tenue_c = color(paleta.texto_tenue);
         let borde_c = color(paleta.borde);
         let panel_alt_c = color(paleta.panel_alt);
-        let _ = (&mut paleta, borde(), texto_color(), texto_tenue());
         let ancho_hueco_tiempo = ancho_tiempo(&tiempo_actual, &tiempo_total);
 
         let icono_play = if reproduciendo {
@@ -1181,6 +1178,14 @@ impl Render for Mini {
                             el.opacity(0.25 * progreso)
                         }),
                 )
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .rounded_tl(px(radio))
+                        .backdrop_blur(px(crate::tema::DESENFOQUE_MINI)),
+                )
             })
             .child(contenido)
             .child(topbar);
@@ -1268,16 +1273,11 @@ impl Render for Mini {
                 })
                 .ok();
         });
-        let _ = (&debil_raiz, FAMILIA_FUENTE, Ruta::Inutil);
         gpui::image_cache(cache_caratulas)
             .size_full()
             .child(root)
             .into_any_element()
     }
-}
-
-enum Ruta {
-    Inutil,
 }
 
 /// Devuelve el origen de la mini en el monitor elegido y, si la posición

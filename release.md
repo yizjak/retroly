@@ -78,8 +78,8 @@ SO) y `src/ui/actualizacion.rs` (UI y estado).
      solo si el ajuste `actualizacion_automatica` está activo. Es silenciosa
      mientras comprueba; un fallo también cuenta como intento y no reintenta en
      bucle.
-   - **Manual**: botón «Buscar actualización» en Ajustes (pestaña General,
-     encima de Créditos).
+   - **Manual**: botón «Buscar actualización» en Ajustes (pestaña App,
+     debajo de Créditos).
 2. **Descarga**: al encontrar versión nueva sale el aviso «Descargando
    actualización» y se descarga el asset del SO:
    - **Windows**: `retroly.msi` (el código publicado en 0.3.6 prueba primero

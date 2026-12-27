@@ -251,6 +251,21 @@ pub fn animacion_fundido() -> Animation {
 
 /// Portada cuadrada de `lado` px con respaldo sólido o icono de curvas.
 pub fn portada(caratula: Option<&PathBuf>, lado: f32, fondo: Hsla) -> Div {
+    portada_con_fundido(caratula, lado, fondo, true)
+}
+
+/// Portada que aparece sin fundido de entrada (p. ej. una tarjeta que ya se veía
+/// en el fantasma de arrastre y no debe parpadear al aterrizar).
+pub fn portada_sin_fundido(caratula: Option<&PathBuf>, lado: f32, fondo: Hsla) -> Div {
+    portada_con_fundido(caratula, lado, fondo, false)
+}
+
+fn portada_con_fundido(
+    caratula: Option<&PathBuf>,
+    lado: f32,
+    fondo: Hsla,
+    animar: bool,
+) -> Div {
     let base = div()
         .relative()
         .size(px(lado))
@@ -267,10 +282,16 @@ pub fn portada(caratula: Option<&PathBuf>, lado: f32, fondo: Hsla) -> Div {
         .size_full()
         .rounded(px(RADIO_PORTADA))
         .object_fit(ObjectFit::Cover)
-        .with_fallback(move || icono_curvas(lado))
-        .with_animation(id_fundido(ruta), animacion_fundido(), |el, progreso| {
-            el.opacity(progreso)
-        });
+        .with_fallback(move || icono_curvas(lado));
+    let imagen: AnyElement = if animar {
+        imagen
+            .with_animation(id_fundido(ruta), animacion_fundido(), |el, progreso| {
+                el.opacity(progreso)
+            })
+            .into_any_element()
+    } else {
+        imagen.into_any_element()
+    };
 
     base.child(
         // `img` pinta su bitmap sin heredar el recorte redondeado del padre;

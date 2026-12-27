@@ -56,11 +56,11 @@ Indexing 1,007 FLAC songs (23 GB of files, including 369 album covers) on the sa
   <img src="recursos/gifs/1_intro.gif" alt="Retroly intro" width="360" />
 </p>
 
-- Plays **FLAC**, **WAV**, **MP3**, **M4A** and **AAC** from up to three configurable folders.
+- Plays **FLAC**, **WAV**, **MP3**, **M4A** and **AAC** from up to five configurable folders.
 - **Indexes music in real time**: new, removed or changed files show up without a rescan.
 - **Artist → Album → Track** library with covers, technical metadata, search and sorting per category.
 - Reorderable queue, persistent **`BUCLE`** (loop) and **`REPETIR`** (repeat), shuffle, **favorites** and **custom playlists** with `.m3u8` import/export.
-- **Metadata editor** for title, artist, album, album artist, track number and year.
+- **Metadata editor** for title, artist, album, album artist, genre, track number, year and cover art, with bulk album editing and album merging.
 - Instant startup from the saved collection while changes are scanned in the background.
 
 <p align="center">

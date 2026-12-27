@@ -9,7 +9,7 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AnimationExt as _, AnyElement, ClickEvent, Context, Entity, FocusHandle, Hsla, IntoElement,
-    ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div, relative,
+    ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div,
 };
 use crate::comps::tokens::{a_diseno, px};
 use gpui_base::input::{Input, InputBase, InputEvent, InputState};
@@ -35,8 +35,8 @@ use crate::recursos::{
 };
 use crate::tema::{
     ALFA_BARRA_FLOTANTE, ALTO_CAMPO_COMPACTO, ALTO_SEEK, ANCHO_CAMPO_PORCENTAJE,
-    ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE, ANCHO_RELATIVO_TOPE_BARRA_FLOTANTE,
-    ANCHO_TIEMPO_MINIMO, RADIO_TARJETA, borde, panel, panel_alt, texto as texto_color, texto_tenue,
+    ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE, ANCHO_TIEMPO_MINIMO, RADIO_TARJETA, borde,
+    panel, panel_alt, texto as texto_color, texto_tenue,
 };
 
 /// Aire del panel de información de la barra.
@@ -434,7 +434,10 @@ impl Raiz {
         }
     }
 
-    pub(crate) fn quitar_cola(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn quitar_cola(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // La barra flotante lleva `occlude()`, así que el `on_mouse_down` de la
+        // raíz no oculta el tooltip del botón antes de retirar la fila de seek.
+        crate::comps::controles::ocultar_tooltips(window, cx);
         if self.cola_temporal {
             self.terminar_cola_temporal(cx);
             self.cerrar_pantalla(cx);
@@ -688,7 +691,6 @@ impl Raiz {
             .child(boton_siguiente);
 
         // --- Grupo derecho ---
-        let debil_pulso = debil.clone();
         let pulso = if hay_pista {
             div()
                 .flex()
@@ -696,7 +698,6 @@ impl Raiz {
                 .child(indicador_reproduccion(reproduciendo, acento))
                 .into_any_element()
         } else {
-            let _ = debil_pulso;
             div().into_any_element()
         };
 
@@ -1047,9 +1048,9 @@ impl Raiz {
                 "cerrar-cola",
                 RUTA_ICONO_QUITAR,
                 false,
-                move |_, _, cx| {
+                move |_, window, cx| {
                     debil_cerrar
-                        .update(cx, |this, cx| this.quitar_cola(cx))
+                        .update(cx, |this, cx| this.quitar_cola(window, cx))
                         .ok();
                 },
             )
@@ -1192,12 +1193,7 @@ impl Raiz {
             )
             .into_any_element();
 
-        let _ = (sobre_acento, debil_pulso);
-        let fondo_barra = if cfg!(windows) {
-            crate::comps::tokens::panel_traslucido(ALFA_BARRA_FLOTANTE)
-        } else {
-            color(panel())
-        };
+        let fondo_barra = crate::comps::tokens::panel_traslucido(ALFA_BARRA_FLOTANTE);
         let debil_salida = debil.clone();
         let foco_reproductor = self.foco_area_reproductor.clone();
         div()
@@ -1205,6 +1201,7 @@ impl Raiz {
             .bottom(px(ESPACIO_S))
             .left_0()
             .right_0()
+            .px(px(ESPACIO_S))
             .flex()
             .justify_center()
             .child(
@@ -1213,18 +1210,15 @@ impl Raiz {
                     .track_focus(&foco_reproductor)
                     .occlude()
                     .w(px(ANCHO_MAX_BARRA_FLOTANTE))
-                    .max_w(relative(ANCHO_RELATIVO_TOPE_BARRA_FLOTANTE))
+                    .max_w_full()
                     .flex()
                     .flex_col()
                     .px(px(RELLENO_BARRA))
                     .rounded(px(RADIO_TARJETA))
                     .border_1()
                     .border_color(borde_c)
-                    .when(cfg!(windows), |el| {
-                        el.backdrop_blur(px(crate::tema::DESENFOQUE_BARRA_FLOTANTE))
-                    })
+                    .backdrop_blur(px(crate::tema::DESENFOQUE_BARRA_FLOTANTE))
                     .bg(fondo_barra)
-                    .shadow(crate::comps::tokens::sombra_barra_flotante())
                     .on_hover(move |hovered, _window, cx| {
                         if !*hovered {
                             debil_salida

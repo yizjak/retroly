@@ -144,17 +144,6 @@ pub fn sombra_menu() -> Vec<BoxShadow> {
     }]
 }
 
-/// Sombra suave de la barra del reproductor flotante.
-pub fn sombra_barra_flotante() -> Vec<BoxShadow> {
-    vec![BoxShadow {
-        color: con_alfa(0x000000, 0x40),
-        offset: Point::new(px(0.0), px(4.0)),
-        blur_radius: px(16.0),
-        spread_radius: px(0.0),
-        inset: false,
-    }]
-}
-
 /// Resplandor de la portada del álbum en curso (rejilla y detalle). Mantiene
 /// el mismo alcance que antes pero concentra más intensidad junto al borde.
 pub fn sombra_resplandor_album(acento: Hsla, intensidad: f32) -> Vec<BoxShadow> {

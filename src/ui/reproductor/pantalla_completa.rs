@@ -922,9 +922,9 @@ impl Raiz {
             "pantalla_quitar",
             RUTA_ICONO_QUITAR,
             false,
-            move |_, _, cx| {
+            move |_, window, cx| {
                 debil_cerrar
-                    .update(cx, |this, cx| this.quitar_cola(cx))
+                    .update(cx, |this, cx| this.quitar_cola(window, cx))
                     .ok();
             },
         )

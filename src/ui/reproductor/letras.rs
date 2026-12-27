@@ -1189,7 +1189,6 @@ impl Raiz {
                 .into_any_element()
         };
 
-        let _ = (sobre_acento, borde_c);
         let mut lector = div()
             .flex()
             .flex_col()

@@ -66,7 +66,6 @@
   "plural.cancion.plural": "首歌曲",
 
   "albumes.sin_resultados": "没有符合搜索条件的专辑",
-  "albumes.favoritos": "收藏的专辑",
   "albumes.todos": "全部",
   "albumes.vacios": "暂无专辑",
   "albumes.vacios_detalle": "曲库为空",
@@ -258,6 +257,7 @@
   "menu.quitar_favoritos": "取消收藏",
   "menu.anadir_favoritos": "添加到收藏",
   "aviso.quitado_favoritos": "已取消收藏",
+  "aviso.mover_favoritos_bloqueado": "必须显示全部内容才能重新排序收藏",
   "aviso.anadido_favoritos": "已添加到收藏",
   "menu.anadir_lista": "添加到歌单",
   "menu.anadir_cola": "添加到队列",
@@ -341,6 +341,7 @@
   "aviso.error_eliminar_varias": "无法删除 {cantidad} 首歌曲",
   "aviso.quitado_cola": "已从队列中移除",
   "aviso.hecho": "完成",
+  "aviso.carpeta_no_valida": "未添加：已存在、位于另一文件夹内或已达上限",
   "aviso.escaneo_terminado": "扫描完成，用时 {tiempo}",
   "aviso.letra_pin_error": "无法保存所选歌词：{error}",
 

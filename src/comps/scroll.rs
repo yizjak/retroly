@@ -1086,13 +1086,13 @@ fn animar_sombra(capa: Div, id: String, visible: bool) -> AnyElement {
 /// Lista virtualizada envuelta con sombras, rueda suave y barra de scroll.
 ///
 /// Las sombras van entre el contenido y la barra: delante del contenido y
-/// detrás del rodillo. `tope_superior` reserva el arranque del contenido; si
-/// incluye el alto de la barra de título, las sombras y la barra se montan
-/// debajo de ella (la rejilla de álbumes añade además su margen).
+/// detrás del rodillo. `reserva_inferior` añade un relleno inferior
+/// desplazable para que la última fila no quede bajo la barra flotante.
 pub fn lista_virtual<R>(
     id: &'static str,
     total: usize,
     handle: &UniformListScrollHandle,
+    reserva_inferior: f32,
     acento: Hsla,
     fondo: Hsla,
     filas: impl Fn(std::ops::Range<usize>, &mut Window, &mut App) -> Vec<R> + 'static,
@@ -1100,7 +1100,7 @@ pub fn lista_virtual<R>(
 where
     R: IntoElement + 'static,
 {
-    lista_virtual_con_tope(id, total, handle, 0.0, acento, fondo, filas)
+    lista_virtual_con_tope(id, total, handle, 0.0, reserva_inferior, acento, fondo, filas)
 }
 
 /// Igual que [`lista_virtual`], pero con `tope_superior` de relleno inicial
@@ -1111,6 +1111,7 @@ pub fn lista_virtual_con_tope<R>(
     total: usize,
     handle: &UniformListScrollHandle,
     tope_superior: f32,
+    reserva_inferior: f32,
     acento: Hsla,
     fondo: Hsla,
     filas: impl Fn(std::ops::Range<usize>, &mut Window, &mut App) -> Vec<R> + 'static,
@@ -1132,6 +1133,9 @@ where
         .w_full();
     if tope_superior > 0.0 {
         lista = lista.pt(px(tope_superior));
+    }
+    if reserva_inferior > 0.0 {
+        lista = lista.with_bottom_inset(px(reserva_inferior));
     }
     let sombra_sup_el = if bajo_barra {
         sombra_superior_bajo_barra(id, fondo, sombra_sup)

@@ -113,7 +113,6 @@ claves! {
 
     // Estados vacíos y búsqueda sin resultados.
     AlbumesSinResultadosDetalle => "albumes.sin_resultados",
-    AlbumesFavoritos => "albumes.favoritos",
     AlbumesTodos => "albumes.todos",
     AlbumesVacios => "albumes.vacios",
     AlbumesVaciosDetalle => "albumes.vacios_detalle",
@@ -330,6 +329,7 @@ claves! {
     MenuAnadirFavoritos => "menu.anadir_favoritos",
     AvisoQuitadoFavoritos => "aviso.quitado_favoritos",
     AvisoAnadidoFavoritos => "aviso.anadido_favoritos",
+    AvisoMoverFavoritosBloqueado => "aviso.mover_favoritos_bloqueado",
     MenuAnadirLista => "menu.anadir_lista",
     MenuAnadirCola => "menu.anadir_cola",
     MenuColaAlFinal => "menu.cola_al_final",
@@ -416,6 +416,7 @@ claves! {
     AvisoErrorEliminarVarias => "aviso.error_eliminar_varias",
     AvisoQuitadoCola => "aviso.quitado_cola",
     AvisoHecho => "aviso.hecho",
+    AvisoCarpetaNoValida => "aviso.carpeta_no_valida",
     AvisoEscaneoTerminado => "aviso.escaneo_terminado",
     AvisoLetraPinError => "aviso.letra_pin_error",
     AvisoDescargandoActualizacion => "aviso.descargando_actualizacion",

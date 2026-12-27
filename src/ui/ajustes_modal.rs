@@ -41,7 +41,7 @@ use crate::utils::formatear::duracion_escaneo;
 use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{
     RUTA_ICONO_CARPETA, RUTA_ICONO_CORA, RUTA_ICONO_ENLACE,
-    RUTA_ICONO_FLECHA_ABAJO, RUTA_ICONO_MAS, RUTA_ICONO_QUITAR,
+    RUTA_ICONO_FLECHA_ABAJO, RUTA_ICONO_GUARDAR, RUTA_ICONO_MAS, RUTA_ICONO_QUITAR,
     RUTA_ICONO_TRADUCIR, RUTA_ISO_BRILLO, RUTA_ISO_CINTA, RUTA_ISO_FONDO,
 };
 use crate::tema::{
@@ -499,7 +499,6 @@ impl Raiz {
         if let Some(modal) = &mut self.ajustes_modal {
             if modal.pestana != pestana {
                 modal.pestana = pestana;
-                modal.carpetas_borrador = self.ajustes.carpetas();
                 modal.scroll.set_offset(gpui::Point::default());
                 modal.titulo_parallax.reiniciar();
             }
@@ -522,24 +521,30 @@ impl Raiz {
                 .await;
             this.update(cx, |this, cx| {
                 this.eligiendo_carpeta = false;
+                let mut rechazada = false;
                 if let Some(ruta) = elegida {
                     if let Some(modal) = &mut this.ajustes_modal {
                         match indice {
                             Some(indice) => {
-                                ajustes::reemplazar_carpeta_borrador(
+                                let misma = modal.carpetas_borrador.get(indice) == Some(&ruta);
+                                let cambio = ajustes::reemplazar_carpeta_borrador(
                                     &mut modal.carpetas_borrador,
                                     indice,
                                     ruta,
                                 );
+                                rechazada = !cambio && !misma;
                             }
                             None => {
-                                ajustes::agregar_carpeta_borrador(
+                                rechazada = !ajustes::agregar_carpeta_borrador(
                                     &mut modal.carpetas_borrador,
                                     ruta,
                                 );
                             }
                         }
                     }
+                }
+                if rechazada {
+                    this.mostrar_aviso(cadena(Clave::AvisoCarpetaNoValida), true, cx);
                 }
                 cx.notify();
             })
@@ -553,7 +558,7 @@ impl Raiz {
         let Some(modal) = self.ajustes_modal.as_ref() else {
             return;
         };
-        if modal.eligiendo_borrador_no_aplica() || modal.carpetas_borrador == self.ajustes.carpetas() {
+        if modal.carpetas_borrador == self.ajustes.carpetas() {
             return;
         }
         let nuevas = modal.carpetas_borrador.clone();
@@ -760,27 +765,8 @@ impl Raiz {
         self.paletas_album.clear();
         self.paletas_pendientes.clear();
         self.ultima_paleta_interfaz = None;
-        self.iniciar_carga_tras_limpiar_cache(cx);
+        self.iniciar_carga(cx);
         self.reiniciar_observador(cx);
-    }
-
-    fn iniciar_carga_tras_limpiar_cache(&mut self, cx: &mut Context<Self>) {
-        let generacion = self.generacion_escaneo;
-        cx.spawn(async move |this, cx| {
-            cx.background_spawn(async {
-                crate::utils::persistencia::limpiar_cache();
-            })
-            .await;
-            this.update(cx, |this, cx| {
-                if this.generacion_escaneo != generacion {
-                    return;
-                }
-                this.iniciar_carga(cx);
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
     }
 
     fn reindexar_completo(&mut self, cx: &mut Context<Self>) {
@@ -918,11 +904,9 @@ impl Raiz {
         nuevos.ventana_posicion = anteriores.ventana_posicion;
         nuevos.ventana_pantalla = anteriores.ventana_pantalla.clone();
         nuevos.ventana_maximizada = anteriores.ventana_maximizada;
-        nuevos.descartar_carpetas_ausentes();
+        nuevos.reemplazar_carpetas(anteriores.carpetas());
         let cambio_tema = anteriores.tema != nuevos.tema;
         let cambio_idioma = anteriores.idioma != nuevos.idioma;
-        let carpetas_anteriores = anteriores.carpetas();
-        let cambio_ruta = carpetas_anteriores != nuevos.carpetas();
         let cambio_mica = anteriores.efecto_mica != nuevos.efecto_mica;
         let cambio_deteccion = anteriores.detectar_cambios != nuevos.detectar_cambios;
         let cambio_escala = anteriores.escala_ui != nuevos.escala_ui;
@@ -968,9 +952,7 @@ impl Raiz {
             modal.nivel_colores = nuevo;
             modal.carpetas_borrador = self.ajustes.carpetas();
         }
-        if cambio_ruta {
-            self.actualizar_carpetas_coleccion(&carpetas_anteriores, cx);
-        } else if cambio_deteccion {
+        if cambio_deteccion {
             self.reiniciar_observador(cx);
             if self.ajustes.detectar_cambios {
                 self.reindexar_completo(cx);
@@ -1244,7 +1226,6 @@ impl Raiz {
                     .map(|modal| modal.foco_panel.clone());
                 if let Some(modal) = self.ajustes_modal.as_mut() {
                     modal.dialogo = None;
-                    modal.carpetas_borrador = self.ajustes.carpetas();
                 }
                 if let Some(foco) = foco_panel {
                     window.focus(&foco, cx);
@@ -1383,8 +1364,13 @@ impl Raiz {
             self.anadir_carpeta_ajustes(None, cx);
         } else if modal.foco_defecto.is_focused(window) {
             let ruta = ajustes::carpeta_musica_por_defecto();
-            if let Some(modal) = &mut self.ajustes_modal {
-                ajustes::agregar_carpeta_borrador(&mut modal.carpetas_borrador, ruta);
+            let anadida = if let Some(modal) = &mut self.ajustes_modal {
+                ajustes::agregar_carpeta_borrador(&mut modal.carpetas_borrador, ruta)
+            } else {
+                true
+            };
+            if !anadida {
+                self.mostrar_aviso(cadena(Clave::AvisoCarpetaNoValida), true, cx);
             }
             cx.notify();
         } else if modal.foco_aplicar.is_focused(window) {
@@ -2046,7 +2032,6 @@ impl Raiz {
             }
         }
 
-        let _ = (panel_c, texto_c, tenue_c, peligro_c, acento, borde_c);
         Some(overlay.into_any_element())
     }
 
@@ -3345,11 +3330,16 @@ impl Raiz {
         .on_click(move |_, _, cx| {
             debil_defecto
                 .update(cx, |this, cx| {
-                    if let Some(modal) = this.ajustes_modal.as_mut() {
+                    let anadida = if let Some(modal) = this.ajustes_modal.as_mut() {
                         ajustes::agregar_carpeta_borrador(
                             &mut modal.carpetas_borrador,
                             ajustes::carpeta_musica_por_defecto(),
-                        );
+                        )
+                    } else {
+                        true
+                    };
+                    if !anadida {
+                        this.mostrar_aviso(cadena(Clave::AvisoCarpetaNoValida), true, cx);
                     }
                     cx.notify();
                 })
@@ -3360,6 +3350,7 @@ impl Raiz {
         let debil_cancelar = debil.clone();
         let aplicar = BotonRetro::nuevo("ajustes_aplicar_carpetas", cadena(Clave::BienvenidaAceptar))
             .tamano(TamanoBoton::Sm)
+            .icono(RUTA_ICONO_GUARDAR)
             .colores(ColoresBoton::primario_paleta(&PaletaAlbum::del_tema()))
             .foco(modal.foco_aplicar.clone())
             .deshabilitado(!hay_cambios || eligiendo)
@@ -3565,12 +3556,6 @@ impl Raiz {
                 .into_any_element(),
             )
             .into_any_element()
-    }
-}
-
-impl EstadoAjustes {
-    fn eligiendo_borrador_no_aplica(&self) -> bool {
-        false
     }
 }
 

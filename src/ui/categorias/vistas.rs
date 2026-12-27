@@ -30,7 +30,7 @@ use crate::comps::tokens::{
     familia_ui, sombra_resplandor_album,
 };
 use crate::tema::{ANCHO_MAX_LISTA_PISTAS, borde, panel_alt, texto_tenue};
-use crate::ui::caratulas::portada;
+use crate::ui::caratulas::{portada, portada_sin_fundido};
 use crate::ui::indicador::{
     casilla_seleccion, duracion_fila, estrella, indicador_o_reproducir, marca_cursor_fila,
     numero_fila, resalte_fila, titulo_fila,
@@ -47,7 +47,7 @@ use crate::paleta_album::PaletaAlbum;
 use crate::play::cola::Cola;
 use crate::recursos::{
     RUTA_ICONO_ARRASTRAR, RUTA_ICONO_BORRAR_LETRAS, RUTA_ICONO_EDITAR,
-    RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS, RUTA_ICONO_GUARDAR,
+    RUTA_ICONO_EXPORTAR, RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS,
     RUTA_ICONO_IMPORTAR, RUTA_ICONO_LISTA_REP, RUTA_ICONO_MAS, RUTA_ICONO_MEZCLAR,
 };
 use crate::sesion::OrigenCola;
@@ -204,6 +204,11 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // Si se suelta fuera de la ventana no llega `on_mouse_up`: al acabar el
+        // arrastre de GPUI se aplica el destino pendiente en el siguiente render.
+        if self.arrastre_album.is_some() && !cx.has_active_drag() {
+            self.soltar_arrastre_album(cx);
+        }
         match self.estado {
             EstadoCarga::Escaneando => {
                 if self.coleccion.albums.is_empty() {
@@ -303,6 +308,7 @@ impl Raiz {
             interactiva,
             debil: debil.clone(),
             recien_soltado: self.album_soltado,
+            portada_sin_fundido: self.album_portada_sin_fundido,
             album_con_boton_foco: if self.modo_teclado {
                 self.album_foco_favorito
             } else {
@@ -324,8 +330,8 @@ impl Raiz {
                 bloques.push(bloque_cabecera_albumes(
                     disposicion.inicio_favoritos,
                     disposicion.ancho_fila,
-                    SharedString::from(cadena(Clave::AlbumesFavoritos)),
-                    color(paleta.texto_tenue),
+                    SharedString::from(cadena(Clave::CategoriaFavoritos).to_uppercase()),
+                    acento,
                 ));
             }
             if plan_favoritos.slots > 0 {
@@ -351,7 +357,6 @@ impl Raiz {
                         let hueco = hueco_album(
                             paleta,
                             acento,
-                            true,
                             "hueco-destino",
                             slot,
                         );
@@ -364,26 +369,29 @@ impl Raiz {
                         ));
                         continue;
                     }
-                    let subyacente = match plan_favoritos.hueco_destino {
-                        Some(hueco) if slot > hueco => slot - 1,
-                        _ => slot,
+                    let compacto = plan_favoritos.hueco_origen.is_some()
+                        && plan_favoritos.hueco_destino.is_some();
+                    let subyacente = if compacto {
+                        let origen = plan_favoritos.hueco_origen.unwrap_or(0);
+                        let destino = plan_favoritos.hueco_destino.unwrap_or(0);
+                        let mut restante = if slot < destino {
+                            slot
+                        } else {
+                            slot.saturating_sub(1)
+                        };
+                        if restante >= origen {
+                            restante += 1;
+                        }
+                        restante
+                    } else {
+                        match plan_favoritos.hueco_destino {
+                            Some(hueco) if slot > hueco => slot - 1,
+                            _ => slot,
+                        }
                     };
                     if plan_favoritos.hueco_origen == Some(subyacente) {
-                        let hueco = hueco_album(
-                            paleta,
-                            acento,
-                            false,
-                            "hueco-origen",
-                            subyacente,
-                        );
-                        bloques.push(
-                            div()
-                                .absolute()
-                                .left(px(izquierda))
-                                .top(px(arriba))
-                                .child(hueco)
-                                .into_any_element(),
-                        );
+                        // El hueco de origen no se pinta: solo se marca dónde
+                        // va a caer la tarjeta.
                         continue;
                     }
                     let Some((posicion_guardada, album_indice)) =
@@ -427,7 +435,7 @@ impl Raiz {
                 y,
                 disposicion.ancho_fila,
                 SharedString::from(cadena(Clave::AlbumesTodos)),
-                color(paleta.texto_tenue),
+                acento,
             ));
         }
 
@@ -607,6 +615,7 @@ impl Raiz {
             filas,
             &self.handle_artistas,
             ALTO_BARRA_TITULO,
+            alto_reserva_barra(),
             acento,
             fondo_pagina,
             move |rango, _, _| {
@@ -788,6 +797,7 @@ impl Raiz {
                 "lista-canciones",
                 total,
                 &self.handle_canciones,
+                alto_reserva_barra(),
                 acento,
                 fondo_lista,
                 move |rango, _, _| {
@@ -1063,6 +1073,7 @@ impl Raiz {
             "lista-favoritos",
             total,
             &self.handle_favoritos,
+            alto_reserva_barra(),
             acento,
             fondo_pagina,
             move |rango, _, _| {
@@ -1298,7 +1309,7 @@ impl Raiz {
                 .child(
                     BotonRetro::nuevo("exportar_favoritos", cadena(Clave::ComunExportar))
                         .tamano(TamanoBoton::Sm)
-                        .icono(RUTA_ICONO_GUARDAR)
+                        .icono(RUTA_ICONO_EXPORTAR)
                         .colores(colores_secundario(&paleta))
                         .foco(focos[2].clone())
                         .on_click(move |_, _, cx| {
@@ -1467,6 +1478,7 @@ impl Raiz {
             "lista-listas",
             filas,
             &self.handle_artistas,
+            alto_reserva_barra(),
             acento,
             fondo_c,
             move |rango, _, _| {
@@ -1609,7 +1621,6 @@ impl Raiz {
         let color_tenue = color(paleta.texto_tenue);
         let color_numero = color(paleta.texto_numero());
         let hover_fila = color(paleta.hover_fila());
-        let borde_c = color(borde());
         let panel_alt_c = color(panel_alt());
 
         let pistas_todas: Vec<Pista> = lista
@@ -2097,7 +2108,6 @@ impl Raiz {
         let handle_obs = handle.clone();
         let handle_rueda = handle.clone();
         let handle_barra = handle.clone();
-        let _ = (borde_c, panel_alt_c);
         let radio_tarjeta = crate::tema::ajustar_a_dispositivo(
             crate::tema::RADIO_TARJETA,
             window.scale_factor() * crate::tema::escala_ui(),
@@ -2181,6 +2191,7 @@ impl Raiz {
             total,
             &self.handle_cola,
             ALTO_BARRA_TITULO,
+            alto_reserva_barra(),
             acento,
             fondo_pagina,
             move |rango, _, cx| {
@@ -2451,6 +2462,7 @@ struct EstiloTarjetaAlbum {
     interactiva: bool,
     debil: gpui::WeakEntity<Raiz>,
     recien_soltado: Option<(usize, u64)>,
+    portada_sin_fundido: Option<usize>,
     /// Álbum cuyo botón de favorito está enfocado en modo teclado.
     album_con_boton_foco: Option<usize>,
 }
@@ -2505,7 +2517,14 @@ fn construir_tarjeta_album(
         fondo_actual = Some(fondo.into_any_element());
     }
 
-    let cover = portada(caratula.as_ref(), LADO_PORTADA, color(panel_alt()));
+    let recien_soltado = estilo
+        .recien_soltado
+        .filter(|(soltado, _)| *soltado == indice);
+    let cover = if estilo.portada_sin_fundido == Some(indice) {
+        portada_sin_fundido(caratula.as_ref(), LADO_PORTADA, color(panel_alt()))
+    } else {
+        portada(caratula.as_ref(), LADO_PORTADA, color(panel_alt()))
+    };
     let mut portada_el = div().relative().child(cover);
     if actual && resplandor > 0.01 {
         portada_el = portada_el
@@ -2648,12 +2667,24 @@ fn construir_tarjeta_album(
                 .ok();
         });
     if let Some(posicion_favorito) = desde_favoritos {
+        let debil_arrastre = estilo.debil.clone();
         tarjeta_el = tarjeta_el.on_drag(
             ArrastreAlbum {
                 album: indice,
                 desde_favoritos: Some(posicion_favorito),
             },
             move |_, _, _, cx| {
+                debil_arrastre
+                    .update(cx, |this, cx| {
+                        if !this.puede_reordenar_favoritos() {
+                            this.mostrar_aviso(
+                                cadena(Clave::AvisoMoverFavoritosBloqueado),
+                                false,
+                                cx,
+                            );
+                        }
+                    })
+                    .ok();
                 cx.new(|_| FantasmaAlbum {
                     caratula: caratula.clone(),
                     acento,
@@ -2670,19 +2701,14 @@ fn construir_tarjeta_album(
     if atenuada {
         tarjeta_el = tarjeta_el.opacity(0.35);
     }
-    if let Some((_, generacion)) = estilo
-        .recien_soltado
-        .filter(|(soltado, _)| *soltado == indice)
-    {
+    if let Some((_, generacion)) = recien_soltado {
         tarjeta_el
             .with_animation(
                 SharedString::from(format!("album-soltado-{indice}-{generacion}")),
                 gpui::Animation::new(std::time::Duration::from_millis(320))
                     .with_easing(gpui::ease_out_quint()),
                 |el, progreso| {
-                    el.opacity(progreso)
-                        .relative()
-                        .top(px((1.0 - progreso) * 12.0))
+                    el.relative().top(px((1.0 - progreso) * 12.0))
                 },
             )
             .into_any_element()
@@ -2895,25 +2921,40 @@ pub(crate) fn plan_huecos_favoritos(
 ) -> PlanHuecosFavoritos {
     let columnas = columnas.max(1);
     let total = visibles.len();
-    let (hueco_origen, hueco_destino) = match desde_favoritos {
-        None => (None, Some(insercion.min(total))),
+    match desde_favoritos {
+        None => {
+            let hueco_destino = Some(insercion.min(total));
+            let slots = total + 1;
+            PlanHuecosFavoritos {
+                slots,
+                filas: slots.div_ceil(columnas),
+                hueco_destino,
+                hueco_origen: None,
+            }
+        }
         Some(desde) => {
             let origen = visibles.iter().position(|(pos, _)| *pos == desde);
-            let destino = match origen {
-                Some(s) if sobre_favoritos && permite_reordenar && insercion != s && insercion != s + 1 => {
-                    Some(insercion.min(total))
+            let hueco_destino = origen.and_then(|s| {
+                if sobre_favoritos && permite_reordenar && total > 0 {
+                    let destino = if insercion > s {
+                        insercion - 1
+                    } else {
+                        insercion
+                    };
+                    Some(destino.min(total - 1))
+                } else {
+                    None
                 }
-                _ => None,
-            };
-            (origen, destino)
+            });
+            // La tarjeta arrastrada sale de su sitio (hueco de origen oculto)
+            // y en el mismo número de slots queda solo el hueco de destino.
+            PlanHuecosFavoritos {
+                slots: total,
+                filas: total.div_ceil(columnas),
+                hueco_destino,
+                hueco_origen: origen,
+            }
         }
-    };
-    let slots = total + usize::from(hueco_destino.is_some());
-    PlanHuecosFavoritos {
-        slots,
-        filas: slots.div_ceil(columnas),
-        hueco_destino,
-        hueco_origen,
     }
 }
 
@@ -2968,31 +3009,20 @@ pub(crate) fn indice_insercion_grilla(
     (fila * columnas + columna).min(total)
 }
 
-/// Hueco de una tarjeta durante un arrastre: origen abandonado o destino.
+/// Hueco de destino de una tarjeta durante un arrastre.
 pub(crate) fn hueco_album(
     paleta: PaletaAlbum,
     acento: Hsla,
-    es_destino: bool,
     clave: &'static str,
     indice: usize,
 ) -> AnyElement {
-    let borde = if es_destino {
-        acento
-    } else {
-        color(paleta.borde)
-    };
-    let fondo = if es_destino {
-        color(paleta.panel_alt)
-    } else {
-        color(paleta.panel)
-    };
     div()
         .w(px(LADO_PORTADA))
         .h(px(ALTO_TARJETA_ALBUM))
         .rounded(px(6.0))
-        .border(px(if es_destino { 2.0 } else { 1.0 }))
-        .border_color(borde)
-        .bg(fondo)
+        .border_2()
+        .border_color(acento)
+        .bg(color(paleta.panel_alt))
         .with_animation(
             SharedString::from(format!("{clave}-{indice}")),
             gpui::Animation::new(std::time::Duration::from_millis(140)),
@@ -3427,20 +3457,29 @@ mod pruebas {
         assert_eq!(plan.filas, 2);
         assert_eq!(plan.hueco_destino, Some(1));
         assert_eq!(plan.hueco_origen, None);
-        // Reordenando: origen en el 1 y destino al final.
+        // Reordenando: un solo hueco (destino final) y sin slot extra.
         let plan = plan_huecos_favoritos(&visibles, 2, Some(11), true, 3, true);
         assert_eq!(plan.hueco_origen, Some(1));
-        assert_eq!(plan.hueco_destino, Some(3));
-        assert_eq!(plan.slots, 4);
-        // Soltar sobre su propio hueco no añade hueco de destino.
+        assert_eq!(plan.hueco_destino, Some(2));
+        assert_eq!(plan.slots, 3);
+        assert_eq!(plan.filas, 2);
+        // Insertar antes del primero (origen 1) deja el hueco en 0.
+        let plan = plan_huecos_favoritos(&visibles, 2, Some(11), true, 0, true);
+        assert_eq!(plan.hueco_destino, Some(0));
+        assert_eq!(plan.slots, 3);
+        // Soltar sobre su propio hueco lo deja en su posición original.
         let plan = plan_huecos_favoritos(&visibles, 2, Some(11), true, 1, true);
         assert_eq!(plan.hueco_origen, Some(1));
-        assert_eq!(plan.hueco_destino, None);
+        assert_eq!(plan.hueco_destino, Some(1));
         assert_eq!(plan.slots, 3);
-        // Con filtro activo no se reordena.
+        // Con filtro activo o fuera de favoritos no hay hueco de destino.
         let plan = plan_huecos_favoritos(&visibles, 2, Some(11), true, 3, false);
         assert_eq!(plan.hueco_origen, Some(1));
         assert_eq!(plan.hueco_destino, None);
+        assert_eq!(plan.slots, 3);
+        let plan = plan_huecos_favoritos(&visibles, 2, Some(11), false, 3, true);
+        assert_eq!(plan.hueco_destino, None);
+        assert_eq!(plan.slots, 3);
     }
 }
 

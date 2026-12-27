@@ -210,12 +210,12 @@ pub const ALFA_BARRA_TITULO: u8 = 0xD2;
 /// Ancho máximo de la barra del reproductor flotante: cuatro carátulas de la
 /// grilla de álbumes con sus huecos.
 pub const ANCHO_MAX_BARRA_FLOTANTE: f32 = 4.0 * LADO_PORTADA + 3.0 * ESPACIO_L;
-/// Si el ancho máximo no cabe, la barra se limita a este porcentaje del contenido.
-pub const ANCHO_RELATIVO_TOPE_BARRA_FLOTANTE: f32 = 0.9;
 /// Opacidad de la barra del reproductor flotante (deja ver el contenido detrás).
-pub const ALFA_BARRA_FLOTANTE: u8 = 0xE6;
-/// Radio de desenfoque del fondo de la barra flotante (solo Windows por ahora).
-pub const DESENFOQUE_BARRA_FLOTANTE: f32 = 24.0;
+pub const ALFA_BARRA_FLOTANTE: u8 = 0xCC;
+/// Radio de desenfoque del fondo de la barra flotante.
+pub const DESENFOQUE_BARRA_FLOTANTE: f32 = 16.0;
+/// Radio de desenfoque del fondo del panel derecho de la mini.
+pub const DESENFOQUE_MINI: f32 = 3.0;
 /// Ancho de la portada en las cuadrículas.
 pub const LADO_PORTADA: f32 = 162.0;
 

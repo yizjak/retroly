@@ -51,6 +51,7 @@ where
         scroll_handle: None,
         sizing_behavior: ListSizingBehavior::default(),
         horizontal_sizing_behavior: ListHorizontalSizingBehavior::default(),
+        bottom_inset: px(0.),
     }
 }
 
@@ -66,6 +67,7 @@ pub struct UniformList {
     scroll_handle: Option<UniformListScrollHandle>,
     sizing_behavior: ListSizingBehavior,
     horizontal_sizing_behavior: ListHorizontalSizingBehavior,
+    bottom_inset: Pixels,
 }
 
 /// Frame state used by the [UniformList].
@@ -365,7 +367,7 @@ impl Element for UniformList {
         };
         let content_size = Size {
             width: content_width,
-            height: longest_item_size.height * self.item_count,
+            height: longest_item_size.height * self.item_count + self.bottom_inset,
         };
 
         let shared_scroll_offset = self.interactivity.scroll_offset.clone().unwrap();
@@ -398,7 +400,7 @@ impl Element for UniformList {
                     let content_height = item_height * self.item_count;
 
                     let is_scrolled_vertically = !scroll_offset.y.is_zero();
-                    let max_scroll_offset = padded_bounds.size.height - content_height;
+                    let max_scroll_offset = padded_bounds.size.height - content_size.height;
 
                     if is_scrolled_vertically && scroll_offset.y < max_scroll_offset {
                         shared_scroll_offset.borrow_mut().y = max_scroll_offset;
@@ -423,7 +425,8 @@ impl Element for UniformList {
                         if y_flipped {
                             item_index = self.item_count.saturating_sub(item_index + 1);
                         }
-                        let list_height = padded_bounds.size.height;
+                        let list_height =
+                            (padded_bounds.size.height - self.bottom_inset).max(Pixels::ZERO);
                         let mut updated_scroll_offset = shared_scroll_offset.borrow_mut();
                         let item_top = item_height * item_index;
                         let item_bottom = item_top + item_height;
@@ -648,6 +651,13 @@ impl UniformList {
     /// Adds a decoration element to the list.
     pub fn with_decoration(mut self, decoration: impl UniformListDecoration + 'static) -> Self {
         self.decorations.push(Box::new(decoration));
+        self
+    }
+
+    /// Adds scrollable space after the last item without shrinking the viewport,
+    /// so content keeps scrolling behind anything floating over the list.
+    pub fn with_bottom_inset(mut self, inset: Pixels) -> Self {
+        self.bottom_inset = inset;
         self
     }
 
