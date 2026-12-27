@@ -480,7 +480,7 @@ impl Raiz {
         let paleta = self.paleta_reproduccion(cx);
         let actual = self.cola.actual().cloned();
         let hay_pista = actual.is_some();
-        let sin_canciones = self.canciones.is_empty();
+        let sin_contenido = self.canciones.is_empty() && self.cola.pistas().is_empty();
         let total = actual.as_ref().map(|p| p.duracion).unwrap_or_default();
         let tiempo_actual = crate::utils::formatear::duracion(self.posicion);
         let tiempo_total = crate::utils::formatear::duracion(total);
@@ -687,7 +687,7 @@ impl Raiz {
                 .left_0()
                 .size_full(),
             )
-            .when(!sin_canciones, |el| {
+            .when(!sin_contenido, |el| {
                 el.child(boton_anterior)
                     .child(boton_play)
                     .child(boton_siguiente)
@@ -986,8 +986,8 @@ impl Raiz {
             boton_mini,
         );
 
-        // Sin pistas en la colección el grupo derecho queda vacío.
-        let zona_derecha = if sin_canciones {
+        // Sin pistas en la colección ni cola el grupo derecho queda vacío.
+        let zona_derecha = if sin_contenido {
             div().flex_1().min_w(px(0.0))
         } else {
             div()

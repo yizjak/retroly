@@ -4020,6 +4020,7 @@ impl Raiz {
             SeccionFoco::Reproductor => {
                 let actual = self.cola.actual();
                 let hay_pista = actual.is_some();
+                let hay_contenido = !self.canciones.is_empty() || !self.cola.pistas().is_empty();
                 let mut handles = Vec::new();
                 if hay_pista {
                     handles.push(self.foco_cerrar_cola.clone());
@@ -4028,7 +4029,7 @@ impl Raiz {
                     handles.push(self.foco_repetir_barra.clone());
                     handles.push(self.foco_abrir_inmersiva.clone());
                 }
-                if !self.canciones.is_empty() {
+                if hay_contenido {
                     handles.push(self.foco_anterior_barra.clone());
                     handles.push(self.foco_play_barra.clone());
                     handles.push(self.foco_siguiente_barra.clone());
@@ -4047,7 +4048,7 @@ impl Raiz {
                 {
                     handles.push(self.foco_menu_pista_barra.clone());
                 }
-                if !self.canciones.is_empty() {
+                if hay_contenido {
                     handles.push(self.foco_bocina_barra.clone());
                     if self.volumen_popup_abierto {
                         handles.push(self.foco_volumen_carril_barra.clone());
@@ -6056,7 +6057,6 @@ impl Raiz {
                     .rounded_bl(px(radio))
                     .overflow_hidden()
                     .border_l_1()
-                    .border_b_1()
                     .border_color(borde_tarjeta)
                     .child(
                         div()
@@ -6090,8 +6090,8 @@ impl Raiz {
                         el.child(mascara_esquinas_tarjeta(radio, color(panel())))
                     })
                     // Reborde del contenido con el teclado dentro: repasa el
-                    // borde que ya tiene (izquierda y abajo) sin mover nada y
-                    // siguiendo la curva de las esquinas izquierdas.
+                    // borde izquierdo que ya tiene sin mover nada y siguiendo
+                    // la curva de las esquinas izquierdas.
                     .child(
                         div()
                             .absolute()
@@ -6099,7 +6099,6 @@ impl Raiz {
                             .rounded_tl(px(radio))
                             .rounded_bl(px(radio))
                             .border_l_2()
-                            .border_b_2()
                             .border_color(color(paleta.acento))
                             .when(!contenido_enfocado, |el| el.opacity(0.0)),
                     )

@@ -513,7 +513,8 @@ Reglas:
   `scale_factor × zoom`, y geometría de ejecución (bounds, scroll, puntero,
   medidas de texto) sin doble escala. `Restablecer` vuelve a 100 %.
 - [x] Tarjeta principal con esquinas izquierdas redondeadas a escala de
-  dispositivo, borde y máscara opaca en las cuñas; vidrio del sidebar en toda la
+  dispositivo, borde solo en la izquierda (la barra flotante llega al borde
+  inferior) y máscara opaca en las cuñas; vidrio del sidebar en toda la
   fila; Mica Alt en caliente claro/oscuro en Windows.
 - [x] Barra del reproductor flotante sobre la columna de contenido, centrada,
   con ancho máximo de cuatro carátulas de la grilla de álbumes con sus huecos
@@ -522,8 +523,9 @@ Reglas:
   sombra, `backdrop_blur` de 16 px y 80 % opaca (deja ver el contenido de la
   página desenfocado con el backport local del PR #999 en `vendor/gpui` +
   `vendor/gpui_renderer_d3d11` en Windows y `vendor/gpui_renderer_wgpu` en
-  Linux); sin pistas en la colección oculta el transporte y todo el grupo derecho
-  (volumen y mini); el sidebar ocupa todo el alto y los scrolls
+  Linux); sin pistas en la colección ni cola oculta el transporte y todo el
+  grupo derecho (volumen y mini); con una canción externa en cola se muestran
+  los controles salvo el menú de opciones; el sidebar ocupa todo el alto y los scrolls
   reservan espacio inferior para que la última fila quede por encima.
 - [x] Barra de título unificada: volver animado (220 ms) en detalles, isotipo de
   tres capas, título medido y recortado con `…`, buscador animado con foco al
