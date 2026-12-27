@@ -23,8 +23,9 @@ use crate::comps::deslizador::{
 };
 use crate::comps::interaccion::Marquesina;
 use crate::ui::caratulas::portada;
-use crate::comps::pintura::silueta_pixelada;
-use crate::ui::indicador::indicador_reproduccion_con_alfa;
+use crate::comps::foco::anillo_visible;
+use crate::comps::pintura::{anillo_foco_pixelado, silueta_pixelada};
+use crate::ui::indicador::{TAMANO_PUNTO, indicador_reproduccion_con_alfa};
 use super::onda::{indicador_onda, indicador_onda_amplitud};
 use crate::ajustes::MonitorBarra;
 use crate::ui::menus::OrigenCancion;
@@ -39,8 +40,9 @@ use crate::recursos::{
 };
 use crate::tema::{
     ALFA_BARRA_FLOTANTE, ALTO_CAMPO_COMPACTO, ALTO_SEEK, ANCHO_CAMPO_PORCENTAJE,
-    ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE, ANCHO_ONDA_BARRA, ANCHO_TIEMPO_MINIMO,
-    LADO_BOTON_ICONO, MARGEN_ICONO, MS_CAIDA_ONDA, MS_SUBIDA_ONDA, RADIO_TARJETA,
+    ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE, ANCHO_ONDA_BARRA,
+    ANCHO_TIEMPO_MINIMO, LADO_BOTON_ICONO, MARGEN_ICONO, MS_CAIDA_ONDA, MS_SUBIDA_ONDA,
+    RADIO_TARJETA,
     RECORTE_BOTON, borde, panel, panel_alt, texto as texto_color, texto_tenue,
 };
 /// Punto en pausa del indicador de tres puntos (monitor y resto de la app) y
@@ -568,7 +570,6 @@ impl Raiz {
             self.hover_monitor_barra = false;
         }
         let hover_info = self.hover_info_barra;
-        let hover_monitor = self.hover_monitor_barra;
 
         let icono_play = if reproduciendo {
             RUTA_ICONO_PAUSA
@@ -758,102 +759,16 @@ impl Raiz {
             });
 
         // --- Grupo derecho ---
-        let pulso = if hay_pista {
-            let debil_onda = debil.clone();
-            let debil_hover_monitor = debil.clone();
-            let contenido: AnyElement = match self.ajustes.monitor_barra {
-                MonitorBarra::Puntitos => indicador_reproduccion_con_alfa(
-                    reproduciendo,
-                    acento,
-                    if hover_monitor {
-                        ALFA_PAUSA_PUNTOS_HOVER
-                    } else {
-                        ALFA_PAUSA_PUNTOS
-                    },
-                ),
-                modo => {
-                    let reduce = cx.reduce_motion();
-                    let objetivo = if reproduciendo && !reduce { 1.0 } else { 0.0 };
-                    if reduce {
-                        self.onda_intensidad = 0.0;
-                    } else {
-                        let ahora = std::time::Instant::now();
-                        let dt = self.onda_instante.map_or(0.0, |antes| {
-                            (ahora - antes).as_secs_f32().clamp(0.0, 0.05)
-                        });
-                        self.onda_instante = Some(ahora);
-                        let tau = if objetivo > self.onda_intensidad {
-                            MS_SUBIDA_ONDA as f32 / 1000.0
-                        } else {
-                            MS_CAIDA_ONDA as f32 / 1000.0
-                        };
-                        let paso = 1.0 - (-dt / tau).exp();
-                        self.onda_intensidad += (objetivo - self.onda_intensidad) * paso;
-                        if (objetivo - self.onda_intensidad).abs() < 0.01 {
-                            self.onda_intensidad = objetivo;
-                        }
-                    }
-                    if reproduciendo && !reduce {
-                        if let Some(motor) = &self.motor {
-                            self.onda_picos = motor.onda();
-                        }
-                    }
-                    let animando = (objetivo - self.onda_intensidad).abs() > 0.001;
-                    match modo {
-                        MonitorBarra::OndaAmplitud => indicador_onda_amplitud(
-                            self.onda_picos,
-                            acento,
-                            self.onda_intensidad,
-                            animando,
-                            hover_monitor,
-                        ),
-                        _ => indicador_onda(
-                            self.onda_picos,
-                            acento,
-                            self.onda_intensidad,
-                            animando,
-                            hover_monitor,
-                        ),
-                    }
-                }
-            };
-            div()
-                .id("monitor-barra")
-                .relative()
-                .flex()
-                .items_center()
-                .justify_center()
-                .flex_shrink_0()
-                .w(px(ANCHO_ONDA_BARRA + MARGEN_ICONO * 2.0))
-                .h(px(LADO_BOTON_ICONO))
-                .on_hover(move |hovered, _window, cx| {
-                    debil_hover_monitor
-                        .update(cx, |this, cx| {
-                            if this.hover_monitor_barra != *hovered {
-                                this.hover_monitor_barra = *hovered;
-                                cx.notify();
-                            }
-                        })
-                        .ok();
-                })
-                .on_click(move |_, _, cx| {
-                    debil_onda
-                        .update(cx, |this, cx| {
-                            this.ajustes.monitor_barra = this.ajustes.monitor_barra.siguiente();
-                            this.persistir_ajustes(cx);
-                            cx.notify();
-                        })
-                        .ok();
-                })
-                .child(
-                    silueta_pixelada(panel_alt_c, RECORTE_BOTON)
-                        .opacity(if hover_monitor { 1.0 } else { 0.0 }),
-                )
-                .child(contenido)
-                .into_any_element()
-        } else {
-            div().into_any_element()
-        };
+        let foco_monitor = self.foco_monitor_barra.clone();
+        let pulso = self.render_monitor_onda(
+            "monitor-barra",
+            ANCHO_ONDA_BARRA + MARGEN_ICONO * 2.0,
+            TAMANO_PUNTO,
+            &foco_monitor,
+            &paleta,
+            window,
+            cx,
+        );
 
         let boton_menu = if hay_pista && en_coleccion {
             let pista = actual.clone().unwrap_or_else(|| unreachable!());
@@ -1434,6 +1349,136 @@ impl Raiz {
                             .child(zona_derecha),
                     ),
             )
+            .into_any_element()
+    }
+
+    /// Cicla la animación del monitor (hilo → amplitud → puntitos) y persiste.
+    pub(crate) fn ciclar_monitor_onda(&mut self, cx: &mut Context<Self>) {
+        self.ajustes.monitor_barra = self.ajustes.monitor_barra.siguiente();
+        self.persistir_ajustes(cx);
+        cx.notify();
+    }
+
+    /// Monitor de la pista en curso: alterna al pulsar (o con `Enter` enfocado
+    /// en modo teclado) entre las tres animaciones de `Ajustes::monitor_barra`.
+    /// `ancho_caja` y `lado_puntos` van en unidades de diseño; la casetera usa
+    /// el ancho de la portada y unos puntos algo menores que el área interna,
+    /// siempre con el alto delgado de la barra.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_monitor_onda(
+        &mut self,
+        id: &'static str,
+        ancho_caja: f32,
+        lado_puntos: f32,
+        foco: &FocusHandle,
+        paleta: &PaletaAlbum,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self.cola.actual().is_none() {
+            self.hover_monitor_barra = false;
+            return div().into_any_element();
+        }
+        let debil_onda = cx.entity().downgrade();
+        let debil_hover_monitor = cx.entity().downgrade();
+        let foco_click = foco.clone();
+        let enfocado = anillo_visible(Some(foco), window);
+        let reproduciendo = self.reproduciendo;
+        let hover_monitor = self.hover_monitor_barra;
+        let acento = color(paleta.acento);
+        let panel_alt_c = color(paleta.panel_alt);
+        let ancho_onda = (ancho_caja - 2.0 * MARGEN_ICONO).max(0.0);
+        let contenido: AnyElement = match self.ajustes.monitor_barra {
+            MonitorBarra::Puntitos => indicador_reproduccion_con_alfa(
+                reproduciendo,
+                acento,
+                lado_puntos,
+                if hover_monitor {
+                    ALFA_PAUSA_PUNTOS_HOVER
+                } else {
+                    ALFA_PAUSA_PUNTOS
+                },
+            ),
+            modo => {
+                let reduce = cx.reduce_motion();
+                let objetivo = if reproduciendo && !reduce { 1.0 } else { 0.0 };
+                if reduce {
+                    self.onda_intensidad = 0.0;
+                } else {
+                    let ahora = std::time::Instant::now();
+                    let dt = self.onda_instante.map_or(0.0, |antes| {
+                        (ahora - antes).as_secs_f32().clamp(0.0, 0.05)
+                    });
+                    self.onda_instante = Some(ahora);
+                    let tau = if objetivo > self.onda_intensidad {
+                        MS_SUBIDA_ONDA as f32 / 1000.0
+                    } else {
+                        MS_CAIDA_ONDA as f32 / 1000.0
+                    };
+                    let paso = 1.0 - (-dt / tau).exp();
+                    self.onda_intensidad += (objetivo - self.onda_intensidad) * paso;
+                    if (objetivo - self.onda_intensidad).abs() < 0.01 {
+                        self.onda_intensidad = objetivo;
+                    }
+                }
+                if reproduciendo && !reduce {
+                    if let Some(motor) = &self.motor {
+                        self.onda_picos = motor.onda();
+                    }
+                }
+                let animando = (objetivo - self.onda_intensidad).abs() > 0.001;
+                match modo {
+                    MonitorBarra::OndaAmplitud => indicador_onda_amplitud(
+                        self.onda_picos,
+                        acento,
+                        self.onda_intensidad,
+                        animando,
+                        hover_monitor,
+                        ancho_onda,
+                    ),
+                    _ => indicador_onda(
+                        self.onda_picos,
+                        acento,
+                        self.onda_intensidad,
+                        animando,
+                        hover_monitor,
+                        ancho_onda,
+                    ),
+                }
+            }
+        };
+        div()
+            .id(id)
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .w(px(ancho_caja))
+            .h(px(LADO_BOTON_ICONO))
+            .track_focus(foco)
+            .on_hover(move |hovered, _window, cx| {
+                debil_hover_monitor
+                    .update(cx, |this, cx| {
+                        if this.hover_monitor_barra != *hovered {
+                            this.hover_monitor_barra = *hovered;
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+            })
+            .on_click(move |_, window, cx| {
+                foco_click.focus(window, cx);
+                debil_onda
+                    .update(cx, |this, cx| this.ciclar_monitor_onda(cx))
+                    .ok();
+            })
+            .child(
+                silueta_pixelada(panel_alt_c, RECORTE_BOTON)
+                    .opacity(if hover_monitor { 1.0 } else { 0.0 }),
+            )
+            .child(contenido)
+            .when(enfocado, |el| el.child(anillo_foco_pixelado(RECORTE_BOTON)))
             .into_any_element()
     }
 }

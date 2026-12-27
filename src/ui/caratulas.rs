@@ -21,9 +21,11 @@ pub const RADIO_PORTADA: f32 = 6.0;
 
 /// Presupuesto de carátulas decodificadas en memoria.
 ///
-/// Con miniaturas de 192 px (~0,14 MB) caben ~110; una ventana grande muestra
-/// ~50. Al expulsar se llama a `drop_image` para liberar también el sprite del
-/// atlas. Las incrustadas (casete) no pasan por aquí.
+/// Con miniaturas de 192 px (~0,14 MB) caben ~110; una ventana grande o con
+/// zoom reducido puede mostrar más, así que las carátulas visibles en la
+/// rejilla nunca se expulsan (el presupuesto es blando mientras tanto). Al
+/// expulsar se llama a `drop_image` para liberar también el sprite del atlas.
+/// Las incrustadas (casete) no pasan por aquí.
 const PRESUPUESTO_BYTES: usize = 16 * 1024 * 1024;
 /// Reintento de una carátula que falló al decodificar.
 const REINTENTO_FALLO: Duration = Duration::from_secs(2);
@@ -42,6 +44,8 @@ pub struct CacheCaratulas {
     total: usize,
     fallos: HashMap<u64, Instant>,
     fijadas: HashSet<u64>,
+    /// Carátulas pintadas en el render actual de la rejilla de álbumes.
+    visibles: HashSet<u64>,
 }
 
 fn recurso_de_ruta(ruta: &PathBuf) -> Resource {
@@ -62,7 +66,20 @@ impl CacheCaratulas {
             total: 0,
             fallos: HashMap::new(),
             fijadas: HashSet::new(),
+            visibles: HashSet::new(),
         })
+    }
+
+    /// Marca las carátulas de la rejilla que se están pintando ahora: no se
+    /// expulsan aunque el total supere el presupuesto.
+    pub fn marcar_visibles(&mut self, rutas: &[PathBuf]) {
+        self.visibles.clear();
+        self.visibles
+            .extend(rutas.iter().map(clave_de_ruta));
+    }
+
+    pub fn limpiar_visibles(&mut self) {
+        self.visibles.clear();
     }
 
     /// Vacía el caché liberando las texturas de todas las carátulas.
@@ -76,6 +93,7 @@ impl CacheCaratulas {
         self.orden.clear();
         self.fallos.clear();
         self.fijadas.clear();
+        self.visibles.clear();
         self.total = 0;
     }
 
@@ -100,6 +118,7 @@ impl CacheCaratulas {
     pub fn eliminar(&mut self, ruta: &PathBuf, cx: &mut App) {
         let clave = clave_de_ruta(ruta);
         self.fijadas.remove(&clave);
+        self.visibles.remove(&clave);
         self.fallos.remove(&clave);
         self.orden.retain(|otra| *otra != clave);
         if let Some(bytes) = self.bytes.remove(&clave) {
@@ -137,6 +156,10 @@ impl CacheCaratulas {
             .sum()
     }
 
+    fn protegida(&self, clave: u64) -> bool {
+        self.fijadas.contains(&clave) || self.visibles.contains(&clave)
+    }
+
     /// Expulsa las carátulas más antiguas hasta volver al presupuesto.
     fn recortar(&mut self, window: &mut Window, cx: &mut App) {
         let mut intentos = self.orden.len();
@@ -145,7 +168,7 @@ impl CacheCaratulas {
             let Some(clave) = self.orden.pop_front() else {
                 break;
             };
-            if self.fijadas.contains(&clave) {
+            if self.protegida(clave) {
                 self.orden.push_back(clave);
                 continue;
             }
@@ -381,5 +404,29 @@ mod tests {
         // Quedarse sin portada: la actual pasa a anterior y sale la antepasada.
         estado = rotar_grande(estado.0, estado.1, None);
         assert_eq!(como_refs(&estado), (None, Some(Path::new("b")), Some(Path::new("c"))));
+    }
+
+    #[test]
+    fn las_caratulas_visibles_no_se_expulsan() {
+        let mut cache = super::CacheCaratulas {
+            items: Default::default(),
+            bytes: Default::default(),
+            orden: Default::default(),
+            fallos: Default::default(),
+            fijadas: Default::default(),
+            visibles: Default::default(),
+            total: 0,
+        };
+        let ruta = PathBuf::from("portada");
+        cache.marcar_visibles(std::slice::from_ref(&ruta));
+        let clave = super::clave_de_ruta(&ruta);
+        assert!(cache.protegida(clave));
+        // Reemplaza la selección anterior y se limpia al salir de la rejilla.
+        let otra = PathBuf::from("otra");
+        cache.marcar_visibles(std::slice::from_ref(&otra));
+        assert!(!cache.protegida(clave));
+        assert!(cache.protegida(super::clave_de_ruta(&otra)));
+        cache.limpiar_visibles();
+        assert!(!cache.protegida(super::clave_de_ruta(&otra)));
     }
 }

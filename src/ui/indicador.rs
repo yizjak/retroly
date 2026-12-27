@@ -21,7 +21,7 @@ use crate::ui::seleccion::ZonaLista;
 use crate::recursos::{RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_PLAY};
 
 const MS_PULSO: u64 = 900;
-const TAMANO_PUNTO: f32 = 6.0;
+pub(super) const TAMANO_PUNTO: f32 = 6.0;
 /// Separación entre puntos como fracción de su diámetro.
 const SEPARACION_PUNTO: f32 = 0.4;
 const NUMERO_PUNTOS: usize = 3;
@@ -189,9 +189,10 @@ pub(super) fn indicador_reproduccion_lado(activo: bool, color: Hsla, lado: f32) 
 pub(super) fn indicador_reproduccion_con_alfa(
     activo: bool,
     color: Hsla,
+    lado: f32,
     alfa_pausa: f32,
 ) -> AnyElement {
-    indicador_reproduccion_alfa(activo, color, TAMANO_PUNTO, alfa_pausa)
+    indicador_reproduccion_alfa(activo, color, lado, alfa_pausa)
 }
 
 fn indicador_reproduccion_alfa(

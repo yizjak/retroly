@@ -576,9 +576,9 @@ pub struct Ajustes {
     pub ventana_posicion: Option<(f32, f32)>,
     /// Identificador estable de la pantalla donde estaba la ventana principal
     /// (`PlatformDisplay::uuid`). Permite reabrirla en el mismo monitor. En
-    /// Windows depende del nombre del dispositivo; en X11 incluye el origen,
-    /// así que un reordenamiento de pantallas puede cambiarlo y se centra en
-    /// la pantalla actual.
+    /// Windows depende del nombre del dispositivo; en X11 usa el nombre RandR,
+    /// así que si cambia se considera ausente y se usa un monitor visible con
+    /// el tamaño por defecto.
     #[serde(default)]
     pub ventana_pantalla: Option<String>,
     /// La ventana principal quedó maximizada al cerrar la app.

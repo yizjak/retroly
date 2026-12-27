@@ -108,6 +108,8 @@ impl Raiz {
             && self.categoria == CategoriaColeccion::Albumes;
         if !en_rejilla_albumes {
             self.olvidar_fundido_rejilla_albumes();
+            self.cache_caratulas
+                .update(cx, |cache, _| cache.limpiar_visibles());
         }
         let vista = self.vista.clone();
         match vista {
@@ -203,6 +205,10 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // Las carátulas visibles se marcan al final; si hay un estado vacío no
+        // debe quedar protegida la selección anterior.
+        self.cache_caratulas
+            .update(cx, |cache, _| cache.limpiar_visibles());
         // Si se suelta fuera de la ventana no llega `on_mouse_up`: al acabar el
         // arrastre de GPUI se aplica el destino pendiente en el siguiente render.
         if self.arrastre_album.is_some() && !cx.has_active_drag() {
@@ -321,6 +327,7 @@ impl Raiz {
         let visible_fin = scroll_top + alto_vista + overscan;
 
         let mut bloques: Vec<AnyElement> = Vec::new();
+        let mut caratulas_visibles: Vec<PathBuf> = Vec::new();
 
         if mostrar_seccion {
             if disposicion.inicio_favoritos <= visible_fin
@@ -401,6 +408,9 @@ impl Raiz {
                     let Some(album) = self.coleccion.albums.get(album_indice) else {
                         continue;
                     };
+                    if let Some(ruta) = &album.caratula {
+                        caratulas_visibles.push(ruta.clone());
+                    }
                     let tarjeta = construir_tarjeta_album(
                         album_indice,
                         album,
@@ -456,6 +466,9 @@ impl Raiz {
                     let Some(album) = self.coleccion.albums.get(indice) else {
                         continue;
                     };
+                    if let Some(ruta) = &album.caratula {
+                        caratulas_visibles.push(ruta.clone());
+                    }
                     celdas.push(construir_tarjeta_album(
                         indice,
                         album,
@@ -489,6 +502,8 @@ impl Raiz {
             }
         }
 
+        self.cache_caratulas
+            .update(cx, |cache, _| cache.marcar_visibles(&caratulas_visibles));
         let contenido = div()
             .relative()
             .flex_shrink_0()

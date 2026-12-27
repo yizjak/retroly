@@ -243,7 +243,7 @@ pub const PALETA_OSCURA: Paleta = Paleta {
     panel_alt: 0x232323,
     texto: 0xe6e6e6,
     texto_tenue: 0x8a8a8a,
-    acento: 0xb6f542,
+    acento: 0x94da19,
     borde: 0x2e2e2e,
     peligro: 0xff6b6b,
     sobre_acento: 0x0e0e0e,

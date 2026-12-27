@@ -621,6 +621,7 @@ pub struct Raiz {
     pub(super) foco_repetir_barra: FocusHandle,
     pub(super) foco_abrir_inmersiva: FocusHandle,
     pub(super) foco_menu_pista_barra: FocusHandle,
+    pub(super) foco_monitor_barra: FocusHandle,
     pub(super) foco_bocina_barra: FocusHandle,
     pub(super) foco_volumen_carril_barra: FocusHandle,
     pub(super) foco_porcentaje_volumen: FocusHandle,
@@ -666,6 +667,7 @@ pub struct Raiz {
     pub(super) foco_minimizar_pantalla: FocusHandle,
     pub(super) foco_bajar_pantalla: FocusHandle,
     pub(super) foco_casetera: FocusHandle,
+    pub(super) foco_monitor_casetera: FocusHandle,
     pub(super) foco_etiqueta_casete: FocusHandle,
     pub(super) foco_mini_pantalla: FocusHandle,
     pub(super) foco_anterior_pantalla: FocusHandle,
@@ -827,6 +829,7 @@ impl Raiz {
         let foco_repetir_barra = foco_tab();
         let foco_abrir_inmersiva = foco_tab();
         let foco_menu_pista_barra = foco_tab();
+        let foco_monitor_barra = foco_tab();
         let foco_bocina_barra = foco_tab();
         let foco_volumen_carril_barra = foco_tab();
         let foco_porcentaje_volumen = foco_tab();
@@ -842,6 +845,7 @@ impl Raiz {
         let foco_minimizar_pantalla = foco_tab();
         let foco_bajar_pantalla = foco_tab();
         let foco_casetera = foco_tab();
+        let foco_monitor_casetera = foco_tab();
         let foco_etiqueta_casete = foco_tab();
         let foco_mini_pantalla = foco_tab();
         let foco_anterior_pantalla = foco_tab();
@@ -1095,6 +1099,7 @@ impl Raiz {
             foco_repetir_barra,
             foco_abrir_inmersiva,
             foco_menu_pista_barra,
+            foco_monitor_barra,
             foco_bocina_barra,
             foco_volumen_carril_barra,
             foco_porcentaje_volumen,
@@ -1137,6 +1142,7 @@ impl Raiz {
             foco_minimizar_pantalla,
             foco_bajar_pantalla,
             foco_casetera,
+            foco_monitor_casetera,
             foco_etiqueta_casete,
             foco_mini_pantalla,
             foco_anterior_pantalla,
@@ -4083,6 +4089,9 @@ impl Raiz {
                         handles.retain(|foco| foco != &self.foco_siguiente_barra);
                     }
                 }
+                if hay_pista {
+                    handles.push(self.foco_monitor_barra.clone());
+                }
                 if hay_pista
                     && actual
                         .as_ref()
@@ -4997,6 +5006,15 @@ impl Raiz {
                 window.focus(&foco, cx);
             }
             cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        if clave == "enter"
+            && sin_mods
+            && self.estado_pantalla == EstadoPantalla::Cerrada
+            && self.foco_monitor_barra.is_focused(window)
+        {
+            self.ciclar_monitor_onda(cx);
             cx.stop_propagation();
             return;
         }

@@ -1226,8 +1226,7 @@ fn seccion_atajos(
             .justify_between()
             .gap(px(ESPACIO_M))
             .w_full()
-            .px(px(ESPACIO_S))
-            .py(px(ESPACIO_M))
+            .p(px(ESPACIO_S))
             .child(
                 div()
                     .flex_1()

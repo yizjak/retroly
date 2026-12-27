@@ -16,7 +16,7 @@ use gpui::{
 use crate::comps::tokens::{fu, px as px_diseno};
 use crate::play::motor::{BLOQUES_ONDA, OndaBarra};
 use crate::tema::{
-    ALTURA_ONDA, ALTO_ONDA_BARRA, ANCHO_ONDA_BARRA, CURVA_ONDA, GROSOR_HILO_ONDA, PISO_ONDA,
+    ALTURA_ONDA, ALTO_ONDA_BARRA, CURVA_ONDA, GROSOR_HILO_ONDA, PISO_ONDA,
     RADIO_PUNTO_ONDA, SESGO_ONDA,
 };
 
@@ -84,12 +84,13 @@ pub(crate) fn hilo_inclinado(perfil: f32, lado: f32) -> f32 {
 }
 
 fn marco_onda(
+    ancho: f32,
     animando: bool,
     pintar: impl Fn(&mut Window, Bounds<Pixels>) + 'static,
 ) -> AnyElement {
     div()
         .flex_shrink_0()
-        .w(px_diseno(ANCHO_ONDA_BARRA))
+        .w(px_diseno(ancho))
         .h(px_diseno(ALTO_ONDA_BARRA))
         .child(
             canvas(
@@ -115,6 +116,7 @@ pub(crate) fn indicador_onda(
     intensidad: f32,
     animando: bool,
     en_hover: bool,
+    ancho: f32,
 ) -> AnyElement {
     let intensidad = intensidad.clamp(0.0, 1.0);
     let alfa_pausa = if en_hover {
@@ -129,7 +131,7 @@ pub(crate) fn indicador_onda(
         perfil_onda(&onda.agudos).map(|perfil| hilo_inclinado(perfil, -1.0) * intensidad);
     let grosor_hilo = fu(GROSOR_HILO_ONDA);
     let radio = fu(RADIO_PUNTO_ONDA);
-    marco_onda(animando, move |window, bounds| {
+    marco_onda(ancho, animando, move |window, bounds| {
         pintar_onda(
             window,
             bounds,
@@ -150,6 +152,7 @@ pub(crate) fn indicador_onda_amplitud(
     intensidad: f32,
     animando: bool,
     en_hover: bool,
+    ancho: f32,
 ) -> AnyElement {
     let intensidad = intensidad.clamp(0.0, 1.0);
     let alfa_pausa = if en_hover {
@@ -163,7 +166,7 @@ pub(crate) fn indicador_onda_amplitud(
     let perfil = perfil_amplitud(&picos).map(|valor| valor * intensidad);
     let grosor = fu(GROSOR_HILO_ONDA);
     let radio = fu(RADIO_PUNTO_ONDA);
-    marco_onda(animando, move |window, bounds| {
+    marco_onda(ancho, animando, move |window, bounds| {
         pintar_amplitud(window, bounds, &perfil, color, grosor, radio);
     })
 }

@@ -27,7 +27,7 @@ use crate::comps::pintura::{
     pintar_contorno_forma, pintar_forma_boton, silueta_pixelada, sombra_plastica,
 };
 use crate::comps::tokens::{
-    ALTO_BOTON_MD, ALTO_BOTON_SM, DESPLAZAMIENTO_SOMBRA_BOTON, ICONO_L, ICONO_M, ICONO_REP,
+    ALTO_BOTON_MD, ALTO_BOTON_SM, ICONO_L, ICONO_M, ICONO_REP,
     ICONO_S, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE, LADO_BOTON_ICONO_PEQUENO,
     LADO_BOTON_ICONO_REP, RECORTE_BOTON, RECORTE_BOTON_GRANDE,
     RELLENO_BOTON_MD, RELLENO_BOTON_SM, SEPARACION_ICONO_TEXTO, acento, alto_linea, borde,
@@ -700,28 +700,6 @@ impl RenderOnce for BotonPixelado {
             let anillo = anillo_visible(self.foco.as_ref(), window) && !self.deshabilitado;
             if forma_animada {
                 let paso = self.recorte;
-                capas.push(
-                    div()
-                        .absolute()
-                        .top(px(DESPLAZAMIENTO_SOMBRA_BOTON))
-                        .left(px(0.0))
-                        .right(px(0.0))
-                        .bottom(px(-DESPLAZAMIENTO_SOMBRA_BOTON))
-                        .opacity(opacidad_efecto)
-                        .child(
-                            canvas(
-                                |_, _, _| {},
-                                move |bounds, _, window, _| {
-                                    pintar_forma_boton(window, bounds, paso, redondez, sombra);
-                                },
-                            )
-                            .absolute()
-                            .top(px(0.0))
-                            .left(px(0.0))
-                            .size_full(),
-                        )
-                        .into_any_element(),
-                );
                 capas.push(
                     canvas(
                         |_, _, _| {},

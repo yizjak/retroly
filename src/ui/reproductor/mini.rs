@@ -498,7 +498,8 @@ impl Mini {
                     self.volver_a_principal(cx);
                     cx.stop_propagation();
                 } else if self.foco_pin.is_focused(window) {
-                    self.raiz.update(cx, |raiz, cx| raiz.alternar_fijar_mini(cx));
+                    self.raiz
+                        .update(cx, |raiz, cx| raiz.alternar_fijar_mini(window, cx));
                     cx.stop_propagation();
                 } else if self.foco_porcentaje.is_focused(window) {
                     self.abrir_edicion_volumen(window, cx);
@@ -832,10 +833,11 @@ impl Render for Mini {
             "mini_pin",
             RUTA_ICONO_FIJAR,
             pin,
-            move |_, _, cx| {
+            move |_, window, cx| {
                 debil_pin
                     .update(cx, |this, cx| {
-                        this.raiz.update(cx, |raiz, cx| raiz.alternar_fijar_mini(cx));
+                        this.raiz
+                            .update(cx, |raiz, cx| raiz.alternar_fijar_mini(window, cx));
                     })
                     .ok();
             },
@@ -1672,15 +1674,19 @@ impl Raiz {
         cx.notify();
     }
 
-    pub(crate) fn alternar_fijar_mini(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn alternar_fijar_mini(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.ajustes.mini_siempre_visible = !self.ajustes.mini_siempre_visible;
         let pin = self.ajustes.mini_siempre_visible;
         self.persistir_ajustes(cx);
+        // Se aplica con la ventana actual: `mini_handle.update` reentrante
+        // falla en silencio porque la mini ya está sacada de `cx.windows`.
+        crate::utils::ventana::fijar_siempre_encima(window, pin);
+        #[cfg(target_os = "linux")]
         if let Some(manejador) = self.mini_handle {
-            let _ = manejador.update(cx, |_, window, _| {
-                crate::utils::ventana::fijar_siempre_encima(window, pin);
-            });
-            #[cfg(target_os = "linux")]
             cx.spawn(async move |this, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(100))

@@ -29,7 +29,6 @@ use crate::ui::reproductor::casete::{
     preparar_placas_casete, render_carrete, render_casete, render_panel_casetera,
     relleno_casetera, relleno_horizontal_casetera, sombra_audio, soltar_imagenes_casete,
 };
-use crate::ui::indicador::indicador_reproduccion_lado;
 use crate::ui::raiz::Raiz;
 use crate::ui::reproductor::barra_play::{
     ancho_tiempo, con_tooltip, porcentaje_editable,
@@ -57,7 +56,6 @@ const MS_SACUDIDA_CASETE: u64 = 520;
 /// Amplitud máxima de la inclinación ficticia durante la sacudida.
 const AMPLITUD_SACUDIDA: f32 = 2.0;
 const ESCALA_CASETE: f32 = 1.05;
-const PUNTO_CABECERA: f32 = 7.0;
 const ALTO_CABECERA: f32 = 26.0;
 const SEGUNDOS_ENTRADA_RESPLANDOR: f32 = 3.0;
 const SEGUNDOS_SALIDA_RESPLANDOR: f32 = 3.0;
@@ -651,6 +649,9 @@ impl Raiz {
             focos.push(self.foco_etiqueta_casete.clone());
         } else {
             focos.push(self.foco_casetera.clone());
+            if self.cola.actual().is_some() {
+                focos.push(self.foco_monitor_casetera.clone());
+            }
         }
         focos.push(self.foco_seek_pantalla.clone());
         focos.push(self.foco_mini_pantalla.clone());
@@ -725,6 +726,10 @@ impl Raiz {
                 true
             }
             "enter" if sin_mods => {
+                if self.foco_monitor_casetera.is_focused(window) {
+                    self.ciclar_monitor_onda(cx);
+                    return true;
+                }
                 if self.foco_casetera.is_focused(window)
                     || self.foco_etiqueta_casete.is_focused(window)
                 {
@@ -1144,11 +1149,6 @@ impl Raiz {
                     //NoRevisadoLinux: en Linux el arrastre lo lleva el gestor.
                     .occlude()
                     .window_control_area(WindowControlArea::Drag)
-                    .child(indicador_reproduccion_lado(
-                        reproduciendo,
-                        acento,
-                        PUNTO_CABECERA,
-                    ))
                     .child(
                         div()
                             .font_family(FAMILIA_FUENTE)
@@ -2043,6 +2043,16 @@ impl Raiz {
                 .child(cadena(Clave::ComunSinReproduccion))
                 .into_any_element(),
         };
+        let foco_monitor = self.foco_monitor_casetera.clone();
+        let monitor = self.render_monitor_onda(
+            "monitor-casetera",
+            lado_portada,
+            ICONO_M * 0.75,
+            &foco_monitor,
+            &paleta,
+            window,
+            cx,
+        );
         let contenido = div()
             .flex()
             .flex_col()
@@ -2060,6 +2070,7 @@ impl Raiz {
                     .child(carrete_der),
             )
             .child(textos)
+            .when(pista.is_some(), |el| el.child(monitor))
             .into_any_element();
 
         // Suavizado del resplandor sin cambiar la estructura del árbol: así

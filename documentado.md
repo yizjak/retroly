@@ -493,7 +493,8 @@ firma, componente, medida o pitfall va en este archivo.
   simétrica rellena original (`PathBuilder::fill`) con la línea base, los
   mismos puntos y `perfil_amplitud`: pico combinado `max(|grave|, |agudo|)` de
   cada bloque normalizado y con la misma curva, suavizado y ventana; ambos
-  comparten `marco_onda` (canvas con petición de frame si `animando`) y
+  comparten `marco_onda` (canvas de ancho paramétrico, en unidades de diseño,
+  con petición de frame si `animando`) y
   `suavizar_y_ventanear`. El color es el acento de la barra; la envolvente
   `intensidad` escala la amplitud y la opacidad (`color.opacity(alfa + (1 -
   alfa) * intensidad)`, 0.4 en pausa u 0.9 con la caja en hover, para que el
@@ -505,7 +506,21 @@ firma, componente, medida o pitfall va en este archivo.
   que `BotonPixelado` de los botones vecinos, sin tooltip; el estado vive en
   `Raiz::hover_monitor_barra` y lo actualiza `on_hover` (también sube la
   opacidad de pausa de los puntos con `indicador_reproduccion_con_alfa`,
-  `ALFA_PAUSA_PUNTOS_HOVER` 0.85 frente a 0.25). La
+  `ALFA_PAUSA_PUNTOS_HOVER` 0.85 frente a 0.25). Todo el widget lo monta
+  `Raiz::render_monitor_onda(id, ancho_caja, lado_puntos, foco, paleta, window,
+  cx)`: la barra lo llama con `ANCHO_ONDA_BARRA + 2 * MARGEN_ICONO` y
+  `TAMANO_PUNTO`, y la casetera de la inmersiva con `lado_portada` e
+  `ICONO_M * 0.75`, así que la caja mide el ancho de la portada con el alto
+  delgado de la barra (`LADO_BOTON_ICONO`), va bajo la info de la canción, el
+  `canvas` de onda se estira a lo ancho con `ALTO_ONDA_BARRA` fijo y los puntos
+  de `Puntitos` se centran algo menores que el área interna; ambas leen el mismo
+  `Ajustes::monitor_barra` y el clic cicla la opción compartida
+  (`Raiz::ciclar_monitor_onda`). Cada monitor tiene su `FocusHandle`
+  (`foco_monitor_barra` y `foco_monitor_casetera`): `.track_focus`, anillo de
+  `anillo_foco_pixelado(RECORTE_BOTON)` con `anillo_visible`, está en la lista
+  de recorrido de su sección (`handles_seccion` del reproductor y
+  `focos_pantalla` bajo la casetera) y `Enter` sin modificadores llama a
+  `ciclar_monitor_onda` consumiendo la tecla, igual que el clic. La
   intensidad es una envolvente en `Raiz` (`onda_intensidad`, `onda_picos`,
   `onda_instante`) que persigue 1/0 con constantes `MS_SUBIDA_ONDA` /
   `MS_CAIDA_ONDA`; mientras no asienta, el prepaint del `canvas` pide el
@@ -882,7 +897,8 @@ firma, componente, medida o pitfall va en este archivo.
   `bounds_transporte_pantalla` y `factor_transporte_pantalla` (250 ms + 30 ms de
   retardo `ease_out_back` al abrir; 220 ms al cerrar). La cabecera tiene arrastre
   en título y huecos (con `h(ALTO_CABECERA)` explícito y `.occlude()`; un
-  `h_full()` en fila automática puede medir 0 y perder `HTCAPTION`), minimizar
+  `h_full()` en fila automática puede medir 0 y perder `HTCAPTION`), título
+  `CASETE`/`LETRAS` solo (sin indicador de puntos), minimizar
   solo sin barra nativa, bajar (`cerrar_pantalla`) y X (`quitar_cola`), botones a
   medida normal y menú anclado a su botón. El overlay se pinta antes de
   popups/menús/modales. `TransicionFondo` (`{desde, hacia, generacion}`) funde el
@@ -946,7 +962,12 @@ firma, componente, medida o pitfall va en este archivo.
   juego exacto pinta el último; solo sin ninguno cae al SVG en vivo. La portada
   grande rota con `caratulas::rotar_grande(actual, anterior, nuevo)` y
   `CacheCaratulas::eliminar` suelta la antepasada (RGBA y tile del atlas) aunque
-  estuviera pintada. Las carátulas redondeadas llevan `.rounded(...)` en el
+  estuviera pintada. `CacheCaratulas::marcar_visibles` (llamado por
+  `render_albumes` con las portadas de las tarjetas renderizadas; se limpia al
+  salir de la rejilla) impide que `recortar` expulse carátulas en pantalla: el
+  presupuesto de 16 MB es blando cuando la ventana grande o el zoom al 80 %
+  muestran más carátulas y evita el ciclo de expulsar/recargar que las hacía
+  pestañear. Las carátulas redondeadas llevan `.rounded(...)` en el
   propio `img` (GPUI no recorta el hijo con el `rounded` del contenedor):
   rejilla, casetera, transición y mini (`rounded_tl` al radio ajustado).
   `desplazamiento_sacudida_en` produce la oscilación amortiguada de 520 ms al
@@ -1010,7 +1031,10 @@ firma, componente, medida o pitfall va en este archivo.
   actualización). `on_window_should_close` devuelve `false` y programa la vuelta
   para que Alt+F4/WM_CLOSE dejen solo la principal. La chincheta usa
   `fijar_siempre_encima` (`ShowWindow`/`SetWindowPos` en Windows y
-  `_NET_WM_STATE_ABOVE` en X11; WSLg no anuncia ABOVE). En Linux publica
+  `_NET_WM_STATE_ABOVE` en X11; WSLg no anuncia ABOVE) directamente con la
+  `Window` actual al pulsar/`Enter`, no con `mini_handle.update`: durante el
+  despacho de la propia mini su ventana ya está fuera de `cx.windows` y el
+  `update` reentrante falla en silencio. En Linux publica
   `WM_NORMAL_HINTS` con mínimo = máximo (`fijar_tamano_fijo`), vuelve a `360×160`
   si el gestor la maximiza y su topbar solo muestra chincheta (X/minimizar los
   aporta el marco del gestor).
@@ -1090,7 +1114,7 @@ firma, componente, medida o pitfall va en este archivo.
 
 - El resalte del sidebar es un único fondo absoluto tras las filas
   (`silueta_pixelada` de `ancho_fila` ×
-  `alto_linea(TEXTO_M, INTERLINEADO_TEXTO) + 2·RELLENO_FILA`; las filas fijan ese
+  `alto_linea(TEXTO_M, INTERLINEADO_TEXTO) + 2·RELLENO_FILA_V`; las filas fijan ese
   alto y `flex_shrink_0` para que no se encojan con poco espacio al subir el zoom)
   y mueve su `top` con `with_spring(SpringConfig::new(987., 62.8, 1.))`
   (~200 ms crítico, id `resalte_categoria_sidebar`); el objetivo es
@@ -1294,10 +1318,11 @@ no recibe paleta usa los tokens de `comps::tokens` o del tema activo.
   pixelada cuadrada (`false`, icono pausa) y el círculo (`true`, icono play o
   aleatorio) en 260 ms (`ease_out_quint`, respeta `reduce_motion`). La esquina
   se interpola punto a punto entre la escalera de píxeles y el cuarto de círculo
-  (`pintura::puntos_forma_boton` / `pintar_forma_boton`), con sombra, brillo
-  superior curvo (`pintar_brillo_redondeado`) y anillo de foco
-  (`pintar_contorno_forma`) siguiendo la misma forma. Lo usan los botones
-  play/pausa/aleatorio de barra, inmersiva y mini.
+  (`pintura::puntos_forma_boton` / `pintar_forma_boton`), sin sombra
+  desplazada (la cara llena exactamente el cuadrado o el círculo del botón,
+  mismo alto que ancho), con brillo superior curvo (`pintar_brillo_redondeado`)
+  y anillo de foco (`pintar_contorno_forma`) siguiendo la misma forma. Lo usan
+  los botones play/pausa/aleatorio de barra, inmersiva y mini.
   `Deslizador` acepta `.relleno(..)`, `.carril_paleta(..)` y
   `.resalte_foco(..)`; el thumb se pinta en el acento con `comps::pintura`.
 - **Crates**: se usan las sub-crates `mcu-dynamiccolor`, `mcu-hct`, `mcu-quantize`,
@@ -1565,7 +1590,10 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   como texto y, si no son UTF-8, como `\0hex:` (`rutas_json`), sin pérdida en
   Linux ni Windows. `config.json` guarda también la posición y el UUID de pantalla de la ventana
   principal y de la mini (`mini_pantalla`), para reabrirlas en el mismo monitor
-  (`bounds_iniciales` y `abrir_mini`/`origen_mini_en_area`).
+  (`bounds_iniciales` y `abrir_mini`/`origen_mini_en_area`). `bounds_iniciales`
+  prioriza el monitor guardado sobre el cursor; si el monitor guardado ya no
+  existe, usa uno visible (cursor/primario/primero) centrada con tamaño por
+  defecto (`datos_restauracion` descarta tamaño y posición guardados).
 - Favoritos: `HashSet` de claves normalizadas para consulta O(1) por fila.
 
 ### 5.3 Colección y escaneo

@@ -328,7 +328,9 @@ Reglas:
   que falla en marcha; comprobación al recuperar el foco.
 - [x] La vista abierta de un álbum se conserva al reindexar (por título/artista
   o rutas); si se queda sin pistas, vuelve a `Vista::Principal`.
-- [x] Carátulas de 192/480 px con caché por bytes, carga diferida y listas
+- [x] Carátulas de 192/480 px con caché por bytes (las visibles en la rejilla de
+  álbumes no se expulsan aunque superen el presupuesto, para que no pestañeen
+  con zoom reducido o pantallas grandes), carga diferida y listas
   virtualizadas. Las carátulas sin imagen muestran el icono de curvas centrado;
   la mini no lo pinta.
 - [x] Menú contextual de pista («Abrir en la carpeta» encima de «Editar») y
@@ -404,7 +406,12 @@ Reglas:
   interior igual a la de los botones vecinos (`silueta_pixelada` con
   `paleta.panel_alt`, sin tooltip) y refuerza la opacidad del monitor o de los
   puntos en pausa para que se sigan viendo sobre ella; el indicador de tres
-  puntos sigue en listas e inmersiva.
+  puntos sigue en listas; la casetera de la inmersiva clona el mismo monitor
+  bajo la info de la canción (misma animación y clic para cambiarla, caja del
+  ancho de la portada con el alto delgado de la barra y puntos algo menores que
+  el área interna); ambos monitores son enfocables en modo teclado (anillo de
+  foco en la caja) y `Enter` cicla la animación igual que el clic; el título de
+  la inmersiva (`CASETE`/`LETRAS`) va solo, sin puntos.
 - [x] Persistencia de cola, pista en curso, volumen y tamaño/maximizado; reloj
   de reproducción ~30 fps solo con audio y ventana visible o mini abierta; X de
   barra/inmersiva con cola temporal.
@@ -420,7 +427,10 @@ Reglas:
   duración, con llenado proporcional a la duración (tope 3 min 30 s) y giro
   continuo extrapolado entre ticks del reloj; anillo 2/6 px en pausa/reproducción.
 - [x] Casete: fórmula de inclinación/parallax con zona fantasma de 20 px, caja
-  transformada (`Caja`), etiqueta sin marquesina con sus medidas, icono de
+  transformada (`Caja`), etiqueta sin marquesina con sus medidas, rótulo
+  `RETROLY` en DotMatrix a media altura de la etiqueta y escalado con el
+  casete, con sombra y acento del contexto (se oculta con ella en la
+  casetera), icono de
   curvas sin carátula, cruz de brillo, sacudida al pulsar siguiente/anterior y
   placas/cinta rasterizadas en segundo plano al ancho mostrado (bucket 64 px,
   tope 1792; un solo trabajo en vuelo con generación) con caché de actual y
@@ -495,8 +505,9 @@ Reglas:
 ### Interfaz y estética
 
 - [x] Sidebar colapsable con recuentos, rótulo `RETROLY`, plegado animado por
-  frame, hover/accento y foco de teclado; filas a 6 px del borde y relleno
-  simétrico de 6 px; contraído a 50 px; `ATAJOS` (F1) y `AJUSTES` (F2).
+  frame, hover/accento y foco de teclado; filas a 8 px del borde, relleno
+  horizontal de 8 px y vertical de 4 px; contraído a 50 px; `ATAJOS` (F1) y
+  `AJUSTES` (F2).
 - [x] Escala tipográfica unificada en `tema.rs` (`TEXTO_S/M/L/TITULO`:
   12/14/18/24 px; el antiguo 16 px integrado en M y el antiguo XL ahora es L;
   karaoke 17/22 redondeado y parallax 24→36 con tokens propios; excepciones
@@ -639,7 +650,8 @@ Reglas:
   pequeñas/grandes, `BotonRetro`/`BotonPixelado` con plástica (brillo y sombra),
   play/pausa/aleatorio de barra, inmersiva y mini: redondo animado con icono
   play o aleatorio y cuadrado pixelado solo con pausa (morph fluido de esquina
-  con sombra y brillo curvo),
+  con brillo curvo y sin sombra desplazada: la cara ocupa todo el cuadrado o
+  círculo, mismo alto que ancho),
   texto e iconos centrados ópticamente (incluidos botones de solo icono),
   interruptor 30×15 con bolita de tamaño fijo (de acento apagada), borde
   pixelado de acento y foco visible.
@@ -675,7 +687,9 @@ Reglas:
   línea intactos), traer al frente la ventana correcta, restaurar y mover al
   escritorio virtual actual en Windows.
 - [x] Recuerda tamaño, posición, monitor y maximizado de la principal y monitor
-  de la mini; respeta tamaño mínimo (760×600); ventana principal oculta con
+  de la mini; la principal prioriza el monitor guardado (aunque el cursor esté
+  en otro) y, si ya no existe, abre centrada con tamaño por defecto en un
+  monitor visible; respeta tamaño mínimo (760×600); ventana principal oculta con
   archivos externos y mini encima; la activación en Windows mueve la ventana al
   escritorio virtual actual.
 - [x] Icono de ventana, manifiesto y recursos PE en un único `.res` (ID 1 app,

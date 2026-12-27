@@ -1,7 +1,7 @@
 //! Sidebar del shell GPUI: categorías, acciones y plegado animado.
 
 use crate::tema::{TEXTO_S, TEXTO_M};
-use crate::tema::{ESPACIO_M, ESPACIO_S};
+use crate::tema::ESPACIO_S;
 use gpui::prelude::*;
 use gpui::{
     AnimationExt as _, AnyElement, Context, Div, FocusHandle, Hsla, IntoElement, ParentElement,
@@ -33,13 +33,15 @@ use crate::tema::anillo_foco;
 const ANCHO_MIN_TEXTO: f32 = 140.0;
 /// Recorte de esquina del resalte y la selección de las filas.
 const RECORTE_FILA: f32 = 4.0;
-/// Relleno de las filas (izquierda, derecha, arriba y abajo simétricos).
+/// Relleno horizontal de las filas.
 const RELLENO_FILA: f32 = ESPACIO_S;
+/// Relleno vertical de las filas, más estrecho que el horizontal.
+const RELLENO_FILA_V: f32 = ESPACIO_S / 2.0;
 /// Muelle crítico del resalte deslizante (~200 ms, sin rebote).
 const MUELLE_RESALTE: SpringConfig = SpringConfig::new(987.0, 62.8, 1.0);
-/// Alto de una fila de categoría: línea de texto base + relleno simétrico.
+/// Alto de una fila de categoría: línea de texto base + relleno vertical.
 fn alto_fila() -> f32 {
-    crate::tema::alto_linea(TEXTO_M, crate::tema::INTERLINEADO_TEXTO) + RELLENO_FILA * 2.0
+    crate::tema::alto_linea(TEXTO_M, crate::tema::INTERLINEADO_TEXTO) + RELLENO_FILA_V * 2.0
 }
 
 /// Anillo de foco de 2 px fuera de la fila (no desplaza ni la recorta).
@@ -226,8 +228,9 @@ impl Raiz {
             .flex_1()
             .min_h(px(0.0))
             .w_full()
-            .p(px(RELLENO_FILA))
-            .gap(px(ESPACIO_M))
+            .px(px(RELLENO_FILA))
+            .pb(px(RELLENO_FILA))
+            .gap(px(ESPACIO_S))
             .items_center();
 
         let posicion_resalte = CATEGORIAS_SIDEBAR
@@ -235,7 +238,7 @@ impl Raiz {
             .filter(|categoria| self.categoria_visible(**categoria))
             .position(|categoria| *categoria == actual);
         if let Some(posicion) = posicion_resalte {
-            let y = RELLENO_FILA + posicion as f32 * (alto_fila + ESPACIO_M);
+            let y = posicion as f32 * (alto_fila + ESPACIO_S);
             cuerpo = cuerpo.child(
                 div()
                     .absolute()
@@ -537,7 +540,7 @@ fn fila_categoria(
         .items_center()
         .w_full()
         .px(px(RELLENO_FILA))
-        .py(px(RELLENO_FILA))
+        .py(px(RELLENO_FILA_V))
         .gap(px(SEPARACION_ICONO_TEXTO))
         .when(!mostrar_textos, |el| el.justify_center())
         .child(icono_el)
@@ -643,7 +646,7 @@ fn fila_accion(
         .items_center()
         .w_full()
         .px(px(RELLENO_FILA))
-        .py(px(RELLENO_FILA))
+        .py(px(RELLENO_FILA_V))
         .gap(px(SEPARACION_ICONO_TEXTO))
         .when(!mostrar_textos, |el| el.justify_center())
         .child(icono_el)
