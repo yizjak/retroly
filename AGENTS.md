@@ -360,7 +360,8 @@ Reglas:
 
 - [x] `play::motor` (rodio + vúmetro) y cola circular; `BUCLE` y `REPETIR`
   persistentes; auto-avance y salto con envoltura. `BUCLE` vive en la barra de
-  título (izquierda de minimizar) en la cola.
+  título (izquierda de minimizar) en la cola. Siguiente y anterior conservan el
+  estado de pausa: si la pista estaba en pausa, la nueva se carga en pausa.
 - [x] Reproducir/aleatorio de álbum, artista, canciones y favoritos. Sin cola,
   el transporte arranca el aleatorio de Canciones. El «Aleatorio» del álbum solo
   aparece con más de dos pistas; «Reproducir» siempre.
@@ -375,13 +376,16 @@ Reglas:
 - [x] Cola: reordenar arrastrando con hueco y fantasma vivo, menú contextual y
   quitar; menús «Añadir a la Lista» y «Añadir a la Cola» (Al final, Después de
   esta canción, Reproducir en nueva cola) sin duplicar y omitiendo la pista que
-  suena.
+  suena; el título de la vista muestra «En cola temporal» con cola temporal.
 - [x] Seek y volumen arrastrables con rueda/trackpad, porcentaje editable, mute,
   info técnica y `ATAJOS`; línea de seek/duración integrada siempre visible sobre
   el transporte, que tiene alto fijo y no se mueve cuando la fila de seek se
   despliega encima; rellenos simétricos de 6 px en sidebar y barra; carril
   vertical de volumen en la barra con animación y cierre
-  por clic fuera; volumen cuantizado al 1 %; pulso de reproducción en el grupo
+  por clic fuera; popup de volumen de la barra y capa de la mini aparecen y
+  desaparecen con la máscara y el fundido de los menús solo en vertical (barra
+  de abajo arriba, mini de arriba abajo); volumen cuantizado al 1 %; pulso de
+  reproducción en el grupo
   derecho.
 - [x] Persistencia de cola, pista en curso, volumen y tamaño/maximizado; reloj
   de reproducción ~30 fps solo con audio y ventana visible o mini abierta; X de
@@ -512,10 +516,11 @@ Reglas:
   escalados, pixel art alineado a la rejilla del dispositivo con
   `scale_factor × zoom`, y geometría de ejecución (bounds, scroll, puntero,
   medidas de texto) sin doble escala. `Restablecer` vuelve a 100 %.
-- [x] Tarjeta principal con esquinas izquierdas redondeadas a escala de
-  dispositivo, borde solo en la izquierda (la barra flotante llega al borde
-  inferior) y máscara opaca en las cuñas; vidrio del sidebar en toda la
-  fila; Mica Alt en caliente claro/oscuro en Windows.
+- [x] Tarjeta principal con la esquina superior izquierda redondeada a escala
+  de dispositivo (la inferior izquierda recta, como la mini), borde solo en la
+  izquierda (la barra flotante llega al borde inferior) y máscara opaca en la
+  cuña; vidrio del sidebar en toda la fila; Mica Alt en caliente claro/oscuro
+  en Windows.
 - [x] Barra del reproductor flotante sobre la columna de contenido, centrada,
   con ancho máximo de cuatro carátulas de la grilla de álbumes con sus huecos
   (`ANCHO_MAX_BARRA_FLOTANTE`) y limitada al ancho de la columna con `ESPACIO_S`
@@ -614,6 +619,9 @@ Reglas:
 - [x] Tooltip/botones/controles con iconografía homologada (`exportar.svg` en
   Exportar y `guardar.svg` en Aplicar de carpetas), medidas normales/
   pequeñas/grandes, `BotonRetro`/`BotonPixelado` con plástica (brillo y sombra),
+  play/pausa/aleatorio de barra, inmersiva y mini: redondo animado con icono
+  play o aleatorio y cuadrado pixelado solo con pausa (morph fluido de esquina
+  con sombra y brillo curvo),
   texto e iconos centrados ópticamente (incluidos botones de solo icono),
   interruptor 30×15 con bolita de tamaño fijo (de acento apagada), borde
   pixelado de acento y foco visible.
@@ -624,7 +632,9 @@ Reglas:
   `↑`/`↓` salen del campo en los `InputState` de una línea con modo teclado
   activo (el resto de flechas edita el texto),
   acciones de cabecera enfocables, `Retroceso`/botón atrás del ratón y atajos
-  globales (`Ctrl+F`, `Ctrl+O`, `Ctrl+Tab`, F1/F2, etc.). Ver documentado §1.
+  globales (`Ctrl+F`, `Ctrl+O`, `Ctrl+Tab`, F1/F2, etc.); los atajos del listado
+  de detrás (`Shift+Enter`/menú contextual, `Enter` sobre `/−` de favorito,
+  `Ctrl+F`/`Ctrl+O`) no actúan con la inmersiva abierta. Ver documentado §1.
 - [x] Mini horizontal 360×160 fija: marco propio, carátula al 25 % con
   `backdrop_blur` de 3 px sobre el fondo del panel derecho, isotipo
   en topbar arrastrable, chincheta, minimizar solo si no hay barra nativa, X con
@@ -664,7 +674,8 @@ Reglas:
   elección local; la cola temporal no toca la sesión guardada, reconcilia contra
   la existencia de archivos y restaura la sesión anterior al terminar o salir;
   las rutas iniciales se abren al resolver la colección y con archivos en
-  `argv` la principal nace oculta con la mini encima.
+  `argv` la principal nace oculta con la mini encima. Abrir un archivo que ya es
+  la pista actual restaurada en pausa la reproduce; si está sonando no la reinicia.
 - [x] Observador de carpetas con watcher + sondeo de respaldo, comprobación al
   recuperar foco y escaneo incremental silencioso con aviso si tarda.
 - [x] Diálogos nativos modales con la ventana activa como dueña (mini o
@@ -750,8 +761,8 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   Maximizar reproductor, Mini, Información y Quitar cola; botón de
   expandir/contraer del sidebar con `aria_label` dinámico (sin tooltip); ayuda
   derecha del carril
-  vertical de la mini (por encima de la tarjeta) y cierre inmediato al salir de
-  su columna; popup de volumen de la barra pegado a la bocina; modal de Atajos
+  vertical de la mini (por encima de la tarjeta) y cierre con fundido al salir
+  de su columna; popup de volumen de la barra pegado a la bocina; modal de Atajos
   acotado al viewport como Ajustes; scroll y sombras del modal de «Letras
   encontradas»; franja de arrastre superior en la inmersiva maximizada; sombra
   común en menús, desplegables y opciones; menú de opciones de lista con estilo

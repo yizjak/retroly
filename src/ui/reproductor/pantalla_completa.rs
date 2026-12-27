@@ -170,7 +170,7 @@ impl Raiz {
         cx: &mut Context<Self>,
     ) {
         self.orden_abierto = false;
-        self.volumen_popup_abierto = false;
+        self.cerrar_popup_volumen_sin_animacion();
         if matches!(
             self.estado_pantalla,
             EstadoPantalla::Abriendo | EstadoPantalla::Abierta
@@ -1269,7 +1269,8 @@ impl Raiz {
         } else {
             cadena(Clave::ComunReproducir)
         })
-        .foco(self.foco_play_pantalla.clone());
+        .foco(self.foco_play_pantalla.clone())
+        .redondo(!reproduciendo);
         let debil_siguiente = debil.clone();
         let boton_siguiente = BotonPixelado::nuevo(
             "pantalla_siguiente",

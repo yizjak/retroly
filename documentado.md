@@ -559,7 +559,9 @@ firma, componente, medida o pitfall va en este archivo.
   `cola_temporal`; `reconciliar_cola` conserva las pistas externas existentes y
   usa el mismo `siguiente_que_sobrevive` que la cola normal; `salir_cola_temporal`
   restaura `bucle`/`repetir_actual` y `terminar_cola_temporal` restaura la
-  sesión guardada. El reloj sigue activo con la mini abierta
+  sesión guardada. Si el archivo abierto ya es la pista actual restaurada (sin
+  motor) o en pausa, `abrir_archivos` la reproduce; si suena, no la reinicia.
+  El reloj sigue activo con la mini abierta
   (`ventana_visible || mini_handle.is_some()`). El velo de hover de la carátula
   de la casetera pinta su propio `rounded(px(radio_interior))` (GPUI 0.3 no
   recorta hijos redondeados).
@@ -926,7 +928,9 @@ firma, componente, medida o pitfall va en este archivo.
   filtra a 200 ms) y `BarraTareas::actualizar` (deduplicado).
   `alternar_reproduccion`, `reproducir_cola_actual`, fin de pista, detener y cola
   temporal llaman a `sincronizar_sistemas` para Play/Pausa inmediato aunque la
-  principal esté oculta; `BarraTareas::refrescar_textos` republica tooltips tras
+  principal esté oculta; `poner_cola_actual(reproducir)` carga la pista con
+  `MotorAudio::reproducir` o `MotorAudio::cargar_en_pausa` y siguiente/anterior
+  conservan el estado de pausa; `BarraTareas::refrescar_textos` republica tooltips tras
   cambiar idioma. El reloj sigue activo con `ventana_visible || mini_handle.is_some()`.
 - Listados visibles: `indices_visibles`, `artistas_visibles`,
   `canciones_visibles` y `favoritos_*` devuelven `Rc<Vec<…>>` cacheado por
@@ -1056,16 +1060,17 @@ firma, componente, medida o pitfall va en este archivo.
   maximizar lleva `Max` (Snap Layouts); minimizar/cerrar son botones cliente con
   `on_click` sin `Min`/`Close` para no duplicar tooltip nativo. `window_control_area`
   solo genera hitbox si el div tiene `.id` y el área está en el mismo elemento.
-- Esquinas de la tarjeta principal: GPUI 0.3 solo recorta en rectángulo. Sin
-  Mica, `Raiz::vista` añade `mascara_esquinas_tarjeta(radio, color(panel()))`
-  sobre el contenido (dos cuñas con `PathBuilder::fill` y un cuarto de círculo
-  Bézier pintadas con `Window::paint_path`); con Mica se omite porque el cuerpo
-  es translúcido. Las cabeceras desplazables de detalles no llevan
-  `.bg(fondo_pagina)` propio (el fondo lo pone la raíz con `.rounded_tl`/`.rounded_bl`);
-  las filas pintan hover/selección con `ui::indicador::resalte_fila` (capa
-  absoluta inset 4 px y radio 8 px con `group_hover`) para no tocar la cuña; las
-  raíces de vista, detalle y barra de título conservan `.rounded_tl`/`.rounded_bl`
-  y `sombra_inferior` lleva `.rounded_bl(RADIO_TARJETA)`.
+- Esquina superior izquierda de la tarjeta principal: GPUI 0.3 solo recorta en
+  rectángulo. Sin Mica, `Raiz::vista` añade
+  `mascara_esquinas_tarjeta(radio, color(panel()))` sobre el contenido (una cuña
+  con `PathBuilder::fill` y un cuarto de círculo Bézier pintada con
+  `Window::paint_path`); con Mica se omite porque el cuerpo es translúcido. La
+  esquina inferior izquierda es recta, como en la mini. Las cabeceras
+  desplazables de detalles no llevan `.bg(fondo_pagina)` propio (el fondo lo pone
+  la raíz con `.rounded_tl`); las filas pintan hover/selección con
+  `ui::indicador::resalte_fila` (capa absoluta inset 4 px y radio 8 px con
+  `group_hover`) para no tocar la cuña; las raíces de vista, detalle y barra de
+  título conservan `.rounded_tl` y `sombra_inferior` ya no redondea abajo.
 - Mica Alt: `utils::ventana::aplicar_fondo_ventana` aplica en Windows
   `DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE=38, 4)` +
   `DwmExtendFrameIntoClientArea(-1)` + `set_background_appearance(MicaAltBackdrop)`
@@ -1237,6 +1242,14 @@ no recibe paleta usa los tokens de `comps::tokens` o del tema activo.
 - **Botones y controles**: `BotonPixelado::paleta(PaletaAlbum)` y
   `BotonRetro` reciben la paleta de la vista; el contorno/relleno y la pulsación
   salen de `comps::controles` (sin el tema visual de `gpui-component`).
+  `BotonPixelado::redondo(bool)` anima la cara rellena entre la silueta
+  pixelada cuadrada (`false`, icono pausa) y el círculo (`true`, icono play o
+  aleatorio) en 260 ms (`ease_out_quint`, respeta `reduce_motion`). La esquina
+  se interpola punto a punto entre la escalera de píxeles y el cuarto de círculo
+  (`pintura::puntos_forma_boton` / `pintar_forma_boton`), con sombra, brillo
+  superior curvo (`pintar_brillo_redondeado`) y anillo de foco
+  (`pintar_contorno_forma`) siguiendo la misma forma. Lo usan los botones
+  play/pausa/aleatorio de barra, inmersiva y mini.
   `Deslizador` acepta `.relleno(..)`, `.carril_paleta(..)` y
   `.resalte_foco(..)`; el thumb se pinta en el acento con `comps::pintura`.
 - **Crates**: se usan las sub-crates `mcu-dynamiccolor`, `mcu-hct`, `mcu-quantize`,

@@ -154,7 +154,6 @@ impl Raiz {
                     .w_full()
                     .bg(color(fondo_pagina))
                     .rounded_tl(px(radio_tarjeta))
-                    .rounded_bl(px(radio_tarjeta))
                     .when(!sin_cabecera, |el| el.pt(px(ALTO_BARRA_TITULO)))
                     .child(contenido)
                     .into_any_element()
@@ -2110,7 +2109,6 @@ impl Raiz {
             .w_full()
             .bg(fondo_pagina)
             .rounded_tl(px(radio_tarjeta))
-            .rounded_bl(px(radio_tarjeta))
             .text_color(color_texto)
             .child(scroll)
             .child(crate::ui::categorias::detalles::observador_scroll_detalle(

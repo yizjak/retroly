@@ -130,14 +130,28 @@ impl MotorAudio {
 
     /// Reproduce un archivo de audio desde el principio.
     pub fn reproducir(&self, ruta: &Path) -> Result<()> {
+        self.cargar(ruta, true)
+    }
+
+    /// Carga un archivo de audio dejando la reproducción en pausa.
+    pub fn cargar_en_pausa(&self, ruta: &Path) -> Result<()> {
+        self.cargar(ruta, false)
+    }
+
+    fn cargar(&self, ruta: &Path, reproducir: bool) -> Result<()> {
         let archivo = std::fs::File::open(ruta)?;
         let fuente = rodio::Decoder::try_from(archivo)?;
 
         self.reproductor.stop();
         self.nivel.store(0.0f32.to_bits(), Ordering::Relaxed);
+        if !reproducir {
+            self.reproductor.pause();
+        }
         self.reproductor
             .append(MedidorNivel::nuevo(fuente, self.nivel.clone()));
-        self.reproductor.play();
+        if reproducir {
+            self.reproductor.play();
+        }
 
         Ok(())
     }

@@ -17,6 +17,7 @@
   "titulo.lista.plural": "Playlists",
   "titulo.cola.singular": "Queue",
   "titulo.cola.plural": "Queued",
+  "titulo.cola.temporal": "Temporary queue",
   "vista.album": "Album",
   "vista.artista": "Artist",
   "vista.lista": "Playlist",

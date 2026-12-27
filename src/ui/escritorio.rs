@@ -132,7 +132,14 @@ impl Raiz {
                         .actual()
                         .is_some_and(|pista| pista.ruta == unicas[0])
                 {
-                    return;
+                    // La pista ya es la actual: si suena, no se reinicia; si
+                    // está en pausa (o solo restaurada tras arrancar), suena.
+                    if self.motor.as_ref().is_some_and(|motor| !motor.esta_vacia()) {
+                        if !self.reproduciendo {
+                            self.alternar_reproduccion(cx);
+                        }
+                        return;
+                    }
                 }
                 if let Some((album, pista)) = indices[0] {
                     self.salir_cola_temporal();

@@ -11,7 +11,8 @@ use gpui::{
     AnimationExt as _, AnyElement, ClickEvent, Context, Entity, FocusHandle, Hsla, IntoElement,
     ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div,
 };
-use crate::comps::tokens::{a_diseno, px};
+use crate::comps::tokens::{MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, a_diseno, px};
+use crate::comps::overlays::{CajaDespliegueVertical, panel_desplegable_vertical};
 use gpui_base::input::{Input, InputBase, InputEvent, InputState};
 
 use crate::comps::campo::{enfocar_al_final, nuevo_estado};
@@ -53,6 +54,11 @@ const RELLENO_BARRA: f32 = ESPACIO_S;
 const ESPACIO_SOBRE_SEEK: f32 = RELLENO_BARRA;
 const MS_SEEK: u64 = 200;
 const MS_VOLUMEN_POPUP: u64 = 180;
+/// Ancho del popup de volumen y alto de referencia mientras se mide su contenido.
+const ANCHO_POPUP_VOLUMEN: f32 = 48.0;
+const ALTO_ESTIMADO_VOLUMEN: f32 = 130.0;
+/// El popup se sale 6 px por la derecha de la bocina.
+const DESBORDE_POPUP_VOLUMEN: f32 = 6.0;
 
 /// Ancho de texto disponible en la zona izquierda de la barra antes de chocar
 /// con el transporte central (descontando portada y aire del panel).
@@ -405,8 +411,7 @@ impl Raiz {
                     && this.volumen_editando.is_none()
                     && !this.volumen_popup_teclado
                 {
-                    this.volumen_popup_abierto = false;
-                    cx.notify();
+                    this.cerrar_popup_volumen_animado(cx);
                 }
             })
             .ok();
@@ -416,12 +421,58 @@ impl Raiz {
 
     pub(crate) fn abrir_popup_volumen(&mut self, cx: &mut Context<Self>) {
         self.hover_bocina = true;
-        if !self.volumen_popup_abierto {
-            self.volumen_popup_abierto = true;
+        if !self.volumen_popup_abierto || self.volumen_popup_cerrando {
+            if !self.volumen_popup_abierto {
+                self.volumen_popup_abierto = true;
+            }
+            self.volumen_popup_cerrando = false;
+            self.volumen_popup_animacion = self.volumen_popup_animacion.wrapping_add(1);
             cx.notify();
         }
         self.hover_panel_volumen = false;
         self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
+    }
+
+    /// Inicia el cierre animado del popup de volumen; se desmonta al terminar.
+    pub(crate) fn cerrar_popup_volumen_animado(&mut self, cx: &mut Context<Self>) {
+        if !self.volumen_popup_abierto || self.volumen_popup_cerrando {
+            return;
+        }
+        self.volumen_popup_cerrando = true;
+        self.volumen_popup_animacion = self.volumen_popup_animacion.wrapping_add(1);
+        self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
+        let generacion = self.volumen_popup_animacion;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(
+                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
+                ))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.volumen_popup_animacion == generacion && this.volumen_popup_cerrando {
+                    this.volumen_popup_abierto = false;
+                    this.volumen_popup_cerrando = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Recoge el popup de volumen sin animación (cambio a inmersiva).
+    pub(crate) fn cerrar_popup_volumen_sin_animacion(&mut self) {
+        if self.volumen_popup_abierto || self.volumen_popup_cerrando {
+            self.volumen_popup_abierto = false;
+            self.volumen_popup_cerrando = false;
+            self.volumen_popup_teclado = false;
+            self.arrastrando_volumen = false;
+            self.hover_panel_volumen = false;
+            self.hover_bocina = false;
+            self.volumen_popup_animacion = self.volumen_popup_animacion.wrapping_add(1);
+            self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
+        }
     }
 
     pub(crate) fn cerrar_popup_volumen_si_lejos(&mut self, cx: &mut Context<Self>) {
@@ -652,7 +703,8 @@ impl Raiz {
         .etiqueta(etiqueta_play)
         .foco(self.foco_play_barra.clone())
         .grande()
-        .ampliar(crate::tema::AUMENTO_BOTON_PLAY);
+        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
+        .redondo(!reproduciendo);
         let boton_siguiente = BotonPixelado::nuevo(
             "siguiente",
             RUTA_ICONO_SIGUIENTE,
@@ -882,22 +934,15 @@ impl Raiz {
             });
         let bounds_popup_pintura = Rc::clone(&self.bounds_popup_volumen);
         let popup_volumen = if self.volumen_popup_abierto {
-            div()
+            let contenido_popup = div()
                 .id("popup-volumen")
-                .occlude()
-                .absolute()
-                .bottom(px(crate::comps::tokens::LADO_BOTON_ICONO))
-                .right(px(-6.0))
-                .w(px(48.0))
+                .relative()
+                .w(px(ANCHO_POPUP_VOLUMEN - 2.0))
                 .py(px(ESPACIO_S))
                 .flex()
                 .flex_col()
                 .items_center()
                 .gap(px(ESPACIO_S))
-                .rounded(px(6.0))
-                .bg(color(panel()))
-                .border_1()
-                .border_color(borde_c)
                 .child(
                     canvas(
                         move |bounds, _, _| bounds_popup_pintura.set(bounds),
@@ -908,6 +953,8 @@ impl Raiz {
                     .left_0()
                     .size_full(),
                 )
+                .child(porcentaje_widget)
+                .child(carril_volumen)
                 .on_hover(move |hovered, _window, cx| {
                     debil_hover_fuera
                         .update(cx, |this, cx| {
@@ -915,6 +962,12 @@ impl Raiz {
                             if *hovered {
                                 this.volumen_popup_generacion =
                                     this.volumen_popup_generacion.wrapping_add(1);
+                                if this.volumen_popup_cerrando {
+                                    this.volumen_popup_cerrando = false;
+                                    this.volumen_popup_animacion =
+                                        this.volumen_popup_animacion.wrapping_add(1);
+                                    cx.notify();
+                                }
                             } else if this.volumen_popup_abierto
                                 && !this.arrastrando_volumen
                                 && this.volumen_editando.is_none()
@@ -923,10 +976,34 @@ impl Raiz {
                             }
                         })
                         .ok();
-                })
-                .child(porcentaje_widget)
-                .child(carril_volumen)
-                .into_any_element()
+                });
+            let panel_volumen = div()
+                .occlude()
+                .absolute()
+                .rounded(px(6.0))
+                .bg(color(panel()))
+                .border_1()
+                .border_color(borde_c)
+                .child(contenido_popup);
+            panel_desplegable_vertical(
+                panel_volumen,
+                "popup_volumen",
+                "popup_volumen",
+                self.volumen_popup_animacion,
+                self.volumen_popup_cerrando,
+                CajaDespliegueVertical {
+                    izquierda: crate::comps::tokens::LADO_BOTON_ICONO
+                        + DESBORDE_POPUP_VOLUMEN
+                        - ANCHO_POPUP_VOLUMEN,
+                    arriba: -ALTO_ESTIMADO_VOLUMEN,
+                    ancho: ANCHO_POPUP_VOLUMEN,
+                    alto_estimado: ALTO_ESTIMADO_VOLUMEN,
+                    borde: 1.0,
+                    desde_abajo: true,
+                },
+                window,
+                cx,
+            )
         } else {
             div().into_any_element()
         };

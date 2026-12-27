@@ -599,6 +599,8 @@ pub struct Raiz {
     pub(super) arrastrando_volumen: bool,
     pub(super) hover_bocina: bool,
     pub(super) hover_panel_volumen: bool,
+    pub(super) volumen_popup_cerrando: bool,
+    pub(super) volumen_popup_animacion: u64,
     pub(super) volumen_popup_generacion: u64,
     pub(super) volumen_editando: Option<EdicionVolumen>,
     pub(super) volumen_previo: f32,
@@ -1067,6 +1069,8 @@ impl Raiz {
             arrastrando_volumen: false,
             hover_bocina: false,
             hover_panel_volumen: false,
+            volumen_popup_cerrando: false,
+            volumen_popup_animacion: 0,
             volumen_popup_generacion: 0,
             volumen_editando: None,
             volumen_previo: if volumen > 0.0 { volumen } else { 0.5 },
@@ -2015,6 +2019,12 @@ impl Raiz {
     }
 
     pub(super) fn reproducir_cola_actual(&mut self, cx: &mut Context<Self>) {
+        self.poner_cola_actual(true, cx);
+    }
+
+    /// Carga la pista actual en el motor. Con `reproducir` en falso la deja en
+    /// pausa (siguiente/anterior cuando la cola está en pausa).
+    fn poner_cola_actual(&mut self, reproducir: bool, cx: &mut Context<Self>) {
         let Some(ruta) = self.cola.actual().map(|p| p.ruta.clone()) else {
             self.mantener_caratula_actual(cx);
             return;
@@ -2038,7 +2048,12 @@ impl Raiz {
                 return;
             };
             motor.fijar_volumen(self.volumen);
-            if motor.reproducir(&ruta).is_err() {
+            let resultado = if reproducir {
+                motor.reproducir(&ruta)
+            } else {
+                motor.cargar_en_pausa(&ruta)
+            };
+            if resultado.is_err() {
                 // No dejar sonando la pista anterior con la nueva en pantalla.
                 motor.detener();
                 true
@@ -2058,7 +2073,7 @@ impl Raiz {
         }
 
         self.aviso = None;
-        self.reproduciendo = true;
+        self.reproduciendo = reproducir;
         self.posicion = Duration::ZERO;
         self.instante_posicion = Instant::now();
         self.pendiente_reanudar = None;
@@ -2153,26 +2168,34 @@ impl Raiz {
             && (self.bucle || self.cola.hay_anterior())
     }
 
+    /// `true` si el motor está pausado; siguiente/anterior conservan ese estado.
+    fn en_pausa(&self) -> bool {
+        !self.reproduciendo
+            && self.motor.as_ref().is_some_and(|motor| motor.esta_pausado())
+    }
+
     pub(super) fn siguiente(&mut self, cx: &mut Context<Self>) {
         if !self.puede_siguiente() {
             return;
         }
+        let reproducir = !self.en_pausa();
         if self.cola.siguiente().is_none() {
             return;
         }
         self.sacudir_casete(-1.0, cx);
-        self.reproducir_cola_actual(cx);
+        self.poner_cola_actual(reproducir, cx);
     }
 
     pub(super) fn anterior(&mut self, cx: &mut Context<Self>) {
         if !self.puede_anterior() {
             return;
         }
+        let reproducir = !self.en_pausa();
         if self.cola.anterior().is_none() {
             return;
         }
         self.sacudir_casete(1.0, cx);
-        self.reproducir_cola_actual(cx);
+        self.poner_cola_actual(reproducir, cx);
     }
 
     pub(super) fn buscar_fraccion(&mut self, fraccion: f32, cx: &mut Context<Self>) {
@@ -2989,8 +3012,16 @@ impl Raiz {
             ),
             CategoriaColeccion::ColaActual => (
                 self.cola.pistas().len(),
-                texto(Clave::TituloColaSingular),
-                texto(Clave::TituloColaPlural),
+                if self.cola_temporal {
+                    texto(Clave::TituloColaTemporal)
+                } else {
+                    texto(Clave::TituloColaSingular)
+                },
+                if self.cola_temporal {
+                    texto(Clave::TituloColaTemporal)
+                } else {
+                    texto(Clave::TituloColaPlural)
+                },
             ),
         })
     }
@@ -4450,7 +4481,10 @@ impl Raiz {
         crate::comps::controles::ocultar_tooltips(window, cx);
 
         // Botón +/− enfocado desde el cursor con `Shift + Enter`.
-        if self.modo_teclado && self.album_foco_favorito.is_some() {
+        if self.modo_teclado
+            && self.estado_pantalla == EstadoPantalla::Cerrada
+            && self.album_foco_favorito.is_some()
+        {
             if clave == "enter" && sin_mods {
                 if let Some(album) = self.album_foco_favorito.take() {
                     self.alternar_favorito_album(album, cx);
@@ -4908,6 +4942,7 @@ impl Raiz {
             && !mods.shift
             && !mods.alt
             && !mods.platform
+            && self.estado_pantalla == EstadoPantalla::Cerrada
         {
             self.alternar_buscador(window, cx);
             cx.stop_propagation();
@@ -4918,6 +4953,7 @@ impl Raiz {
             && !mods.shift
             && !mods.alt
             && !mods.platform
+            && self.estado_pantalla == EstadoPantalla::Cerrada
         {
             self.alternar_ordenar(window, cx);
             cx.stop_propagation();
@@ -4928,7 +4964,7 @@ impl Raiz {
             && self.volumen_popup_abierto
             && self.estado_pantalla == EstadoPantalla::Cerrada
         {
-            self.volumen_popup_abierto = false;
+            self.cerrar_popup_volumen_animado(cx);
             self.volumen_popup_teclado = false;
             self.hover_panel_volumen = false;
             self.hover_bocina = false;
@@ -4939,8 +4975,8 @@ impl Raiz {
             return;
         }
         if clave == "enter" && sin_mods && self.foco_bocina_barra.is_focused(window) {
-            if self.volumen_popup_abierto {
-                self.volumen_popup_abierto = false;
+            if self.volumen_popup_abierto && !self.volumen_popup_cerrando {
+                self.cerrar_popup_volumen_animado(cx);
                 self.volumen_popup_teclado = false;
                 self.hover_panel_volumen = false;
             } else {
@@ -5082,6 +5118,7 @@ impl Raiz {
             && !mods.control
             && !mods.alt
             && !mods.platform
+            && self.estado_pantalla == EstadoPantalla::Cerrada
         {
             self.activar_modo_teclado(cx);
             if self.abrir_menu_en_cursor(window, cx) {
@@ -6054,7 +6091,6 @@ impl Raiz {
                     .min_h(px(0.0))
                     .bg(color(fondo()))
                     .rounded_tl(px(radio))
-                    .rounded_bl(px(radio))
                     .overflow_hidden()
                     .border_l_1()
                     .border_color(borde_tarjeta)
@@ -6079,25 +6115,24 @@ impl Raiz {
                             .right_0()
                             .child(barra),
                     )
-                    // GPUI 0.3 solo recorta con máscaras rectangulares: las
-                    // esquinas izquierdas se rematan en una capa superior con
-                    // el fondo del cuerpo opaco para que ningún hijo (sombras,
-                    // filas en hover, cabeceras) pinte sobre la silueta
-                    // redondeada. Con Mica el cuerpo es translúcido: la máscara
-                    // opaca se notaría como un cuadrado, así que se omite y las
-                    // vistas evitan fondos opacos propios en la cuña.
+                    // GPUI 0.3 solo recorta con máscaras rectangulares: la
+                    // esquina superior izquierda se remata en una capa superior
+                    // con el fondo del cuerpo opaco para que ningún hijo
+                    // (sombras, filas en hover, cabeceras) pinte sobre la
+                    // silueta redondeada. Con Mica el cuerpo es translúcido: la
+                    // máscara opaca se notaría como un cuadrado, así que se
+                    // omite y las vistas evitan fondos opacos propios en la cuña.
                     .when(!usa_mica, |el| {
                         el.child(mascara_esquinas_tarjeta(radio, color(panel())))
                     })
                     // Reborde del contenido con el teclado dentro: repasa el
                     // borde izquierdo que ya tiene sin mover nada y siguiendo
-                    // la curva de las esquinas izquierdas.
+                    // la curva de la esquina superior izquierda.
                     .child(
                         div()
                             .absolute()
                             .inset_0()
                             .rounded_tl(px(radio))
-                            .rounded_bl(px(radio))
                             .border_l_2()
                             .border_color(color(paleta.acento))
                             .when(!contenido_enfocado, |el| el.opacity(0.0)),
@@ -6168,13 +6203,11 @@ impl Raiz {
                         cx.notify();
                     }
                     if this.volumen_popup_abierto && !dentro_volumen {
-                        this.volumen_popup_abierto = false;
+                        this.cerrar_popup_volumen_animado(cx);
                         this.volumen_popup_teclado = false;
                         this.arrastrando_volumen = false;
                         this.hover_panel_volumen = false;
                         this.hover_bocina = false;
-                        this.volumen_popup_generacion =
-                            this.volumen_popup_generacion.wrapping_add(1);
                         if this.foco_volumen_carril_barra.is_focused(window)
                             || this.foco_porcentaje_volumen.is_focused(window)
                         {
@@ -6732,18 +6765,17 @@ fn mover_indice_accion(actual: usize, cantidad: usize, clave: &str) -> Option<us
     }
 }
 
-/// Remata las esquinas izquierdas de la tarjeta con el fondo del cuerpo.
+/// Remata la esquina superior izquierda de la tarjeta con el fondo del cuerpo.
 ///
-/// Cada cuña es el cuadrado de la esquina menos el cuarto de círculo del
-/// radio; se pinta encima del contenido para que las sombras, filas o
-/// cabeceras no dejen esquinas rectas al cambiar de vista.
+/// La cuña es el cuadrado de la esquina menos el cuarto de círculo del radio;
+/// se pinta encima del contenido para que las sombras, filas o cabeceras no
+/// dejen la esquina recta al cambiar de vista.
 fn mascara_esquinas_tarjeta(radio: f32, fondo: Hsla) -> AnyElement {
     gpui::canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let ox = bounds.origin.x;
             let oy = bounds.origin.y;
-            let oy_b = bounds.origin.y + bounds.size.height;
             let r = px(radio);
             let k = px(radio * 0.552_284_75);
             // Superior izquierda: (0,0) → (r,0) → arco → (0,r).
@@ -6756,20 +6788,7 @@ fn mascara_esquinas_tarjeta(radio: f32, fondo: Hsla) -> AnyElement {
                 point(ox, oy + r - k),
             );
             sup.line_to(point(ox, oy));
-            // Inferior izquierda: (0,abajo) → (r,abajo) → arco → (0,abajo-r).
-            let mut inf = gpui::PathBuilder::fill();
-            inf.move_to(point(ox, oy_b));
-            inf.line_to(point(ox + r, oy_b));
-            inf.cubic_bezier_to(
-                point(ox, oy_b - r),
-                point(ox + r - k, oy_b),
-                point(ox, oy_b - r + k),
-            );
-            inf.line_to(point(ox, oy_b));
             if let Ok(path) = sup.build() {
-                window.paint_path(path, fondo);
-            }
-            if let Ok(path) = inf.build() {
                 window.paint_path(path, fondo);
             }
         },

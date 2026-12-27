@@ -23,10 +23,11 @@ use gpui_base::{Placement, RootPlugin, TooltipOverlay, TooltipRequest};
 
 use crate::comps::foco::{anillo_visible, marcar_raton};
 use crate::comps::pintura::{
-    anillo_foco_pixelado, franja_brillo, marco_pixelado, silueta_pixelada, sombra_plastica,
+    anillo_foco_pixelado, franja_brillo, marco_pixelado, pintar_brillo_redondeado,
+    pintar_contorno_forma, pintar_forma_boton, silueta_pixelada, sombra_plastica,
 };
 use crate::comps::tokens::{
-    ALTO_BOTON_MD, ALTO_BOTON_SM, ICONO_L, ICONO_M, ICONO_REP,
+    ALTO_BOTON_MD, ALTO_BOTON_SM, DESPLAZAMIENTO_SOMBRA_BOTON, ICONO_L, ICONO_M, ICONO_REP,
     ICONO_S, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE, LADO_BOTON_ICONO_PEQUENO,
     LADO_BOTON_ICONO_REP, RECORTE_BOTON, RECORTE_BOTON_GRANDE,
     RELLENO_BOTON_MD, RELLENO_BOTON_SM, SEPARACION_ICONO_TEXTO, acento, alto_linea, borde,
@@ -456,6 +457,15 @@ impl RenderOnce for BotonRetro {
     }
 }
 
+/// Duración del cambio entre botón cuadrado y redondo del play/pausa.
+const MS_REDONDEZ_BOTON: u64 = 260;
+
+/// Radio del brillo de la cara de un botón que pasa de `recorte` a círculo.
+fn radio_redondez(lado: f32, recorte: f32, avance: f32) -> f32 {
+    let avance = avance.clamp(0.0, 1.0);
+    recorte + (lado / 2.0 - recorte) * avance
+}
+
 /// Botón de icono con la silueta pixelada de Retroly.
 #[derive(IntoElement)]
 pub struct BotonPixelado {
@@ -464,6 +474,7 @@ pub struct BotonPixelado {
     relleno: bool,
     secundario: bool,
     icono_acento: bool,
+    redondo: Option<bool>,
     lado: f32,
     lado_icono: f32,
     giro: f32,
@@ -492,6 +503,7 @@ impl BotonPixelado {
             relleno,
             secundario: false,
             icono_acento: false,
+            redondo: None,
             lado: LADO_BOTON_ICONO,
             lado_icono: ICONO_M,
             giro: 0.0,
@@ -545,6 +557,13 @@ impl BotonPixelado {
     /// Giro del glifo en fracciones de vuelta (`0.5` = 180°).
     pub fn giro(mut self, giro: f32) -> Self {
         self.giro = giro;
+        self
+    }
+
+    /// Cara animada que morphea la silueta pixelada a círculo (play/pausa/
+    /// aleatorio): `true` redonda y `false` cuadrada.
+    pub fn redondo(mut self, redondo: bool) -> Self {
+        self.redondo = Some(redondo);
         self
     }
 
@@ -643,6 +662,24 @@ impl RenderOnce for BotonPixelado {
         let pulsado_ahora = *pulsado.read(cx);
         let opacidad_efecto = if pulsado_ahora { 0.0 } else { 1.0 };
 
+        let forma_animada = self.redondo.is_some();
+        let redondez = if relleno_visible && forma_animada {
+            transition(
+                format!("boton:redondez:{}", self.id),
+                if self.redondo == Some(true) {
+                    1.0_f32
+                } else {
+                    0.0_f32
+                },
+                Transition::new(Duration::from_millis(MS_REDONDEZ_BOTON))
+                    .ease(gpui::ease_out_quint()),
+                window,
+                cx,
+            )
+        } else {
+            0.0
+        };
+
         let mut capas: Vec<AnyElement> = Vec::new();
         if relleno_visible {
             let brillo = Hsla {
@@ -660,15 +697,132 @@ impl RenderOnce for BotonPixelado {
                 a: 0.65,
                 ..color_relleno
             };
-            capas.push(sombra_plastica(sombra, self.recorte).opacity(opacidad_efecto).into_any_element());
-            capas.push(silueta_pixelada(color_relleno, self.recorte).into_any_element());
-            capas.push(
-                silueta_pixelada(brillo, self.recorte)
-                    .opacity(0.0)
-                    .group_hover(self.id.clone(), |estilo| estilo.opacity(1.0))
+            let anillo = anillo_visible(self.foco.as_ref(), window) && !self.deshabilitado;
+            if forma_animada {
+                let paso = self.recorte;
+                capas.push(
+                    div()
+                        .absolute()
+                        .top(px(DESPLAZAMIENTO_SOMBRA_BOTON))
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .bottom(px(-DESPLAZAMIENTO_SOMBRA_BOTON))
+                        .opacity(opacidad_efecto)
+                        .child(
+                            canvas(
+                                |_, _, _| {},
+                                move |bounds, _, window, _| {
+                                    pintar_forma_boton(window, bounds, paso, redondez, sombra);
+                                },
+                            )
+                            .absolute()
+                            .top(px(0.0))
+                            .left(px(0.0))
+                            .size_full(),
+                        )
+                        .into_any_element(),
+                );
+                capas.push(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, _| {
+                            pintar_forma_boton(window, bounds, paso, redondez, color_relleno);
+                        },
+                    )
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
                     .into_any_element(),
-            );
-            capas.push(franja_brillo(reflejo, self.recorte).opacity(opacidad_efecto).into_any_element());
+                );
+                capas.push(
+                    div()
+                        .absolute()
+                        .top(px(0.0))
+                        .left(px(0.0))
+                        .size_full()
+                        .opacity(0.0)
+                        .group_hover(self.id.clone(), |estilo| estilo.opacity(1.0))
+                        .child(
+                            canvas(
+                                |_, _, _| {},
+                                move |bounds, _, window, _| {
+                                    pintar_forma_boton(window, bounds, paso, redondez, brillo);
+                                },
+                            )
+                            .absolute()
+                            .top(px(0.0))
+                            .left(px(0.0))
+                            .size_full(),
+                        )
+                        .into_any_element(),
+                );
+                let radio_px = px(radio_redondez(self.lado, self.recorte, redondez));
+                let margen_px = px(2.0);
+                let grosor_px = px(2.0);
+                capas.push(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, _| {
+                            pintar_brillo_redondeado(
+                                window, bounds, radio_px, margen_px, grosor_px, reflejo,
+                            );
+                        },
+                    )
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .opacity(opacidad_efecto)
+                    .into_any_element(),
+                );
+                if anillo {
+                    let color_anillo =
+                        crate::ui::tema::color(crate::tema::anillo_foco());
+                    let grosor_anillo = px(2.0);
+                    capas.push(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, _, window, _| {
+                                pintar_contorno_forma(
+                                    window,
+                                    bounds,
+                                    paso,
+                                    redondez,
+                                    grosor_anillo,
+                                    color_anillo,
+                                );
+                            },
+                        )
+                        .absolute()
+                        .top(px(0.0))
+                        .left(px(0.0))
+                        .size_full()
+                        .into_any_element(),
+                    );
+                }
+            } else {
+                capas.push(
+                    sombra_plastica(sombra, self.recorte)
+                        .opacity(opacidad_efecto)
+                        .into_any_element(),
+                );
+                capas.push(silueta_pixelada(color_relleno, self.recorte).into_any_element());
+                capas.push(
+                    silueta_pixelada(brillo, self.recorte)
+                        .opacity(0.0)
+                        .group_hover(self.id.clone(), |estilo| estilo.opacity(1.0))
+                        .into_any_element(),
+                );
+                capas.push(
+                    franja_brillo(reflejo, self.recorte)
+                        .opacity(opacidad_efecto)
+                        .into_any_element(),
+                );
+                if anillo {
+                    capas.push(anillo_foco_pixelado(self.recorte).into_any_element());
+                }
+            }
         } else {
             let fondo_hover = self.fondo_hover.unwrap_or_else(|| {
                 self.paleta
@@ -686,9 +840,9 @@ impl RenderOnce for BotonPixelado {
                         .into_any_element(),
                 );
             }
-        }
-        if anillo_visible(self.foco.as_ref(), window) && !self.deshabilitado {
-            capas.push(anillo_foco_pixelado(self.recorte).into_any_element());
+            if anillo_visible(self.foco.as_ref(), window) && !self.deshabilitado {
+                capas.push(anillo_foco_pixelado(self.recorte).into_any_element());
+            }
         }
 
         let transformacion = (self.giro != 0.0).then(|| {
@@ -1121,13 +1275,24 @@ pub fn con_tooltip_div(
 
 #[cfg(test)]
 mod pruebas {
-    use super::{desfase_vertical_optico, thumb_en, MARGEN_INTERRUPTOR, THUMB};
+    use super::{
+        MARGEN_INTERRUPTOR, THUMB, desfase_vertical_optico, radio_redondez, thumb_en,
+    };
 
     #[test]
     fn el_texto_se_centra_por_la_altura_de_mayuscula() {
         // Kode Mono a 13 px: asc 0,85 em, desc 0,25 em, mayúscula 0,70 em.
         let desfase = desfase_vertical_optico(0.85 * 13.0, 0.25 * 13.0, 0.70 * 13.0);
         assert!((desfase - 0.65).abs() < 1e-4);
+    }
+
+    #[test]
+    fn el_radio_del_brillo_va_de_cuadrado_a_circulo() {
+        assert_eq!(radio_redondez(40.0, 4.0, 0.0), 4.0);
+        assert_eq!(radio_redondez(40.0, 4.0, 1.0), 20.0);
+        assert!((radio_redondez(40.0, 4.0, 0.5) - 12.0).abs() < 1e-6);
+        assert_eq!(radio_redondez(40.0, 4.0, 2.0), 20.0);
+        assert_eq!(radio_redondez(40.0, 4.0, -1.0), 4.0);
     }
 
     #[test]

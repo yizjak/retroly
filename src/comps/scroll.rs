@@ -1061,7 +1061,6 @@ pub fn sombra_inferior(id: &'static str, fondo: gpui::Hsla, visible: bool) -> An
         .bottom_0()
         .left_0()
         .w_full()
-        .rounded_bl(px(crate::tema::RADIO_TARJETA))
         .h(px(ALTO_DEGRADADO_SCROLL))
         .bg(linear_gradient(
             180.0,
