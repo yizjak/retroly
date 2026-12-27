@@ -9,7 +9,8 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AnimationExt as _, AnyElement, ClickEvent, Context, Entity, FocusHandle, Hsla, IntoElement,
-    ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div, };
+    ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div, relative,
+};
 use crate::comps::tokens::{a_diseno, px};
 use gpui_base::input::{Input, InputBase, InputEvent, InputState};
 
@@ -33,8 +34,9 @@ use crate::recursos::{
     RUTA_ICONO_QUITAR, RUTA_ICONO_REPETIR, RUTA_ICONO_SIGUIENTE, RUTA_ICONO_VOLUMEN,
 };
 use crate::tema::{
-    ALFA_VIDRIO, ALTO_CAMPO_COMPACTO, ALTO_SEEK, ANCHO_CAMPO_PORCENTAJE, ANCHO_CARACTER_TIEMPO,
-    ANCHO_TIEMPO_MINIMO, borde, panel, panel_alt, texto as texto_color, texto_tenue,
+    ALFA_BARRA_FLOTANTE, ALTO_CAMPO_COMPACTO, ALTO_SEEK, ANCHO_CAMPO_PORCENTAJE,
+    ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE, ANCHO_RELATIVO_TOPE_BARRA_FLOTANTE,
+    ANCHO_TIEMPO_MINIMO, RADIO_TARJETA, borde, panel, panel_alt, texto as texto_color, texto_tenue,
 };
 
 /// Aire del panel de información de la barra.
@@ -57,6 +59,16 @@ const MS_VOLUMEN_POPUP: u64 = 180;
 pub(crate) fn ancho_textos_barra(ancho_zona: f32) -> f32 {
     (ancho_zona - (LADO_PORTADA_BARRA + SEPARACION_PORTADA_TEXTO + 2.0 * AIRE_PANEL_INFO))
         .max(0.0)
+}
+
+/// Alto que el contenido desplazable debe reservar al final para que la última
+/// fila pueda quedar por encima de la barra flotante.
+pub(crate) fn alto_reserva_barra() -> f32 {
+    ALTO_FILA_TRANSPORTE
+        + RELLENO_BARRA * 2.0
+        + ALTO_SEEK
+        + ESPACIO_SOBRE_SEEK
+        + ESPACIO_S * 2.0
 }
 
 /// Edición manual del porcentaje de volumen (doble clic).
@@ -1181,50 +1193,64 @@ impl Raiz {
             .into_any_element();
 
         let _ = (sobre_acento, debil_pulso);
-        let fondo_barra = if cfg!(windows) && self.ajustes.efecto_mica {
-            crate::comps::tokens::panel_traslucido(ALFA_VIDRIO)
+        let fondo_barra = if cfg!(windows) {
+            crate::comps::tokens::panel_traslucido(ALFA_BARRA_FLOTANTE)
         } else {
             color(panel())
         };
         let debil_salida = debil.clone();
         let foco_reproductor = self.foco_area_reproductor.clone();
         div()
-            .id("barra-reproductor")
-            .track_focus(&foco_reproductor)
-            .relative()
+            .absolute()
+            .bottom(px(ESPACIO_S))
+            .left_0()
+            .right_0()
             .flex()
-            .flex_col()
-            .w_full()
-            .px(px(RELLENO_BARRA))
-            .bg(fondo_barra)
-            .on_hover(move |hovered, _window, cx| {
-                if !*hovered {
-                    debil_salida
-                        .update(cx, |this, cx| {
-                            this.cerrar_popup_volumen_si_lejos(cx);
-                            if this.volumen_popup_abierto
-                                && !this.hover_panel_volumen
-                                && this.volumen_editando.is_none()
-                            {
-                                this.programar_cierre_volumen(cx);
-                            }
-                        })
-                        .ok();
-                }
-            })
-            .child(fila_seek)
+            .justify_center()
             .child(
                 div()
+                    .id("barra-reproductor")
+                    .track_focus(&foco_reproductor)
+                    .occlude()
+                    .w(px(ANCHO_MAX_BARRA_FLOTANTE))
+                    .max_w(relative(ANCHO_RELATIVO_TOPE_BARRA_FLOTANTE))
                     .flex()
-                    .items_center()
-                    .gap(px(ESPACIO_M))
-                    .w_full()
-                    .h(px(ALTO_FILA_TRANSPORTE + RELLENO_BARRA * 2.0))
-                    .py(px(RELLENO_BARRA))
-                    .flex_shrink_0()
-                    .child(zona_izquierda)
-                    .child(transporte)
-                    .child(zona_derecha),
+                    .flex_col()
+                    .px(px(RELLENO_BARRA))
+                    .rounded(px(RADIO_TARJETA))
+                    .border_1()
+                    .border_color(borde_c)
+                    .bg(fondo_barra)
+                    .shadow(crate::comps::tokens::sombra_barra_flotante())
+                    .on_hover(move |hovered, _window, cx| {
+                        if !*hovered {
+                            debil_salida
+                                .update(cx, |this, cx| {
+                                    this.cerrar_popup_volumen_si_lejos(cx);
+                                    if this.volumen_popup_abierto
+                                        && !this.hover_panel_volumen
+                                        && this.volumen_editando.is_none()
+                                    {
+                                        this.programar_cierre_volumen(cx);
+                                    }
+                                })
+                                .ok();
+                        }
+                    })
+                    .child(fila_seek)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(ESPACIO_M))
+                            .w_full()
+                            .h(px(ALTO_FILA_TRANSPORTE + RELLENO_BARRA * 2.0))
+                            .py(px(RELLENO_BARRA))
+                            .flex_shrink_0()
+                            .child(zona_izquierda)
+                            .child(transporte)
+                            .child(zona_derecha),
+                    ),
             )
             .into_any_element()
     }
@@ -1286,6 +1312,16 @@ mod pruebas {
     use super::{
         ancho_textos_barra, ancho_tiempo, delta_volumen_rueda, porcentaje_desde_texto,
     };
+
+    #[test]
+    fn la_reserva_inferior_cubre_la_barra_flotante() {
+        let alto_barra = super::ALTO_FILA_TRANSPORTE
+            + super::RELLENO_BARRA * 2.0
+            + crate::tema::ALTO_SEEK
+            + super::ESPACIO_SOBRE_SEEK
+            + crate::tema::ESPACIO_S;
+        assert!(super::alto_reserva_barra() > alto_barra);
+    }
 
     #[test]
     fn el_transporte_fijo_cabe_el_play_ampliado() {

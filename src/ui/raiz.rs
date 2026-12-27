@@ -16,7 +16,7 @@ use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, Context, Entity, FocusHandle,
     Focusable, Hsla, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, Pixels, Point, Render,
-    SharedString, Styled, Subscription, UniformListScrollHandle, Window, div, point, };
+    ScrollHandle, SharedString, Styled, Subscription, UniformListScrollHandle, Window, div, point, };
 use crate::comps::tokens::px;
 use gpui_base::input::{InputEvent, InputState};
 
@@ -26,6 +26,7 @@ use crate::ajustes::{
 };
 use crate::coleccion::escaner;
 use crate::coleccion::favoritos::Favoritos;
+use crate::coleccion::favoritos_albumes::{FavoritosAlbumes, resolver_indice};
 use crate::coleccion::indice;
 use crate::coleccion::listas::Listas;
 use crate::coleccion::models::{Album, Coleccion, HuellaArchivo, Pista};
@@ -233,6 +234,25 @@ pub(super) struct ArrastreFila {
     pub indice: usize,
 }
 
+/// Payload de `on_drag` para arrastrar la tarjeta de un álbum.
+#[derive(Debug, Clone)]
+pub(super) struct ArrastreAlbum {
+    pub album: usize,
+    /// Posición guardada en `FavoritosAlbumes` si se arrastra desde el carril.
+    pub desde_favoritos: Option<usize>,
+}
+
+/// Estado del arrastre de un álbum y su destino actual en el carril.
+#[derive(Debug, Clone)]
+pub(super) struct ArrastreAlbumEstado {
+    pub album: usize,
+    pub desde_favoritos: Option<usize>,
+    /// El puntero está sobre el carril o la banda de soltado.
+    pub sobre_favoritos: bool,
+    /// Posición de inserción dentro de los favoritos visibles.
+    pub insercion: usize,
+}
+
 const MS_RELOJ_SONANDO: u64 = 33;
 const MS_RELOJ_PAUSA: u64 = 250;
 const MS_GUARDADO: u64 = 400;
@@ -329,10 +349,22 @@ fn direccion_categoria(actual: CategoriaColeccion, destino: CategoriaColeccion) 
     }
 }
 
+/// Si el álbum coincide con la consulta ya normalizada (minúsculas, recortada).
+fn album_coincide_consulta(album: &Album, consulta: &str) -> bool {
+    consulta.is_empty()
+        || album.titulo.to_lowercase().contains(consulta)
+        || album.artista.to_lowercase().contains(consulta)
+        || album
+            .pistas
+            .iter()
+            .any(|pista| pista.titulo.to_lowercase().contains(consulta))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ClaveVisibles {
     coleccion: u64,
     favoritos: u64,
+    favoritos_albumes: u64,
     busqueda: String,
     orden: u8,
     invertir: bool,
@@ -347,6 +379,7 @@ struct EntradaVisibles<T> {
 #[derive(Default)]
 pub(super) struct CacheVisibles {
     albumes: Option<EntradaVisibles<Vec<usize>>>,
+    albumes_favoritos: Option<EntradaVisibles<Vec<(usize, usize)>>>,
     artistas: Option<EntradaVisibles<Vec<(String, usize)>>>,
     canciones: Option<EntradaVisibles<Vec<Pista>>>,
     favoritos: Option<EntradaVisibles<Vec<Pista>>>,
@@ -362,6 +395,7 @@ pub struct Raiz {
     pub(super) canciones: Rc<Vec<Pista>>,
     pub(super) estado: EstadoCarga,
     pub(super) favoritos: Favoritos,
+    pub(super) favoritos_albumes: FavoritosAlbumes,
     pub(super) listas: Listas,
 
     pub(super) categoria: CategoriaColeccion,
@@ -460,7 +494,7 @@ pub struct Raiz {
     pub(super) ultimo_seek: Option<Instant>,
     pub(super) handle_canciones: UniformListScrollHandle,
     pub(super) handle_favoritos: UniformListScrollHandle,
-    pub(super) handle_albumes: UniformListScrollHandle,
+    pub(super) handle_albumes: ScrollHandle,
     pub(super) handle_artistas: UniformListScrollHandle,
     pub(super) handle_detalle: UniformListScrollHandle,
     pub(super) handle_cola: UniformListScrollHandle,
@@ -474,6 +508,19 @@ pub struct Raiz {
     pub(super) transicion_caratula: Option<TransicionCaratula>,
     pub(super) generacion_transicion_caratula: u64,
     pub(super) album_tarjeta_hover: Option<usize>,
+    /// Álbum cuyo botón +/− está enfocado desde el cursor de teclado.
+    pub(super) album_foco_favorito: Option<usize>,
+    pub(super) arrastre_album: Option<ArrastreAlbumEstado>,
+    /// Rectángulo visible de la lista unificada de Álbumes (favoritos + grilla).
+    pub(super) bounds_lista_albumes: Rc<Cell<Bounds<Pixels>>>,
+    /// Columnas con las que se pintó por última vez la lista de Álbumes.
+    pub(super) columnas_albumes: usize,
+    /// Y del contenido donde empiezan las filas de favoritos y de la grilla.
+    pub(super) inicio_filas_favoritas_albumes: f32,
+    pub(super) inicio_filas_grilla_albumes: f32,
+    /// Álbum recién soltado y generación para animar su llegada a la lista.
+    pub(super) album_soltado: Option<(usize, u64)>,
+    pub(super) generacion_album_soltado: u64,
     pub(super) resplandor_album: f32,
     pub(super) resplandor_reproduciendo: bool,
     pub(super) generacion_resplandor: u64,
@@ -729,6 +776,7 @@ impl Raiz {
         let opacidad_textos_lateral = if barra_lateral_contraida { 0.0 } else { 1.0 };
         let categoria = ajustes.categoria_inicial;
         let favoritos = Favoritos::cargar();
+        let favoritos_albumes = FavoritosAlbumes::cargar();
         let listas = Listas::cargar();
         let bienvenida_carpetas = ajustes.carpetas();
         let bienvenida_abierta = bienvenida_carpetas.is_empty()
@@ -844,6 +892,7 @@ impl Raiz {
             canciones: Rc::new(Vec::new()),
             estado: EstadoCarga::Escaneando,
             favoritos,
+            favoritos_albumes,
             listas,
             categoria,
             transicion_categoria: None,
@@ -924,7 +973,7 @@ impl Raiz {
             ultimo_seek: None,
             handle_canciones: UniformListScrollHandle::new(),
             handle_favoritos: UniformListScrollHandle::new(),
-            handle_albumes: UniformListScrollHandle::new(),
+            handle_albumes: ScrollHandle::new(),
             handle_artistas: UniformListScrollHandle::new(),
             handle_detalle: UniformListScrollHandle::new(),
             handle_cola: UniformListScrollHandle::new(),
@@ -937,6 +986,14 @@ impl Raiz {
             transicion_caratula: None,
             generacion_transicion_caratula: 0,
             album_tarjeta_hover: None,
+            album_foco_favorito: None,
+            arrastre_album: None,
+            bounds_lista_albumes: Rc::new(Cell::new(Bounds::default())),
+            columnas_albumes: 0,
+            inicio_filas_favoritas_albumes: 0.0,
+            inicio_filas_grilla_albumes: 0.0,
+            album_soltado: None,
+            generacion_album_soltado: 0,
             resplandor_album: 0.0,
             resplandor_reproduciendo: false,
             generacion_resplandor: 0,
@@ -2316,6 +2373,7 @@ impl Raiz {
         ClaveVisibles {
             coleccion: self.revision_coleccion,
             favoritos: self.favoritos.version(),
+            favoritos_albumes: self.favoritos_albumes.version(),
             busqueda: consulta,
             orden,
             invertir,
@@ -2330,12 +2388,25 @@ impl Raiz {
             .is_none_or(|carpeta| ruta.starts_with(carpeta))
     }
 
+    pub(super) fn puede_reordenar_favoritos(&self) -> bool {
+        !self.busqueda_activa() && self.carpeta_filtro.is_none()
+    }
+
     fn album_en_carpeta_filtro(&self, album: &Album) -> bool {
         self.carpeta_filtro.is_none()
             || album
                 .pistas
                 .iter()
                 .any(|pista| self.en_carpeta_filtro(&pista.ruta))
+    }
+
+    /// Índices de los álbumes fijados en «Álbumes favoritos».
+    fn albumes_fijados(&self) -> HashSet<usize> {
+        self.favoritos_albumes
+            .entradas()
+            .iter()
+            .filter_map(|entrada| resolver_indice(entrada, &self.coleccion.albums))
+            .collect()
     }
 
     pub(super) fn indices_visibles(&self) -> Rc<Vec<usize>> {
@@ -2346,25 +2417,17 @@ impl Raiz {
             OrdenAlbumes::Agregado => 3,
         };
         let consulta = self.busqueda.trim().to_lowercase();
+        let fijados = self.albumes_fijados();
         if self.estado == EstadoCarga::Escaneando {
             return Rc::new(
                 self.coleccion
                     .albums
                     .iter()
                     .enumerate()
-                    .filter(|(_, album)| {
-                        if !self.album_en_carpeta_filtro(album) {
-                            return false;
-                        }
-                        if consulta.is_empty() {
-                            return true;
-                        }
-                        album.titulo.to_lowercase().contains(&consulta)
-                            || album.artista.to_lowercase().contains(&consulta)
-                            || album
-                                .pistas
-                                .iter()
-                                .any(|p| p.titulo.to_lowercase().contains(&consulta))
+                    .filter(|(i, album)| {
+                        !fijados.contains(i)
+                            && self.album_en_carpeta_filtro(album)
+                            && album_coincide_consulta(album, &consulta)
                     })
                     .map(|(i, _)| i)
                     .collect(),
@@ -2387,19 +2450,10 @@ impl Raiz {
             .albums
             .iter()
             .enumerate()
-            .filter(|(_, album)| {
-                if !self.album_en_carpeta_filtro(album) {
-                    return false;
-                }
-                if consulta.is_empty() {
-                    return true;
-                }
-                album.titulo.to_lowercase().contains(&consulta)
-                    || album.artista.to_lowercase().contains(&consulta)
-                    || album
-                        .pistas
-                        .iter()
-                        .any(|p| p.titulo.to_lowercase().contains(&consulta))
+            .filter(|(i, album)| {
+                !fijados.contains(i)
+                    && self.album_en_carpeta_filtro(album)
+                    && album_coincide_consulta(album, &consulta)
             })
             .map(|(i, _)| i)
             .collect();
@@ -2453,6 +2507,63 @@ impl Raiz {
         });
         let resultado = Rc::new(indices);
         self.cache_visibles.borrow_mut().albumes = Some(EntradaVisibles {
+            clave,
+            valor: Rc::clone(&resultado),
+        });
+        resultado
+    }
+
+    /// Total de álbumes recorribles con el cursor de teclado: primero los
+    /// favoritos visibles y después la grilla.
+    pub(super) fn total_albumes_cursor(&self) -> usize {
+        self.albumes_favoritos_visibles().len() + self.indices_visibles().len()
+    }
+
+    /// Índice de colección del álbum en la posición del cursor combinado.
+    pub(super) fn album_en_cursor(&self, indice: usize) -> Option<usize> {
+        let favoritos = self.albumes_favoritos_visibles();
+        if indice < favoritos.len() {
+            Some(favoritos[indice].1)
+        } else {
+            self.indices_visibles().get(indice - favoritos.len()).copied()
+        }
+    }
+
+    /// Álbumes favoritos visibles como `(posición guardada, índice de álbum)`,
+    /// en el orden manual del usuario. La búsqueda y la carpeta filtran, pero
+    /// el orden de la grilla no los toca.
+    pub(super) fn albumes_favoritos_visibles(&self) -> Rc<Vec<(usize, usize)>> {
+        let consulta = self.busqueda.trim().to_lowercase();
+        let clave = self.clave_visibles(0, false, consulta.clone());
+        if let Some(valor) = self
+            .cache_visibles
+            .borrow()
+            .albumes_favoritos
+            .as_ref()
+            .filter(|entrada| entrada.clave == clave)
+            .map(|entrada| Rc::clone(&entrada.valor))
+        {
+            return valor;
+        }
+
+        let mut visibles = Vec::new();
+        let mut vistos = HashSet::new();
+        for (posicion, entrada) in self.favoritos_albumes.entradas().iter().enumerate() {
+            let Some(indice) =
+                crate::coleccion::favoritos_albumes::resolver_indice(entrada, &self.coleccion.albums)
+            else {
+                continue;
+            };
+            if !vistos.insert(indice) {
+                continue;
+            }
+            let album = &self.coleccion.albums[indice];
+            if self.album_en_carpeta_filtro(album) && album_coincide_consulta(album, &consulta) {
+                visibles.push((posicion, indice));
+            }
+        }
+        let resultado = Rc::new(visibles);
+        self.cache_visibles.borrow_mut().albumes_favoritos = Some(EntradaVisibles {
             clave,
             valor: Rc::clone(&resultado),
         });
@@ -2552,7 +2663,7 @@ impl Raiz {
         let resultado = Rc::new(
             artistas
                 .into_iter()
-                .map(|(nombre, albumes, _, _)| (nombre, albumes))
+                .map(|(nombre, _, pistas, _)| (nombre, pistas))
                 .collect(),
         );
         self.cache_visibles.borrow_mut().artistas = Some(EntradaVisibles {
@@ -3028,6 +3139,7 @@ impl Raiz {
         self.transicion_caratula = None;
         self.foco_accion_contenido_pendiente = None;
         self.ultima_accion_contenido = 0;
+        self.album_soltado = None;
         self.cerrar_ordenar_sin_foco(cx);
         self.cerrar_menu_cancion_sin_animacion(cx);
         self.cerrar_menu_album_sin_animacion(cx);
@@ -3067,6 +3179,8 @@ impl Raiz {
         self.cerrar_menu_album_sin_animacion(cx);
         self.cerrar_menu_lista_sin_animacion(cx);
         self.arrastre_fila = None;
+        self.arrastre_album = None;
+        self.album_soltado = None;
         self.scroll_unificado
             .set_offset(gpui::point(px(0.0), px(0.0)));
         self.handle_detalle
@@ -3126,6 +3240,8 @@ impl Raiz {
         self.cerrar_menu_album_sin_animacion(cx);
         self.cerrar_menu_lista_sin_animacion(cx);
         self.arrastre_fila = None;
+        self.arrastre_album = None;
+        self.album_soltado = None;
         self.scroll_unificado
             .set_offset(gpui::point(px(0.0), px(0.0)));
         self.handle_detalle
@@ -3198,6 +3314,8 @@ impl Raiz {
             self.cursor_lista = Some(CursorLista { zona, indice });
         }
         self.arrastre_fila = None;
+        self.arrastre_album = None;
+        self.album_soltado = None;
         self.fantasma_fila.borrow_mut().take();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -3261,6 +3379,8 @@ impl Raiz {
         self.foco_accion_contenido_pendiente = None;
         self.ultima_accion_contenido = 0;
         self.arrastre_fila = None;
+        self.arrastre_album = None;
+        self.album_soltado = None;
         self.fantasma_fila.borrow_mut().take();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -4293,6 +4413,7 @@ impl Raiz {
         self.foco_accion_contenido_pendiente = None;
         if self.modo_teclado {
             self.modo_teclado = false;
+            self.album_foco_favorito = None;
             self.cursor_lista = None;
             cx.notify();
         }
@@ -4308,6 +4429,30 @@ impl Raiz {
         let mods = evento.keystroke.modifiers;
         let sin_mods = !mods.control && !mods.shift && !mods.alt && !mods.platform;
         crate::comps::controles::ocultar_tooltips(window, cx);
+
+        // Botón +/− enfocado desde el cursor con `Shift + Enter`.
+        if self.modo_teclado && self.album_foco_favorito.is_some() {
+            if clave == "enter" && sin_mods {
+                if let Some(album) = self.album_foco_favorito.take() {
+                    self.alternar_favorito_album(album, cx);
+                }
+                cx.stop_propagation();
+                return;
+            }
+            if clave == "escape" {
+                self.album_foco_favorito = None;
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+            if matches!(
+                clave,
+                "tab" | "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
+            ) {
+                self.album_foco_favorito = None;
+                cx.notify();
+            }
+        }
 
         // Zoom de interfaz global: `Ctrl +` agranda y `Ctrl -` reduce.
         if mods.control && !mods.alt && !mods.platform {
@@ -5054,20 +5199,53 @@ impl Raiz {
             cx.notify();
             return true;
         }
-        let Some(nuevo) = crate::ui::seleccion::mover_cursor(
-            clave,
-            actual,
-            total,
-            columnas,
-            extremo_total,
-        ) else {
+        let favoritos_albumes = if zona == ZonaLista::Albumes {
+            self.albumes_favoritos_visibles().len()
+        } else {
+            0
+        };
+        let Some(nuevo) = (if zona == ZonaLista::Albumes {
+            crate::ui::seleccion::mover_cursor_albumes(
+                clave,
+                actual,
+                favoritos_albumes,
+                total,
+                columnas,
+                extremo_total,
+            )
+        } else {
+            crate::ui::seleccion::mover_cursor(
+                clave,
+                actual,
+                total,
+                columnas,
+                extremo_total,
+            )
+        }) else {
             return false;
         };
         if Some(nuevo) == actual {
             return false;
         }
         self.cursor_lista = Some(CursorLista { zona, indice: nuevo });
-        if actual.map_or(true, |indice| indice / columnas.max(1) != nuevo / columnas.max(1)) {
+        let cambio_fila = if zona == ZonaLista::Albumes {
+            actual.map_or(true, |indice| {
+                crate::ui::seleccion::fila_cursor_albumes(
+                    indice,
+                    favoritos_albumes,
+                    total,
+                    columnas,
+                ) != crate::ui::seleccion::fila_cursor_albumes(
+                    nuevo,
+                    favoritos_albumes,
+                    total,
+                    columnas,
+                )
+            })
+        } else {
+            actual.map_or(true, |indice| indice / columnas.max(1) != nuevo / columnas.max(1))
+        };
+        if cambio_fila {
             self.desplazar_cursor(zona, nuevo, columnas);
             if matches!(zona, ZonaLista::PistasAlbum | ZonaLista::ArtistaCanciones) {
                 let debil = cx.entity().downgrade();
@@ -5086,8 +5264,28 @@ impl Raiz {
         use gpui::ScrollStrategy;
         match zona {
             ZonaLista::Albumes => {
+                let total_favoritos = self.albumes_favoritos_visibles().len();
+                let (inicio, indice_grilla) = if indice < total_favoritos {
+                    (self.inicio_filas_favoritas_albumes, indice)
+                } else {
+                    (self.inicio_filas_grilla_albumes, indice - total_favoritos)
+                };
+                let fila = indice_grilla / columnas.max(1);
+                let y = inicio
+                    + fila as f32 * crate::ui::categorias::vistas::ALTO_FILA_ALBUM;
+                let bounds = self.bounds_lista_albumes.get();
+                let alto = crate::comps::tokens::a_diseno(f32::from(bounds.size.height));
+                let maximo = crate::comps::tokens::a_diseno(f32::from(
+                    self.handle_albumes.max_offset().y,
+                ));
+                let centro = if alto > 0.0 {
+                    y + crate::ui::categorias::vistas::ALTO_FILA_ALBUM / 2.0 - alto / 2.0
+                } else {
+                    y
+                };
+                let destino = centro.clamp(0.0, maximo.max(0.0));
                 self.handle_albumes
-                    .scroll_to_item(indice / columnas.max(1), ScrollStrategy::Center);
+                    .set_offset(Point::new(px(0.0), px(-destino)));
             }
             ZonaLista::Artistas | ZonaLista::Listas => {
                 self.handle_artistas
@@ -5188,7 +5386,7 @@ impl Raiz {
         }
         match cursor.zona {
             ZonaLista::Albumes => {
-                let Some(indice) = self.indices_visibles().get(cursor.indice).copied() else {
+                let Some(indice) = self.album_en_cursor(cursor.indice) else {
                     return false;
                 };
                 self.abrir_album_sin_transicion(indice, cx);
@@ -5333,7 +5531,15 @@ impl Raiz {
                 return true;
             }
         }
-        if matches!(zona, ZonaLista::Albumes | ZonaLista::Artistas | ZonaLista::Listas) {
+        if zona == ZonaLista::Albumes {
+            let Some(album) = self.album_en_cursor(indice) else {
+                return false;
+            };
+            self.album_foco_favorito = Some(album);
+            cx.notify();
+            return true;
+        }
+        if matches!(zona, ZonaLista::Artistas | ZonaLista::Listas) {
             return false;
         }
         let Some(ruta) = self.ruta_en_cursor(zona, indice) else {
@@ -5398,6 +5604,156 @@ impl Raiz {
             _ => return false,
         }
         true
+    }
+
+    /// Si el puntero está en la sección superior de favoritos y qué posición de
+    /// inserción le corresponde en el orden visible.
+    fn destino_arrastre_album(
+        &self,
+        visibles: &[(usize, usize)],
+        plan_previo: &crate::ui::categorias::vistas::PlanHuecosFavoritos,
+        posicion: Point<Pixels>,
+    ) -> (bool, usize) {
+        let bounds = self.bounds_lista_albumes.get();
+        if bounds.size.width <= px(0.0) || !bounds.contains(&posicion) {
+            return (false, 0);
+        }
+        let columnas = self.columnas_albumes.max(1);
+        let ancho_lista = crate::comps::tokens::a_diseno(f32::from(bounds.size.width));
+        let x = crate::comps::tokens::a_diseno(f32::from(posicion.x - bounds.left()));
+        let y_rel = crate::comps::tokens::a_diseno(f32::from(posicion.y - bounds.top()));
+        if visibles.is_empty() {
+            return (false, 0);
+        }
+        let offset = crate::comps::tokens::a_diseno(f32::from(
+            self.handle_albumes.offset().y,
+        ));
+        let disposicion = crate::ui::categorias::vistas::disposicion_albumes(
+            true,
+            plan_previo.filas,
+            0,
+            columnas,
+            ancho_lista,
+        );
+        let y_contenido = y_rel - offset;
+        if y_contenido < disposicion.inicio_favoritos || y_contenido > disposicion.fin_favoritas {
+            return (false, 0);
+        }
+        let visual = crate::ui::categorias::vistas::indice_insercion_grilla(
+            x,
+            y_contenido,
+            ancho_lista,
+            columnas,
+            plan_previo.slots,
+            disposicion.inicio_filas_favoritas,
+        );
+        let insercion = match plan_previo.hueco_destino {
+            Some(hueco) if visual > hueco => visual - 1,
+            _ => visual,
+        };
+        (true, insercion.min(visibles.len()))
+    }
+
+    /// Sigue el puntero durante el arrastre de una tarjeta de álbum.
+    pub(super) fn mover_arrastre_album(
+        &mut self,
+        arrastre: ArrastreAlbum,
+        posicion: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let visibles = self.albumes_favoritos_visibles();
+        let columnas = self.columnas_albumes.max(1);
+        let permite = self.puede_reordenar_favoritos();
+        let plan_previo = match self.arrastre_album.as_ref() {
+            Some(estado) => crate::ui::categorias::vistas::plan_huecos_favoritos(
+                &visibles,
+                columnas,
+                estado.desde_favoritos,
+                estado.sobre_favoritos,
+                estado.insercion,
+                permite,
+            ),
+            None => crate::ui::categorias::vistas::plan_huecos_favoritos(
+                &visibles,
+                columnas,
+                arrastre.desde_favoritos,
+                false,
+                if arrastre.desde_favoritos.is_none() {
+                    visibles.len()
+                } else {
+                    0
+                },
+                permite,
+            ),
+        };
+        let (sobre_favoritos, mut insercion) =
+            self.destino_arrastre_album(&visibles, &plan_previo, posicion);
+        if !sobre_favoritos {
+            insercion = 0;
+        }
+        let estado = ArrastreAlbumEstado {
+            album: arrastre.album,
+            desde_favoritos: arrastre.desde_favoritos,
+            sobre_favoritos,
+            insercion,
+        };
+        let cambio = self.arrastre_album.as_ref().is_none_or(|actual| {
+            actual.album != estado.album
+                || actual.desde_favoritos != estado.desde_favoritos
+                || actual.sobre_favoritos != estado.sobre_favoritos
+                || actual.insercion != estado.insercion
+        });
+        self.arrastre_album = Some(estado);
+        if cambio {
+            cx.notify();
+        }
+    }
+
+    /// Aplica el arrastre de un favorito al soltar: reordena dentro de la
+    /// sección o cancela si se suelta fuera.
+    pub(super) fn soltar_arrastre_album(
+        &mut self,
+        _posicion: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(estado) = self.arrastre_album.take() else {
+            return;
+        };
+        let mut cambiado = false;
+        if estado.sobre_favoritos {
+            let visibles = self.albumes_favoritos_visibles();
+            let destino = visibles
+                .get(estado.insercion)
+                .map(|(posicion, _)| *posicion)
+                .unwrap_or_else(|| self.favoritos_albumes.len());
+            if let Some(desde) = estado.desde_favoritos
+                && self.puede_reordenar_favoritos()
+            {
+                cambiado = self.favoritos_albumes.mover(desde, destino);
+            }
+        }
+        if cambiado {
+            self.generacion_album_soltado =
+                self.generacion_album_soltado.wrapping_add(1);
+            let generacion = self.generacion_album_soltado;
+            self.album_soltado = Some((estado.album, generacion));
+            self.guardar_favoritos_albumes(cx);
+            // La animación de llegada se consume una sola vez: si la tarjeta se
+            // remonta al volver de un detalle, no debe repetirse.
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(360))
+                    .await;
+                this.update(cx, |this, cx| {
+                    if this.album_soltado.is_some_and(|(_, actual)| actual == generacion) {
+                        this.album_soltado = None;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
     }
 
     /// Reordena la cola o la lista visible siguiendo el puntero durante el
@@ -5556,6 +5912,8 @@ impl Raiz {
                 .and_then(|t| t.destino)
                 .unwrap_or(self.categoria);
             self.arrastre_fila = None;
+        self.arrastre_album = None;
+        self.album_soltado = None;
             self.fantasma_fila.borrow_mut().take();
             self.fijar_categoria(base.siguiente(), cx);
             cx.stop_propagation();
@@ -5639,6 +5997,7 @@ impl Raiz {
 
         let sidebar = self.render_sidebar(window, cx);
         let barra = self.render_barra_titulo(paleta, window, cx);
+        let reproductor = self.render_barra_reproductor(window, cx);
         let foco_contenido = self.foco_area_contenido.clone();
         let foco_barra = self.foco_area_barra.clone();
         let contenido_enfocado = crate::comps::foco::modo_teclado()
@@ -5711,7 +6070,8 @@ impl Raiz {
                             .border_b_2()
                             .border_color(color(paleta.acento))
                             .when(!contenido_enfocado, |el| el.opacity(0.0)),
-                    ),
+                    )
+                    .child(reproductor),
             );
 
         let debil_raton_raiz = cx.entity().downgrade();
@@ -5736,8 +6096,7 @@ impl Raiz {
             .text_color(color(texto_color()))
             .font_family(FAMILIA_UI)
             .child(guarda_raiz)
-            .child(cuerpo)
-            .child(self.render_barra_reproductor(window, cx));
+            .child(cuerpo);
 
         raiz = raiz.capture_key_down(move |evento, window, cx| {
             debil_raiz
@@ -5876,6 +6235,7 @@ impl Raiz {
                 .update(cx, |this, cx| {
                     this.arrastre_fila.take();
                     this.fantasma_fila.borrow_mut().take();
+                    this.soltar_arrastre_album(posicion, cx);
                     if this.arrastrando_volumen {
                         this.arrastrando_volumen = false;
                         let popup = this.bounds_popup_volumen.get();
@@ -5900,6 +6260,16 @@ impl Raiz {
             debil_arrastre
                 .update(cx, |this, cx| {
                     this.mover_arrastre_fila(arrastre, posicion, cx)
+                })
+                .ok();
+        });
+        let debil_arrastre_album = debil.clone();
+        raiz = raiz.on_drag_move::<ArrastreAlbum>(move |evento, _window, cx| {
+            let arrastre = evento.drag(cx).clone();
+            let posicion = evento.event.position;
+            debil_arrastre_album
+                .update(cx, |this, cx| {
+                    this.mover_arrastre_album(arrastre, posicion, cx)
                 })
                 .ok();
         });
@@ -6147,7 +6517,11 @@ impl Render for Raiz {
         // sliders, botones), la ventana lo refleja en este frame.
         if self.modo_teclado && !crate::comps::foco::modo_teclado() {
             self.modo_teclado = false;
+            self.album_foco_favorito = None;
             self.cursor_lista = None;
+        }
+        if !self.modo_teclado {
+            self.album_foco_favorito = None;
         }
         crate::comps::foco::fijar_modo(self.modo_teclado);
         self.aplicar_foco_acciones_contenido(window, cx);
@@ -6556,3 +6930,5 @@ mod pruebas {
         assert_eq!(mover_indice_accion(0, 0, "right"), None);
     }
 }
+
+

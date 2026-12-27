@@ -113,6 +113,8 @@ claves! {
 
     // Estados vacíos y búsqueda sin resultados.
     AlbumesSinResultadosDetalle => "albumes.sin_resultados",
+    AlbumesFavoritos => "albumes.favoritos",
+    AlbumesTodos => "albumes.todos",
     AlbumesVacios => "albumes.vacios",
     AlbumesVaciosDetalle => "albumes.vacios_detalle",
     AlbumesSinMusica => "albumes.sin_musica",
@@ -164,9 +166,6 @@ claves! {
     AjustesTemaSistema => "ajustes.tema.sistema",
     AjustesCategoria => "ajustes.categoria",
     AjustesZoom => "ajustes.zoom",
-    AjustesZoomS => "ajustes.zoom.s",
-    AjustesZoomM => "ajustes.zoom.m",
-    AjustesZoomL => "ajustes.zoom.l",
     AjustesEfectoVidrio => "ajustes.vidrio",
     AjustesEfectoVidrioAyuda => "ajustes.vidrio.ayuda",
     AjustesColoresInterfaz => "ajustes.colores_interfaz",

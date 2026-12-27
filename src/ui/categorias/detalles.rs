@@ -30,6 +30,7 @@ use crate::ui::indicador::{
     titulo_fila,
 };
 use crate::ui::raiz::{Raiz};
+use crate::ui::reproductor::barra_play::alto_reserva_barra;
 use crate::ui::seleccion::{Ambito, ZonaLista};
 use crate::ui::tema::color;
 use crate::ui::categorias::vistas::{barra_quitar_busqueda_compacta, colores_primario, colores_secundario};
@@ -640,6 +641,7 @@ impl Raiz {
                 color_tenue,
             ));
         }
+        scroll = scroll.child(div().h(px(alto_reserva_barra())).flex_shrink_0());
 
         let offset = handle.offset();
         let maximo = handle.max_offset();
@@ -1082,6 +1084,7 @@ impl Raiz {
                     .child(lista_pistas),
             );
         }
+        scroll = scroll.child(div().h(px(alto_reserva_barra())).flex_shrink_0());
 
         let offset = handle.offset();
         let maximo = handle.max_offset();

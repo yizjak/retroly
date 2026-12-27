@@ -66,6 +66,8 @@
   "plural.cancion.plural": "首歌曲",
 
   "albumes.sin_resultados": "没有符合搜索条件的专辑",
+  "albumes.favoritos": "收藏的专辑",
+  "albumes.todos": "全部",
   "albumes.vacios": "暂无专辑",
   "albumes.vacios_detalle": "曲库为空",
   "albumes.sin_musica": "未在指定的文件夹中找到音乐",
@@ -114,9 +116,6 @@
   "ajustes.tema.sistema": "跟随系统",
   "ajustes.categoria": "启动时分类",
   "ajustes.zoom": "缩放",
-  "ajustes.zoom.s": "S",
-  "ajustes.zoom.m": "M",
-  "ajustes.zoom.l": "L",
   "ajustes.vidrio": "玻璃效果",
   "ajustes.vidrio.ayuda": "主窗口半透明背景：Windows 11 使用 Mica，Windows 10 使用亚克力。",
   "ajustes.colores_interfaz": "界面颜色",

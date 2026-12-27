@@ -1,4 +1,4 @@
-//! Actualizador en la UI: comprobación diaria silenciosa y manual, descarga
+//! Actualizador en la UI: comprobación automática (cada 12 h) y manual, descarga
 //! en segundo plano, instalación y modal «Actualizado».
 //!
 //! La versión MSIX de Microsoft Store no entra aquí: `soportada()` es false y
@@ -72,7 +72,7 @@ impl EstadoActualizacion {
 
 impl Raiz {
     /// Al arrancar: modal «Actualizado» pendiente, actualización ya descargada
-    /// y comprobación automática diaria (si el interruptor está activo).
+    /// y comprobación automática (cada 12 h; si el interruptor está activo).
     pub(super) fn iniciar_actualizacion(&mut self, cx: &mut Context<Self>) {
         if !crate::utils::actualizacion::soportada() {
             return;

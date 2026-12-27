@@ -121,7 +121,7 @@ src/
 - **Async**: escaneo, carátulas, paletas, placas del casete y letras en
   `cx.background_spawn(...)` + `cx.notify()`.
 - **Persistencia**: `config.json`, `sesion.json`, `listas.json`,
-  `favoritos.m3u8` y `letras.json` (pines) en datos; `coleccion.json` (índice),
+  `favoritos.m3u8`, `favoritos_albumes.json` y `letras.json` (pines) en datos; `coleccion.json` (índice),
   carátulas y `letras/` en caché. Escrituras atómicas y agrupadas (documentado §5.2).
 - **Vista inmersiva**: overlay animado sobre el layout, que **sigue montado**;
   su estado (`Cerrada/Abriendo/Abierta/Cerrando`) y la generación de transición
@@ -519,17 +519,25 @@ Reglas:
 - [x] Espaciados estándar S/M/L (`tema::ESPACIO_S/M/L`) en toda la interfaz:
   sidebar, barra del reproductor, mini, menús, modales, listas, letras, edición
   y ajustes.
-- [x] Zoom de interfaz S/M/L (`EscalaInterfaz`, `Ajustes::escala_ui`): factor
-  global aplicado en `tema.rs` sobre las medidas de diseño mediante
-  `comps::tokens::px/fu/a_diseno`; tarjeta «Tamaño de la interfaz» en Ajustes
-  justo debajo de «Categoría al abrir» (S / M por defecto / L), persistente,
-  atajos globales `Ctrl +` / `Ctrl -` (también en la mini), mini y mínimos de
-  ventana escalados, pixel art alineado a la rejilla del dispositivo con
+- [x] Zoom de interfaz (`EscalaInterfaz`, `Ajustes::escala_ui`): selector
+  desplegable de porcentajes (80/90/100 por defecto/110/125 %, mismo patrón que
+  el idioma); factor global aplicado en `tema.rs` sobre las medidas de diseño
+  mediante `comps::tokens::px/fu/a_diseno`; tarjeta «Tamaño de la interfaz» en
+  Ajustes justo debajo de «Categoría al abrir», persistente, atajos globales
+  `Ctrl +` / `Ctrl -` (también en la mini), mini y mínimos de ventana
+  escalados, pixel art alineado a la rejilla del dispositivo con
   `scale_factor × zoom`, y geometría de ejecución (bounds, scroll, puntero,
-  medidas de texto) sin doble escala. `Restablecer` vuelve a M.
+  medidas de texto) sin doble escala. `Restablecer` vuelve a 100 %.
 - [x] Tarjeta principal con esquinas izquierdas redondeadas a escala de
   dispositivo, borde y máscara opaca en las cuñas; vidrio del sidebar en toda la
   fila; Mica Alt en caliente claro/oscuro en Windows.
+- [x] Barra del reproductor flotante sobre la columna de contenido, centrada,
+  con ancho máximo de cuatro carátulas de la grilla de álbumes con sus huecos
+  (`ANCHO_MAX_BARRA_FLOTANTE`) y limitada al 90 % de la columna si no cabe, a
+  `ESPACIO_S` del borde inferior, con esquinas redondeadas, borde de 1 px,
+  sombra suave y 90 % opaca en Windows (deja ver el contenido de la página; en
+  Linux opaca); el sidebar ocupa todo el alto y los scrolls reservan espacio
+  inferior para que la última fila quede por encima.
 - [x] Barra de título unificada: volver animado (220 ms) en detalles, isotipo de
   tres capas, título medido y recortado con `…`, buscador animado con foco al
   final y `Esc`, orden con invertir/resetear, botón «Carpetas» junto a «Ordenar»
@@ -547,6 +555,22 @@ Reglas:
   carril y `con_inset_superior` bajo la barra; sombras dinámicas de scroll en
   listas, detalles y modales; rueda suave en todo scroll y bloqueo de rueda de
   fondo con modales/menús/orden/bienvenida.
+- [x] Álbumes favoritos: secciones «ÁLBUMES FAVORITOS» y «TODOS» en la misma
+  lista con scroll de Álbumes, con cabeceras y línea divisora al ancho de la
+  grilla (línea en el borde opaco del tema; los fijados ya no se repiten en
+  «TODOS»). Cada tarjeta muestra al hover un botón redondo S con fondo opaco y
+  sombra en la esquina superior derecha de la carátula: icono de favorito
+  (`fav.svg`) en la grilla para añadir y `fav_lleno.svg` en favoritos para
+  quitar. Solo las tarjetas de favoritos se arrastran, para
+  reordenarlas dentro de la sección; el fantasma es solo la carátula, la tarjeta
+  original deja un hueco y el destino muestra su hueco con muelles que también
+  desplazan animados a los demás favoritos (solo durante el arrastre). Al soltar,
+  la tarjeta llega con una animación más pausada (320 ms). El orden es manual e
+  independiente de «Ordenar»; la búsqueda y el filtro de carpeta filtran ambas
+  secciones. En teclado el cursor recorre favoritos y «TODOS» como filas
+  independientes de las mismas columnas (las flechas cruzan de sección en la
+  misma columna y llegan hasta el último elemento); `Shift+Enter`
+  enfoca el botón `+/−` de la tarjeta y `Enter` lo activa.
 - [x] Rejillas virtualizadas de álbumes, artistas y listas (máx. 3 columnas en
   artistas), transición de carátula tarjeta→detalle (300 ms), detalle de
   álbum/artista/lista con scroll único, carátula 187→93,5 px, título multilínea
@@ -735,7 +759,7 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   y animación de menú contextual; buscador oculto en Cola y Listas principal;
   tarjetas de listas y artistas con superficies neutras del tema; avisos con
   fondo sólido `panel_alt` (sin transparencia ni blur).
-- [x] Pulido de medidas: esquinas izquierdas de contenido y mini a 12 px, relleno de la topbar de 6 px simétrico (alto 38 px), listas de pistas de álbum/artista/lista/canciones/favoritos/cola centradas con ancho máximo de 800 px (`ANCHO_MAX_LISTA_PISTAS`, `PADDING_BARRA_TITULO`, `RADIO_TARJETA` en `tema.rs`) y rejillas principales de artistas y listas centradas a 800 px con 2 columnas por debajo de 600 px de contenido; resplandor del álbum en curso aplicado a la portada en la rejilla y a la carátula grande del detalle solo si esa pista suena (doble sombra de 4 px al 65 % + 8 px al 32 %, sin ampliar el alcance; el fondo de la tarjeta no lleva sombra); el lector de letras pinta fundido de scroll en ambas pestañas; la rejilla de álbumes hace un pestañeo de opacidad al cambiar de columnas (110 ms de salida + 180 ms de entrada, intercambio en opacidad 0, respeta `reduce_motion`).
+- [x] Pulido de medidas: esquinas izquierdas de contenido y mini a 12 px, relleno de la topbar de 6 px simétrico (alto 38 px), listas de pistas de álbum/artista/lista/canciones/favoritos/cola centradas con ancho máximo de 800 px (`ANCHO_MAX_LISTA_PISTAS`, `PADDING_BARRA_TITULO`, `RADIO_TARJETA` en `tema.rs`) y rejillas principales de artistas y listas centradas a 800 px con 2 columnas por debajo de 600 px de contenido; resplandor del álbum en curso aplicado a la portada en la rejilla y a la carátula grande del detalle solo si esa pista suena (doble sombra de 4 px al 65 % + 8 px al 32 %, sin ampliar el alcance; el fondo de la tarjeta no lleva sombra); el lector de letras pinta fundido de scroll en ambas pestañas; la rejilla de álbumes hace un pestañeo de opacidad al cambiar de columnas (110 ms de salida + 180 ms de entrada, intercambio en opacidad 0, espera sin tocar la rejilla mientras se redimensiona hasta que cambian las columnas y respeta `reduce_motion`).
 - [x] Cuarta pasada de pulido: atribución LRCLib del modal como enlace centrado
   con icono y clic acotado; `InputBase` con `.flex()` para centrar texto y
   placeholder; «Ir al álbum» desde la inmersiva la cierra y en modo teclado
@@ -788,8 +812,8 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   release y temporales del AppDir, conservando la caché release) o máxima
   (`cargo clean`).
 - [x] Actualizador en la app (`src/actualizacion/`, `src/ui/actualizacion.rs`,
-  `utils/actualizacion.rs`): comprobación diaria silenciosa (ajuste
-  `actualizacion_automatica`, 24 h), botón «Buscar actualización» en Ajustes
+  `utils/actualizacion.rs`): comprobación silenciosa cada 12 h (ajuste
+  `actualizacion_automatica`), botón «Buscar actualización» en Ajustes
   («Buscando…» → «Descargando…» → «Instalar»), aviso «Descargando actualización»,
   fila «Actualizar» en el sidebar solo cuando la actualización está lista,
   verificación SHA-256 (`sha2`) contra `SHA256SUMS.txt` y descarga en

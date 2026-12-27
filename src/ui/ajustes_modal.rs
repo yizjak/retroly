@@ -183,6 +183,7 @@ pub(super) fn siguiente_fase_cinta_iso(
 pub(super) enum DesplegableAjustes {
     Idioma,
     Categoria,
+    Escala,
 }
 
 impl DesplegableAjustes {
@@ -191,6 +192,7 @@ impl DesplegableAjustes {
         match self {
             Self::Idioma => ETIQUETAS_IDIOMA.len(),
             Self::Categoria => 5,
+            Self::Escala => EscalaInterfaz::TODAS.len(),
         }
     }
 
@@ -211,6 +213,10 @@ impl DesplegableAjustes {
             .into_iter()
             .map(|clave| SharedString::from(cadena(clave)))
             .collect(),
+            Self::Escala => EscalaInterfaz::TODAS
+                .into_iter()
+                .map(|escala| SharedString::from(format!("{}%", escala.porcentaje())))
+                .collect(),
         }
     }
 }
@@ -269,6 +275,9 @@ fn aplicar_opcion_desplegable(
         DesplegableAjustes::Categoria => {
             ajustes.categoria_inicial = categoria_desde_indice(indice)
         }
+        DesplegableAjustes::Escala => {
+            ajustes.escala_ui = EscalaInterfaz::desde_indice(indice)
+        }
     }
 }
 
@@ -284,13 +293,15 @@ pub(super) struct EstadoAjustes {
     pub foco_carpetas: FocusHandle,
     pub foco_app: FocusHandle,
     pub focos_tema: [FocusHandle; 3],
-    pub focos_zoom: [FocusHandle; 3],
+    pub foco_escala: FocusHandle,
+    pub focos_escala_opcion: [FocusHandle; 5],
     pub foco_idioma: FocusHandle,
     pub focos_idioma_opcion: [FocusHandle; 4],
     pub foco_categoria: FocusHandle,
     pub focos_categoria_opcion: [FocusHandle; 5],
     pub bounds_idioma: Rc<Cell<Bounds<Pixels>>>,
     pub bounds_categoria: Rc<Cell<Bounds<Pixels>>>,
+    pub bounds_escala: Rc<Cell<Bounds<Pixels>>>,
     pub desplegable_abierto: Option<DesplegableAjustes>,
     pub desplegable_resaltado: usize,
     pub desplegable_cerrando: bool,
@@ -341,13 +352,15 @@ impl EstadoAjustes {
             foco_carpetas: tab(),
             foco_app: tab(),
             focos_tema: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
-            focos_zoom: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            foco_escala: tab(),
+            focos_escala_opcion: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             foco_idioma: tab(),
             focos_idioma_opcion: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             foco_categoria: tab(),
             focos_categoria_opcion: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             bounds_idioma: Rc::new(Cell::new(Bounds::default())),
             bounds_categoria: Rc::new(Cell::new(Bounds::default())),
+            bounds_escala: Rc::new(Cell::new(Bounds::default())),
             desplegable_abierto: None,
             desplegable_resaltado: 0,
             desplegable_cerrando: false,
@@ -1157,6 +1170,10 @@ impl Raiz {
                             modal.foco_categoria.clone(),
                             modal.focos_categoria_opcion.to_vec(),
                         ),
+                        DesplegableAjustes::Escala => (
+                            modal.foco_escala.clone(),
+                            modal.focos_escala_opcion.to_vec(),
+                        ),
                     };
                     (
                         campo,
@@ -1299,9 +1316,16 @@ impl Raiz {
             if let Some(foco) = foco {
                 window.focus(&foco, cx);
             }
-        } else if let Some(indice) = modal.focos_zoom.iter().position(|f| f.is_focused(window)) {
-            let escala = [EscalaInterfaz::S, EscalaInterfaz::M, EscalaInterfaz::L][indice];
-            self.aplicar_escala_ui(escala, cx);
+        } else if modal.foco_escala.is_focused(window) {
+            let indice = self.ajustes.escala_ui.indice();
+            self.abrir_desplegable_ajustes(DesplegableAjustes::Escala, cx);
+            let foco = self
+                .ajustes_modal
+                .as_ref()
+                .and_then(|m| m.focos_escala_opcion.get(indice).cloned());
+            if let Some(foco) = foco {
+                window.focus(&foco, cx);
+            }
         } else if modal.foco_detectar.is_focused(window) {
             let activo = !self.ajustes.detectar_cambios;
             self.alternar_deteccion(activo, cx);
@@ -1397,7 +1421,7 @@ impl Raiz {
                 focos.extend(modal.focos_tema.iter().cloned());
                 focos.push(modal.foco_idioma.clone());
                 focos.push(modal.foco_categoria.clone());
-                focos.extend(modal.focos_zoom.iter().cloned());
+                focos.push(modal.foco_escala.clone());
                 focos.extend(modal.focos_nivel.iter().cloned());
                 if modal.nivel_colores == ModoColores::Personalizado {
                     focos.extend(modal.focos_areas.iter().cloned());
@@ -1829,6 +1853,7 @@ impl Raiz {
                     DesplegableAjustes::Categoria => {
                         indice_categoria(self.ajustes.categoria_inicial)
                     }
+                    DesplegableAjustes::Escala => self.ajustes.escala_ui.indice(),
                 };
                 let resaltado = modal.desplegable_resaltado;
                 let cerrando = modal.desplegable_cerrando;
@@ -1836,10 +1861,12 @@ impl Raiz {
                 let bounds = match campo {
                     DesplegableAjustes::Idioma => Rc::clone(&modal.bounds_idioma),
                     DesplegableAjustes::Categoria => Rc::clone(&modal.bounds_categoria),
+                    DesplegableAjustes::Escala => Rc::clone(&modal.bounds_escala),
                 };
                 let trigger = match campo {
                     DesplegableAjustes::Idioma => modal.foco_idioma.clone(),
                     DesplegableAjustes::Categoria => modal.foco_categoria.clone(),
+                    DesplegableAjustes::Escala => modal.foco_escala.clone(),
                 };
                 let focos_opcion: Vec<FocusHandle> = match campo {
                     DesplegableAjustes::Idioma => {
@@ -1847,6 +1874,9 @@ impl Raiz {
                     }
                     DesplegableAjustes::Categoria => {
                         modal.focos_categoria_opcion.iter().cloned().collect()
+                    }
+                    DesplegableAjustes::Escala => {
+                        modal.focos_escala_opcion.iter().cloned().collect()
                     }
                 };
                 let rect = bounds.get();
@@ -1890,10 +1920,10 @@ impl Raiz {
                             .ok();
                         window.focus(&foco_fondo, cx);
                     });
-                let letra_campo = if campo == DesplegableAjustes::Idioma {
-                    "idioma"
-                } else {
-                    "categoria"
+                let letra_campo = match campo {
+                    DesplegableAjustes::Idioma => "idioma",
+                    DesplegableAjustes::Categoria => "categoria",
+                    DesplegableAjustes::Escala => "escala",
                 };
                 let mut contenido = div()
                     .id(SharedString::from(format!(
@@ -1917,9 +1947,7 @@ impl Raiz {
                     let foco_trigger_op = trigger.clone();
                     let id_fila = SharedString::from(format!(
                         "desplegable_ajustes_opcion_{}_{}_{}",
-                        if campo == DesplegableAjustes::Idioma { "idioma" } else { "categoria" },
-                        generacion,
-                        indice
+                        letra_campo, generacion, indice
                     ));
                     let mut fila = div()
                         .id(id_fila.clone())
@@ -2070,6 +2098,7 @@ impl Raiz {
             let resaltado = match campo {
                 DesplegableAjustes::Idioma => indice_idioma(self.ajustes.idioma),
                 DesplegableAjustes::Categoria => indice_categoria(self.ajustes.categoria_inicial),
+                DesplegableAjustes::Escala => self.ajustes.escala_ui.indice(),
             };
             modal.desplegable_abierto = Some(campo);
             modal.desplegable_resaltado = resaltado;
@@ -2124,12 +2153,19 @@ impl Raiz {
         indice: usize,
         cx: &mut Context<Self>,
     ) {
-        if matches!(campo, DesplegableAjustes::Idioma) {
-            let idioma = idioma_desde_indice(indice);
-            self.cambiar_idioma(idioma, cx);
-        } else {
-            aplicar_opcion_desplegable(&mut self.ajustes, campo, indice);
-            self.persistir_ajustes(cx);
+        match campo {
+            DesplegableAjustes::Idioma => {
+                let idioma = idioma_desde_indice(indice);
+                self.cambiar_idioma(idioma, cx);
+            }
+            DesplegableAjustes::Escala => {
+                let escala = EscalaInterfaz::desde_indice(indice);
+                self.aplicar_escala_ui(escala, cx);
+            }
+            DesplegableAjustes::Categoria => {
+                aplicar_opcion_desplegable(&mut self.ajustes, campo, indice);
+                self.persistir_ajustes(cx);
+            }
         }
         self.cerrar_desplegable_ajustes(cx);
         cx.notify();
@@ -2249,10 +2285,16 @@ impl Raiz {
             .into_any_element(),
         );
 
+        let ancho_escala = ancho_trigger_desplegable(DesplegableAjustes::Escala, window);
+        let abierto_escala = modal.desplegable_abierto == Some(DesplegableAjustes::Escala);
         tarjetas.push(render_tarjeta_escala(
             self.ajustes.escala_ui,
-            modal.focos_zoom.clone(),
+            abierto_escala,
+            ancho_escala,
+            modal.foco_escala.clone(),
+            Rc::clone(&modal.bounds_escala),
             debil.clone(),
+            window,
         ));
 
         // Colores de la interfaz: tres tarjetas con
@@ -3625,37 +3667,48 @@ pub(super) fn render_tarjeta_tema(
     .into_any_element()
 }
 
-/// Tarjeta del tamaño global de la interfaz (S / M / L).
+/// Tarjeta del tamaño global de la interfaz con desplegable de porcentajes.
+#[allow(clippy::too_many_arguments)]
 fn render_tarjeta_escala(
     escala_actual: EscalaInterfaz,
-    focos: [FocusHandle; 3],
+    abierto: bool,
+    ancho: f32,
+    foco: FocusHandle,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
     debil: gpui::WeakEntity<Raiz>,
+    window: &Window,
 ) -> AnyElement {
     let borde_c = color(borde_tema());
     let panel_c = color(panel_tema());
     let texto_c = color(texto_tema());
-
-    let chip = |id: &'static str,
-                etiqueta: &'static str,
-                valor: EscalaInterfaz,
-                foco: FocusHandle,
-                debil: gpui::WeakEntity<Raiz>| {
-        let activo = valor == escala_actual;
-        BotonRetro::nuevo(id, etiqueta)
-            .tamano(TamanoBoton::Sm)
-            .colores(if activo {
-                ColoresBoton::primario_paleta(&PaletaAlbum::del_tema())
-            } else {
-                ColoresBoton::secundario()
-            })
-            .foco(foco)
-            .on_click(move |_, _window, cx| {
-                debil
-                    .update(cx, |this, cx| this.aplicar_escala_ui(valor, cx))
-                    .ok();
-            })
-    };
-
+    let debil_clic = debil.clone();
+    let foco_clic = foco.clone();
+    let boton = trigger_desplegable(
+        "desplegable_escala",
+        SharedString::from(format!("{}%", escala_actual.porcentaje())),
+        ancho,
+        abierto,
+        foco,
+        bounds,
+        move |_, window, cx| {
+            let foco_trigger = foco_clic.clone();
+            debil_clic
+                .update(cx, |this, cx| {
+                    let ya_abierto = this.ajustes_modal.as_ref().is_some_and(|m| {
+                        m.desplegable_abierto == Some(DesplegableAjustes::Escala)
+                            && !m.desplegable_cerrando
+                    });
+                    if ya_abierto {
+                        this.cerrar_desplegable_ajustes(cx);
+                    } else {
+                        this.abrir_desplegable_ajustes(DesplegableAjustes::Escala, cx);
+                    }
+                })
+                .ok();
+            window.focus(&foco_trigger, cx);
+        },
+        window,
+    );
     tarjeta_ajuste(
         div()
             .flex()
@@ -3665,44 +3718,11 @@ fn render_tarjeta_escala(
             .gap(px(ESPACIO_L))
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(ESPACIO_S))
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .child(
-                        div()
-                            .text_size(px(TEXTO_M))
-                            .text_color(texto_c)
-                            .child(cadena(Clave::AjustesZoom)),
-                    ),
+                    .text_size(px(TEXTO_M))
+                    .text_color(texto_c)
+                    .child(cadena(Clave::AjustesZoom)),
             )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(ESPACIO_S))
-                    .child(chip(
-                        "escala_s",
-                        cadena(Clave::AjustesZoomS),
-                        EscalaInterfaz::S,
-                        focos[0].clone(),
-                        debil.clone(),
-                    ))
-                    .child(chip(
-                        "escala_m",
-                        cadena(Clave::AjustesZoomM),
-                        EscalaInterfaz::M,
-                        focos[1].clone(),
-                        debil.clone(),
-                    ))
-                    .child(chip(
-                        "escala_l",
-                        cadena(Clave::AjustesZoomL),
-                        EscalaInterfaz::L,
-                        focos[2].clone(),
-                        debil,
-                    )),
-            )
+            .child(boton)
             .into_any_element(),
         false,
         borde_c,
@@ -4206,13 +4226,14 @@ mod pruebas {
         MS_CINTA_ISO_OCULTA, MS_FUNDIDO_CINTA_ISO, MS_MARGEN_FASE_CINTA_ISO,
         siguiente_fase_cinta_iso,
     };
-    use crate::ajustes::{Ajustes, CategoriaColeccion, IdiomaPreferido};
+    use crate::ajustes::{Ajustes, CategoriaColeccion, EscalaInterfaz, IdiomaPreferido};
     use crate::comps::overlays::mover_seleccion;
 
     #[test]
     fn los_desplegables_de_ajustes_mapean_opciones_y_persisten() {
         assert_eq!(DesplegableAjustes::Idioma.opciones(), 4);
         assert_eq!(DesplegableAjustes::Categoria.opciones(), 5);
+        assert_eq!(DesplegableAjustes::Escala.opciones(), 5);
 
         // Navegación con envoltura y límites del índice resaltado.
         assert_eq!(mover_seleccion(0, 4, -1), 3);
@@ -4236,8 +4257,10 @@ mod pruebas {
         let mut ajustes = Ajustes::default();
         aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Idioma, 2);
         aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Categoria, 3);
+        aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Escala, 3);
         assert_eq!(ajustes.idioma, IdiomaPreferido::Ingles);
         assert_eq!(ajustes.categoria_inicial, CategoriaColeccion::Favoritos);
+        assert_eq!(ajustes.escala_ui, EscalaInterfaz::P110);
 
         let json = serde_json::to_string(&ajustes).expect("serializa los ajustes");
         let leido: Ajustes = serde_json::from_str(&json).expect("lee los ajustes");

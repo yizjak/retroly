@@ -148,6 +148,60 @@ firma, componente, medida o pitfall va en este archivo.
   dos `BoxShadow` alimentado por `resplandor_album` (animado en `Raiz` al cambiar
   `reproduciendo`, no por tarjeta). El cursor de teclado pinta un anillo de
   acento con `anillo_cursor`.
+- **Álbumes favoritos y «TODOS»**: `ui/categorias/vistas.rs` pinta la lista de
+  Álbumes con un `ScrollHandle` propio (`Raiz::handle_albumes`, `RuedaSuave`,
+  `BarraScroll`, sombras y `muestreo_scroll` que re-renderiza la ventana visible
+  al desplazar) en lugar de `UniformList`, porque las secciones tienen alturas
+  variables: cabecera «ÁLBUMES FAVORITOS» (`Clave::AlbumesFavoritos`), rejilla de
+  fijados, línea divisora y cabecera «TODOS» (`Clave::AlbumesTodos`) antes de la
+  grilla. `disposicion_albumes` calcula todas las Y, el alto total y el bloque
+  centrado de ancho `ancho_fila`; cabeceras y línea (color `borde()` del tema,
+  opaco) usan ese mismo ancho y `indices_visibles()` excluye los álbumes fijados
+  para no repetirlos. Solo se montan los bloques visibles más un overscan
+  (`ALTO_FILA_ALBUM`). Los fijados se posicionan en absoluto dentro de la
+  sección y se envuelven con muelles `SpringAnimation` de dos ejes
+  (`envolver_muelle_album`, `MUELLE_ALBUMES`), de modo que el hueco de destino y
+  los demás favoritos se desplazan animados cuando cambia la inserción; el hueco
+  de origen es estático. La estructura de muelle queda montada siempre y solo
+  cambia `SpringPlayback`: `Completed` en reposo (salta al destino sin animar ni
+  parpadear al redimensionar) y `Running` mientras hay `arrastre_album` activo.
+  Solo las tarjetas de favoritos llevan `on_drag`; las de la grilla no se
+  arrastran. Las tarjetas comparten `construir_tarjeta_album`
+  (`EstiloTarjetaAlbum`), que añade al hover (o con foco de teclado) el botón
+  redondo S `album-favorito-boton-*` en la esquina superior derecha de la
+  carátula, con fondo `panel_alt` opaco y sombra: `RUTA_ICONO_FAVORITOS`
+  (`fav.svg`) en la grilla y `RUTA_ICONO_FAVORITO_LLENO` (`fav_lleno.svg`) en
+  favoritos; `Raiz::alternar_favorito_album` añade al final o quita y guarda. El
+  fantasma `FantasmaAlbum` es solo la carátula. `FavoritosAlbumes`
+  (`coleccion/favoritos_albumes.rs`, `favoritos_albumes.json`) guarda entradas
+  ordenadas `{titulo, artista, ruta_ancla}`; la identidad se resuelve por la
+  pista ancla y cae a título/artista si desaparece, y
+  `Raiz::albumes_favoritos_visibles()` devuelve `(posición guardada, índice de
+  álbum)` cacheado por colección, versión, búsqueda y carpeta (ignora
+  orden/invertir). El arrastre usa `ArrastreAlbum` en `on_drag`, `on_drag_move`
+  en la raíz y `on_mouse_up` para soltar
+  (`mover_arrastre_album`/`soltar_arrastre_album`); solo reordena dentro de
+  favoritos y soltar fuera cancela. `plan_huecos_favoritos` decide los huecos
+  visibles; `hueco_album` los pinta con fundido y al soltar `album_soltado`
+  anima la llegada de la tarjeta (320 ms, desplazamiento y opacidad) con
+  `generacion_album_soltado`. No hay bandejas de arrastre fijas. El contenido del
+  scroll lleva `flex_shrink_0` y alto explícito para que `overflow_y_scroll`
+  tenga rango. `bounds_lista_albumes` captura el rectángulo del viewport; las
+  coordenadas se convierten con `a_diseno`, `indice_insercion_grilla` calcula la
+  inserción visual y se descuenta el hueco de destino para obtener el índice
+  real. Con búsqueda o filtro de carpeta activos no se reordena. El cursor de
+  teclado de Álbumes es combinado (`total_albumes_cursor`/`album_en_cursor`:
+  favoritos visibles y luego la grilla) y lo mueve `mover_cursor_albumes`, que
+  trata favoritos y «TODOS» como filas independientes de las mismas columnas:
+  las flechas cruzan de sección en la misma columna, las filas parciales acotan
+  a su último elemento y `Home`/`End` recorren la fila; `fila_cursor_albumes`
+  decide cuándo desplazar `handle_albumes` con
+  `inicio_filas_favoritas_albumes`/`inicio_filas_grilla_albumes`.
+  `abrir_menu_en_cursor` en `ZonaLista::Albumes` con `Shift+Enter` fija
+  `album_foco_favorito`; el render enfoca visualmente el botón +/− de esa
+  tarjeta y `Enter` llama a `alternar_favorito_album`; flechas, `Esc` o salir del
+  modo teclado lo limpian. Al borrar pistas explícitamente,
+  `FavoritosAlbumes::depurar` reancla, deduplica y retira entradas sin álbum.
 - **Transición de carátula (4.8)**: al pulsar una tarjeta se captura el
   rectángulo de su portada con un `canvas` en `bounds_click` y se guarda
   `TransicionCaratula { album, generacion, origen, destino }`. El detalle
@@ -570,9 +624,12 @@ firma, componente, medida o pitfall va en este archivo.
   carátula y título y entre bloques. `PADDING_BARRA_TITULO`,
   `SEPARACION_ICONO_TEXTO` derivan de `ESPACIO_S`; sidebar, barra del reproductor, mini, menús, modales, listas,
   letras, edición y ajustes usan las tres constantes.
-- **Zoom de interfaz**: `ajustes::EscalaInterfaz` (`S` 0,875 / `M` 1,0 por
-  defecto / `L` 1,25) vive en `Ajustes::escala_ui` y se aplica con
-  `tema::aplicar_escala`; `tema::escala_ui()` devuelve el factor vivo y
+- **Zoom de interfaz**: `ajustes::EscalaInterfaz` (`P80` 0,8 / `P90` 0,9 /
+  `P100` 1,0 por defecto / `P110` 1,1 / `P125` 1,25) vive en
+  `Ajustes::escala_ui` y se aplica con `tema::aplicar_escala`; el selector de
+  Ajustes es un desplegable (`DesplegableAjustes::Escala`) con las etiquetas en
+  porcentaje; los valores antiguos `s`/`m`/`l` del config migran a
+  `90`/`100`/`125`. `tema::escala_ui()` devuelve el factor vivo y
   `tema::escalar`/`escalar_con` lo aplican. `comps::tokens::px(valor)` es el
   `px` escalado que importan `ui/` y `comps/` (nunca el de `gpui`); `fu(valor)`
   da el `f32` lógico escalado y `a_diseno(valor)` devuelve a unidades de diseño
@@ -701,11 +758,13 @@ firma, componente, medida o pitfall va en este archivo.
   sombra. La rejilla de
   álbumes hace un pestañeo de opacidad al cambiar de columnas
   (`FundidoRejillaAlbumes` en `raiz.rs`, `MS_FUNDIDO_REJILLA_SALIDA` 110 ms /
-  `MS_FUNDIDO_REJILLA_ENTRADA` 180 ms): pinta las columnas viejas mientras baja
-  la opacidad, las cambia al llegar a cero y sube con las nuevas; coalesce
-  cambios durante la salida, reinicia la salida desde la opacidad actual si
-  cambian al entrar, bloquea clics mientras dura, respeta `reduce_motion` y se
-  olvida al salir de la vista para no animar un resize ocurrido fuera.
+  `MS_FUNDIDO_REJILLA_ENTRADA` 180 ms): mientras se redimensiona sin cambiar de
+  columnas la rejilla queda estática; al cambiar las columnas pinta las viejas
+  mientras baja la opacidad, las cambia al llegar a cero y sube con las nuevas;
+  coalesce cambios durante la salida, reinicia la salida desde la opacidad
+  actual si cambian al entrar, bloquea clics mientras dura, respeta
+  `reduce_motion` y se olvida al salir de la vista para no animar un resize
+  ocurrido fuera.
 
 #### Segunda pasada de pulido (modales y movimiento reducido)
 
@@ -894,7 +953,20 @@ firma, componente, medida o pitfall va en este archivo.
   (`ALTO_FILA_TRANSPORTE` = portada 40 + 2×6, más 2×6 de relleno) para que el
   transporte no crezca ni se mueva al aparecer la pista; el relleno horizontal
   de la barra es el mismo `RELLENO_BARRA` (6 px), y la fila de seek solo aporta
-  su aire superior (`ESPACIO_SOBRE_SEEK` = 6 px), sin aire inferior.
+  su aire superior (`ESPACIO_SOBRE_SEEK` = 6 px), sin aire inferior. La barra
+  es absoluta dentro de la columna derecha (`Raiz::vista`), ancho máximo
+  `ANCHO_MAX_BARRA_FLOTANTE` (4 carátulas de la grilla + sus huecos) y tope
+  `ANCHO_RELATIVO_TOPE_BARRA_FLOTANTE` (90 % de la columna) centrado,
+  `ESPACIO_S` abajo, radio `RADIO_TARJETA`, borde de 1 px y
+  `sombra_barra_flotante()`; en Windows su fondo es
+  `panel_traslucido(ALFA_BARRA_FLOTANTE)` (90 % opaco, deja ver el contenido de
+  la página, sin Mica) y en Linux `panel()` opaco. `occlude()` evita que la
+  rueda/el clic atraviesen al contenido; el popup de volumen y los
+  menús siguen saliendo por encima al no llevar `overflow_hidden`. El sidebar
+  queda a todo el alto. Los scrolls no virtuales y la rejilla de álbumes suman
+  `alto_reserva_barra()` al final del contenido; los `uniform_list` de
+  artistas/canciones/favoritos/listas/cola conservan su viewport completo (GPUI
+  no admite relleno inferior desplazable en `uniform_list`).
 - **Inmersiva**: filas seek → transporte grande → volumen horizontal inline,
   con el seek bajo letras/casetera y el volumen bajo los botones. Anterior,
   play y siguiente miden lo mismo en barra e inmersiva (`grande().ampliar(
@@ -1034,7 +1106,9 @@ firma, componente, medida o pitfall va en este archivo.
 - **Resalte del sidebar**: `ui/sidebar.rs` pinta un único fondo absoluto tras
   las filas (una `silueta_pixelada` de `ancho_fila` ×
   `alto_linea(TEXTO_M, INTERLINEADO_TEXTO) + 2·RELLENO_FILA`; las filas fijan
-  ese alto) y mueve su `top` con `with_spring` y un id estable
+  ese alto y `flex_shrink_0` para que el layout no las encoja con poco espacio
+  cuando el zoom sube, pues el resalte calcula su `top` con ese mismo alto y se
+  desalinearía en las filas inferiores) y mueve su `top` con `with_spring` y un id estable
   (`resalte_categoria_sidebar`, `SpringConfig::new(987., 62.8, 1.)`, crítico
   ~200 ms): al cambiar de categoría conserva posición y velocidad y
   `reduce_motion` salta al destino. El objetivo es
@@ -1904,8 +1978,9 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 - **Linux**: todo vive en una sola carpeta, `$XDG_DATA_HOME/Retroly`
   (`~/.local/share/Retroly` por defecto). Se puede cambiar con `RETROLY_DATOS` o
   con una carpeta `datos/` junto al ejecutable (modo portable). Dentro conviven
-  `config.json`, `sesion.json`, `listas.json`, `favoritos.m3u8`, `letras.json`,
-  `coleccion.json`, `caratulas/`, `letras/` y `Retroly.log`. `limpiar_cache()`
+  `config.json`, `sesion.json`, `listas.json`, `favoritos.m3u8`,
+  `favoritos_albumes.json`, `letras.json`, `coleccion.json`, `caratulas/`,
+  `letras/` y `Retroly.log`. `limpiar_cache()`
   solo borra índice, carátulas, caché de letras y `.tmp` huérfanos en ambos
   sistemas (también en Windows, donde la caché puede compartir carpeta con los
   datos de respaldo). «Resetear»
@@ -1914,7 +1989,8 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   registrarlas con los ajustes por defecto. Al arrancar se migran una sola vez los
   datos de `~/.config/Retroly` y `~/.cache/Retroly`.
 - Archivos: `config.json` (`Ajustes`), `sesion.json` (`Sesion`), `listas.json`,
-  `favoritos.m3u8`, `letras.json` (pines) y `coleccion.json` (índice, en caché,
+  `favoritos.m3u8`, `favoritos_albumes.json`, `letras.json` (pines) y
+  `coleccion.json` (índice, en caché,
   ≈1 MB). La caché de letras vive en `<caché>/letras/` (resultados y negativos;
   §5.5).
 - Todas las escrituras pasan por `utils/persistencia.rs`: atómicas y agrupadas
@@ -2403,7 +2479,7 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   `cache/actualizaciones/{retroly.msi|retroly.appimage,lista.json}` (o el `.exe`
   versionado si alguna release lo trajera) y se restaura al arrancar sin red
   (`cargar_lista` limpia la caché si ya no es más nueva).
-  `INTERVALO_COMPROBACION` = 24 h; `toca_comprobar(None)` es true. Las releases
+  `INTERVALO_COMPROBACION` = 12 h; `toca_comprobar(None)` es true. Las releases
   publican solo `retroly.msi`, así que tanto los actualizadores antiguos como el
   0.3.6 (que prefiere `retroly_<versión>.exe` y cae al MSI) se actualizan con
   ese asset.
@@ -2422,7 +2498,7 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 - **UI** (`src/ui/actualizacion.rs`, estado `Raiz::actualizacion`): al arrancar
   `iniciar_actualizacion` muestra el modal «Actualizado» si la versión actual
   casa con `pendiente` (y borra la marca), restaura `Lista` y, si
-  `actualizacion_automatica` está activo y pasaron 24 h, comprueba en silencio.
+  `actualizacion_automatica` está activo y pasaron 12 h, comprueba en silencio.
   Si hay versión nueva: aviso «Descargando actualización» y descarga en segundo
   plano; al terminar, `Lista` habilita la fila «Actualizar» del sidebar (encima
   de ATAJOS, icono `play.svg`, solo visible en ese estado, también en

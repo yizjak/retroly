@@ -176,6 +176,54 @@ impl Raiz {
         }
     }
 
+    pub(super) fn guardar_favoritos_albumes(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.favoritos_albumes.guardar() {
+            Ok(()) => true,
+            Err(error) => {
+                let aviso = texto_con(
+                    Clave::AvisoGuardadoError,
+                    &[("{error}", &format!("{error:#}"))],
+                );
+                self.mostrar_aviso(aviso, true, cx);
+                false
+            }
+        }
+    }
+
+    /// Añade o quita un álbum de «Álbumes favoritos» desde el botón +/−.
+    pub(super) fn alternar_favorito_album(
+        &mut self,
+        album_indice: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(album) = self.coleccion.albums.get(album_indice) else {
+            return;
+        };
+        let posicion = self
+            .favoritos_albumes
+            .entradas()
+            .iter()
+            .position(|entrada| {
+                crate::coleccion::favoritos_albumes::resolver_indice(
+                    entrada,
+                    &self.coleccion.albums,
+                ) == Some(album_indice)
+            });
+        let cambiado = match posicion {
+            Some(posicion) => self.favoritos_albumes.quitar(posicion),
+            None => {
+                let destino = self.favoritos_albumes.len();
+                self.favoritos_albumes
+                    .fijar(album, &self.coleccion.albums, destino)
+            }
+        };
+        if cambiado {
+            self.guardar_favoritos_albumes(cx);
+        }
+        self.album_foco_favorito = None;
+        cx.notify();
+    }
+
     pub(super) fn guardar_listas(&mut self, cx: &mut Context<Self>) -> bool {
         match self.listas.guardar() {
             Ok(()) => true,
@@ -1469,6 +1517,9 @@ impl Raiz {
         }
 
         self.reconstruir_coleccion(pistas, cx);
+        if self.favoritos_albumes.depurar(&self.coleccion.albums) {
+            guardado &= self.guardar_favoritos_albumes(cx);
+        }
         self.sincronizar_sistemas();
         if continuar_con_siguiente && self.cola.actual().is_some() {
             self.reproducir_cola_actual(cx);

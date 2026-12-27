@@ -74,7 +74,7 @@ SO) y `src/ui/actualizacion.rs` (UI y estado).
 1. **Comprobación**: `GET https://api.github.com/repos/yizjak/retroly/releases/latest`
    (`REPO_GITHUB` en `src/actualizacion/cliente.rs`). Si el `tag_name` es mayor
    que `CARGO_PKG_VERSION` (`X.Y.Z`), hay actualización.
-   - **Automática**: al abrir la app, una vez cada 24 h (`actualizacion.json`),
+   - **Automática**: al abrir la app, una vez cada 12 h (`actualizacion.json`),
      solo si el ajuste `actualizacion_automatica` está activo. Es silenciosa
      mientras comprueba; un fallo también cuenta como intento y no reintenta en
      bucle.

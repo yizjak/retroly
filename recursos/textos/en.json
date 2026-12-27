@@ -66,6 +66,8 @@
   "plural.cancion.plural": "songs",
 
   "albumes.sin_resultados": "No album matches your search",
+  "albumes.favoritos": "FAVORITE ALBUMS",
+  "albumes.todos": "ALL",
   "albumes.vacios": "No albums",
   "albumes.vacios_detalle": "Your collection is empty",
   "albumes.sin_musica": "No music found in the configured folder",
@@ -114,9 +116,6 @@
   "ajustes.tema.sistema": "System",
   "ajustes.categoria": "STARTUP CATEGORY",
   "ajustes.zoom": "SCALE",
-  "ajustes.zoom.s": "S",
-  "ajustes.zoom.m": "M",
-  "ajustes.zoom.l": "L",
   "ajustes.vidrio": "GLASS EFFECT",
   "ajustes.vidrio.ayuda": "Translucent main window background with Mica (Windows 11) or Acrylic (Windows 10).",
   "ajustes.colores_interfaz": "INTERFACE COLORS",

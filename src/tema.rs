@@ -207,6 +207,13 @@ pub const MS_FUNDIDO_REJILLA_ENTRADA: u64 = 180;
 pub const ALFA_VIDRIO: u8 = 0x30;
 /// Opacidad de la barra de título al desplazarse.
 pub const ALFA_BARRA_TITULO: u8 = 0xD2;
+/// Ancho máximo de la barra del reproductor flotante: cuatro carátulas de la
+/// grilla de álbumes con sus huecos.
+pub const ANCHO_MAX_BARRA_FLOTANTE: f32 = 4.0 * LADO_PORTADA + 3.0 * ESPACIO_L;
+/// Si el ancho máximo no cabe, la barra se limita a este porcentaje del contenido.
+pub const ANCHO_RELATIVO_TOPE_BARRA_FLOTANTE: f32 = 0.9;
+/// Opacidad de la barra del reproductor flotante (deja ver el contenido detrás).
+pub const ALFA_BARRA_FLOTANTE: u8 = 0xE6;
 /// Ancho de la portada en las cuadrículas.
 pub const LADO_PORTADA: f32 = 162.0;
 
@@ -515,7 +522,7 @@ mod pruebas {
 
     #[test]
     fn el_zoom_escala_las_medidas_de_diseno_en_proporcion() {
-        for factor in [0.875, 1.0, 1.25] {
+        for factor in [0.8, 0.9, 1.0, 1.1, 1.25] {
             assert_eq!(escalar_con(TEXTO_M, factor), TEXTO_M * factor);
             assert_eq!(
                 escalar_con(ANCHO_CARACTER_TIEMPO, factor),
@@ -526,7 +533,7 @@ mod pruebas {
                 LADO_BOTON_ICONO * factor
             );
         }
-        assert!(escalar_con(LADO_PORTADA_LISTA, 0.875) < LADO_PORTADA_LISTA);
+        assert!(escalar_con(LADO_PORTADA_LISTA, 0.8) < LADO_PORTADA_LISTA);
         assert!(escalar_con(LADO_PORTADA_LISTA, 1.25) > LADO_PORTADA_LISTA);
     }
 }

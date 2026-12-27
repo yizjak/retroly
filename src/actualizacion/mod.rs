@@ -8,7 +8,7 @@
 //!   restaurar el estado «lista» tras reiniciar.
 //! - [`leer_pendiente`] / [`guardar_pendiente`] / [`borrar_pendiente`] y
 //!   [`toca_comprobar`] / [`marcar_chequeo`] persisten la marca del modal
-//!   «Actualizado» y la última comprobación diaria en `actualizacion.json`.
+//!   «Actualizado» y la última comprobación automática en `actualizacion.json`.
 
 pub mod cliente;
 pub mod descarga;
@@ -25,7 +25,7 @@ use thiserror::Error;
 pub use modelo::{Release, Version};
 
 /// Intervalo mínimo entre comprobaciones automáticas.
-pub const INTERVALO_COMPROBACION: u64 = 24 * 60 * 60;
+pub const INTERVALO_COMPROBACION: u64 = 12 * 60 * 60;
 
 /// Archivo de estado en la carpeta de datos.
 const ARCHIVO_ESTADO: &str = "actualizacion.json";
@@ -92,7 +92,7 @@ fn guardar_estado(estado: &EstadoPersistido) {
     }
 }
 
-/// ¿Toca comprobar según el último intento guardado? (24 h; un fallo también
+/// ¿Toca comprobar según el último intento guardado? (12 h; un fallo también
 /// cuenta porque la marca se guarda al iniciar la comprobación).
 pub fn toca_comprobar(ultimo_chequeo: Option<u64>, ahora: u64) -> bool {
     match ultimo_chequeo {
@@ -212,7 +212,7 @@ mod pruebas {
     use super::*;
 
     #[test]
-    fn comprobacion_diaria() {
+    fn comprobacion_periodica() {
         assert!(toca_comprobar(None, 1000));
         assert!(!toca_comprobar(Some(1000), 1000 + INTERVALO_COMPROBACION - 1));
         assert!(toca_comprobar(Some(1000), 1000 + INTERVALO_COMPROBACION));

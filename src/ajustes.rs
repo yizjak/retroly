@@ -30,40 +30,73 @@ pub enum TemaAplicacion {
     Sistema,
 }
 
-/// Tamaño global de la interfaz (S, M o L). M es el tamaño base.
+/// Tamaño global de la interfaz. 100 % es el tamaño base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
 pub enum EscalaInterfaz {
-    S,
+    #[serde(rename = "80")]
+    P80,
+    /// Conserva el antiguo `s` (87,5 %) como el paso más cercano.
+    #[serde(rename = "90", alias = "s")]
+    P90,
+    #[serde(rename = "100", alias = "m")]
     #[default]
-    M,
-    L,
+    P100,
+    #[serde(rename = "110")]
+    P110,
+    #[serde(rename = "125", alias = "l")]
+    P125,
 }
 
 impl EscalaInterfaz {
+    /// Opciones del selector, de menor a mayor zoom.
+    pub const TODAS: [Self; 5] = [Self::P80, Self::P90, Self::P100, Self::P110, Self::P125];
+
+    /// Porcentaje visible en el selector.
+    pub fn porcentaje(self) -> u32 {
+        match self {
+            Self::P80 => 80,
+            Self::P90 => 90,
+            Self::P100 => 100,
+            Self::P110 => 110,
+            Self::P125 => 125,
+        }
+    }
+
     /// Multiplicador global de la interfaz.
     pub fn factor(self) -> f32 {
         match self {
-            Self::S => 0.875,
-            Self::M => 1.0,
-            Self::L => 1.25,
+            Self::P80 => 0.8,
+            Self::P90 => 0.9,
+            Self::P100 => 1.0,
+            Self::P110 => 1.1,
+            Self::P125 => 1.25,
         }
     }
 
-    /// Escala inmediatamente mayor (`Ctrl +`), o la misma si ya es L.
+    /// Posición en [`Self::TODAS`].
+    pub fn indice(self) -> usize {
+        match self {
+            Self::P80 => 0,
+            Self::P90 => 1,
+            Self::P100 => 2,
+            Self::P110 => 3,
+            Self::P125 => 4,
+        }
+    }
+
+    /// Escala correspondiente a una posición (acotada al rango).
+    pub fn desde_indice(indice: usize) -> Self {
+        Self::TODAS[indice.min(Self::TODAS.len() - 1)]
+    }
+
+    /// Escala inmediatamente mayor (`Ctrl +`), o la misma si ya es 125 %.
     pub fn siguiente(self) -> Self {
-        match self {
-            Self::S => Self::M,
-            Self::M | Self::L => Self::L,
-        }
+        Self::desde_indice(self.indice() + 1)
     }
 
-    /// Escala inmediatamente menor (`Ctrl -`), o la misma si ya es S.
+    /// Escala inmediatamente menor (`Ctrl -`), o la misma si ya es 80 %.
     pub fn anterior(self) -> Self {
-        match self {
-            Self::L => Self::M,
-            Self::M | Self::S => Self::S,
-        }
+        Self::TODAS[self.indice().saturating_sub(1)]
     }
 }
 
@@ -976,27 +1009,39 @@ mod pruebas {
     #[test]
     fn la_escala_de_interfaz_se_persiste_y_por_defecto_es_m() {
         let mut ajustes = Ajustes::default();
-        assert_eq!(ajustes.escala_ui, EscalaInterfaz::M);
+        assert_eq!(ajustes.escala_ui, EscalaInterfaz::P100);
         assert_eq!(ajustes.escala_ui.factor(), 1.0);
 
-        ajustes.escala_ui = EscalaInterfaz::L;
+        ajustes.escala_ui = EscalaInterfaz::P125;
         let json = serde_json::to_string(&ajustes).expect("serializa los ajustes");
-        assert!(json.contains("\"escala_ui\":\"l\""));
+        assert!(json.contains("\"escala_ui\":\"125\""));
         let leido: Ajustes = serde_json::from_str(&json).expect("lee los ajustes");
-        assert_eq!(leido.escala_ui, EscalaInterfaz::L);
+        assert_eq!(leido.escala_ui, EscalaInterfaz::P125);
 
         let antiguo: Ajustes = serde_json::from_str("{}").expect("lee un config antiguo");
-        assert_eq!(antiguo.escala_ui, EscalaInterfaz::M);
+        assert_eq!(antiguo.escala_ui, EscalaInterfaz::P100);
         assert_eq!(antiguo.idioma, IdiomaPreferido::Auto);
 
-        assert_eq!(EscalaInterfaz::S.factor(), 0.875);
-        assert_eq!(EscalaInterfaz::M.factor(), 1.0);
-        assert_eq!(EscalaInterfaz::L.factor(), 1.25);
-        assert_eq!(EscalaInterfaz::S.siguiente(), EscalaInterfaz::M);
-        assert_eq!(EscalaInterfaz::M.siguiente(), EscalaInterfaz::L);
-        assert_eq!(EscalaInterfaz::L.siguiente(), EscalaInterfaz::L);
-        assert_eq!(EscalaInterfaz::L.anterior(), EscalaInterfaz::M);
-        assert_eq!(EscalaInterfaz::M.anterior(), EscalaInterfaz::S);
-        assert_eq!(EscalaInterfaz::S.anterior(), EscalaInterfaz::S);
+        // Los valores antiguos del config migran al paso más cercano.
+        let legado: Ajustes =
+            serde_json::from_str("{\"escala_ui\":\"s\"}").expect("lee la escala antigua");
+        assert_eq!(legado.escala_ui, EscalaInterfaz::P90);
+        let legado: Ajustes =
+            serde_json::from_str("{\"escala_ui\":\"m\"}").expect("lee la escala antigua");
+        assert_eq!(legado.escala_ui, EscalaInterfaz::P100);
+        let legado: Ajustes =
+            serde_json::from_str("{\"escala_ui\":\"l\"}").expect("lee la escala antigua");
+        assert_eq!(legado.escala_ui, EscalaInterfaz::P125);
+
+        assert_eq!(EscalaInterfaz::P80.factor(), 0.8);
+        assert_eq!(EscalaInterfaz::P90.factor(), 0.9);
+        assert_eq!(EscalaInterfaz::P100.factor(), 1.0);
+        assert_eq!(EscalaInterfaz::P110.factor(), 1.1);
+        assert_eq!(EscalaInterfaz::P125.factor(), 1.25);
+        assert_eq!(EscalaInterfaz::P80.siguiente(), EscalaInterfaz::P90);
+        assert_eq!(EscalaInterfaz::P125.siguiente(), EscalaInterfaz::P125);
+        assert_eq!(EscalaInterfaz::P100.anterior(), EscalaInterfaz::P90);
+        assert_eq!(EscalaInterfaz::P80.anterior(), EscalaInterfaz::P80);
+        assert_eq!(EscalaInterfaz::desde_indice(99), EscalaInterfaz::P125);
     }
 }

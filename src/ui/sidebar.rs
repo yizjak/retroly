@@ -582,6 +582,9 @@ fn fila_categoria(
         .items_center()
         .w(px(ancho_fila))
         .h(px(alto_fila))
+        // Alto fijo: si encoge con poco espacio, el resalte (que usa este
+        // mismo alto) deja de cuadrar con las filas inferiores.
+        .flex_shrink_0()
         .track_focus(foco)
         .child(hover_silueta)
         .child(contenido);
@@ -679,6 +682,7 @@ fn fila_accion(
         .flex()
         .items_center()
         .w(px(ancho_fila))
+        .flex_shrink_0()
         .track_focus(foco)
         .child(
             silueta_pixelada(fondo_hover, RECORTE_FILA)

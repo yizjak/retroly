@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnimationExt as _, AnyElement, BoxShadow, Bounds, Context, CursorStyle, Div, FocusHandle,
-    Hsla, IntoElement, MouseButton, ParentElement, Pixels, Render, SharedString, Styled, Window,
-    canvas, div, point, svg,
+    Hsla, IntoElement, MouseButton, ParentElement, Pixels, Render, SharedString, SpringAnimation,
+    SpringConfig, SpringPlayback, Styled, Window, canvas, div, point, svg,
 };
 use crate::comps::tokens::px;
 use gpui::prelude::*;
@@ -21,12 +21,13 @@ use crate::coleccion::models::Pista;
 use crate::comps::controles::{BotonRetro, ColoresBoton, TamanoBoton};
 use crate::comps::interaccion::Marquesina;
 use crate::comps::scroll::{
-    BarraScroll, RuedaSuave, lista_virtual, lista_virtual_con_tope, sombra_inferior,
-    sombra_superior_bajo_barra,
+    BarraScroll, RuedaSuave, lista_virtual, lista_virtual_con_tope, muestreo_scroll,
+    sombra_inferior, sombra_superior_bajo_barra,
 };
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, ALTO_INSIGNIA, ICONO_M, INTERLINEADO_INSIGNIA, LADO_PORTADA_LISTA,
-    TOLERANCIA_FIN_SCROLL, a_diseno, alto_linea, familia_ui, sombra_resplandor_album,
+    ALTO_BARRA_TITULO, ALTO_INSIGNIA, ICONO_M, ICONO_S, INTERLINEADO_INSIGNIA,
+    LADO_BOTON_ICONO_PEQUENO, LADO_PORTADA_LISTA, TOLERANCIA_FIN_SCROLL, a_diseno, alto_linea,
+    familia_ui, sombra_resplandor_album,
 };
 use crate::tema::{ANCHO_MAX_LISTA_PISTAS, borde, panel_alt, texto_tenue};
 use crate::ui::caratulas::portada;
@@ -36,17 +37,18 @@ use crate::ui::indicador::{
 };
 use crate::ui::menus::OrigenCancion;
 use crate::ui::raiz::{
-    ArrastreFila, EstadoCarga, Raiz, TipoArrastreFila, Vista,
+    ArrastreAlbum, ArrastreFila, EstadoCarga, Raiz, TipoArrastreFila, Vista,
 };
-use crate::ui::seleccion::{Ambito, ZonaLista};
+use crate::ui::reproductor::barra_play::alto_reserva_barra;
+use crate::ui::seleccion::{Ambito, CursorLista, ZonaLista};
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
 use crate::play::cola::Cola;
 use crate::recursos::{
     RUTA_ICONO_ARRASTRAR, RUTA_ICONO_BORRAR_LETRAS, RUTA_ICONO_EDITAR,
-    RUTA_ICONO_GUARDAR, RUTA_ICONO_IMPORTAR, RUTA_ICONO_LISTA_REP, RUTA_ICONO_MAS,
-    RUTA_ICONO_MEZCLAR,
+    RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS, RUTA_ICONO_GUARDAR,
+    RUTA_ICONO_IMPORTAR, RUTA_ICONO_LISTA_REP, RUTA_ICONO_MAS, RUTA_ICONO_MEZCLAR,
 };
 use crate::sesion::OrigenCola;
 use crate::tema::LADO_PORTADA;
@@ -55,9 +57,9 @@ use crate::utils::formatear::{duracion, plural};
 const ALTO_TARJETA_ALBUM: f32 = LADO_PORTADA + 42.0;
 /// Hueco reducido entre el título y el artista de la tarjeta de álbum.
 const GAP_TITULO_ARTISTA_ALBUM: f32 = 2.0;
-const ALTO_FILA_ALBUM: f32 = ALTO_TARJETA_ALBUM + ESPACIO_L;
+pub(crate) const ALTO_FILA_ALBUM: f32 = ALTO_TARJETA_ALBUM + ESPACIO_L;
 const SEPARACION_GRILLA: f32 = ESPACIO_L;
-const MARGEN_GRILLA: f32 = ESPACIO_L;
+pub(crate) const MARGEN_GRILLA: f32 = ESPACIO_L;
 const ALTO_FILA_LISTA: f32 = 52.0;
 const ANCHO_MIN_TARJETA: f32 = 200.0;
 const ALTO_TARJETA_ARTISTA: f32 = 56.0;
@@ -65,6 +67,17 @@ const SEPARACION_ARTISTAS: f32 = ESPACIO_L;
 const MARGEN_ARTISTAS: f32 = ESPACIO_L;
 const ANCHO_ARTISTA_CANCION: f32 = 200.0;
 const ANCHO_ASA: f32 = 18.0;
+
+/// Columnas de la rejilla de Álbumes para un ancho de contenido dado.
+pub(crate) fn columnas_albumes(ancho_contenido: f32) -> usize {
+    let ancho = (ancho_contenido - 2.0 * MARGEN_GRILLA).max(LADO_PORTADA);
+    (((ancho + SEPARACION_GRILLA) / (LADO_PORTADA + SEPARACION_GRILLA)).floor() as usize).max(1)
+}
+
+/// Alto reservado para el rótulo de cada sección de la lista de Álbumes.
+pub(crate) const ALTO_CABECERA_SECCION_ALBUMES: f32 = 36.0;
+/// Grosor de la línea divisoria entre secciones.
+const ALTO_DIVISOR_ALBUMES: f32 = 1.0;
 
 /// Insignia redonda con el recuento de una tarjeta de artista o lista.
 fn insignia_contador(cantidad: usize, fondo: Hsla, color_texto: Hsla) -> Div {
@@ -204,8 +217,9 @@ impl Raiz {
             }
             EstadoCarga::Listo => {}
         }
+        let favoritos_visibles = self.albumes_favoritos_visibles();
         let indices = self.indices_visibles();
-        if indices.is_empty() {
+        if indices.is_empty() && favoritos_visibles.is_empty() {
             self.olvidar_fundido_rejilla_albumes();
             if self.estado == EstadoCarga::Escaneando {
                 return estado_vacio(self.texto_escaneo(), None);
@@ -234,198 +248,305 @@ impl Raiz {
 
         let ancho_contenido =
             (a_diseno(f32::from(window.viewport_size().width)) - self.ancho_lateral).max(1.0);
-        let ancho = (ancho_contenido - 2.0 * MARGEN_GRILLA).max(LADO_PORTADA);
-        let columnas_deseadas = (((ancho + SEPARACION_GRILLA)
-            / (LADO_PORTADA + SEPARACION_GRILLA))
-            .floor() as usize)
-            .max(1);
+        let columnas_deseadas = columnas_albumes(ancho_contenido);
         let (columnas, opacidad_rejilla, interactiva) =
             self.preparar_fundido_rejilla_albumes(columnas_deseadas, cx);
-        let filas = indices.len().div_ceil(columnas);
-        let ancho_fila = columnas as f32 * LADO_PORTADA
-            + columnas.saturating_sub(1) as f32 * SEPARACION_GRILLA;
+        let columnas = columnas.max(1);
+        self.columnas_albumes = columnas;
         let pista_actual = self.cola.actual().map(|pista| pista.ruta.clone());
         let debil = cx.entity().downgrade();
         let fondo_pagina = color(paleta.fondo);
 
-        let debil_filas = debil.clone();
-        let indices_filas = indices.clone();
-        let lista = lista_virtual_con_tope(
-            "lista-albumes",
-            filas,
-            &self.handle_albumes,
-            ALTO_BARRA_TITULO + MARGEN_GRILLA,
-            acento,
-            fondo_pagina,
-            move |rango, _, cx| {
-                let Some(entidad) = debil_filas.upgrade() else {
-                    return Vec::new();
-                };
-                let raiz = entidad.read(cx);
-                rango
-                    .map(|fila| {
-                        let inicio = fila * columnas;
-                        let fin = (inicio + columnas).min(indices_filas.len());
-                        let mut celdas = Vec::with_capacity(fin.saturating_sub(inicio));
-                        for posicion in inicio..fin {
-                            let indice = indices_filas[posicion];
-                            let album = &raiz.coleccion.albums[indice];
-                            let titulo = album.titulo.clone();
-                            let artista = artista_visible(&album.artista).to_string();
-                            let caratula = album.caratula.clone();
-                            let debil_click = debil_filas.clone();
-                            let debil_hover = debil_filas.clone();
-                            let actual = pista_actual
-                                .as_ref()
-                                .is_some_and(|ruta| album.pistas.iter().any(|p| p.ruta == *ruta));
-                            let es_cursor = modo_teclado_grid
-                                && cursor_grid.as_ref().is_some_and(|cursor| {
-                                    cursor.zona == ZonaLista::Albumes
-                                        && cursor.indice == posicion
-                                });
-                            let hovered = hover_actual == Some(indice);
-                            let bounds_portada =
-                                Rc::new(Cell::new(Bounds::<Pixels>::default()));
-                            let bounds_click = bounds_portada.clone();
-
-                            let mut fondo_actual: Option<AnyElement> = None;
-                            if actual {
-                                let fondo = div()
-                                    .absolute()
-                                    .inset(px(-8.0))
-                                    .rounded(px(6.0))
-                                    .bg(color(panel_alt()));
-                                fondo_actual = Some(fondo.into_any_element());
-                            }
-
-                            let cover = portada(
-                                caratula.as_ref(),
-                                LADO_PORTADA,
-                                color(panel_alt()),
-                            );
-                            let mut portada_el = div().relative().child(cover);
-                            if actual && resplandor > 0.01 {
-                                portada_el = portada_el
-                                    .rounded(px(6.0))
-                                    .shadow(sombra_resplandor_album(acento, resplandor));
-                            }
-                            if actual {
-                                let opacidad = if reproduciendo { 1.0 } else { 0.5 };
-                                portada_el = portada_el.child(
-                                    div()
-                                        .absolute()
-                                        .inset(px(-2.0))
-                                        .rounded(px(8.0))
-                                        .border_2()
-                                        .border_color(acento)
-                                        .opacity(opacidad),
-                                );
-                            }
-                            // Captura el rectángulo de la portada para el vuelo
-                            // al detalle (4.8).
-                            let celda_portada = bounds_click.clone();
-                            portada_el = portada_el.child(
-                                canvas(
-                                    move |bounds, _, _| celda_portada.set(bounds),
-                                    |_, _, _, _| {},
-                                )
-                                .absolute()
-                                .inset_0(),
-                            );
-
-                            let titulo_color = if actual {
-                                acento
-                            } else {
-                                color(paleta.texto)
-                            };
-                            let titulo_el = Marquesina::nueva(titulo, titulo_color)
-                                .ancho(LADO_PORTADA)
-                                .titulo()
-                                .activar(hovered);
-                            let artista_el = Marquesina::nueva(
-                                artista,
-                                color(paleta.texto_tenue),
-                            )
-                            .tamano(TEXTO_S)
-                            .ancho(LADO_PORTADA)
-                            .activar(hovered);
-
-                            let mut tarjeta_el = div()
-                                .id(SharedString::from(format!("album-tarjeta-{indice}")))
-                                .relative()
-                                .flex()
-                                .flex_col()
-                                .w(px(LADO_PORTADA))
-                                .gap(px(ESPACIO_S));
-                            if let Some(fondo) = fondo_actual {
-                                tarjeta_el = tarjeta_el.child(fondo);
-                            }
-                            tarjeta_el = tarjeta_el
-                                .child(portada_el)
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(GAP_TITULO_ARTISTA_ALBUM))
-                                        .w_full()
-                                        .min_w(px(0.0))
-                                        .child(div().w_full().min_w(px(0.0)).child(titulo_el))
-                                        .child(div().w_full().min_w(px(0.0)).child(artista_el)),
-                                )
-                                .on_hover(move |hoverado, _window, cx| {
-                                    debil_hover
-                                        .update(cx, |this, cx| {
-                                            let nuevo = if *hoverado {
-                                                Some(indice)
-                                            } else if this.album_tarjeta_hover == Some(indice)
-                                            {
-                                                None
-                                            } else {
-                                                this.album_tarjeta_hover
-                                            };
-                                            if this.album_tarjeta_hover != nuevo {
-                                                this.album_tarjeta_hover = nuevo;
-                                                cx.notify();
-                                            }
-                                        })
-                                        .ok();
-                                })
-                                .on_click(move |_, _window, cx| {
-                                    if !interactiva {
-                                        return;
-                                    }
-                                    debil_click
-                                        .update(cx, |this, cx| {
-                                            let origen = bounds_click.get();
-                                            this.abrir_album_animado(indice, origen, cx);
-                                        })
-                                        .ok();
-                                });
-                            if es_cursor {
-                                tarjeta_el = tarjeta_el.child(anillo_cursor(acento));
-                            }
-                            celdas.push(tarjeta_el.into_any_element());
-                        }
-                        div()
-                            .h(px(ALTO_FILA_ALBUM))
-                            .w_full()
-                            .px(px(MARGEN_GRILLA))
-                            .flex()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap(px(SEPARACION_GRILLA))
-                                    .w(px(ancho_fila))
-                                    .h(px(ALTO_TARJETA_ALBUM))
-                                    .children(celdas),
-                            )
-                            .into_any_element()
-                    })
-                    .collect::<Vec<_>>()
-            },
+        let offset_y = a_diseno(f32::from(self.handle_albumes.offset().y));
+        let scroll_top = -offset_y;
+        let permite_reordenar = self.puede_reordenar_favoritos();
+        let hay_favoritos = !favoritos_visibles.is_empty();
+        let arrastrando = self.arrastre_album.is_some();
+        let plan_favoritos = match self.arrastre_album.as_ref() {
+            Some(estado) => plan_huecos_favoritos(
+                &favoritos_visibles,
+                columnas,
+                estado.desde_favoritos,
+                estado.sobre_favoritos,
+                estado.insercion,
+                permite_reordenar,
+            ),
+            None => PlanHuecosFavoritos::sin_arrastre(favoritos_visibles.len(), columnas),
+        };
+        let mostrar_seccion = hay_favoritos;
+        let filas_favoritos = if mostrar_seccion {
+            plan_favoritos.filas
+        } else {
+            0
+        };
+        let total_favoritos = favoritos_visibles.len();
+        let filas_grilla = indices.len().div_ceil(columnas);
+        let disposicion = disposicion_albumes(
+            mostrar_seccion,
+            filas_favoritos,
+            filas_grilla,
+            columnas,
+            ancho_contenido,
         );
-        lista.opacity(opacidad_rejilla).into_any_element()
+        self.inicio_filas_favoritas_albumes = disposicion.inicio_filas_favoritas;
+        self.inicio_filas_grilla_albumes = disposicion.inicio_filas_grilla;
+
+        let estilo = EstiloTarjetaAlbum {
+            paleta,
+            acento,
+            pista_actual,
+            reproduciendo,
+            resplandor,
+            hover: hover_actual,
+            cursor: cursor_grid,
+            modo_teclado: modo_teclado_grid,
+            interactiva,
+            debil: debil.clone(),
+            recien_soltado: self.album_soltado,
+            album_con_boton_foco: if self.modo_teclado {
+                self.album_foco_favorito
+            } else {
+                None
+            },
+        };
+
+        let alto_vista = a_diseno(f32::from(window.viewport_size().height));
+        let overscan = ALTO_FILA_ALBUM;
+        let visible_ini = (scroll_top - overscan).max(0.0);
+        let visible_fin = scroll_top + alto_vista + overscan;
+
+        let mut bloques: Vec<AnyElement> = Vec::new();
+
+        if mostrar_seccion {
+            if disposicion.inicio_favoritos <= visible_fin
+                && disposicion.inicio_favoritos + ALTO_CABECERA_SECCION_ALBUMES >= visible_ini
+            {
+                bloques.push(bloque_cabecera_albumes(
+                    disposicion.inicio_favoritos,
+                    disposicion.ancho_fila,
+                    SharedString::from(cadena(Clave::AlbumesFavoritos)),
+                    color(paleta.texto_tenue),
+                ));
+            }
+            if plan_favoritos.slots > 0 {
+                let fila_ini = if visible_ini <= disposicion.inicio_filas_favoritas {
+                    0
+                } else {
+                    (((visible_ini - disposicion.inicio_filas_favoritas) / ALTO_FILA_ALBUM)
+                        .floor() as usize)
+                        .min(plan_favoritos.filas)
+                };
+                let fila_fin = ((((visible_fin - disposicion.inicio_filas_favoritas).max(0.0))
+                    / ALTO_FILA_ALBUM)
+                    .ceil() as usize)
+                    .min(plan_favoritos.filas);
+                let inicio_slot = fila_ini * columnas;
+                let fin_slot = (fila_fin * columnas).min(plan_favoritos.slots);
+                for slot in inicio_slot..fin_slot {
+                    let izquierda = disposicion.izquierda_bloque
+                        + (slot % columnas) as f32 * (LADO_PORTADA + SEPARACION_GRILLA);
+                    let arriba = disposicion.inicio_filas_favoritas
+                        + (slot / columnas) as f32 * ALTO_FILA_ALBUM;
+                    if plan_favoritos.hueco_destino == Some(slot) {
+                        let hueco = hueco_album(
+                            paleta,
+                            acento,
+                            true,
+                            "hueco-destino",
+                            slot,
+                        );
+                        bloques.push(envolver_muelle_album(
+                            "fav-hueco-destino",
+                            izquierda,
+                            arriba,
+                            true,
+                            hueco,
+                        ));
+                        continue;
+                    }
+                    let subyacente = match plan_favoritos.hueco_destino {
+                        Some(hueco) if slot > hueco => slot - 1,
+                        _ => slot,
+                    };
+                    if plan_favoritos.hueco_origen == Some(subyacente) {
+                        let hueco = hueco_album(
+                            paleta,
+                            acento,
+                            false,
+                            "hueco-origen",
+                            subyacente,
+                        );
+                        bloques.push(
+                            div()
+                                .absolute()
+                                .left(px(izquierda))
+                                .top(px(arriba))
+                                .child(hueco)
+                                .into_any_element(),
+                        );
+                        continue;
+                    }
+                    let Some((posicion_guardada, album_indice)) =
+                        favoritos_visibles.get(subyacente).copied()
+                    else {
+                        continue;
+                    };
+                    let Some(album) = self.coleccion.albums.get(album_indice) else {
+                        continue;
+                    };
+                    let tarjeta = construir_tarjeta_album(
+                        album_indice,
+                        album,
+                        Some(subyacente),
+                        Some(posicion_guardada),
+                        false,
+                        &estilo,
+                    );
+                    bloques.push(envolver_muelle_album(
+                        &format!("fav-{album_indice}"),
+                        izquierda,
+                        arriba,
+                        arrastrando,
+                        tarjeta,
+                    ));
+                }
+            }
+        }
+
+        if let Some(y) = disposicion.divisor_y
+            && y <= visible_fin
+            && y + ALTO_DIVISOR_ALBUMES >= visible_ini
+        {
+            bloques.push(bloque_divisor_albumes(y, disposicion.ancho_fila));
+        }
+        if let Some(y) = disposicion.inicio_todos
+            && y <= visible_fin
+            && y + ALTO_CABECERA_SECCION_ALBUMES >= visible_ini
+        {
+            bloques.push(bloque_cabecera_albumes(
+                y,
+                disposicion.ancho_fila,
+                SharedString::from(cadena(Clave::AlbumesTodos)),
+                color(paleta.texto_tenue),
+            ));
+        }
+
+        if filas_grilla > 0 {
+            let inicio = disposicion.inicio_filas_grilla;
+            let fila_ini = if visible_ini <= inicio {
+                0
+            } else {
+                (((visible_ini - inicio) / ALTO_FILA_ALBUM).floor() as usize).min(filas_grilla)
+            };
+            let fila_fin = ((((visible_fin - inicio).max(0.0)) / ALTO_FILA_ALBUM).ceil() as usize)
+                .min(filas_grilla);
+            for fila in fila_ini..fila_fin {
+                let inicio_celdas = fila * columnas;
+                let fin_celdas = (inicio_celdas + columnas).min(indices.len());
+                let mut celdas = Vec::with_capacity(fin_celdas.saturating_sub(inicio_celdas));
+                for posicion in inicio_celdas..fin_celdas {
+                    let indice = indices[posicion];
+                    let Some(album) = self.coleccion.albums.get(indice) else {
+                        continue;
+                    };
+                    celdas.push(construir_tarjeta_album(
+                        indice,
+                        album,
+                        Some(total_favoritos + posicion),
+                        None,
+                        false,
+                        &estilo,
+                    ));
+                }
+                let y = inicio + fila as f32 * ALTO_FILA_ALBUM;
+                bloques.push(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(px(y))
+                        .h(px(ALTO_FILA_ALBUM))
+                        .px(px(MARGEN_GRILLA))
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(SEPARACION_GRILLA))
+                                .w(px(disposicion.ancho_fila))
+                                .h(px(ALTO_TARJETA_ALBUM))
+                                .children(celdas),
+                        )
+                        .into_any_element(),
+                );
+            }
+        }
+
+        let contenido = div()
+            .relative()
+            .flex_shrink_0()
+            .w_full()
+            .h(px(disposicion.alto_total + alto_reserva_barra()))
+            .opacity(opacidad_rejilla)
+            .children(bloques)
+            .into_any_element();
+
+        let offset = self.handle_albumes.offset();
+        let maximo = self.handle_albumes.max_offset();
+        let sombra_sup = offset.y < px(-0.5);
+        let sombra_inf = f32::from(maximo.y) > 0.5
+            && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
+        let handle_scroll = self.handle_albumes.clone();
+        let handle_rueda = self.handle_albumes.clone();
+        let handle_barra = self.handle_albumes.clone();
+        let handle_muestreo = self.handle_albumes.clone();
+        let bounds_lista = self.bounds_lista_albumes.clone();
+        let entidad_muestreo = debil.clone();
+        let offset_pintado = offset_y;
+        let muestreo = muestreo_scroll(handle_muestreo, move |offset, _window, app| {
+            let nuevo = a_diseno(f32::from(offset.y));
+            if (nuevo - offset_pintado).abs() > 0.5 {
+                entidad_muestreo
+                    .update(app, |_this, cx| cx.notify())
+                    .ok();
+            }
+        });
+
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .w_full()
+            .child(
+                div()
+                    .id("album-scroll")
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .w_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&handle_scroll)
+                    .child(contenido),
+            )
+            .child(captura_bounds_lista(bounds_lista))
+            .child(muestreo)
+            .child(sombra_superior_bajo_barra(
+                "albumes-sup",
+                fondo_pagina,
+                sombra_sup,
+            ))
+            .child(sombra_inferior("albumes-inf", fondo_pagina, sombra_inf))
+            .child(RuedaSuave::nueva("rueda_albumes", handle_rueda).respetar_bloqueo())
+            .child(
+                BarraScroll::vertical_con_acento("barra_albumes", handle_barra, acento)
+                    .respetar_bloqueo()
+                    .con_inset_superior(ALTO_BARRA_TITULO),
+            )
+            .into_any_element()
     }
 
     // -----------------------------------------------------------------
@@ -1966,6 +2087,7 @@ impl Raiz {
                     .child(cadena(Clave::ListaSinCancionesDetalle)),
             );
         }
+        scroll = scroll.child(div().h(px(alto_reserva_barra())).flex_shrink_0());
         let offset = handle.offset();
         let maximo = handle.max_offset();
         let sombra_sup = offset.y < gpui::px(-0.5);
@@ -2314,6 +2436,571 @@ impl Raiz {
     }
 }
 
+/// Estilo compartido por las tarjetas de la grilla de álbumes y del carril de
+/// favoritos.
+#[derive(Clone)]
+struct EstiloTarjetaAlbum {
+    paleta: PaletaAlbum,
+    acento: Hsla,
+    pista_actual: Option<PathBuf>,
+    reproduciendo: bool,
+    resplandor: f32,
+    hover: Option<usize>,
+    cursor: Option<CursorLista>,
+    modo_teclado: bool,
+    interactiva: bool,
+    debil: gpui::WeakEntity<Raiz>,
+    recien_soltado: Option<(usize, u64)>,
+    /// Álbum cuyo botón de favorito está enfocado en modo teclado.
+    album_con_boton_foco: Option<usize>,
+}
+
+/// Tarjeta de álbum reutilizada por la grilla y por la sección de favoritos.
+fn construir_tarjeta_album(
+    indice: usize,
+    album: &crate::coleccion::models::Album,
+    posicion_grid: Option<usize>,
+    desde_favoritos: Option<usize>,
+    atenuada: bool,
+    estilo: &EstiloTarjetaAlbum,
+) -> AnyElement {
+    let titulo = album.titulo.clone();
+    let artista = artista_visible(&album.artista).to_string();
+    let caratula = album.caratula.clone();
+    let actual = estilo
+        .pista_actual
+        .as_deref()
+        .is_some_and(|ruta| album.pistas.iter().any(|p| p.ruta == *ruta));
+    let es_cursor = posicion_grid.is_some_and(|posicion| {
+        estilo.modo_teclado
+            && estilo
+                .cursor
+                .as_ref()
+                .is_some_and(|cursor| cursor.zona == ZonaLista::Albumes && cursor.indice == posicion)
+    });
+    let hovered = estilo.hover == Some(indice);
+    let paleta = estilo.paleta;
+    let acento = estilo.acento;
+    let resplandor = estilo.resplandor;
+    let reproduciendo = estilo.reproduciendo;
+    let interactiva = estilo.interactiva;
+
+    let id = if desde_favoritos.is_some() {
+        SharedString::from(format!("album-favorito-tarjeta-{indice}"))
+    } else {
+        SharedString::from(format!("album-tarjeta-{indice}"))
+    };
+    let bounds_portada = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+    let bounds_click = bounds_portada.clone();
+    let debil_click = estilo.debil.clone();
+    let debil_hover = estilo.debil.clone();
+
+    let mut fondo_actual: Option<AnyElement> = None;
+    if actual {
+        let fondo = div()
+            .absolute()
+            .inset(px(-8.0))
+            .rounded(px(6.0))
+            .bg(color(panel_alt()));
+        fondo_actual = Some(fondo.into_any_element());
+    }
+
+    let cover = portada(caratula.as_ref(), LADO_PORTADA, color(panel_alt()));
+    let mut portada_el = div().relative().child(cover);
+    if actual && resplandor > 0.01 {
+        portada_el = portada_el
+            .rounded(px(6.0))
+            .shadow(sombra_resplandor_album(acento, resplandor));
+    }
+    if actual {
+        let opacidad = if reproduciendo { 1.0 } else { 0.5 };
+        portada_el = portada_el.child(
+            div()
+                .absolute()
+                .inset(px(-2.0))
+                .rounded(px(8.0))
+                .border_2()
+                .border_color(acento)
+                .opacity(opacidad),
+        );
+    }
+    let celda_portada = bounds_click.clone();
+    portada_el = portada_el.child(
+        canvas(
+            move |bounds, _, _| celda_portada.set(bounds),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0(),
+    );
+
+    let es_favorito = desde_favoritos.is_some();
+    let boton_foco = estilo.album_con_boton_foco == Some(indice);
+    if hovered || boton_foco {
+        let debil_boton = estilo.debil.clone();
+        let mut boton = div()
+            .id(SharedString::from(format!("album-favorito-boton-{indice}")))
+            .absolute()
+            .top(px(ESPACIO_S / 2.0))
+            .right(px(ESPACIO_S / 2.0))
+            .size(px(LADO_BOTON_ICONO_PEQUENO))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(color(crate::tema::panel_alt()))
+            .shadow(vec![BoxShadow {
+                color: crate::comps::tokens::con_alfa(0x000000, 0x66),
+                offset: point(px(0.0), px(2.0)),
+                blur_radius: px(6.0),
+                spread_radius: px(0.0),
+                inset: false,
+            }])
+            .child(
+                svg()
+                    .path(if es_favorito {
+                        RUTA_ICONO_FAVORITO_LLENO
+                    } else {
+                        RUTA_ICONO_FAVORITOS
+                    })
+                    .size(px(ICONO_S))
+                    .text_color(color(crate::tema::texto())),
+            )
+            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                cx.stop_propagation();
+            })
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                debil_boton
+                    .update(cx, |this, cx| this.alternar_favorito_album(indice, cx))
+                    .ok();
+            });
+        if boton_foco {
+            boton = boton
+                .border_2()
+                .border_color(color(crate::tema::anillo_foco()));
+        }
+        portada_el = portada_el.child(boton);
+    }
+
+    let titulo_color = if actual {
+        acento
+    } else {
+        color(paleta.texto)
+    };
+    let titulo_el = Marquesina::nueva(titulo, titulo_color)
+        .ancho(LADO_PORTADA)
+        .titulo()
+        .activar(hovered);
+    let artista_el = Marquesina::nueva(artista, color(paleta.texto_tenue))
+        .tamano(TEXTO_S)
+        .ancho(LADO_PORTADA)
+        .activar(hovered);
+
+    let mut tarjeta_el = div()
+        .id(id)
+        .relative()
+        .flex()
+        .flex_col()
+        .w(px(LADO_PORTADA))
+        .gap(px(ESPACIO_S));
+    if let Some(fondo) = fondo_actual {
+        tarjeta_el = tarjeta_el.child(fondo);
+    }
+    tarjeta_el = tarjeta_el
+        .child(portada_el)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(GAP_TITULO_ARTISTA_ALBUM))
+                .w_full()
+                .min_w(px(0.0))
+                .child(div().w_full().min_w(px(0.0)).child(titulo_el))
+                .child(div().w_full().min_w(px(0.0)).child(artista_el)),
+        )
+        .on_hover(move |hoverado, _window, cx| {
+            debil_hover
+                .update(cx, |this, cx| {
+                    let nuevo = if *hoverado {
+                        Some(indice)
+                    } else if this.album_tarjeta_hover == Some(indice) {
+                        None
+                    } else {
+                        this.album_tarjeta_hover
+                    };
+                    if this.album_tarjeta_hover != nuevo {
+                        this.album_tarjeta_hover = nuevo;
+                        cx.notify();
+                    }
+                })
+                .ok();
+        })
+        .on_click(move |_, _window, cx| {
+            if !interactiva || cx.has_active_drag() {
+                return;
+            }
+            debil_click
+                .update(cx, |this, cx| {
+                    let origen = bounds_click.get();
+                    this.abrir_album_animado(indice, origen, cx);
+                })
+                .ok();
+        });
+    if let Some(posicion_favorito) = desde_favoritos {
+        tarjeta_el = tarjeta_el.on_drag(
+            ArrastreAlbum {
+                album: indice,
+                desde_favoritos: Some(posicion_favorito),
+            },
+            move |_, _, _, cx| {
+                cx.new(|_| FantasmaAlbum {
+                    caratula: caratula.clone(),
+                    acento,
+                    actual,
+                    reproduciendo,
+                    resplandor,
+                })
+            },
+        );
+    }
+    if es_cursor {
+        tarjeta_el = tarjeta_el.child(anillo_cursor(acento));
+    }
+    if atenuada {
+        tarjeta_el = tarjeta_el.opacity(0.35);
+    }
+    if let Some((_, generacion)) = estilo
+        .recien_soltado
+        .filter(|(soltado, _)| *soltado == indice)
+    {
+        tarjeta_el
+            .with_animation(
+                SharedString::from(format!("album-soltado-{indice}-{generacion}")),
+                gpui::Animation::new(std::time::Duration::from_millis(320))
+                    .with_easing(gpui::ease_out_quint()),
+                |el, progreso| {
+                    el.opacity(progreso)
+                        .relative()
+                        .top(px((1.0 - progreso) * 12.0))
+                },
+            )
+            .into_any_element()
+    } else {
+        tarjeta_el.into_any_element()
+    }
+}
+
+/// Posiciones verticales y horizontales de las secciones de la lista de Álbumes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DisposicionAlbumes {
+    pub inicio_favoritos: f32,
+    pub inicio_filas_favoritas: f32,
+    pub fin_favoritas: f32,
+    pub divisor_y: Option<f32>,
+    pub inicio_todos: Option<f32>,
+    pub inicio_filas_grilla: f32,
+    pub alto_total: f32,
+    pub izquierda_bloque: f32,
+    pub ancho_fila: f32,
+}
+
+/// Calcula la disposición de la lista unificada con secciones de altura variable.
+pub(crate) fn disposicion_albumes(
+    mostrar_seccion: bool,
+    filas_favoritas: usize,
+    filas_grilla: usize,
+    columnas: usize,
+    ancho_lista: f32,
+) -> DisposicionAlbumes {
+    let columnas = columnas.max(1);
+    let ancho_fila = columnas as f32 * LADO_PORTADA
+        + columnas.saturating_sub(1) as f32 * SEPARACION_GRILLA;
+    let izquierda_bloque = ((ancho_lista - ancho_fila) / 2.0).max(0.0);
+    let mut y = ALTO_BARRA_TITULO + MARGEN_GRILLA;
+    let inicio_favoritos = y;
+    let (inicio_filas_favoritas, fin_favoritas) = if mostrar_seccion {
+        let inicio = y + ALTO_CABECERA_SECCION_ALBUMES;
+        let fin = inicio + filas_favoritas as f32 * ALTO_FILA_ALBUM;
+        y = fin;
+        (inicio, fin)
+    } else {
+        (y, y)
+    };
+    let divisor_y = if mostrar_seccion && filas_favoritas > 0 && filas_grilla > 0 {
+        let divisor = y;
+        y += ALTO_DIVISOR_ALBUMES;
+        Some(divisor)
+    } else {
+        None
+    };
+    let (inicio_todos, inicio_filas_grilla) = if filas_grilla > 0 {
+        let cabecera = y;
+        y += ALTO_CABECERA_SECCION_ALBUMES;
+        (Some(cabecera), y)
+    } else {
+        (None, y)
+    };
+    if filas_grilla > 0 {
+        y += filas_grilla as f32 * ALTO_FILA_ALBUM;
+    }
+    DisposicionAlbumes {
+        inicio_favoritos,
+        inicio_filas_favoritas,
+        fin_favoritas,
+        divisor_y,
+        inicio_todos,
+        inicio_filas_grilla,
+        alto_total: y,
+        izquierda_bloque,
+        ancho_fila,
+    }
+}
+
+const MUELLE_ALBUMES: SpringConfig = SpringConfig::new(520.0, 46.0, 1.0);
+
+/// Coloca un elemento en absoluto; con `animar` lo envuelve en un muelle de dos
+/// ejes. Los muelles solo se usan durante un arrastre para que redimensionar la
+/// ventana no deje a los favoritos moviéndose respecto a la grilla.
+fn envolver_muelle_album(
+    clave: &str,
+    izquierda: f32,
+    arriba: f32,
+    animar: bool,
+    contenido: AnyElement,
+) -> AnyElement {
+    // Se mantiene la misma estructura montada siempre para no parpadear al
+    // empezar o terminar el arrastre: en reposo el muelle salta al destino
+    // (`Completed`) y solo se anima (`Running`) mientras se arrastra.
+    let reproduccion = if animar {
+        SpringPlayback::Running
+    } else {
+        SpringPlayback::Completed
+    };
+    let animacion_x = SpringAnimation::new(MUELLE_ALBUMES)
+        .to(izquierda)
+        .with_epsilon(0.2)
+        .playback(reproduccion);
+    let animacion_y = SpringAnimation::new(MUELLE_ALBUMES)
+        .to(arriba)
+        .with_epsilon(0.2)
+        .playback(reproduccion);
+    let interior = div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w(px(LADO_PORTADA))
+        .h(px(ALTO_TARJETA_ALBUM))
+        .with_spring(
+            SharedString::from(format!("{clave}-x")),
+            animacion_x,
+            |el, x| el.left(px(x)),
+        )
+        .child(contenido);
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w(px(LADO_PORTADA))
+        .h(px(ALTO_TARJETA_ALBUM))
+        .with_spring(
+            SharedString::from(format!("{clave}-y")),
+            animacion_y,
+            |el, y| el.top(px(y)),
+        )
+        .child(interior)
+        .into_any_element()
+}
+
+fn bloque_cabecera_albumes(
+    y: f32,
+    ancho_fila: f32,
+    texto: SharedString,
+    color_texto: Hsla,
+) -> AnyElement {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(y))
+        .h(px(ALTO_CABECERA_SECCION_ALBUMES))
+        .px(px(MARGEN_GRILLA))
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .w(px(ancho_fila))
+                .h_full()
+                .flex()
+                .items_center()
+                .text_size(px(TEXTO_S))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(color_texto)
+                .child(texto),
+        )
+        .into_any_element()
+}
+
+fn bloque_divisor_albumes(y: f32, ancho_fila: f32) -> AnyElement {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(y))
+        .h(px(ALTO_DIVISOR_ALBUMES))
+        .px(px(MARGEN_GRILLA))
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .w(px(ancho_fila))
+                .h(px(ALTO_DIVISOR_ALBUMES))
+                .bg(color(borde())),
+        )
+        .into_any_element()
+}
+
+/// Plan visual de la sección de álbumes favoritos durante un arrastre.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PlanHuecosFavoritos {
+    pub slots: usize,
+    pub filas: usize,
+    pub hueco_destino: Option<usize>,
+    pub hueco_origen: Option<usize>,
+}
+
+impl PlanHuecosFavoritos {
+    pub(crate) fn sin_arrastre(total: usize, columnas: usize) -> Self {
+        let columnas = columnas.max(1);
+        Self {
+            slots: total,
+            filas: total.div_ceil(columnas),
+            hueco_destino: None,
+            hueco_origen: None,
+        }
+    }
+}
+
+/// Calcula los huecos visibles de la sección mientras se arrastra un álbum.
+///
+/// `desde_favoritos` es la posición guardada si el arrastre viene del carril;
+/// `insercion` es la posición de inserción en el orden visible de favoritos.
+pub(crate) fn plan_huecos_favoritos(
+    visibles: &[(usize, usize)],
+    columnas: usize,
+    desde_favoritos: Option<usize>,
+    sobre_favoritos: bool,
+    insercion: usize,
+    permite_reordenar: bool,
+) -> PlanHuecosFavoritos {
+    let columnas = columnas.max(1);
+    let total = visibles.len();
+    let (hueco_origen, hueco_destino) = match desde_favoritos {
+        None => (None, Some(insercion.min(total))),
+        Some(desde) => {
+            let origen = visibles.iter().position(|(pos, _)| *pos == desde);
+            let destino = match origen {
+                Some(s) if sobre_favoritos && permite_reordenar && insercion != s && insercion != s + 1 => {
+                    Some(insercion.min(total))
+                }
+                _ => None,
+            };
+            (origen, destino)
+        }
+    };
+    let slots = total + usize::from(hueco_destino.is_some());
+    PlanHuecosFavoritos {
+        slots,
+        filas: slots.div_ceil(columnas),
+        hueco_destino,
+        hueco_origen,
+    }
+}
+
+/// Índice de inserción visual `0..=total` dentro de una grilla envolvente.
+///
+/// `x` e `y_contenido` están en unidades de diseño; `inicio_filas` es la Y del
+/// contenido donde arranca la primera fila (incluye el padding superior).
+pub(crate) fn indice_insercion_grilla(
+    x: f32,
+    y_contenido: f32,
+    ancho_lista: f32,
+    columnas: usize,
+    total: usize,
+    inicio_filas: f32,
+) -> usize {
+    if total == 0
+        || columnas == 0
+        || ancho_lista <= 0.0
+        || !x.is_finite()
+        || !y_contenido.is_finite()
+        || !inicio_filas.is_finite()
+    {
+        return 0;
+    }
+    let ancho_fila = columnas as f32 * LADO_PORTADA
+        + columnas.saturating_sub(1) as f32 * SEPARACION_GRILLA;
+    let izquierda = ((ancho_lista - ancho_fila) / 2.0).max(0.0);
+    let x_contenido = x - izquierda;
+    if y_contenido < inicio_filas {
+        return 0;
+    }
+    let y = y_contenido - inicio_filas;
+    let filas = total.div_ceil(columnas);
+    let fila = (y / ALTO_FILA_ALBUM).floor() as usize;
+    if fila >= filas {
+        return total;
+    }
+    let columna = if x_contenido <= 0.0 {
+        0
+    } else if x_contenido >= ancho_fila {
+        columnas
+    } else {
+        let paso = LADO_PORTADA + SEPARACION_GRILLA;
+        let columna_celda = ((x_contenido / paso).floor() as usize).min(columnas - 1);
+        let centro = columna_celda as f32 * paso + LADO_PORTADA / 2.0;
+        if x_contenido > centro {
+            columna_celda + 1
+        } else {
+            columna_celda
+        }
+    };
+    (fila * columnas + columna).min(total)
+}
+
+/// Hueco de una tarjeta durante un arrastre: origen abandonado o destino.
+pub(crate) fn hueco_album(
+    paleta: PaletaAlbum,
+    acento: Hsla,
+    es_destino: bool,
+    clave: &'static str,
+    indice: usize,
+) -> AnyElement {
+    let borde = if es_destino {
+        acento
+    } else {
+        color(paleta.borde)
+    };
+    let fondo = if es_destino {
+        color(paleta.panel_alt)
+    } else {
+        color(paleta.panel)
+    };
+    div()
+        .w(px(LADO_PORTADA))
+        .h(px(ALTO_TARJETA_ALBUM))
+        .rounded(px(6.0))
+        .border(px(if es_destino { 2.0 } else { 1.0 }))
+        .border_color(borde)
+        .bg(fondo)
+        .with_animation(
+            SharedString::from(format!("{clave}-{indice}")),
+            gpui::Animation::new(std::time::Duration::from_millis(140)),
+            move |el, progreso| el.opacity(0.2 + 0.5 * progreso),
+        )
+        .into_any_element()
+}
+
 /// Fila fantasma que sigue al puntero durante el arrastre de filas.
 pub(crate) struct FantasmaFila {
     pub indice: Rc<Cell<usize>>,
@@ -2439,6 +3126,48 @@ impl Render for FantasmaFila {
                 SharedString::from(format!("fantasma_fila_{}", self.inicial)),
                 gpui::Animation::new(std::time::Duration::from_millis(140)),
                 |el, delta| el.opacity(0.75 + 0.25 * delta),
+            )
+    }
+}
+
+/// Carátula fantasma que sigue al puntero durante el arrastre de un álbum.
+pub(crate) struct FantasmaAlbum {
+    pub caratula: Option<PathBuf>,
+    pub acento: Hsla,
+    pub actual: bool,
+    pub reproduciendo: bool,
+    pub resplandor: f32,
+}
+
+impl Render for FantasmaAlbum {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let cover = portada(self.caratula.as_ref(), LADO_PORTADA, color(panel_alt()));
+        let mut portada_el = div().relative().child(cover);
+        if self.actual && self.resplandor > 0.01 {
+            portada_el = portada_el
+                .rounded(px(6.0))
+                .shadow(sombra_resplandor_album(self.acento, self.resplandor));
+        }
+        if self.actual {
+            let opacidad = if self.reproduciendo { 1.0 } else { 0.5 };
+            portada_el = portada_el.child(
+                div()
+                    .absolute()
+                    .inset(px(-2.0))
+                    .rounded(px(8.0))
+                    .border_2()
+                    .border_color(self.acento)
+                    .opacity(opacidad),
+            );
+        }
+        div()
+            .w(px(LADO_PORTADA))
+            .h(px(LADO_PORTADA))
+            .child(portada_el)
+            .with_animation(
+                SharedString::from("fantasma_album"),
+                gpui::Animation::new(std::time::Duration::from_millis(140)),
+                |el, delta| el.opacity(0.8 + 0.2 * delta),
             )
     }
 }
@@ -2611,4 +3340,112 @@ pub(crate) fn colores_secundario(paleta: &PaletaAlbum) -> ColoresBoton {
         border: Some(color(paleta.borde)),
     }
 }
+
+#[cfg(test)]
+mod pruebas {
+    use super::{
+        ALTO_CABECERA_SECCION_ALBUMES, ALTO_DIVISOR_ALBUMES, ALTO_FILA_ALBUM, LADO_PORTADA,
+        MARGEN_GRILLA, SEPARACION_GRILLA, disposicion_albumes, indice_insercion_grilla,
+        plan_huecos_favoritos,
+    };
+    use crate::tema::ALTO_BARRA_TITULO;
+
+    #[test]
+    fn disposicion_apila_secciones_sin_solaparse() {
+        let base = ALTO_BARRA_TITULO + MARGEN_GRILLA;
+        let ancho_fila = 3.0 * LADO_PORTADA + 2.0 * SEPARACION_GRILLA;
+        let ancho_lista = ancho_fila + 2.0 * MARGEN_GRILLA;
+        let sin_favoritos = disposicion_albumes(false, 0, 2, 3, ancho_lista);
+        assert_eq!(sin_favoritos.inicio_todos, Some(base));
+        assert_eq!(
+            sin_favoritos.inicio_filas_grilla,
+            base + ALTO_CABECERA_SECCION_ALBUMES
+        );
+        assert_eq!(sin_favoritos.divisor_y, None);
+        assert_eq!(
+            sin_favoritos.alto_total,
+            base + ALTO_CABECERA_SECCION_ALBUMES + 2.0 * ALTO_FILA_ALBUM
+        );
+
+        let con_favoritos = disposicion_albumes(true, 2, 1, 3, ancho_lista);
+        assert_eq!(con_favoritos.inicio_filas_favoritas, base + ALTO_CABECERA_SECCION_ALBUMES);
+        assert_eq!(con_favoritos.fin_favoritas, con_favoritos.inicio_filas_favoritas + 2.0 * ALTO_FILA_ALBUM);
+        assert_eq!(con_favoritos.divisor_y, Some(con_favoritos.fin_favoritas));
+        assert_eq!(
+            con_favoritos.inicio_todos,
+            Some(con_favoritos.fin_favoritas + ALTO_DIVISOR_ALBUMES)
+        );
+        assert_eq!(
+            con_favoritos.inicio_filas_grilla,
+            con_favoritos.inicio_todos.unwrap() + ALTO_CABECERA_SECCION_ALBUMES
+        );
+        assert_eq!(
+            con_favoritos.alto_total,
+            con_favoritos.inicio_filas_grilla + ALTO_FILA_ALBUM
+        );
+        assert_eq!(con_favoritos.ancho_fila, ancho_fila);
+        assert_eq!(con_favoritos.izquierda_bloque, MARGEN_GRILLA);
+    }
+
+    #[test]
+    fn insercion_en_grilla_envolvente_por_filas_y_columnas() {
+        let paso = LADO_PORTADA + SEPARACION_GRILLA;
+        let ancho = 3.0 * LADO_PORTADA + 2.0 * SEPARACION_GRILLA;
+        let inicio = 100.0;
+        // Borde izquierdo de la primera fila.
+        assert_eq!(indice_insercion_grilla(-5.0, inicio + 10.0, ancho, 3, 5, inicio), 0);
+        // Antes de la primera fila (cabecera): inicio.
+        assert_eq!(indice_insercion_grilla(5.0, inicio - 5.0, ancho, 3, 5, inicio), 0);
+        // Mitad derecha de la primera tarjeta: después de ella.
+        assert_eq!(
+            indice_insercion_grilla(paso * 0.8, inicio + 10.0, ancho, 3, 5, inicio),
+            1
+        );
+        // Borde derecho de la fila: inicio de la siguiente.
+        assert_eq!(
+            indice_insercion_grilla(ancho + 5.0, inicio + 10.0, ancho, 3, 5, inicio),
+            3
+        );
+        // Segunda fila, primera tarjeta.
+        assert_eq!(
+            indice_insercion_grilla(5.0, inicio + ALTO_FILA_ALBUM + 5.0, ancho, 3, 5, inicio),
+            3
+        );
+        // Por debajo de la última fila: al final.
+        assert_eq!(
+            indice_insercion_grilla(5.0, inicio + ALTO_FILA_ALBUM * 4.0, ancho, 3, 5, inicio),
+            5
+        );
+    }
+
+    #[test]
+    fn plan_de_huecos_de_favoritos() {
+        let visibles = vec![(10, 0), (11, 1), (12, 2)];
+        // Desde la grilla: hueco de destino siempre, sin hueco de origen.
+        let plan = plan_huecos_favoritos(&visibles, 2, None, false, 1, true);
+        assert_eq!(plan.slots, 4);
+        assert_eq!(plan.filas, 2);
+        assert_eq!(plan.hueco_destino, Some(1));
+        assert_eq!(plan.hueco_origen, None);
+        // Reordenando: origen en el 1 y destino al final.
+        let plan = plan_huecos_favoritos(&visibles, 2, Some(11), true, 3, true);
+        assert_eq!(plan.hueco_origen, Some(1));
+        assert_eq!(plan.hueco_destino, Some(3));
+        assert_eq!(plan.slots, 4);
+        // Soltar sobre su propio hueco no añade hueco de destino.
+        let plan = plan_huecos_favoritos(&visibles, 2, Some(11), true, 1, true);
+        assert_eq!(plan.hueco_origen, Some(1));
+        assert_eq!(plan.hueco_destino, None);
+        assert_eq!(plan.slots, 3);
+        // Con filtro activo no se reordena.
+        let plan = plan_huecos_favoritos(&visibles, 2, Some(11), true, 3, false);
+        assert_eq!(plan.hueco_origen, Some(1));
+        assert_eq!(plan.hueco_destino, None);
+    }
+}
+
+
+
+
+
 

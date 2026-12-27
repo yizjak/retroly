@@ -66,6 +66,8 @@
   "plural.cancion.plural": "canciones",
 
   "albumes.sin_resultados": "Ningún álbum coincide con la búsqueda",
+  "albumes.favoritos": "ÁLBUMES FAVORITOS",
+  "albumes.todos": "TODOS",
   "albumes.vacios": "Sin álbumes",
   "albumes.vacios_detalle": "La colección está vacía",
   "albumes.sin_musica": "No se encontró música en la carpeta configurada",
@@ -114,9 +116,6 @@
   "ajustes.tema.sistema": "Sistema",
   "ajustes.categoria": "CATEGORÍA AL ABRIR",
   "ajustes.zoom": "ESCALA",
-  "ajustes.zoom.s": "S",
-  "ajustes.zoom.m": "M",
-  "ajustes.zoom.l": "L",
   "ajustes.vidrio": "EFECTO DE VIDRIO",
   "ajustes.vidrio.ayuda": "Fondo translúcido de la ventana principal con Mica (Windows 11) o Acrílico (Windows 10).",
   "ajustes.colores_interfaz": "COLORES DE LA INTERFAZ",
