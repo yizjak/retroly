@@ -181,6 +181,25 @@ pub(super) fn brillo_pulso(indice: usize, fase_base: f32) -> f32 {
 
 /// Variante de tamaño para la cabecera inmersiva.
 pub(super) fn indicador_reproduccion_lado(activo: bool, color: Hsla, lado: f32) -> AnyElement {
+    indicador_reproduccion_alfa(activo, color, lado, 0.25)
+}
+
+/// Variante con opacidad de pausa explícita, para reforzar los puntos sobre el
+/// hover del monitor de la barra.
+pub(super) fn indicador_reproduccion_con_alfa(
+    activo: bool,
+    color: Hsla,
+    alfa_pausa: f32,
+) -> AnyElement {
+    indicador_reproduccion_alfa(activo, color, TAMANO_PUNTO, alfa_pausa)
+}
+
+fn indicador_reproduccion_alfa(
+    activo: bool,
+    color: Hsla,
+    lado: f32,
+    alfa_pausa: f32,
+) -> AnyElement {
     let fase_base = if activo {
         PULSO_INICIO.elapsed().as_secs_f32() * 1000.0 / MS_PULSO as f32
     } else {
@@ -197,7 +216,7 @@ pub(super) fn indicador_reproduccion_lado(activo: bool, color: Hsla, lado: f32) 
                     .into_any_element(),
             );
         } else {
-            puntos.push(punto.opacity(0.25).into_any_element());
+            puntos.push(punto.opacity(alfa_pausa).into_any_element());
         }
     }
     div()

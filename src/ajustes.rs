@@ -115,6 +115,30 @@ pub enum IdiomaPreferido {
     Chino,
 }
 
+/// Animación del grupo derecho de la barra del reproductor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MonitorBarra {
+    /// Dos hilos (graves y agudos) que se cruzan parcialmente.
+    #[default]
+    HiloFrecuenciador,
+    /// Banda simétrica rellena que crece con la amplitud de la canción.
+    OndaAmplitud,
+    /// Indicador clásico de tres puntos.
+    Puntitos,
+}
+
+impl MonitorBarra {
+    /// Siguiente animación del ciclo al pulsar el monitor.
+    pub fn siguiente(self) -> Self {
+        match self {
+            Self::HiloFrecuenciador => Self::OndaAmplitud,
+            Self::OndaAmplitud => Self::Puntitos,
+            Self::Puntitos => Self::HiloFrecuenciador,
+        }
+    }
+}
+
 /// Categoría de la colección que se muestra al abrir la aplicación.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -514,6 +538,15 @@ pub struct Ajustes {
     /// por defecto.
     #[serde(default = "fondos_color_por_defecto")]
     pub fondos_color: bool,
+    /// Animación activa del grupo derecho de la barra.
+    ///
+    /// Se alterna pulsando el propio monitor y se conserva entre arranques.
+    #[serde(default)]
+    pub monitor_barra: MonitorBarra,
+    /// Antiguo interruptor binario del monitor; se lee para migrar a
+    /// `monitor_barra` y no se vuelve a escribir.
+    #[serde(rename = "onda_barra", default, skip_serializing)]
+    onda_barra_legado: Option<bool>,
     /// Resplandor de vúmetro detrás del panel de la casetera.
     #[serde(default = "efecto_resplandor_por_defecto")]
     pub efecto_resplandor: bool,
@@ -672,6 +705,8 @@ impl Default for Ajustes {
             colores_reproduccion: colores_reproduccion_por_defecto(),
             colores_album: colores_album_por_defecto(),
             fondos_color: fondos_color_por_defecto(),
+            monitor_barra: MonitorBarra::default(),
+            onda_barra_legado: None,
             efecto_resplandor: efecto_resplandor_por_defecto(),
             casete_clasico: false,
             pestana_letras: PestanaLetras::default(),
@@ -779,6 +814,18 @@ impl Ajustes {
         )
     }
 
+    /// Pasa el antiguo `onda_barra` binario a `monitor_barra`: apagado vuelve
+    /// a los puntitos; encendido conserva el valor por defecto (hilo).
+    fn migrar_monitor_legado(&mut self) -> bool {
+        let Some(activo) = self.onda_barra_legado.take() else {
+            return false;
+        };
+        if !activo {
+            self.monitor_barra = MonitorBarra::Puntitos;
+        }
+        true
+    }
+
     /// Pasa el antiguo campo `colores` a los interruptores y lo descarta.
     /// Devuelve `true` si había algo que migrar (para reescribir el config).
     fn migrar_nivel_legado(&mut self) -> bool {
@@ -873,6 +920,7 @@ pub fn cargar() -> Ajustes {
             ajustes.categoria_inicial = ajustes.categoria_inicial.como_inicial();
             ajustes.volumen = ajustes.volumen.clamp(0.0, 1.0);
             ajustes.migrar_nivel_legado();
+            ajustes.migrar_monitor_legado();
             ajustes.normalizar_carpetas();
             // Las carpetas ausentes se conservan en la configuración: una
             // unidad desconectada puede volver y el escaneo ya sabe conservar
@@ -977,6 +1025,37 @@ mod pruebas {
         // El nivel ya no se guarda.
         let json = serde_json::to_string(&personalizado).expect("serializa los ajustes");
         assert!(!json.contains("\"colores\""));
+    }
+
+    #[test]
+    fn el_monitor_de_la_barra_cicla_y_migra_el_interruptor_antiguo() {
+        assert_eq!(
+            MonitorBarra::default(),
+            MonitorBarra::HiloFrecuenciador
+        );
+        assert_eq!(
+            MonitorBarra::HiloFrecuenciador.siguiente(),
+            MonitorBarra::OndaAmplitud
+        );
+        assert_eq!(MonitorBarra::OndaAmplitud.siguiente(), MonitorBarra::Puntitos);
+        assert_eq!(
+            MonitorBarra::Puntitos.siguiente(),
+            MonitorBarra::HiloFrecuenciador
+        );
+
+        let mut apagado: Ajustes =
+            serde_json::from_str(r#"{"onda_barra":false}"#).expect("lee config antiguo");
+        assert!(apagado.migrar_monitor_legado());
+        assert_eq!(apagado.monitor_barra, MonitorBarra::Puntitos);
+
+        let mut encendido: Ajustes =
+            serde_json::from_str(r#"{"onda_barra":true}"#).expect("lee config antiguo");
+        assert!(encendido.migrar_monitor_legado());
+        assert_eq!(encendido.monitor_barra, MonitorBarra::HiloFrecuenciador);
+
+        let json = serde_json::to_string(&encendido).expect("serializa los ajustes");
+        assert!(json.contains("\"monitor_barra\":\"hilo_frecuenciador\""));
+        assert!(!json.contains("\"onda_barra\""));
     }
 
     #[test]

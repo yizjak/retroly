@@ -23,7 +23,10 @@ use crate::comps::deslizador::{
 };
 use crate::comps::interaccion::Marquesina;
 use crate::ui::caratulas::portada;
-use crate::ui::indicador::indicador_reproduccion;
+use crate::comps::pintura::silueta_pixelada;
+use crate::ui::indicador::indicador_reproduccion_con_alfa;
+use super::onda::{indicador_onda, indicador_onda_amplitud};
+use crate::ajustes::MonitorBarra;
 use crate::ui::menus::OrigenCancion;
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
@@ -36,9 +39,14 @@ use crate::recursos::{
 };
 use crate::tema::{
     ALFA_BARRA_FLOTANTE, ALTO_CAMPO_COMPACTO, ALTO_SEEK, ANCHO_CAMPO_PORCENTAJE,
-    ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE, ANCHO_TIEMPO_MINIMO, RADIO_TARJETA, borde,
-    panel, panel_alt, texto as texto_color, texto_tenue,
+    ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE, ANCHO_ONDA_BARRA, ANCHO_TIEMPO_MINIMO,
+    LADO_BOTON_ICONO, MARGEN_ICONO, MS_CAIDA_ONDA, MS_SUBIDA_ONDA, RADIO_TARJETA,
+    RECORTE_BOTON, borde, panel, panel_alt, texto as texto_color, texto_tenue,
 };
+/// Punto en pausa del indicador de tres puntos (monitor y resto de la app) y
+/// su refuerzo sobre la caja de hover del monitor.
+const ALFA_PAUSA_PUNTOS: f32 = 0.25;
+const ALFA_PAUSA_PUNTOS_HOVER: f32 = 0.85;
 
 /// Aire del panel de información de la barra.
 const AIRE_PANEL_INFO: f32 = ESPACIO_S;
@@ -556,7 +564,11 @@ impl Raiz {
         if actual.is_none() && self.hover_info_barra {
             self.hover_info_barra = false;
         }
+        if actual.is_none() && self.hover_monitor_barra {
+            self.hover_monitor_barra = false;
+        }
         let hover_info = self.hover_info_barra;
+        let hover_monitor = self.hover_monitor_barra;
 
         let icono_play = if reproduciendo {
             RUTA_ICONO_PAUSA
@@ -747,10 +759,97 @@ impl Raiz {
 
         // --- Grupo derecho ---
         let pulso = if hay_pista {
+            let debil_onda = debil.clone();
+            let debil_hover_monitor = debil.clone();
+            let contenido: AnyElement = match self.ajustes.monitor_barra {
+                MonitorBarra::Puntitos => indicador_reproduccion_con_alfa(
+                    reproduciendo,
+                    acento,
+                    if hover_monitor {
+                        ALFA_PAUSA_PUNTOS_HOVER
+                    } else {
+                        ALFA_PAUSA_PUNTOS
+                    },
+                ),
+                modo => {
+                    let reduce = cx.reduce_motion();
+                    let objetivo = if reproduciendo && !reduce { 1.0 } else { 0.0 };
+                    if reduce {
+                        self.onda_intensidad = 0.0;
+                    } else {
+                        let ahora = std::time::Instant::now();
+                        let dt = self.onda_instante.map_or(0.0, |antes| {
+                            (ahora - antes).as_secs_f32().clamp(0.0, 0.05)
+                        });
+                        self.onda_instante = Some(ahora);
+                        let tau = if objetivo > self.onda_intensidad {
+                            MS_SUBIDA_ONDA as f32 / 1000.0
+                        } else {
+                            MS_CAIDA_ONDA as f32 / 1000.0
+                        };
+                        let paso = 1.0 - (-dt / tau).exp();
+                        self.onda_intensidad += (objetivo - self.onda_intensidad) * paso;
+                        if (objetivo - self.onda_intensidad).abs() < 0.01 {
+                            self.onda_intensidad = objetivo;
+                        }
+                    }
+                    if reproduciendo && !reduce {
+                        if let Some(motor) = &self.motor {
+                            self.onda_picos = motor.onda();
+                        }
+                    }
+                    let animando = (objetivo - self.onda_intensidad).abs() > 0.001;
+                    match modo {
+                        MonitorBarra::OndaAmplitud => indicador_onda_amplitud(
+                            self.onda_picos,
+                            acento,
+                            self.onda_intensidad,
+                            animando,
+                            hover_monitor,
+                        ),
+                        _ => indicador_onda(
+                            self.onda_picos,
+                            acento,
+                            self.onda_intensidad,
+                            animando,
+                            hover_monitor,
+                        ),
+                    }
+                }
+            };
             div()
+                .id("monitor-barra")
+                .relative()
                 .flex()
                 .items_center()
-                .child(indicador_reproduccion(reproduciendo, acento))
+                .justify_center()
+                .flex_shrink_0()
+                .w(px(ANCHO_ONDA_BARRA + MARGEN_ICONO * 2.0))
+                .h(px(LADO_BOTON_ICONO))
+                .on_hover(move |hovered, _window, cx| {
+                    debil_hover_monitor
+                        .update(cx, |this, cx| {
+                            if this.hover_monitor_barra != *hovered {
+                                this.hover_monitor_barra = *hovered;
+                                cx.notify();
+                            }
+                        })
+                        .ok();
+                })
+                .on_click(move |_, _, cx| {
+                    debil_onda
+                        .update(cx, |this, cx| {
+                            this.ajustes.monitor_barra = this.ajustes.monitor_barra.siguiente();
+                            this.persistir_ajustes(cx);
+                            cx.notify();
+                        })
+                        .ok();
+                })
+                .child(
+                    silueta_pixelada(panel_alt_c, RECORTE_BOTON)
+                        .opacity(if hover_monitor { 1.0 } else { 0.0 }),
+                )
+                .child(contenido)
                 .into_any_element()
         } else {
             div().into_any_element()

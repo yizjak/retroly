@@ -48,7 +48,7 @@ use crate::idioma::{Clave, texto, texto_con};
 use crate::utils::formatear::{duracion_escaneo, plural};
 use crate::paleta_album::{PaletaAlbum, PaletasCaratula};
 use crate::play::cola::Cola;
-use crate::play::motor::MotorAudio;
+use crate::play::motor::{OndaBarra, MotorAudio};
 use crate::recursos::{RUTA_ICONO_PAUSA, RUTA_ICONO_PLAY};
 use crate::sesion::{OrigenCola, Sesion};
 use crate::tema::{
@@ -593,6 +593,13 @@ pub struct Raiz {
     pub(super) ventana_principal: gpui::AnyWindowHandle,
     pub(super) ventana_visible: bool,
     pub(super) hover_info_barra: bool,
+    pub(super) hover_monitor_barra: bool,
+    /// Última onda leída del motor para que el monitor caiga sin cortes.
+    pub(super) onda_picos: OndaBarra,
+    /// Envolvente animada del monitor (`0.0` plegado, `1.0` abierto).
+    pub(super) onda_intensidad: f32,
+    /// Instante del último paso de la envolvente del monitor.
+    pub(super) onda_instante: Option<Instant>,
     pub(super) volumen_popup_abierto: bool,
     pub(super) volumen_popup_teclado: bool,
     pub(super) bounds_bocina_barra: Rc<Cell<Bounds<Pixels>>>,
@@ -1063,6 +1070,10 @@ impl Raiz {
             ventana_principal,
             ventana_visible,
             hover_info_barra: false,
+            hover_monitor_barra: false,
+            onda_picos: OndaBarra::VACIA,
+            onda_intensidad: 0.0,
+            onda_instante: None,
             volumen_popup_abierto: false,
             volumen_popup_teclado: false,
             bounds_bocina_barra: Rc::new(Cell::new(Bounds::default())),

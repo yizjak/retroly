@@ -384,9 +384,27 @@ Reglas:
   vertical de volumen en la barra con animación y cierre
   por clic fuera; popup de volumen de la barra y capa de la mini aparecen y
   desaparecen con la máscara y el fundido de los menús solo en vertical (barra
-  de abajo arriba, mini de arriba abajo); volumen cuantizado al 1 %; pulso de
-  reproducción en el grupo
-  derecho.
+  de abajo arriba, mini de arriba abajo); volumen cuantizado al 1 %; monitor de
+  forma de onda en el grupo derecho de la barra (`ui/reproductor/onda.rs` sobre
+  `MotorAudio::onda()`), en el acento de la barra: dos hilos con dinámica propia
+  (graves y agudos) a partir de picos recientes normalizados al
+  máximo de la ventana (detalle también a volumen alto), con curva, suavizado y
+  ventana centrada que muere en dos puntos; cada hilo se inclina a su lado con
+  `hilo_inclinado` y `SESGO_ONDA` (graves hacia arriba, agudos hacia abajo):
+  con el signo a favor alcanza su altura máxima y en contra cruza al otro lado
+  solo una fracción (`1 - 2 * SESGO_ONDA`), sin franja plana en el centro, así
+  se cruzan sin mezclarse del todo; en calma, pausa o fin sus dos hilos
+  plegados forman la línea central (sin línea base aparte), con envolvente
+  animada de amplitud y de opacidad sobre el acento de la barra (atenuada en
+  pausa, plena al sonar); plano con `reduce_motion`. Un clic cicla entre
+  `hilo_frecuenciador` (doble hilo, por defecto), `onda_amplitud` (banda
+  simétrica rellena del inicio, `indicador_onda_amplitud`) y `puntitos`
+  (indicador animado de tres puntos), persistido en `Ajustes::monitor_barra`
+  (migra el antiguo `onda_barra`); la cajita tiene caja de hover con espaciado
+  interior igual a la de los botones vecinos (`silueta_pixelada` con
+  `paleta.panel_alt`, sin tooltip) y refuerza la opacidad del monitor o de los
+  puntos en pausa para que se sigan viendo sobre ella; el indicador de tres
+  puntos sigue en listas e inmersiva.
 - [x] Persistencia de cola, pista en curso, volumen y tamaño/maximizado; reloj
   de reproducción ~30 fps solo con audio y ventana visible o mini abierta; X de
   barra/inmersiva con cola temporal.

@@ -472,7 +472,54 @@ firma, componente, medida o pitfall va en este archivo.
   `.borde_thumb(Hsla)`; `fraccion_desde_y` invierte el eje. El reloj usa
   `periodo_reloj(sonando, visible)`: ~30 fps solo con audio y ventana visible;
   el indicador de tres puntos comparte `PULSO_INICIO` y `brillo_pulso` (fase
-  triangular con desfase de 1/3 entre puntos).
+  triangular con desfase de 1/3 entre puntos). El grupo derecho de la barra
+  monta el monitor (`ui/reproductor/onda.rs`) con tres animaciones que se
+  ciclan al pulsar: `indicador_onda` (`hilo_frecuenciador`) pinta en un `canvas`
+  dos hilos con `PathBuilder::stroke` (`LineJoin::Round`), uno por
+  cada banda (graves y agudos), ambos oscilando a los dos lados del centro:
+  `perfil_onda` toma la muestra dominante con signo de cada bloque relativa al
+  máximo absoluto de su ventana (con piso `PISO_ONDA` para no amplificar el
+  silencio), la eleva a `CURVA_ONDA`, la suaviza con los vecinos con el signo,
+  la multiplica por la ventana de Hann (cero en los extremos, máximo en el
+  centro) y la acota a `ALTURA_ONDA` (techo común). `hilo_inclinado(perfil,
+  lado)` inclina cada hilo a su lado (`+1` arriba para graves, `-1` abajo para
+  agudos): con el signo a favor alcanza su altura máxima (`SESGO_ONDA * |p| +
+  (1 - SESGO_ONDA) * p`) y con el signo en contra cruza al otro lado solo una
+  fracción (`1 - 2 * SESGO_ONDA`, 0.6 con `SESGO_ONDA = 0.2`), así se cruzan
+  sin mezclarse del todo y nunca quedan planos en el centro salvo en calma o
+  pausa; en calma ambos caen al centro y, al no haber línea base aparte, forman
+  por sí solos la línea central. Un punto redondeado (radio `RADIO_PUNTO_ONDA`)
+  en cada extremo. `indicador_onda_amplitud` (`onda_amplitud`) pinta la banda
+  simétrica rellena original (`PathBuilder::fill`) con la línea base, los
+  mismos puntos y `perfil_amplitud`: pico combinado `max(|grave|, |agudo|)` de
+  cada bloque normalizado y con la misma curva, suavizado y ventana; ambos
+  comparten `marco_onda` (canvas con petición de frame si `animando`) y
+  `suavizar_y_ventanear`. El color es el acento de la barra; la envolvente
+  `intensidad` escala la amplitud y la opacidad (`color.opacity(alfa + (1 -
+  alfa) * intensidad)`, 0.4 en pausa u 0.9 con la caja en hover, para que el
+  acento no se pierda contra el fondo del hover), así que al plegarse queda la
+  línea central atenuada y translúcida y al sonar recupera el acento pleno.
+  La caja del monitor mide `ANCHO_ONDA_BARRA + 2 * MARGEN_ICONO` por
+  `LADO_BOTON_ICONO` y centra el contenido (espaciado interior); en hover pinta
+  `silueta_pixelada(color(paleta.panel_alt), RECORTE_BOTON)`, el mismo fondo
+  que `BotonPixelado` de los botones vecinos, sin tooltip; el estado vive en
+  `Raiz::hover_monitor_barra` y lo actualiza `on_hover` (también sube la
+  opacidad de pausa de los puntos con `indicador_reproduccion_con_alfa`,
+  `ALFA_PAUSA_PUNTOS_HOVER` 0.85 frente a 0.25). La
+  intensidad es una envolvente en `Raiz` (`onda_intensidad`, `onda_picos`,
+  `onda_instante`) que persigue 1/0 con constantes `MS_SUBIDA_ONDA` /
+  `MS_CAIDA_ONDA`; mientras no asienta, el prepaint del `canvas` pide el
+  siguiente frame con `window.request_animation_frame()` (al pausar o terminar
+  el reloj de 30 fps ya no repinta, y así se pliega igualmente sin cortes); al
+  recuperarse vuelve a subir. Con `reduce_motion` queda plano. Un clic sobre el
+  monitor (o sobre el indicador de tres puntos, `indicador_reproduccion`)
+  cicla `Ajustes::monitor_barra`: `MonitorBarra::HiloFrecuenciador`
+  (`hilo_frecuenciador`, por defecto) → `OndaAmplitud` (`onda_amplitud`) →
+  `Puntitos` (`puntitos`) → vuelta; se persiste con `Raiz::persistir_ajustes`.
+  El antiguo `onda_barra` booleano se migra en `cargar` (`false` → `Puntitos`,
+  `true` → `HiloFrecuenciador`) y deja de escribirse. Medidas y curvas en
+  `tema.rs` (`ANCHO_ONDA_BARRA`, `ALTO_ONDA_BARRA`, `GROSOR_HILO_ONDA`,
+  `RADIO_PUNTO_ONDA`, `ALTURA_ONDA`, `PISO_ONDA`, `CURVA_ONDA`, `SESGO_ONDA`).
 - **Inmersiva**: `EstadoPantalla` (`Cerrada/Abriendo/Abierta/
   Cerrando`) se anima con `progreso_pantalla` por `on_next_frame`
   (`pantalla_frame_activo` evita cadenas duplicadas) y desplazamiento vertical;
@@ -1135,6 +1182,7 @@ reproductor.play();
 - Para que el volumen de la app no altere la medida, el envoltorio va **dentro** de lo que se pasa a `Player::append`: rodio aplica `set_volume` con un `amplify` **posterior** en la cadena.
 - Implementa `Source` delegando `current_span_len`, `channels`, `sample_rate` y `total_duration`, y **reenvía `try_seek`** (`rodio::source::SeekError`): el método por defecto devuelve `NotSupported` y rompería `Player::try_seek`.
 - En `Iterator::next` se acumulan las muestras por bloques (p. ej. 512) y se publica una envolvente RMS en un `Arc<AtomicU32>` (`f32::to_bits`, `Ordering::Relaxed`). El ataque rápido y la caída lenta viven en el bloque, así la UI puede leer el nivel en cada frame sin tocar el hilo de audio.
+- **Onda de la barra:** el mismo bloque publica dos picos con signo (la muestra dominante `max |muestra|` de cada banda, conservando su signo) en `HistorialOnda`, un anillo de `BLOQUES_ONDA` (48) pares de `AtomicU32` (graves y agudos) con índice `AtomicUsize` (`store` Release tras escribir ambos; lectura Acquire en `MotorAudio::onda() -> OndaBarra`, que devuelve los últimos bloques en orden cronológico con ceros delante). La separación es un paso bajo de un polo por muestra con corte `CORTE_GRAVES_HZ` (180 Hz): lo filtrado da la banda de graves y `muestra - filtrado` la de agudos, así cada hilo tiene su propia dinámica y el signo le permite cruzar el centro y al otro hilo. Sin locks ni reservas en el hilo de audio. `cargar`, `detener` y `buscar` limpian el anillo para no arrastrar la onda anterior (pausar no lo limpia: la UI conserva la última lectura y la pliega con su envolvente); el nivel se mide antes del volumen, así que el monitor sigue a la canción aunque el volumen esté a 0. La UI lo lee a 30 fps desde el reloj de reproducción y suaviza cada banda con la ventana de `onda.rs`.
 - `Sample` es un alias de `Float` (`f32` por defecto) y `ChannelCount` / `SampleRate` son `NonZero<u16>` / `NonZero<u32>`.
 
 
