@@ -4,7 +4,7 @@
 # Uso interactivo:
 #   ./scripts/linux.sh
 #     Detecta el entorno (WSL o Linux), lo muestra y pregunta la acción:
-#     Preparar, Compilar release o Run release.
+#     Preparar, Compilar release, Run release, Generar AppImage o Hacer limpieza.
 #
 # Uso no interactivo:
 #   ./scripts/linux.sh [wsl|linux] <acción> [opciones]
@@ -18,6 +18,9 @@
 #   run [--debug] [-- args]  compila y ejecuta el binario
 #   appimage            compila release y genera target/release/retroly.appimage
 #                       (scripts/appimage.sh; descarga linuxdeploy/appimagetool)
+#   limpiar [rutina|maxima]  limpia target/: rutina (debug, temporales, restos
+#                       sueltos, PDB y temporales del AppImage; conserva la
+#                       caché release) o maxima (cargo clean: borra todo target/)
 #
 # Si no se indica entorno se detecta automáticamente (WSL o Linux); `wsl` o
 # `linux` lo fuerzan. Si falta la acción, se pregunta.
@@ -74,6 +77,7 @@ MODULOS=(fontconfig freetype2 alsa xkbcommon xkbcommon-x11)
 ENTORNO=""
 ENTORNO_DETECTADO=0
 ACCION=""
+LIMPIEZA=""
 PERFIL="release"
 ARGUMENTOS_BINARIO=()
 FALTAN=()
@@ -91,6 +95,33 @@ error() {
 
 aviso() {
     printf 'aviso: %s\n' "$1" >&2
+}
+
+# Calcula DIR_TARGET a partir de CARGO_TARGET_DIR o target/ del repositorio.
+fijar_dir_target() {
+    if [ -n "${CARGO_TARGET_DIR:-}" ]; then
+        case "$CARGO_TARGET_DIR" in
+            /*) DIR_TARGET="$CARGO_TARGET_DIR" ;;
+            *)  DIR_TARGET="$REPO/$CARGO_TARGET_DIR" ;;
+        esac
+    else
+        DIR_TARGET="$REPO/target"
+    fi
+}
+
+# Limpieza de rutina: debug, flycheck, restos sueltos en la raíz de target,
+# símbolos PDB y temporales del AppImage; conserva la caché release.
+limpiar_target() {
+    rm -rf "$DIR_TARGET/debug" "$DIR_TARGET/flycheck0" \
+        "$REPO/target/appimage/AppDir" "$REPO/target/appimage/retroly.desktop" \
+        "$REPO/target/appimage/retroly.png"
+    if [ -d "$DIR_TARGET" ]; then
+        find "$DIR_TARGET" -maxdepth 1 -type f \
+            ! -name '.rustc_info.json' ! -name 'CACHEDIR.TAG' -delete
+    fi
+    if [ -d "$DIR_TARGET/release" ]; then
+        find "$DIR_TARGET/release" -type f -name '*.pdb' -delete
+    fi
 }
 
 es_wsl() {
@@ -122,7 +153,8 @@ elegir_accion() {
         printf '  2) Compilar release\n'
         printf '  3) Run release\n'
         printf '  4) Generar AppImage\n'
-        printf 'Elige [1-4]: '
+        printf '  5) Hacer limpieza\n'
+        printf 'Elige [1-5]: '
         if ! read -r opcion; then
             printf '\nerror: sin entrada para elegir la acción (usa --ayuda).\n' >&2
             exit 2
@@ -132,6 +164,26 @@ elegir_accion() {
             2) ACCION="compilar"; return 0 ;;
             3) ACCION="run"; return 0 ;;
             4) ACCION="appimage"; return 0 ;;
+            5) ACCION="limpiar"; return 0 ;;
+            *) printf 'Opción no válida.\n' ;;
+        esac
+    done
+}
+
+elegir_limpieza() {
+    local opcion
+    while true; do
+        printf '\n¿Qué limpieza quieres hacer?\n'
+        printf '  1) Rutina (debug, temporales, restos sueltos y PDB; conserva la caché release)\n'
+        printf '  2) Máxima (cargo clean: borra todo target/)\n'
+        printf 'Elige [1-2]: '
+        if ! read -r opcion; then
+            printf '\nerror: sin entrada para elegir la limpieza (usa rutina o maxima).\n' >&2
+            exit 2
+        fi
+        case "${opcion:-}" in
+            1) LIMPIEZA="rutina"; return 0 ;;
+            2) LIMPIEZA="maxima"; return 0 ;;
             *) printf 'Opción no válida.\n' ;;
         esac
     done
@@ -143,9 +195,13 @@ while [ $# -gt 0 ]; do
             [ -z "$ENTORNO" ] || error "entorno duplicado: $1"
             ENTORNO="$1"
             ;;
-        preparar|check|compilar|test|run|appimage)
+        preparar|check|compilar|test|run|appimage|limpiar)
             [ -z "$ACCION" ] || error "acción duplicada: $1"
             ACCION="$1"
+            ;;
+        rutina|maxima)
+            [ -z "$LIMPIEZA" ] || error "limpieza duplicada: $1"
+            LIMPIEZA="$1"
             ;;
         build)
             [ -z "$ACCION" ] || error "acción duplicada: $1"
@@ -190,6 +246,14 @@ if [ -z "$ACCION" ]; then
         printf 'Entorno: %s\n\n' "$(nombre_entorno)"
     fi
     elegir_accion
+fi
+
+if [ -n "$LIMPIEZA" ] && [ "$ACCION" != "limpiar" ]; then
+    error "la limpieza '$LIMPIEZA' solo vale con la acción 'limpiar'"
+fi
+
+if [ "$ACCION" = "limpiar" ] && [ -z "$LIMPIEZA" ]; then
+    elegir_limpieza
 fi
 
 # ---------------------------------------------------------------------------
@@ -382,6 +446,21 @@ case "$ACCION" in
         printf '  bash scripts/linux.sh %s run\n' "$ENTORNO"
         ;;
 
+    limpiar)
+        [ -f "$REPO/Cargo.toml" ] || error "no encuentro Cargo.toml en $REPO"
+        fijar_dir_target
+        if [ "$LIMPIEZA" = "maxima" ]; then
+            buscar_cargo
+            [ "$CARGO_OK" -eq 1 ] || error "no encuentro cargo; instala rustup: https://rustup.rs"
+            cd "$REPO"
+            printf 'limpieza: máxima (cargo clean)\n'
+            "$CARGO" clean
+        else
+            printf 'limpieza: rutina (%s)\n' "$DIR_TARGET"
+            limpiar_target
+        fi
+        ;;
+
     check|compilar|test|run|appimage)
         [ -f "$REPO/Cargo.toml" ] || error "no encuentro Cargo.toml en $REPO"
 
@@ -405,14 +484,7 @@ case "$ACCION" in
             fi
         fi
 
-        if [ -n "${CARGO_TARGET_DIR:-}" ]; then
-            case "$CARGO_TARGET_DIR" in
-                /*) DIR_TARGET="$CARGO_TARGET_DIR" ;;
-                *)  DIR_TARGET="$REPO/$CARGO_TARGET_DIR" ;;
-            esac
-        else
-            DIR_TARGET="$REPO/target"
-        fi
+        fijar_dir_target
         BINARIO="$DIR_TARGET/$PERFIL/Retroly"
 
         FLAGS_PERFIL=()

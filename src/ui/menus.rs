@@ -4,13 +4,12 @@
 use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_S};
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
     AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, DispatchPhase, Hsla,
-    IntoElement, MouseButton, ParentElement, Pixels, Point, ScrollEvent, ScrollHandle,
+    IntoElement, MouseButton, ParentElement, Pixels, Point, ScrollEvent,
     SharedString, SpringAnimation, SpringConfig, Stateful, Styled, Window, canvas, div, svg,
 };
 use crate::comps::tokens::{a_diseno, px};
@@ -22,21 +21,19 @@ use crate::comps::tokens::{
     MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, SEPARACION_ICONO_TEXTO, familia_ui, sombra_menu,
 };
 use crate::paleta_album::PaletaAlbum;
-use crate::tema::{
-    ICONO_M, acento, anillo_foco, texto,
-};
+use crate::tema::{ICONO_M, anillo_foco};
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
 use crate::idioma::{Clave, texto as cadena, texto_con};
 use crate::recursos::{
     RUTA_ICONO_ALBUMES, RUTA_ICONO_CARPETA_ABIERTA, RUTA_ICONO_COLA, RUTA_ICONO_EDITAR,
-    RUTA_ICONO_ELIMINAR, RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS, RUTA_ICONO_GUARDAR,
+    RUTA_ICONO_ELIMINAR, RUTA_ICONO_EXPORTAR, RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS,
     RUTA_ICONO_IMPORTAR, RUTA_ICONO_LISTA_REP, RUTA_ICONO_MAS,
     RUTA_ICONO_PLAY,
     RUTA_ICONO_QUITAR, RUTA_ICONO_SELECCION_MULTIPLE, RUTA_ICONO_SIGUIENTE,
 };
 
-/// Alto de una fila de menú (mismo que `ui/menu.rs`).
+/// Alto de una fila de menú.
 pub(super) const ALTO_ITEM_MENU: f32 = 34.0;
 const PADDING_PANEL_H: f32 = ESPACIO_S;
 const PADDING_PANEL_V: f32 = ESPACIO_S;
@@ -2539,7 +2536,7 @@ impl Raiz {
         let items: [(&'static str, &'static str, &'static str, Hsla, Hsla); 4] = [
             (
                 "lista_exportar",
-                RUTA_ICONO_GUARDAR,
+                RUTA_ICONO_EXPORTAR,
                 cadena(Clave::ComunExportar),
                 tenue,
                 acento_c,
@@ -2855,10 +2852,4 @@ fn item_menu_visual(
         .on_hover(move |hovered, window, cx| al_hover(*hovered, window, cx))
         .on_click(move |evento, window, cx| al_click(evento, window, cx));
     fondo_hover_menu(item, id_hover, activo, enfocado, colores.hover)
-}
-
-// Evita avisos por imports usados solo en tipos de la API pública del módulo.
-#[allow(dead_code)]
-fn _tipos(_: Option<Rc<()>>, _: Option<ScrollHandle>, _: Option<Hsla>) {
-    let _ = (texto, acento, div);
 }

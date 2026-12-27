@@ -9,7 +9,8 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AnimationExt as _, AnyElement, ClickEvent, Context, Entity, FocusHandle, Hsla, IntoElement,
-    ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div, };
+    ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div,
+};
 use crate::comps::tokens::{a_diseno, px};
 use gpui_base::input::{Input, InputBase, InputEvent, InputState};
 
@@ -33,8 +34,9 @@ use crate::recursos::{
     RUTA_ICONO_QUITAR, RUTA_ICONO_REPETIR, RUTA_ICONO_SIGUIENTE, RUTA_ICONO_VOLUMEN,
 };
 use crate::tema::{
-    ALFA_VIDRIO, ALTO_CAMPO_COMPACTO, ALTO_SEEK, ANCHO_CAMPO_PORCENTAJE, ANCHO_CARACTER_TIEMPO,
-    ANCHO_TIEMPO_MINIMO, borde, panel, panel_alt, texto as texto_color, texto_tenue,
+    ALFA_BARRA_FLOTANTE, ALTO_CAMPO_COMPACTO, ALTO_SEEK, ANCHO_CAMPO_PORCENTAJE,
+    ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE, ANCHO_TIEMPO_MINIMO, RADIO_TARJETA, borde,
+    panel, panel_alt, texto as texto_color, texto_tenue,
 };
 
 /// Aire del panel de información de la barra.
@@ -57,6 +59,16 @@ const MS_VOLUMEN_POPUP: u64 = 180;
 pub(crate) fn ancho_textos_barra(ancho_zona: f32) -> f32 {
     (ancho_zona - (LADO_PORTADA_BARRA + SEPARACION_PORTADA_TEXTO + 2.0 * AIRE_PANEL_INFO))
         .max(0.0)
+}
+
+/// Alto que el contenido desplazable debe reservar al final para que la última
+/// fila pueda quedar por encima de la barra flotante.
+pub(crate) fn alto_reserva_barra() -> f32 {
+    ALTO_FILA_TRANSPORTE
+        + RELLENO_BARRA * 2.0
+        + ALTO_SEEK
+        + ESPACIO_SOBRE_SEEK
+        + ESPACIO_S * 2.0
 }
 
 /// Edición manual del porcentaje de volumen (doble clic).
@@ -422,7 +434,10 @@ impl Raiz {
         }
     }
 
-    pub(crate) fn quitar_cola(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn quitar_cola(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // La barra flotante lleva `occlude()`, así que el `on_mouse_down` de la
+        // raíz no oculta el tooltip del botón antes de retirar la fila de seek.
+        crate::comps::controles::ocultar_tooltips(window, cx);
         if self.cola_temporal {
             self.terminar_cola_temporal(cx);
             self.cerrar_pantalla(cx);
@@ -465,6 +480,7 @@ impl Raiz {
         let paleta = self.paleta_reproduccion(cx);
         let actual = self.cola.actual().cloned();
         let hay_pista = actual.is_some();
+        let sin_canciones = self.canciones.is_empty();
         let total = actual.as_ref().map(|p| p.duracion).unwrap_or_default();
         let tiempo_actual = crate::utils::formatear::duracion(self.posicion);
         let tiempo_total = crate::utils::formatear::duracion(total);
@@ -671,12 +687,13 @@ impl Raiz {
                 .left_0()
                 .size_full(),
             )
-            .child(boton_anterior)
-            .child(boton_play)
-            .child(boton_siguiente);
+            .when(!sin_canciones, |el| {
+                el.child(boton_anterior)
+                    .child(boton_play)
+                    .child(boton_siguiente)
+            });
 
         // --- Grupo derecho ---
-        let debil_pulso = debil.clone();
         let pulso = if hay_pista {
             div()
                 .flex()
@@ -684,7 +701,6 @@ impl Raiz {
                 .child(indicador_reproduccion(reproduciendo, acento))
                 .into_any_element()
         } else {
-            let _ = debil_pulso;
             div().into_any_element()
         };
 
@@ -946,7 +962,8 @@ impl Raiz {
                     })
                     .child(bocina),
             )
-            .child(popup_volumen);
+            // En capa diferida para que el borde/desenfoque de la barra no lo tape.
+            .child(gpui::deferred(popup_volumen));
 
         // Botón mini.
         let debil_mini = debil.clone();
@@ -969,17 +986,22 @@ impl Raiz {
             boton_mini,
         );
 
-        let zona_derecha = div()
-            .flex_1()
-            .min_w(px(0.0))
-            .flex()
-            .items_center()
-            .justify_end()
-            .gap(px(ESPACIO_S))
-            .child(pulso)
-            .child(boton_menu)
-            .child(bloque_volumen)
-            .child(boton_mini);
+        // Sin pistas en la colección el grupo derecho queda vacío.
+        let zona_derecha = if sin_canciones {
+            div().flex_1().min_w(px(0.0))
+        } else {
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(ESPACIO_S))
+                .child(pulso)
+                .child(boton_menu)
+                .child(bloque_volumen)
+                .child(boton_mini)
+        };
 
         // --- Fila de seek: siempre visible con pista, encima del transporte ---
         // La altura se anima de 0 a su alto real: al aparecer la primera pista o
@@ -1035,9 +1057,9 @@ impl Raiz {
                 "cerrar-cola",
                 RUTA_ICONO_QUITAR,
                 false,
-                move |_, _, cx| {
+                move |_, window, cx| {
                     debil_cerrar
-                        .update(cx, |this, cx| this.quitar_cola(cx))
+                        .update(cx, |this, cx| this.quitar_cola(window, cx))
                         .ok();
                 },
             )
@@ -1180,51 +1202,61 @@ impl Raiz {
             )
             .into_any_element();
 
-        let _ = (sobre_acento, debil_pulso);
-        let fondo_barra = if cfg!(windows) && self.ajustes.efecto_mica {
-            crate::comps::tokens::panel_traslucido(ALFA_VIDRIO)
-        } else {
-            color(panel())
-        };
+        let fondo_barra = crate::comps::tokens::panel_traslucido(ALFA_BARRA_FLOTANTE);
         let debil_salida = debil.clone();
         let foco_reproductor = self.foco_area_reproductor.clone();
         div()
-            .id("barra-reproductor")
-            .track_focus(&foco_reproductor)
-            .relative()
+            .absolute()
+            .bottom(px(ESPACIO_S))
+            .left_0()
+            .right_0()
+            .px(px(ESPACIO_S))
             .flex()
-            .flex_col()
-            .w_full()
-            .px(px(RELLENO_BARRA))
-            .bg(fondo_barra)
-            .on_hover(move |hovered, _window, cx| {
-                if !*hovered {
-                    debil_salida
-                        .update(cx, |this, cx| {
-                            this.cerrar_popup_volumen_si_lejos(cx);
-                            if this.volumen_popup_abierto
-                                && !this.hover_panel_volumen
-                                && this.volumen_editando.is_none()
-                            {
-                                this.programar_cierre_volumen(cx);
-                            }
-                        })
-                        .ok();
-                }
-            })
-            .child(fila_seek)
+            .justify_center()
             .child(
                 div()
+                    .id("barra-reproductor")
+                    .track_focus(&foco_reproductor)
+                    .occlude()
+                    .w(px(ANCHO_MAX_BARRA_FLOTANTE))
+                    .max_w_full()
                     .flex()
-                    .items_center()
-                    .gap(px(ESPACIO_M))
-                    .w_full()
-                    .h(px(ALTO_FILA_TRANSPORTE + RELLENO_BARRA * 2.0))
-                    .py(px(RELLENO_BARRA))
-                    .flex_shrink_0()
-                    .child(zona_izquierda)
-                    .child(transporte)
-                    .child(zona_derecha),
+                    .flex_col()
+                    .px(px(RELLENO_BARRA))
+                    .rounded(px(RADIO_TARJETA))
+                    .border_1()
+                    .border_color(borde_c)
+                    .backdrop_blur(px(crate::tema::DESENFOQUE_BARRA_FLOTANTE))
+                    .bg(fondo_barra)
+                    .on_hover(move |hovered, _window, cx| {
+                        if !*hovered {
+                            debil_salida
+                                .update(cx, |this, cx| {
+                                    this.cerrar_popup_volumen_si_lejos(cx);
+                                    if this.volumen_popup_abierto
+                                        && !this.hover_panel_volumen
+                                        && this.volumen_editando.is_none()
+                                    {
+                                        this.programar_cierre_volumen(cx);
+                                    }
+                                })
+                                .ok();
+                        }
+                    })
+                    .child(fila_seek)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(ESPACIO_M))
+                            .w_full()
+                            .h(px(ALTO_FILA_TRANSPORTE + RELLENO_BARRA * 2.0))
+                            .py(px(RELLENO_BARRA))
+                            .flex_shrink_0()
+                            .child(zona_izquierda)
+                            .child(transporte)
+                            .child(zona_derecha),
+                    ),
             )
             .into_any_element()
     }
@@ -1286,6 +1318,97 @@ mod pruebas {
     use super::{
         ancho_textos_barra, ancho_tiempo, delta_volumen_rueda, porcentaje_desde_texto,
     };
+
+    #[test]
+    fn el_plan_de_desenfoque_acota_la_region_de_la_barra() {
+        use gpui::{
+            BackdropBlur, Bounds, ContentMask, Corners, DevicePixels, ScaledPixels, point, size,
+        };
+        let blur = BackdropBlur {
+            order: 0,
+            sigma: ScaledPixels(24.0),
+            bounds: Bounds {
+                origin: point(ScaledPixels(100.0), ScaledPixels(500.0)),
+                size: size(ScaledPixels(696.0), ScaledPixels(102.0)),
+            },
+            content_mask: ContentMask {
+                bounds: Bounds {
+                    origin: point(ScaledPixels(0.0), ScaledPixels(0.0)),
+                    size: size(ScaledPixels(1200.0), ScaledPixels(800.0)),
+                },
+            },
+            corner_radii: Corners::default(),
+            opacity: 1.0,
+            pad: 0,
+        };
+        let plan = blur
+            .plan(size(DevicePixels(1200), DevicePixels(800)))
+            .expect("la barra visible debe tener plan");
+        assert_eq!(plan.factor, 8);
+        assert_eq!((plan.sigma * 10.0).round(), 30.0);
+        assert_eq!(
+            (
+                plan.region.origin.x.0,
+                plan.region.origin.y.0,
+                plan.region.size.width.0,
+                plan.region.size.height.0
+            ),
+            (28, 428, 840, 246)
+        );
+        assert_eq!((plan.shrunk_size.width, plan.shrunk_size.height), (105, 31));
+    }
+
+    #[test]
+    fn el_desenfoque_en_capa_separa_los_lotes_y_segmentos() {
+        use gpui::{
+            BackdropBlur, Bounds, ContentMask, Corners, Quad, ScaledPixels, Scene, point, size,
+        };
+        let square = |x: f32| Bounds {
+            origin: point(ScaledPixels(x), ScaledPixels(0.0)),
+            size: size(ScaledPixels(10.0), ScaledPixels(10.0)),
+        };
+        let quad = |x: f32| Quad {
+            bounds: square(x),
+            content_mask: ContentMask { bounds: square(x) },
+            ..Default::default()
+        };
+        let blur = BackdropBlur {
+            order: 0,
+            sigma: ScaledPixels(1.0),
+            bounds: square(0.0),
+            content_mask: ContentMask { bounds: square(0.0) },
+            corner_radii: Corners::default(),
+            opacity: 1.0,
+            pad: 0,
+        };
+        let mut scene = Scene::default();
+        scene.push_layer();
+        scene.insert_primitive(quad(0.0));
+        scene.insert_primitive(blur);
+        scene.insert_primitive(quad(5.0));
+        scene.pop_layer();
+        scene.finish();
+        let labels: Vec<String> = scene.batches().map(|b| b.label()).collect();
+        assert_eq!(
+            labels,
+            ["quads (1)", "backdrop blurs (1)", "quads (1)"]
+        );
+        let segments: Vec<_> = scene
+            .segments()
+            .map(|segment| (segment.quads, segment.backdrop_blurs))
+            .collect();
+        assert_eq!(segments, [(0..1, 0..1), (1..2, 0..0)]);
+    }
+
+    #[test]
+    fn la_reserva_inferior_cubre_la_barra_flotante() {
+        let alto_barra = super::ALTO_FILA_TRANSPORTE
+            + super::RELLENO_BARRA * 2.0
+            + crate::tema::ALTO_SEEK
+            + super::ESPACIO_SOBRE_SEEK
+            + crate::tema::ESPACIO_S;
+        assert!(super::alto_reserva_barra() > alto_barra);
+    }
 
     #[test]
     fn el_transporte_fijo_cabe_el_play_ampliado() {

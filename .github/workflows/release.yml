@@ -1,9 +1,11 @@
 name: Release
 
 # Publica un release al empujar un tag vX.Y.Z (debe coincidir con Cargo.toml):
-#   retroly.msi           instalador Windows (WiX, por usuario, sin firmar)
-#   retroly.appimage      Linux x86_64 (linuxdeploy + appimagetool)
-#   SHA256SUMS.txt        hashes SHA-256 de los dos anteriores
+#   retroly_<versión>.msi      instalador Windows (WiX, por usuario, sin firmar)
+#   retroly_<versión>.appimage Linux x86_64 (linuxdeploy + appimagetool)
+#   SHA256SUMS.txt             hashes SHA-256 de los assets publicados
+# 0.3.8 es la última release que publica además los nombres genéricos
+# (retroly.msi y retroly.appimage) para que actualicen los clientes viejos.
 # El actualizador de la app lee el release "latest" y verifica con SHA256SUMS.txt.
 
 on:
@@ -52,12 +54,24 @@ jobs:
         shell: pwsh
         run: ./scripts/instalador.ps1 -Version "$env:VERSION"
 
+      - name: Preparar artefactos Windows
+        shell: pwsh
+        run: |
+          $dir = "target/release/entrega"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item "target/release/retroly.msi" "$dir/retroly_$env:VERSION.msi"
+          # 0.3.8 mantiene el nombre genérico para los actualizadores viejos.
+          if ($env:VERSION -eq "0.3.8") {
+            Copy-Item "target/release/retroly.msi" "$dir/retroly.msi"
+          }
+          Get-ChildItem $dir | Select-Object Name, Length
+
       - name: Subir artefactos Windows
         uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
-            target/release/retroly.msi
+            target/release/entrega/*.msi
           if-no-files-found: error
 
   linux:
@@ -92,11 +106,22 @@ jobs:
       - name: Generar AppImage
         run: bash scripts/linux.sh linux appimage
 
+      - name: Preparar artefactos Linux
+        run: |
+          set -euo pipefail
+          mkdir -p target/release/entrega
+          cp target/release/retroly.appimage "target/release/entrega/retroly_${VERSION}.appimage"
+          # 0.3.8 mantiene el nombre genérico para los actualizadores viejos.
+          if [ "$VERSION" = "0.3.8" ]; then
+            cp target/release/retroly.appimage target/release/entrega/retroly.appimage
+          fi
+          ls -l target/release/entrega
+
       - name: Subir artefacto Linux
         uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: target/release/retroly.appimage
+          path: target/release/entrega/*.appimage
           if-no-files-found: error
 
   release:
@@ -115,7 +140,7 @@ jobs:
           set -euo pipefail
           cd assets
           ls -l
-          sha256sum retroly.msi retroly.appimage > SHA256SUMS.txt
+          sha256sum retroly*.msi retroly*.appimage > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Publicar release
@@ -123,8 +148,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            assets/retroly.msi \
-            assets/retroly.appimage \
+            assets/retroly*.msi \
+            assets/retroly*.appimage \
             assets/SHA256SUMS.txt \
             --title "Retroly $GITHUB_REF_NAME" \
             --generate-notes \

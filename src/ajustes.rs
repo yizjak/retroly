@@ -30,40 +30,73 @@ pub enum TemaAplicacion {
     Sistema,
 }
 
-/// Tamaño global de la interfaz (S, M o L). M es el tamaño base.
+/// Tamaño global de la interfaz. 100 % es el tamaño base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
 pub enum EscalaInterfaz {
-    S,
+    #[serde(rename = "80")]
+    P80,
+    /// Conserva el antiguo `s` (87,5 %) como el paso más cercano.
+    #[serde(rename = "90", alias = "s")]
+    P90,
+    #[serde(rename = "100", alias = "m")]
     #[default]
-    M,
-    L,
+    P100,
+    #[serde(rename = "110")]
+    P110,
+    #[serde(rename = "125", alias = "l")]
+    P125,
 }
 
 impl EscalaInterfaz {
+    /// Opciones del selector, de menor a mayor zoom.
+    pub const TODAS: [Self; 5] = [Self::P80, Self::P90, Self::P100, Self::P110, Self::P125];
+
+    /// Porcentaje visible en el selector.
+    pub fn porcentaje(self) -> u32 {
+        match self {
+            Self::P80 => 80,
+            Self::P90 => 90,
+            Self::P100 => 100,
+            Self::P110 => 110,
+            Self::P125 => 125,
+        }
+    }
+
     /// Multiplicador global de la interfaz.
     pub fn factor(self) -> f32 {
         match self {
-            Self::S => 0.875,
-            Self::M => 1.0,
-            Self::L => 1.25,
+            Self::P80 => 0.8,
+            Self::P90 => 0.9,
+            Self::P100 => 1.0,
+            Self::P110 => 1.1,
+            Self::P125 => 1.25,
         }
     }
 
-    /// Escala inmediatamente mayor (`Ctrl +`), o la misma si ya es L.
+    /// Posición en [`Self::TODAS`].
+    pub fn indice(self) -> usize {
+        match self {
+            Self::P80 => 0,
+            Self::P90 => 1,
+            Self::P100 => 2,
+            Self::P110 => 3,
+            Self::P125 => 4,
+        }
+    }
+
+    /// Escala correspondiente a una posición (acotada al rango).
+    pub fn desde_indice(indice: usize) -> Self {
+        Self::TODAS[indice.min(Self::TODAS.len() - 1)]
+    }
+
+    /// Escala inmediatamente mayor (`Ctrl +`), o la misma si ya es 125 %.
     pub fn siguiente(self) -> Self {
-        match self {
-            Self::S => Self::M,
-            Self::M | Self::L => Self::L,
-        }
+        Self::desde_indice(self.indice() + 1)
     }
 
-    /// Escala inmediatamente menor (`Ctrl -`), o la misma si ya es S.
+    /// Escala inmediatamente menor (`Ctrl -`), o la misma si ya es 80 %.
     pub fn anterior(self) -> Self {
-        match self {
-            Self::L => Self::M,
-            Self::M | Self::S => Self::S,
-        }
+        Self::TODAS[self.indice().saturating_sub(1)]
     }
 }
 
@@ -288,15 +321,125 @@ impl OrdenCanciones {
     }
 }
 
+/// Serializa rutas como texto legible salvo que no sean UTF-8; en ese caso
+/// las codifica en hexadecimal para no perder el nombre en Linux ni Windows.
+mod rutas_json {
+    use std::fmt::Write as _;
+    use std::path::{Path, PathBuf};
+
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    const PREFIJO_HEX: &str = "\0hex:";
+
+    fn a_texto(ruta: &Path) -> String {
+        if let Some(texto) = ruta.to_str() {
+            return texto.to_owned();
+        }
+
+        let mut salida = String::from(PREFIJO_HEX);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            for byte in ruta.as_os_str().as_bytes() {
+                let _ = write!(salida, "{byte:02x}");
+            }
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            for unidad in ruta.as_os_str().encode_wide() {
+                let _ = write!(salida, "{unidad:04x}");
+            }
+        }
+        salida
+    }
+
+    fn de_texto(texto: &str) -> Result<PathBuf, String> {
+        let Some(hex) = texto.strip_prefix(PREFIJO_HEX) else {
+            return Ok(PathBuf::from(texto));
+        };
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            if hex.len() % 2 != 0 {
+                return Err("ruta hexadecimal impar".to_owned());
+            }
+            let bytes = (0..hex.len() / 2)
+                .map(|indice| {
+                    u8::from_str_radix(&hex[indice * 2..indice * 2 + 2], 16)
+                        .map_err(|_| "ruta hexadecimal inválida".to_owned())
+                })
+                .collect::<Result<Vec<u8>, String>>()?;
+            return Ok(PathBuf::from(std::ffi::OsString::from_vec(bytes)));
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            if hex.len() % 4 != 0 {
+                return Err("ruta hexadecimal inválida".to_owned());
+            }
+            let unidades = (0..hex.len() / 4)
+                .map(|indice| {
+                    u16::from_str_radix(&hex[indice * 4..indice * 4 + 4], 16)
+                        .map_err(|_| "ruta hexadecimal inválida".to_owned())
+                })
+                .collect::<Result<Vec<u16>, String>>()?;
+            return Ok(PathBuf::from(std::ffi::OsString::from_wide(&unidades)));
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            Err("rutas no UTF-8 no soportadas en esta plataforma".to_owned())
+        }
+    }
+
+    pub mod una {
+        use super::*;
+
+        pub fn serialize<S: Serializer>(ruta: &Path, serializador: S) -> Result<S::Ok, S::Error> {
+            serializador.serialize_str(&a_texto(ruta))
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializador: D,
+        ) -> Result<PathBuf, D::Error> {
+            let texto = String::deserialize(deserializador)?;
+            de_texto(&texto).map_err(D::Error::custom)
+        }
+    }
+
+    pub mod varias {
+        use super::*;
+
+        pub fn serialize<S: Serializer>(
+            rutas: &[PathBuf],
+            serializador: S,
+        ) -> Result<S::Ok, S::Error> {
+            serializador.collect_seq(rutas.iter().map(|ruta| a_texto(ruta)))
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializador: D,
+        ) -> Result<Vec<PathBuf>, D::Error> {
+            let textos = Vec::<String>::deserialize(deserializador)?;
+            textos
+                .iter()
+                .map(|texto| de_texto(texto).map_err(D::Error::custom))
+                .collect()
+        }
+    }
+}
+
 /// Ajustes persistentes de la aplicación.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Ajustes {
     /// Primera carpeta de la colección musical.
-    #[serde(default = "carpeta_musica_por_defecto")]
+    #[serde(default = "carpeta_musica_por_defecto", with = "rutas_json::una")]
     pub carpeta_musica: PathBuf,
     /// Carpetas adicionales que se indexan junto a `carpeta_musica`. El total
     /// nunca supera [`MAX_CARPETAS`].
-    #[serde(default)]
+    #[serde(default, with = "rutas_json::varias")]
     pub carpetas_extra: Vec<PathBuf>,
     /// Actualiza la colección cuando cambian los archivos de las carpetas.
     ///
@@ -429,11 +572,17 @@ pub struct Ajustes {
     /// (menú «Abrir con…» y tipos soportados). Se re-registra al arrancar.
     #[serde(default = "asociar_archivos_por_defecto")]
     pub asociar_archivos: bool,
-    /// Busca actualizaciones en GitHub una vez al día al abrir la app y las
-    /// descarga en segundo plano. Desactivado, solo se busca a mano desde
-    /// Ajustes. La versión MSIX de Microsoft Store no lo usa.
+    /// «Instalación inmediata»: al abrir la app busca actualizaciones (cada
+    /// 12 h), las descarga y las verifica; con esto activo además las instala
+    /// en cuanto están listas. Desactivado, busca y descarga igual, pero deja
+    /// la instalación pendiente para el usuario. La versión MSIX de Microsoft
+    /// Store no lo usa.
     #[serde(default = "actualizacion_automatica_por_defecto")]
     pub actualizacion_automatica: bool,
+    /// «Detener actualizaciones»: no busca nada al arrancar ni permite buscar o
+    /// instalar desde la app. La versión MSIX de Microsoft Store no lo usa.
+    #[serde(default)]
+    pub actualizaciones_detenidas: bool,
 }
 
 /// Carpeta de música predeterminada del sistema.
@@ -537,6 +686,7 @@ impl Default for Ajustes {
             mini_pantalla: None,
             asociar_archivos: asociar_archivos_por_defecto(),
             actualizacion_automatica: actualizacion_automatica_por_defecto(),
+            actualizaciones_detenidas: false,
         }
     }
 }
@@ -546,16 +696,23 @@ fn carpetas_anidadas(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
 
+/// Indica si la ruta se puede añadir o colocar en la posición `omitir` sin
+/// repetir ni anidar otra carpeta del borrador.
+fn carpeta_valida(carpetas: &[PathBuf], ruta: &Path, omitir: Option<usize>) -> bool {
+    !ruta.as_os_str().is_empty()
+        && !carpetas
+            .iter()
+            .enumerate()
+            .any(|(indice, existente)| Some(indice) != omitir && carpetas_anidadas(ruta, existente))
+}
+
 /// Agrega una carpeta a un borrador sin repetir, sin anidarla en otra y sin
 /// pasar del máximo.
 ///
 /// Devuelve `true` si el borrador cambió. Lo usan la bienvenida y la pestaña
 /// `Carpetas` de ajustes, que trabajan sobre una lista temporal.
 pub(crate) fn agregar_carpeta_borrador(carpetas: &mut Vec<PathBuf>, ruta: PathBuf) -> bool {
-    if ruta.as_os_str().is_empty()
-        || carpetas.len() >= MAX_CARPETAS
-        || carpetas.iter().any(|existente| carpetas_anidadas(&ruta, existente))
-    {
+    if carpetas.len() >= MAX_CARPETAS || !carpeta_valida(carpetas, &ruta, None) {
         return false;
     }
 
@@ -569,14 +726,9 @@ pub(crate) fn reemplazar_carpeta_borrador(
     indice: usize,
     ruta: PathBuf,
 ) -> bool {
-    if ruta.as_os_str().is_empty() || indice >= carpetas.len() || carpetas[indice] == ruta {
-        return false;
-    }
-
-    if carpetas
-        .iter()
-        .enumerate()
-        .any(|(otro, existente)| otro != indice && carpetas_anidadas(&ruta, existente))
+    if indice >= carpetas.len()
+        || carpetas[indice] == ruta
+        || !carpeta_valida(carpetas, &ruta, Some(indice))
     {
         return false;
     }
@@ -663,30 +815,9 @@ impl Ajustes {
         carpetas
     }
 
-    /// Descarta las carpetas configuradas que ya no existen en disco.
-    ///
-    /// Devuelve `true` si la lista cambió, para persistir el ajuste. Si ninguna
-    /// carpeta existe, la configuración queda sin carpetas y el llamador debe
-    /// pedir al usuario que configure una.
-    pub fn descartar_carpetas_ausentes(&mut self) -> bool {
-        let antes = self.carpetas();
-        let existentes: Vec<PathBuf> = antes
-            .iter()
-            .filter(|ruta| ruta.is_dir())
-            .cloned()
-            .collect();
-
-        if existentes.len() == antes.len() {
-            return false;
-        }
-
-        self.carpeta_musica = existentes.first().cloned().unwrap_or_default();
-        self.carpetas_extra = existentes.into_iter().skip(1).collect();
-        true
-    }
-
     /// Normaliza las carpetas leídas de un `config.json` antiguo o editado a
-    /// mano: quita vacías, repetidas y el exceso sobre [`MAX_CARPETAS`].
+    /// mano: quita vacías, repetidas y el exceso sobre [`MAX_CARPETAS`]. Las
+    /// anidadas guardadas por versiones anteriores se conservan.
     pub fn normalizar_carpetas(&mut self) {
         // En Linux, un `config.json` creado cuando faltaban los user-dirs pudo
         // guardar `"."` como carpeta por defecto. Se sustituye por la carpeta
@@ -713,9 +844,7 @@ impl Ajustes {
         let mut carpetas: Vec<PathBuf> = Vec::with_capacity(MAX_CARPETAS);
 
         for ruta in nuevas {
-            if ruta.as_os_str().is_empty()
-                || carpetas.iter().any(|existente| carpetas_anidadas(&ruta, existente))
-            {
+            if ruta.as_os_str().is_empty() || carpetas.contains(&ruta) {
                 continue;
             }
             carpetas.push(ruta);
@@ -735,27 +864,33 @@ impl Ajustes {
     }
 }
 
-/// Carga los ajustes; si no existen o no se pueden leer, usa los valores por
-/// defecto.
+/// Carga los ajustes; si no existen usa los valores por defecto vacíos. Si
+/// existen pero no se pueden leer, los aparta como `.bad` en vez de
+/// sobrescribirlos y arranca sin carpetas.
 pub fn cargar() -> Ajustes {
-    if let Some(mut ajustes) = persistencia::leer_json::<Ajustes>(NOMBRE_ARCHIVO) {
-        ajustes.categoria_inicial = ajustes.categoria_inicial.como_inicial();
-        ajustes.volumen = ajustes.volumen.clamp(0.0, 1.0);
-        let migrado = ajustes.migrar_nivel_legado();
-        let antes = ajustes.carpetas();
-        ajustes.normalizar_carpetas();
-        let normalizado = ajustes.carpetas();
-        // Las carpetas ausentes se conservan en la configuración: una unidad
-        // desconectada puede volver y el escaneo ya sabe conservar su colección.
-        if normalizado != antes || migrado {
-            let _ = guardar(&ajustes);
+    match persistencia::leer_json_validado::<Ajustes>(NOMBRE_ARCHIVO) {
+        Ok(Some(mut ajustes)) => {
+            ajustes.categoria_inicial = ajustes.categoria_inicial.como_inicial();
+            ajustes.volumen = ajustes.volumen.clamp(0.0, 1.0);
+            ajustes.migrar_nivel_legado();
+            ajustes.normalizar_carpetas();
+            // Las carpetas ausentes se conservan en la configuración: una
+            // unidad desconectada puede volver y el escaneo ya sabe conservar
+            // su colección. Tampoco se reescribe el archivo al arrancar.
+            return ajustes;
         }
-        return ajustes;
+        Ok(None) => {}
+        Err(error) => {
+            crate::utils::diagnostico::anotar(&format!(
+                "ajustes: config ilegible: {error:#}; se conserva apartado"
+            ));
+            persistencia::apartar_corrupto(NOMBRE_ARCHIVO);
+        }
     }
 
-    // Primer arranque (o después de un reseteo): todavía no hay configuración.
-    // No se escribe `config.json`, no se elige carpeta por defecto y no se
-    // indexa nada: la bienvenida pide las carpetas y guarda al aplicar.
+    // Primer arranque (o configuración ilegible apartada): todavía no hay
+    // configuración válida. No se elige carpeta por defecto y no se indexa
+    // nada: la bienvenida pide las carpetas.
     let mut ajustes = Ajustes::default();
     ajustes.reemplazar_carpetas(Vec::new());
     ajustes
@@ -928,6 +1063,8 @@ mod pruebas {
             vec![PathBuf::from("/musica"), PathBuf::from("/otra2")]
         );
 
+        // Las anidadas que ya estaban guardadas se conservan al normalizar;
+        // la restricción solo aplica a añadirlas o reemplazarlas desde la UI.
         let mut ajustes = Ajustes::default();
         ajustes.reemplazar_carpetas(vec![
             PathBuf::from("/musica"),
@@ -936,8 +1073,85 @@ mod pruebas {
         ]);
         assert_eq!(
             ajustes.carpetas(),
-            vec![PathBuf::from("/musica"), PathBuf::from("/musica2")]
+            vec![
+                PathBuf::from("/musica"),
+                PathBuf::from("/musica/rock"),
+                PathBuf::from("/musica2")
+            ]
         );
+    }
+
+    #[test]
+    fn las_carpetas_y_ajustes_sobreviven_al_guardado() {
+        let base = std::env::temp_dir().join(format!(
+            "retroly-ajustes-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let datos = base.join("datos");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&datos).unwrap();
+        persistencia::fijar_carpetas_prueba(Some(base.clone()));
+
+        let mut ajustes = Ajustes::default();
+        ajustes.reemplazar_carpetas(vec![
+            PathBuf::from("C:/Musica"),
+            PathBuf::from("D:/Otra"),
+        ]);
+        ajustes.tema = TemaAplicacion::Oscuro;
+        guardar(&ajustes).expect("guarda config.json");
+
+        let leido = cargar();
+        assert_eq!(leido.carpetas(), ajustes.carpetas());
+        assert_eq!(leido.tema, TemaAplicacion::Oscuro);
+
+        // La segunda escritura conserva la versión anterior en `.bak`.
+        let mut nuevo = ajustes.clone();
+        nuevo.tema = TemaAplicacion::Claro;
+        guardar(&nuevo).expect("guarda la segunda versión");
+        assert!(datos.join("config.json.bak").is_file());
+
+        // Un config corrupto se recupera del respaldo.
+        std::fs::write(datos.join("config.json"), b"{ roto").unwrap();
+        let recuperado = cargar();
+        assert_eq!(recuperado.carpetas(), ajustes.carpetas());
+        assert_eq!(recuperado.tema, TemaAplicacion::Oscuro);
+
+        // Sin copia válida, el archivo se aparta como `.bad` y no se pisa.
+        std::fs::remove_file(datos.join("config.json.bak")).unwrap();
+        std::fs::write(datos.join("config.json"), b"{ roto").unwrap();
+        let vacio = cargar();
+        assert!(vacio.carpetas().is_empty());
+        assert!(datos.join("config.json.bad").is_file());
+        assert!(!datos.join("config.json").exists());
+
+        persistencia::fijar_carpetas_prueba(None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn las_rutas_no_utf8_sobreviven_al_json() {
+        #[cfg(windows)]
+        let ruta: PathBuf = {
+            use std::os::windows::ffi::OsStringExt;
+            PathBuf::from(std::ffi::OsString::from_wide(&[0x0043, 0x003A, 0xD800]))
+        };
+        #[cfg(unix)]
+        let ruta: PathBuf = {
+            use std::os::unix::ffi::OsStringExt;
+            PathBuf::from(std::ffi::OsString::from_vec(vec![b'/', b't', 0xff]))
+        };
+        #[cfg(not(any(unix, windows)))]
+        let ruta = PathBuf::from("/tmp/ruta");
+
+        let mut ajustes = Ajustes::default();
+        ajustes.reemplazar_carpetas(vec![ruta.clone()]);
+        let json = serde_json::to_string(&ajustes).expect("serializa ruta no UTF-8");
+        let leido: Ajustes = serde_json::from_str(&json).expect("lee ruta no UTF-8");
+        assert_eq!(leido.carpetas(), vec![ruta]);
     }
 
     #[test]
@@ -976,27 +1190,39 @@ mod pruebas {
     #[test]
     fn la_escala_de_interfaz_se_persiste_y_por_defecto_es_m() {
         let mut ajustes = Ajustes::default();
-        assert_eq!(ajustes.escala_ui, EscalaInterfaz::M);
+        assert_eq!(ajustes.escala_ui, EscalaInterfaz::P100);
         assert_eq!(ajustes.escala_ui.factor(), 1.0);
 
-        ajustes.escala_ui = EscalaInterfaz::L;
+        ajustes.escala_ui = EscalaInterfaz::P125;
         let json = serde_json::to_string(&ajustes).expect("serializa los ajustes");
-        assert!(json.contains("\"escala_ui\":\"l\""));
+        assert!(json.contains("\"escala_ui\":\"125\""));
         let leido: Ajustes = serde_json::from_str(&json).expect("lee los ajustes");
-        assert_eq!(leido.escala_ui, EscalaInterfaz::L);
+        assert_eq!(leido.escala_ui, EscalaInterfaz::P125);
 
         let antiguo: Ajustes = serde_json::from_str("{}").expect("lee un config antiguo");
-        assert_eq!(antiguo.escala_ui, EscalaInterfaz::M);
+        assert_eq!(antiguo.escala_ui, EscalaInterfaz::P100);
         assert_eq!(antiguo.idioma, IdiomaPreferido::Auto);
 
-        assert_eq!(EscalaInterfaz::S.factor(), 0.875);
-        assert_eq!(EscalaInterfaz::M.factor(), 1.0);
-        assert_eq!(EscalaInterfaz::L.factor(), 1.25);
-        assert_eq!(EscalaInterfaz::S.siguiente(), EscalaInterfaz::M);
-        assert_eq!(EscalaInterfaz::M.siguiente(), EscalaInterfaz::L);
-        assert_eq!(EscalaInterfaz::L.siguiente(), EscalaInterfaz::L);
-        assert_eq!(EscalaInterfaz::L.anterior(), EscalaInterfaz::M);
-        assert_eq!(EscalaInterfaz::M.anterior(), EscalaInterfaz::S);
-        assert_eq!(EscalaInterfaz::S.anterior(), EscalaInterfaz::S);
+        // Los valores antiguos del config migran al paso más cercano.
+        let legado: Ajustes =
+            serde_json::from_str("{\"escala_ui\":\"s\"}").expect("lee la escala antigua");
+        assert_eq!(legado.escala_ui, EscalaInterfaz::P90);
+        let legado: Ajustes =
+            serde_json::from_str("{\"escala_ui\":\"m\"}").expect("lee la escala antigua");
+        assert_eq!(legado.escala_ui, EscalaInterfaz::P100);
+        let legado: Ajustes =
+            serde_json::from_str("{\"escala_ui\":\"l\"}").expect("lee la escala antigua");
+        assert_eq!(legado.escala_ui, EscalaInterfaz::P125);
+
+        assert_eq!(EscalaInterfaz::P80.factor(), 0.8);
+        assert_eq!(EscalaInterfaz::P90.factor(), 0.9);
+        assert_eq!(EscalaInterfaz::P100.factor(), 1.0);
+        assert_eq!(EscalaInterfaz::P110.factor(), 1.1);
+        assert_eq!(EscalaInterfaz::P125.factor(), 1.25);
+        assert_eq!(EscalaInterfaz::P80.siguiente(), EscalaInterfaz::P90);
+        assert_eq!(EscalaInterfaz::P125.siguiente(), EscalaInterfaz::P125);
+        assert_eq!(EscalaInterfaz::P100.anterior(), EscalaInterfaz::P90);
+        assert_eq!(EscalaInterfaz::P80.anterior(), EscalaInterfaz::P80);
+        assert_eq!(EscalaInterfaz::desde_indice(99), EscalaInterfaz::P125);
     }
 }

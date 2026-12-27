@@ -1,6 +1,6 @@
 [package]
 name = "Retroly"
-version = "0.3.7"
+version = "0.3.8"
 edition = "2024"
 description = "Un reproductor retro-futurista"
 authors = ["Yizjak <retroly@yizjak.com>"]
@@ -113,6 +113,9 @@ winresource = "0.1.34"
 # Los crates van vendoreados mientras upstream no permita desactivar
 # `windows-manifest`: activarlo duplicaría el `.res` de `build.rs` (LNK1241).
 [patch.crates-io]
+gpui = { path = "vendor/gpui" }
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 gpui_platform = { path = "vendor/gpui_platform" }
 gpui-base = { path = "vendor/gpui-base" }
 # Elige el visual X11 opaco: con lavapipe sobre Xvfb el ARGB de 32 bits deja

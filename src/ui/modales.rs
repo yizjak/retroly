@@ -31,7 +31,7 @@ use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
 use crate::paleta_album::PaletaAlbum;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
-use crate::recursos::{RUTA_ICONO_CARPETA, RUTA_ICONO_MAS, RUTA_ICONO_QUITAR};
+use crate::recursos::{RUTA_ICONO_CARPETA, RUTA_ICONO_GUARDAR, RUTA_ICONO_MAS, RUTA_ICONO_QUITAR};
 use crate::tema::{
     acento as acento_tema, borde, panel, panel_alt, texto as texto_color, texto_tenue,
 };
@@ -570,6 +570,7 @@ impl Raiz {
         self.ultima_paleta_interfaz = None;
         crate::utils::persistencia::descartar_datos_coleccion_anterior();
         self.bienvenida_carpetas = self.ajustes.carpetas();
+        self.bienvenida_carpetas_previas = self.bienvenida_carpetas.clone();
         self.bienvenida_tema = self.ajustes.tema;
         self.bienvenida_idioma = self.ajustes.idioma;
         self.bienvenida_desplegable_abierto = false;
@@ -586,8 +587,7 @@ impl Raiz {
         if self.bienvenida_carpetas.is_empty() {
             return;
         }
-        let anteriores = self.ajustes.carpetas();
-        let cambio = anteriores != self.bienvenida_carpetas;
+        let cambio = self.bienvenida_carpetas_previas != self.bienvenida_carpetas;
         let cambio_idioma = self.ajustes.idioma != self.bienvenida_idioma;
         self.ajustes
             .reemplazar_carpetas(self.bienvenida_carpetas.clone());
@@ -614,6 +614,7 @@ impl Raiz {
             }
         }
         self.bienvenida_carpetas.clear();
+        self.bienvenida_carpetas_previas.clear();
         self.bienvenida_abierta = false;
         if cambio {
             self.reiniciar_coleccion_y_escanear(cx);
@@ -621,6 +622,15 @@ impl Raiz {
             self.iniciar_carga(cx);
             self.reiniciar_observador(cx);
         }
+        cx.notify();
+    }
+
+    /// Persiste solo las carpetas del borrador de bienvenida para no perderlas
+    /// si se cierra la ventana antes de Aceptar. Tema e idioma siguen siendo
+    /// solo vista previa hasta Aceptar.
+    pub(super) fn persistir_borrador_bienvenida(&mut self, cx: &mut Context<Self>) {
+        self.ajustes.reemplazar_carpetas(self.bienvenida_carpetas.clone());
+        self.volcar_ajustes_ahora();
         cx.notify();
     }
 
@@ -644,6 +654,9 @@ impl Raiz {
             this.update(cx, |this, cx| {
                 this.eligiendo_carpeta = false;
                 if let Some(ruta) = elegida {
+                    let misma = indice
+                        .and_then(|indice| this.bienvenida_carpetas.get(indice))
+                        .is_some_and(|actual| *actual == ruta);
                     let cambio = match indice {
                         Some(indice) => ajustes::reemplazar_carpeta_borrador(
                             &mut this.bienvenida_carpetas,
@@ -654,7 +667,11 @@ impl Raiz {
                             ajustes::agregar_carpeta_borrador(&mut this.bienvenida_carpetas, ruta)
                         }
                     };
-                    let _ = cambio;
+                    if cambio {
+                        this.persistir_borrador_bienvenida(cx);
+                    } else if !misma {
+                        this.mostrar_aviso(cadena(Clave::AvisoCarpetaNoValida), true, cx);
+                    }
                 }
                 cx.notify();
             })
@@ -795,7 +812,11 @@ impl Raiz {
                     && !self.bienvenida_carpetas.contains(&ruta)
                     && self.bienvenida_carpetas.len() < MAX_CARPETAS;
                 if disponible {
-                    ajustes::agregar_carpeta_borrador(&mut self.bienvenida_carpetas, ruta);
+                    if ajustes::agregar_carpeta_borrador(&mut self.bienvenida_carpetas, ruta) {
+                        self.persistir_borrador_bienvenida(cx);
+                    } else {
+                        self.mostrar_aviso(cadena(Clave::AvisoCarpetaNoValida), true, cx);
+                    }
                     cx.notify();
                 }
             } else if self.foco_bienvenida_salir.is_focused(window) {
@@ -939,10 +960,12 @@ impl Raiz {
                                 cx.stop_propagation();
                                 debil_x
                                     .update(cx, |this, cx| {
-                                        ajustes::quitar_carpeta_borrador(
+                                        if ajustes::quitar_carpeta_borrador(
                                             &mut this.bienvenida_carpetas,
                                             indice,
-                                        );
+                                        ) {
+                                            this.persistir_borrador_bienvenida(cx);
+                                        }
                                         cx.notify();
                                     })
                                     .ok();
@@ -1015,10 +1038,14 @@ impl Raiz {
             .on_click(move |_, _, cx| {
                 debil_defecto
                     .update(cx, |this, cx| {
-                        ajustes::agregar_carpeta_borrador(
+                        if ajustes::agregar_carpeta_borrador(
                             &mut this.bienvenida_carpetas,
                             ajustes::carpeta_musica_por_defecto(),
-                        );
+                        ) {
+                            this.persistir_borrador_bienvenida(cx);
+                        } else {
+                            this.mostrar_aviso(cadena(Clave::AvisoCarpetaNoValida), true, cx);
+                        }
                         cx.notify();
                     })
                     .ok();
@@ -1090,6 +1117,7 @@ impl Raiz {
             pie = pie.child(
                 BotonRetro::nuevo("bienvenida_aceptar", cadena(Clave::BienvenidaAceptar))
                     .tamano(TamanoBoton::Sm)
+                    .icono(RUTA_ICONO_GUARDAR)
                     .colores(ColoresBoton::primario_paleta(&PaletaAlbum::del_tema()))
                     .foco(foco_aceptar)
                     .deshabilitado(eligiendo)

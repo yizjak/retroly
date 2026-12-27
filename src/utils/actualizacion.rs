@@ -56,23 +56,10 @@ pub fn instalar(archivo: &Path) -> Result<Instalacion, String> {
 }
 
 #[cfg(windows)]
-fn instalar_windows(archivo: &Path) -> Result<Instalacion, String> {
-    use std::os::windows::process::CommandExt;
-
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-    if !archivo.is_file() {
-        return Err("no existe el instalador descargado".into());
-    }
-    let exe = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .map(|base| base.join("Programs").join("Retroly").join("Retroly.exe"))
-        .ok_or_else(|| "no se encontró LOCALAPPDATA".to_string())?;
-
+fn comando_instalador_windows(archivo: &Path, exe: &Path, pid: u32) -> String {
     // Comillas simples de PowerShell: una comilla interna se duplica.
     let archivo_ps = archivo.display().to_string().replace('\'', "''");
     let exe_ps = exe.display().to_string().replace('\'', "''");
-    let pid = std::process::id();
     let es_ejecutable = archivo
         .extension()
         .and_then(|extension| extension.to_str())
@@ -86,11 +73,27 @@ fn instalar_windows(archivo: &Path) -> Result<Instalacion, String> {
             "$p = Start-Process msiexec -ArgumentList '/i','\"{archivo_ps}\"','/qn','/norestart' -Wait -PassThru;"
         )
     };
-    let comando = format!(
+    format!(
         "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
          {paso} \
          if ($p.ExitCode -in 0,3010 -and (Test-Path '{exe_ps}')) {{ Start-Process '{exe_ps}' }}"
-    );
+    )
+}
+
+#[cfg(windows)]
+fn instalar_windows(archivo: &Path) -> Result<Instalacion, String> {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    if !archivo.is_file() {
+        return Err("no existe el instalador descargado".into());
+    }
+    let exe = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|base| base.join("Programs").join("Retroly").join("Retroly.exe"))
+        .ok_or_else(|| "no se encontró LOCALAPPDATA".to_string())?;
+    let comando = comando_instalador_windows(archivo, &exe, std::process::id());
 
     std::process::Command::new("powershell.exe")
         .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &comando])
@@ -147,11 +150,97 @@ fn instalar_linux(archivo: &Path) -> Result<Instalacion, String> {
         .ok_or_else(|| "no se encontró la carpeta de descargas".to_string())?;
     let nombre = archivo
         .file_name()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("retroly.appimage"));
-    let destino = carpeta.join(nombre);
+        .map(Path::new)
+        .unwrap_or_else(|| Path::new("retroly.appimage"));
+    let destino = ruta_descarga_libre(&carpeta, nombre);
     std::fs::copy(archivo, &destino)
         .map_err(|error| format!("no se pudo guardar la actualización: {error}"))?;
     let _ = std::fs::set_permissions(&destino, std::fs::Permissions::from_mode(0o755));
     Ok(Instalacion::Guardada(destino))
+}
+
+/// Nombre libre en una carpeta para no sobrescribir un archivo existente
+/// (`retroly.appimage` → `retroly-2.appimage`, `retroly-3.appimage`…).
+fn ruta_descarga_libre(carpeta: &Path, nombre: &Path) -> PathBuf {
+    let directo = carpeta.join(nombre);
+    if !directo.exists() {
+        return directo;
+    }
+    let base = nombre
+        .file_stem()
+        .map(|texto| texto.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "retroly".to_string());
+    let extension = nombre
+        .extension()
+        .map(|texto| texto.to_string_lossy().into_owned());
+    let mut indice = 2u32;
+    loop {
+        let candidato = match extension.as_deref() {
+            Some(extension) => format!("{base}-{indice}.{extension}"),
+            None => format!("{base}-{indice}"),
+        };
+        let ruta = carpeta.join(candidato);
+        if !ruta.exists() || indice == u32::MAX {
+            return ruta;
+        }
+        indice += 1;
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn no_sobrescribe_una_descarga_existente() {
+        let carpeta = std::env::temp_dir().join(format!(
+            "retroly-prueba-descargas-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&carpeta);
+        std::fs::create_dir_all(&carpeta).unwrap();
+        let nombre = Path::new("retroly.appimage");
+
+        assert_eq!(
+            ruta_descarga_libre(&carpeta, nombre),
+            carpeta.join("retroly.appimage")
+        );
+        std::fs::write(carpeta.join("retroly.appimage"), b"viejo").unwrap();
+        assert_eq!(
+            ruta_descarga_libre(&carpeta, nombre),
+            carpeta.join("retroly-2.appimage")
+        );
+        std::fs::write(carpeta.join("retroly-2.appimage"), b"viejo").unwrap();
+        assert_eq!(
+            ruta_descarga_libre(&carpeta, nombre),
+            carpeta.join("retroly-3.appimage")
+        );
+
+        let _ = std::fs::remove_dir_all(&carpeta);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn comando_windows_escapa_comillas_y_espacios() {
+        let archivo = Path::new(r"C:\Users\O'Brien\App Data\retroly.msi");
+        let exe = Path::new(r"C:\Users\O'Brien\App Data\Retroly.exe");
+        let comando = comando_instalador_windows(archivo, exe, 4321);
+        assert!(comando.contains("Wait-Process -Id 4321"));
+        assert!(comando.contains(
+            r#"'/i','"C:\Users\O''Brien\App Data\retroly.msi"','/qn','/norestart'"#
+        ));
+        assert!(comando.contains(r"Test-Path 'C:\Users\O''Brien\App Data\Retroly.exe'"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn comando_windows_usa_quiet_para_el_exe() {
+        let archivo = Path::new(r"C:\Cache\retroly_0.3.9.exe");
+        let exe = Path::new(r"C:\Users\Ana\Retroly.exe");
+        let comando = comando_instalador_windows(archivo, exe, 77);
+        assert!(comando.contains(
+            r"Start-Process 'C:\Cache\retroly_0.3.9.exe' -ArgumentList '/quiet' -Wait -PassThru"
+        ));
+        assert!(!comando.contains("msiexec"));
+    }
 }

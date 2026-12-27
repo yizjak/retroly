@@ -1,4 +1,4 @@
-//! Actualizador en la UI: comprobación diaria silenciosa y manual, descarga
+//! Actualizador en la UI: comprobación automática (cada 12 h) y manual, descarga
 //! en segundo plano, instalación y modal «Actualizado».
 //!
 //! La versión MSIX de Microsoft Store no entra aquí: `soportada()` es false y
@@ -31,6 +31,7 @@ pub(super) enum FaseActualizacion {
         version: String,
         notas: String,
         ruta: PathBuf,
+        sha256: String,
     },
     Instalando,
     Error,
@@ -55,7 +56,6 @@ pub(super) struct ModalActualizado {
 pub(super) struct EstadoActualizacion {
     pub fase: FaseActualizacion,
     pub generacion: u64,
-    pub manual: bool,
     pub modal_actualizado: Option<ModalActualizado>,
 }
 
@@ -64,38 +64,98 @@ impl EstadoActualizacion {
         Self {
             fase: FaseActualizacion::Inactiva,
             generacion: 0,
-            manual: false,
             modal_actualizado: None,
         }
     }
 }
 
+/// ¿La comprobación de arranque debe instalar sola al terminar la descarga?
+/// Solo si se lanzó en automático, el ajuste sigue activo y no está detenida.
+fn instalar_tras_descarga(auto_al_iniciar: bool, auto_actual: bool, detenidas: bool) -> bool {
+    auto_al_iniciar && auto_actual && !detenidas
+}
+
+/// ¿Se instala sola al arrancar una descarga pendiente? No si el intento
+/// anterior no llegó a completarse (evita el bucle de cierres).
+fn instalar_pendiente_al_arrancar(auto: bool, intento_fallido: bool, detenidas: bool) -> bool {
+    auto && !intento_fallido && !detenidas
+}
+
 impl Raiz {
     /// Al arrancar: modal «Actualizado» pendiente, actualización ya descargada
-    /// y comprobación automática diaria (si el interruptor está activo).
+    /// y comprobación en segundo plano (cada 12 h; activa o no, salvo «Detener
+    /// actualizaciones»).
     pub(super) fn iniciar_actualizacion(&mut self, cx: &mut Context<Self>) {
         if !crate::utils::actualizacion::soportada() {
             return;
         }
 
         let actual = crate::actualizacion::Version::actual();
+        // Un `pendiente` de otra versión significa que el intento anterior no
+        // llegó a instalarse (p. ej. el MSI falló): no repetir la instalación
+        // automática con esa misma descarga al arrancar.
+        let mut intento_fallido: Option<String> = None;
         if let Some(pendiente) = crate::actualizacion::pendiente() {
             if crate::actualizacion::Version::parse(&pendiente.version) == Some(actual) {
                 crate::actualizacion::borrar_pendiente();
                 self.mostrar_modal_actualizado(pendiente.version, pendiente.notas, cx);
+            } else {
+                intento_fallido = Some(pendiente.version);
             }
         }
 
+        let mut instalacion_bloqueada = false;
         if let Some(lista) = crate::actualizacion::cargar_lista() {
+            instalacion_bloqueada =
+                intento_fallido.as_deref() == Some(lista.version.as_str());
+            if instalacion_bloqueada {
+                crate::utils::diagnostico::anotar(
+                    "actualizacion: instalación anterior fallida; se deja la descarga para instalar a mano",
+                );
+            }
             self.actualizacion.fase = FaseActualizacion::Lista {
                 version: lista.version,
                 notas: lista.notas,
                 ruta: lista.archivo,
+                sha256: lista.sha256,
             };
         }
 
-        if self.ajustes.actualizacion_automatica
-            && matches!(self.actualizacion.fase, FaseActualizacion::Inactiva)
+        if self.ajustes.actualizaciones_detenidas {
+            cx.notify();
+            return;
+        }
+
+        // Con una descarga pendiente, «Instalación inmediata» la instala al
+        // arrancar; desactivado, espera a que el usuario pulse Instalar.
+        if self.actualizacion.fase.lista() {
+            if instalar_pendiente_al_arrancar(
+                self.ajustes.actualizacion_automatica,
+                instalacion_bloqueada,
+                self.ajustes.actualizaciones_detenidas,
+            ) {
+                // Diferido: no cerrar la app a mitad de su construcción.
+                cx.spawn(async move |this, cx| {
+                    this.update(cx, |this, cx| {
+                        if this.actualizacion.fase.lista()
+                            && instalar_pendiente_al_arrancar(
+                                this.ajustes.actualizacion_automatica,
+                                false,
+                                this.ajustes.actualizaciones_detenidas,
+                            )
+                        {
+                            this.instalar_actualizacion(cx);
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            cx.notify();
+            return;
+        }
+
+        if matches!(self.actualizacion.fase, FaseActualizacion::Inactiva)
             && crate::actualizacion::toca_comprobar_ahora()
         {
             self.comprobar_actualizacion(false, cx);
@@ -123,7 +183,9 @@ impl Raiz {
     /// Busca una versión nueva. En automático (`manual == false`) los fallos y
     /// «al día» no dejan rastro visible; en manual se refleja en Ajustes.
     pub(super) fn comprobar_actualizacion(&mut self, manual: bool, cx: &mut Context<Self>) {
-        if !crate::utils::actualizacion::soportada() {
+        if !crate::utils::actualizacion::soportada()
+            || self.ajustes.actualizaciones_detenidas
+        {
             return;
         }
         if matches!(
@@ -136,7 +198,7 @@ impl Raiz {
             return;
         }
 
-        self.actualizacion.manual = manual;
+        let auto_instalar = !manual && self.ajustes.actualizacion_automatica;
         self.actualizacion.fase = FaseActualizacion::Buscando;
         self.actualizacion.generacion = self.actualizacion.generacion.wrapping_add(1);
         let generacion = self.actualizacion.generacion;
@@ -156,6 +218,11 @@ impl Raiz {
                 if this.actualizacion.generacion != generacion {
                     return;
                 }
+                if this.ajustes.actualizaciones_detenidas {
+                    this.actualizacion.fase = FaseActualizacion::Inactiva;
+                    cx.notify();
+                    return;
+                }
                 match resultado {
                     Ok(Some(release)) => {
                         this.actualizacion.fase = FaseActualizacion::Descargando;
@@ -164,7 +231,13 @@ impl Raiz {
                             false,
                             cx,
                         );
-                        this.iniciar_descarga_actualizacion(release, generacion, manual, cx);
+                        this.iniciar_descarga_actualizacion(
+                            release,
+                            generacion,
+                            manual,
+                            auto_instalar,
+                            cx,
+                        );
                     }
                     Ok(None) => {
                         this.actualizacion.fase = if manual {
@@ -195,6 +268,7 @@ impl Raiz {
         release: Release,
         generacion: u64,
         manual: bool,
+        auto_instalar: bool,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |this, cx| {
@@ -212,12 +286,26 @@ impl Raiz {
                             version: lista.version,
                             notas: lista.notas,
                             ruta: lista.archivo,
+                            sha256: lista.sha256,
                         };
+                        // La comprobación automática instala al terminar si el
+                        // ajuste sigue activo; la manual y la de auto apagado
+                        // dejan los botones de instalar.
+                        if instalar_tras_descarga(
+                            auto_instalar,
+                            this.ajustes.actualizacion_automatica,
+                            this.ajustes.actualizaciones_detenidas,
+                        ) {
+                            this.instalar_actualizacion(cx);
+                            return;
+                        }
                         cx.notify();
                     }
                     Err(error) => {
                         crate::utils::diagnostico::anotar(&format!("actualizacion: {error}"));
-                        this.actualizacion.fase = if manual {
+                        this.actualizacion.fase = if manual
+                            && !this.ajustes.actualizaciones_detenidas
+                        {
                             FaseActualizacion::Error
                         } else {
                             FaseActualizacion::Inactiva
@@ -231,21 +319,45 @@ impl Raiz {
         .detach();
     }
 
+    /// Acción de «Buscar actualización» / «Instalar» (botón y teclado).
+    pub(super) fn activar_actualizacion_manual(&mut self, cx: &mut Context<Self>) {
+        if self.actualizacion.fase.lista() {
+            self.instalar_actualizacion(cx);
+        } else {
+            self.comprobar_actualizacion(true, cx);
+        }
+    }
+
     /// Instala la actualización lista: guarda sesión y ajustes, deja la marca
     /// del modal «Actualizado» e instala/relanza. Si no se puede reemplazar en
     /// caliente (Linux sin AppImage escribible), la guarda en Descargas.
     pub(super) fn instalar_actualizacion(&mut self, cx: &mut Context<Self>) {
-        if !crate::utils::actualizacion::soportada() {
+        if !crate::utils::actualizacion::soportada()
+            || self.ajustes.actualizaciones_detenidas
+        {
             return;
         }
         let FaseActualizacion::Lista {
             version,
             notas,
             ruta,
+            sha256,
         } = self.actualizacion.fase.clone()
         else {
             return;
         };
+
+        // Re-verifica el archivo en caché justo antes de ejecutarlo.
+        if !crate::actualizacion::descarga::verificar_archivo(&ruta, &sha256) {
+            crate::utils::diagnostico::anotar(
+                "actualizacion: la descarga no supera la verificación SHA-256 antes de instalar",
+            );
+            crate::actualizacion::descartar_lista();
+            self.actualizacion.fase = FaseActualizacion::Inactiva;
+            self.mostrar_aviso(cadena(Clave::AvisoErrorActualizacion), true, cx);
+            cx.notify();
+            return;
+        }
 
         self.actualizacion.fase = FaseActualizacion::Instalando;
         self.actualizacion.generacion = self.actualizacion.generacion.wrapping_add(1);
@@ -253,10 +365,12 @@ impl Raiz {
 
         self.guardar_sesion_actual();
         self.volcar_ajustes_ahora();
-        crate::actualizacion::guardar_pendiente(&version, &notas);
 
         match crate::utils::actualizacion::instalar(&ruta) {
             Ok(crate::utils::actualizacion::Instalacion::Reiniciar) => {
+                // Solo se marca «pendiente» cuando el instalador ya se lanzó;
+                // así no queda una marca falsa si falla o solo se guarda.
+                crate::actualizacion::guardar_pendiente(&version, &notas);
                 self.salir(cx);
             }
             Ok(crate::utils::actualizacion::Instalacion::Guardada(destino)) => {
@@ -264,6 +378,7 @@ impl Raiz {
                     version,
                     notas,
                     ruta,
+                    sha256,
                 };
                 let mensaje = texto_con(
                     Clave::AvisoActualizacionGuardada,
@@ -278,6 +393,7 @@ impl Raiz {
                     version,
                     notas,
                     ruta,
+                    sha256,
                 };
                 self.mostrar_aviso(cadena(Clave::AvisoErrorActualizacion), true, cx);
                 cx.notify();
@@ -501,5 +617,27 @@ impl Raiz {
             )
             .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn politica_de_instalacion_automatica() {
+        assert!(instalar_tras_descarga(true, true, false));
+        // Búsqueda manual o ajuste apagado al iniciar la comprobación.
+        assert!(!instalar_tras_descarga(false, true, false));
+        // Se apagó «Instalación inmediata» durante la descarga.
+        assert!(!instalar_tras_descarga(true, false, false));
+        // «Detener actualizaciones» activo.
+        assert!(!instalar_tras_descarga(true, true, true));
+
+        assert!(instalar_pendiente_al_arrancar(true, false, false));
+        assert!(!instalar_pendiente_al_arrancar(false, false, false));
+        // El intento anterior no se completó: no repetir sola.
+        assert!(!instalar_pendiente_al_arrancar(true, true, false));
+        assert!(!instalar_pendiente_al_arrancar(true, false, true));
     }
 }

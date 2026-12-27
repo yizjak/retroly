@@ -10,7 +10,7 @@ use anyhow::Result;
 /// de DotMatrix (OFL) con `ESIZ=80, XESP=100`, los ejes de la instancia `Bold`
 /// que resuelve DirectWrite. cosmic-text no aplica ejes variables y usa el
 /// máster por defecto (más ancho), así que la instancia estática deja las dos
-/// plataformas con las mismas métricas (documentado §0).
+/// plataformas con las mismas métricas (ver `documentado.md`).
 pub const FUENTE_TITULOS: &[u8] = include_bytes!("../recursos/fuentes/dotmatrix-bold.ttf");
 /// Kode Mono SemiBold (600): familia por defecto de toda la interfaz.
 ///
@@ -28,14 +28,14 @@ pub const RUTA_ICONO_PAUSA: &str = "iconos/pause.svg";
 pub const RUTA_ICONO_SIGUIENTE: &str = "iconos/next.svg";
 pub const RUTA_ICONO_ANTERIOR: &str = "iconos/prev.svg";
 /// Punteado del carrete (antes era `iconos/cinta.svg`). El anillo exterior ya
-/// no va aquí: se dibuja como borde animable en `ui/reproductor/casetera.rs`.
+/// no va aquí: se dibuja en `ui/reproductor/casete.rs` (`render_carrete`).
 /// No confundir con `casete/cinta.svg`, que es la cinta del casete clásico.
 pub const RUTA_PUNTEADO: &str = "varios/punteado.svg";
 /// Isotipo de la app para el logo de la barra de título: fondo, cinta y brillo.
 ///
 /// `varios/iso.svg` es la composición a todo color; se incrustan tres capas
 /// sueltas porque `svg()` pinta un archivo entero como una sola máscara alfa y
-/// el logo necesita teñir cada pieza por separado (`ui/logo.rs`).
+/// el logo necesita teñir cada pieza por separado (`ui/barra_titulo.rs`).
 pub const RUTA_ISO_FONDO: &str = "varios/iso_fondo.svg";
 pub const RUTA_ISO_CINTA: &str = "varios/iso_cinta.svg";
 pub const RUTA_ISO_BRILLO: &str = "varios/iso_brillo.svg";
@@ -131,6 +131,8 @@ pub const RUTA_ICONO_BAJAR: &str = "iconos/bajar.svg";
 pub const RUTA_ICONO_ARRASTRAR: &str = "iconos/arrastrar.svg";
 /// Flecha hacia abajo sobre una bandeja: importar playlists M3U8.
 pub const RUTA_ICONO_IMPORTAR: &str = "iconos/importar.svg";
+/// Flecha hacia arriba desde una bandeja: exportar playlists M3U8.
+pub const RUTA_ICONO_EXPORTAR: &str = "iconos/exportar.svg";
 /// Varias casillas: entrar en la selección múltiple de pistas.
 pub const RUTA_ICONO_SELECCION_MULTIPLE: &str = "iconos/seleccion_multiple.svg";
 /// Casilla vacía de una fila que no está seleccionada.
@@ -144,7 +146,7 @@ pub const RUTA_ICONO_SELECCIONAR_LLENO: &str = "iconos/seleccionar_lleno.svg";
 /// rasteriza bien sus degradados y los pinta planos. La bobina y la cinta
 /// siguen en SVG porque son trazos y máscaras sin degradado.
 ///
-/// Las placas se pintan a todo color con `ui/imagen.rs` (`paint_image`), no con
+/// Las placas se rasterizan teñidas en `ui/reproductor/casete.rs`, no con
 /// `svg()`: ese elemento las aplanaría a un único tinte. La cinta y el
 /// arrollamiento se pintan como máscara alfa teñida con el acento de la
 /// interfaz (`imagen::svg_tenido`), y la bobina con el texto del tema (negro en
@@ -226,6 +228,7 @@ const ICONO_SUBIR: &[u8] = include_bytes!("../recursos/iconos/subir.svg");
 const ICONO_BAJAR: &[u8] = include_bytes!("../recursos/iconos/bajar.svg");
 const ICONO_ARRASTRAR: &[u8] = include_bytes!("../recursos/iconos/arrastrar.svg");
 const ICONO_IMPORTAR: &[u8] = include_bytes!("../recursos/iconos/importar.svg");
+const ICONO_EXPORTAR: &[u8] = include_bytes!("../recursos/iconos/exportar.svg");
 const ICONO_SELECCION_MULTIPLE: &[u8] =
     include_bytes!("../recursos/iconos/seleccion_multiple.svg");
 const ICONO_SELECCIONAR: &[u8] = include_bytes!("../recursos/iconos/seleccionar.svg");
@@ -293,6 +296,7 @@ pub fn cargar(ruta: &str) -> Result<Option<Cow<'static, [u8]>>> {
             RUTA_ICONO_BAJAR => Some(ICONO_BAJAR),
             RUTA_ICONO_ARRASTRAR => Some(ICONO_ARRASTRAR),
             RUTA_ICONO_IMPORTAR => Some(ICONO_IMPORTAR),
+            RUTA_ICONO_EXPORTAR => Some(ICONO_EXPORTAR),
             RUTA_ICONO_SELECCION_MULTIPLE => Some(ICONO_SELECCION_MULTIPLE),
             RUTA_ICONO_SELECCIONAR => Some(ICONO_SELECCIONAR),
             RUTA_ICONO_SELECCIONAR_LLENO => Some(ICONO_SELECCIONAR_LLENO),

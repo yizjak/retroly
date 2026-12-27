@@ -312,7 +312,10 @@ impl Raiz {
 
         // «Actualizar»: solo aparece cuando la actualización ya está descargada
         // y lista para instalar (nunca en la versión MSIX de Microsoft Store).
-        if self.actualizacion.fase.lista() && crate::utils::actualizacion::soportada() {
+        if self.actualizacion.fase.lista()
+            && crate::utils::actualizacion::soportada()
+            && !self.ajustes.actualizaciones_detenidas
+        {
             let debil_actualizar = debil.clone();
             let debil_hover_actualizar = debil.clone();
             let foco_actualizar = self.foco_sidebar_actualizar.clone();
@@ -582,6 +585,9 @@ fn fila_categoria(
         .items_center()
         .w(px(ancho_fila))
         .h(px(alto_fila))
+        // Alto fijo: si encoge con poco espacio, el resalte (que usa este
+        // mismo alto) deja de cuadrar con las filas inferiores.
+        .flex_shrink_0()
         .track_focus(foco)
         .child(hover_silueta)
         .child(contenido);
@@ -679,6 +685,7 @@ fn fila_accion(
         .flex()
         .items_center()
         .w(px(ancho_fila))
+        .flex_shrink_0()
         .track_focus(foco)
         .child(
             silueta_pixelada(fondo_hover, RECORTE_FILA)

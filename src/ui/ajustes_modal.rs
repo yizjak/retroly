@@ -41,7 +41,7 @@ use crate::utils::formatear::duracion_escaneo;
 use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{
     RUTA_ICONO_CARPETA, RUTA_ICONO_CORA, RUTA_ICONO_ENLACE,
-    RUTA_ICONO_FLECHA_ABAJO, RUTA_ICONO_MAS, RUTA_ICONO_QUITAR,
+    RUTA_ICONO_FLECHA_ABAJO, RUTA_ICONO_GUARDAR, RUTA_ICONO_MAS, RUTA_ICONO_QUITAR,
     RUTA_ICONO_TRADUCIR, RUTA_ISO_BRILLO, RUTA_ISO_CINTA, RUTA_ISO_FONDO,
 };
 use crate::tema::{
@@ -183,6 +183,7 @@ pub(super) fn siguiente_fase_cinta_iso(
 pub(super) enum DesplegableAjustes {
     Idioma,
     Categoria,
+    Escala,
 }
 
 impl DesplegableAjustes {
@@ -191,6 +192,7 @@ impl DesplegableAjustes {
         match self {
             Self::Idioma => ETIQUETAS_IDIOMA.len(),
             Self::Categoria => 5,
+            Self::Escala => EscalaInterfaz::TODAS.len(),
         }
     }
 
@@ -211,6 +213,10 @@ impl DesplegableAjustes {
             .into_iter()
             .map(|clave| SharedString::from(cadena(clave)))
             .collect(),
+            Self::Escala => EscalaInterfaz::TODAS
+                .into_iter()
+                .map(|escala| SharedString::from(format!("{}%", escala.porcentaje())))
+                .collect(),
         }
     }
 }
@@ -269,6 +275,9 @@ fn aplicar_opcion_desplegable(
         DesplegableAjustes::Categoria => {
             ajustes.categoria_inicial = categoria_desde_indice(indice)
         }
+        DesplegableAjustes::Escala => {
+            ajustes.escala_ui = EscalaInterfaz::desde_indice(indice)
+        }
     }
 }
 
@@ -284,13 +293,15 @@ pub(super) struct EstadoAjustes {
     pub foco_carpetas: FocusHandle,
     pub foco_app: FocusHandle,
     pub focos_tema: [FocusHandle; 3],
-    pub focos_zoom: [FocusHandle; 3],
+    pub foco_escala: FocusHandle,
+    pub focos_escala_opcion: [FocusHandle; 5],
     pub foco_idioma: FocusHandle,
     pub focos_idioma_opcion: [FocusHandle; 4],
     pub foco_categoria: FocusHandle,
     pub focos_categoria_opcion: [FocusHandle; 5],
     pub bounds_idioma: Rc<Cell<Bounds<Pixels>>>,
     pub bounds_categoria: Rc<Cell<Bounds<Pixels>>>,
+    pub bounds_escala: Rc<Cell<Bounds<Pixels>>>,
     pub desplegable_abierto: Option<DesplegableAjustes>,
     pub desplegable_resaltado: usize,
     pub desplegable_cerrando: bool,
@@ -308,6 +319,7 @@ pub(super) struct EstadoAjustes {
     pub foco_resetear: FocusHandle,
     pub foco_autoactualizar: FocusHandle,
     pub foco_buscar_actualizacion: FocusHandle,
+    pub foco_detener_actualizaciones: FocusHandle,
     pub foco_agregar: FocusHandle,
     pub foco_defecto: FocusHandle,
     pub foco_aplicar: FocusHandle,
@@ -341,13 +353,15 @@ impl EstadoAjustes {
             foco_carpetas: tab(),
             foco_app: tab(),
             focos_tema: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
-            focos_zoom: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            foco_escala: tab(),
+            focos_escala_opcion: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             foco_idioma: tab(),
             focos_idioma_opcion: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             foco_categoria: tab(),
             focos_categoria_opcion: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             bounds_idioma: Rc::new(Cell::new(Bounds::default())),
             bounds_categoria: Rc::new(Cell::new(Bounds::default())),
+            bounds_escala: Rc::new(Cell::new(Bounds::default())),
             desplegable_abierto: None,
             desplegable_resaltado: 0,
             desplegable_cerrando: false,
@@ -365,6 +379,7 @@ impl EstadoAjustes {
             foco_resetear: tab(),
             foco_autoactualizar: tab(),
             foco_buscar_actualizacion: tab(),
+            foco_detener_actualizaciones: tab(),
             foco_agregar: tab(),
             foco_defecto: tab(),
             foco_aplicar: tab(),
@@ -486,7 +501,6 @@ impl Raiz {
         if let Some(modal) = &mut self.ajustes_modal {
             if modal.pestana != pestana {
                 modal.pestana = pestana;
-                modal.carpetas_borrador = self.ajustes.carpetas();
                 modal.scroll.set_offset(gpui::Point::default());
                 modal.titulo_parallax.reiniciar();
             }
@@ -509,24 +523,30 @@ impl Raiz {
                 .await;
             this.update(cx, |this, cx| {
                 this.eligiendo_carpeta = false;
+                let mut rechazada = false;
                 if let Some(ruta) = elegida {
                     if let Some(modal) = &mut this.ajustes_modal {
                         match indice {
                             Some(indice) => {
-                                ajustes::reemplazar_carpeta_borrador(
+                                let misma = modal.carpetas_borrador.get(indice) == Some(&ruta);
+                                let cambio = ajustes::reemplazar_carpeta_borrador(
                                     &mut modal.carpetas_borrador,
                                     indice,
                                     ruta,
                                 );
+                                rechazada = !cambio && !misma;
                             }
                             None => {
-                                ajustes::agregar_carpeta_borrador(
+                                rechazada = !ajustes::agregar_carpeta_borrador(
                                     &mut modal.carpetas_borrador,
                                     ruta,
                                 );
                             }
                         }
                     }
+                }
+                if rechazada {
+                    this.mostrar_aviso(cadena(Clave::AvisoCarpetaNoValida), true, cx);
                 }
                 cx.notify();
             })
@@ -540,7 +560,7 @@ impl Raiz {
         let Some(modal) = self.ajustes_modal.as_ref() else {
             return;
         };
-        if modal.eligiendo_borrador_no_aplica() || modal.carpetas_borrador == self.ajustes.carpetas() {
+        if modal.carpetas_borrador == self.ajustes.carpetas() {
             return;
         }
         let nuevas = modal.carpetas_borrador.clone();
@@ -747,27 +767,8 @@ impl Raiz {
         self.paletas_album.clear();
         self.paletas_pendientes.clear();
         self.ultima_paleta_interfaz = None;
-        self.iniciar_carga_tras_limpiar_cache(cx);
+        self.iniciar_carga(cx);
         self.reiniciar_observador(cx);
-    }
-
-    fn iniciar_carga_tras_limpiar_cache(&mut self, cx: &mut Context<Self>) {
-        let generacion = self.generacion_escaneo;
-        cx.spawn(async move |this, cx| {
-            cx.background_spawn(async {
-                crate::utils::persistencia::limpiar_cache();
-            })
-            .await;
-            this.update(cx, |this, cx| {
-                if this.generacion_escaneo != generacion {
-                    return;
-                }
-                this.iniciar_carga(cx);
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
     }
 
     fn reindexar_completo(&mut self, cx: &mut Context<Self>) {
@@ -905,11 +906,9 @@ impl Raiz {
         nuevos.ventana_posicion = anteriores.ventana_posicion;
         nuevos.ventana_pantalla = anteriores.ventana_pantalla.clone();
         nuevos.ventana_maximizada = anteriores.ventana_maximizada;
-        nuevos.descartar_carpetas_ausentes();
+        nuevos.reemplazar_carpetas(anteriores.carpetas());
         let cambio_tema = anteriores.tema != nuevos.tema;
         let cambio_idioma = anteriores.idioma != nuevos.idioma;
-        let carpetas_anteriores = anteriores.carpetas();
-        let cambio_ruta = carpetas_anteriores != nuevos.carpetas();
         let cambio_mica = anteriores.efecto_mica != nuevos.efecto_mica;
         let cambio_deteccion = anteriores.detectar_cambios != nuevos.detectar_cambios;
         let cambio_escala = anteriores.escala_ui != nuevos.escala_ui;
@@ -955,9 +954,7 @@ impl Raiz {
             modal.nivel_colores = nuevo;
             modal.carpetas_borrador = self.ajustes.carpetas();
         }
-        if cambio_ruta {
-            self.actualizar_carpetas_coleccion(&carpetas_anteriores, cx);
-        } else if cambio_deteccion {
+        if cambio_deteccion {
             self.reiniciar_observador(cx);
             if self.ajustes.detectar_cambios {
                 self.reindexar_completo(cx);
@@ -1157,6 +1154,10 @@ impl Raiz {
                             modal.foco_categoria.clone(),
                             modal.focos_categoria_opcion.to_vec(),
                         ),
+                        DesplegableAjustes::Escala => (
+                            modal.foco_escala.clone(),
+                            modal.focos_escala_opcion.to_vec(),
+                        ),
                     };
                     (
                         campo,
@@ -1227,7 +1228,6 @@ impl Raiz {
                     .map(|modal| modal.foco_panel.clone());
                 if let Some(modal) = self.ajustes_modal.as_mut() {
                     modal.dialogo = None;
-                    modal.carpetas_borrador = self.ajustes.carpetas();
                 }
                 if let Some(foco) = foco_panel {
                     window.focus(&foco, cx);
@@ -1299,9 +1299,16 @@ impl Raiz {
             if let Some(foco) = foco {
                 window.focus(&foco, cx);
             }
-        } else if let Some(indice) = modal.focos_zoom.iter().position(|f| f.is_focused(window)) {
-            let escala = [EscalaInterfaz::S, EscalaInterfaz::M, EscalaInterfaz::L][indice];
-            self.aplicar_escala_ui(escala, cx);
+        } else if modal.foco_escala.is_focused(window) {
+            let indice = self.ajustes.escala_ui.indice();
+            self.abrir_desplegable_ajustes(DesplegableAjustes::Escala, cx);
+            let foco = self
+                .ajustes_modal
+                .as_ref()
+                .and_then(|m| m.focos_escala_opcion.get(indice).cloned());
+            if let Some(foco) = foco {
+                window.focus(&foco, cx);
+            }
         } else if modal.foco_detectar.is_focused(window) {
             let activo = !self.ajustes.detectar_cambios;
             self.alternar_deteccion(activo, cx);
@@ -1350,17 +1357,22 @@ impl Raiz {
             self.persistir_ajustes(cx);
             cx.notify();
         } else if modal.foco_buscar_actualizacion.is_focused(window) {
-            if self.actualizacion.fase.lista() {
-                self.instalar_actualizacion(cx);
-            } else {
-                self.comprobar_actualizacion(true, cx);
-            }
+            self.activar_actualizacion_manual(cx);
+        } else if modal.foco_detener_actualizaciones.is_focused(window) {
+            self.ajustes.actualizaciones_detenidas = !self.ajustes.actualizaciones_detenidas;
+            self.persistir_ajustes(cx);
+            cx.notify();
         } else if modal.foco_agregar.is_focused(window) {
             self.anadir_carpeta_ajustes(None, cx);
         } else if modal.foco_defecto.is_focused(window) {
             let ruta = ajustes::carpeta_musica_por_defecto();
-            if let Some(modal) = &mut self.ajustes_modal {
-                ajustes::agregar_carpeta_borrador(&mut modal.carpetas_borrador, ruta);
+            let anadida = if let Some(modal) = &mut self.ajustes_modal {
+                ajustes::agregar_carpeta_borrador(&mut modal.carpetas_borrador, ruta)
+            } else {
+                true
+            };
+            if !anadida {
+                self.mostrar_aviso(cadena(Clave::AvisoCarpetaNoValida), true, cx);
             }
             cx.notify();
         } else if modal.foco_aplicar.is_focused(window) {
@@ -1397,7 +1409,7 @@ impl Raiz {
                 focos.extend(modal.focos_tema.iter().cloned());
                 focos.push(modal.foco_idioma.clone());
                 focos.push(modal.foco_categoria.clone());
-                focos.extend(modal.focos_zoom.iter().cloned());
+                focos.push(modal.foco_escala.clone());
                 focos.extend(modal.focos_nivel.iter().cloned());
                 if modal.nivel_colores == ModoColores::Personalizado {
                     focos.extend(modal.focos_areas.iter().cloned());
@@ -1423,8 +1435,11 @@ impl Raiz {
             } else {
                 focos.extend(modal.foco_enlaces.iter().cloned());
                 if !crate::utils::actualizacion::es_tienda() {
-                    focos.push(modal.foco_autoactualizar.clone());
-                    focos.push(modal.foco_buscar_actualizacion.clone());
+                    if !self.ajustes.actualizaciones_detenidas {
+                        focos.push(modal.foco_autoactualizar.clone());
+                        focos.push(modal.foco_buscar_actualizacion.clone());
+                    }
+                    focos.push(modal.foco_detener_actualizaciones.clone());
                 }
             }
             focos.push(modal.foco_cerrar.clone());
@@ -1829,6 +1844,7 @@ impl Raiz {
                     DesplegableAjustes::Categoria => {
                         indice_categoria(self.ajustes.categoria_inicial)
                     }
+                    DesplegableAjustes::Escala => self.ajustes.escala_ui.indice(),
                 };
                 let resaltado = modal.desplegable_resaltado;
                 let cerrando = modal.desplegable_cerrando;
@@ -1836,10 +1852,12 @@ impl Raiz {
                 let bounds = match campo {
                     DesplegableAjustes::Idioma => Rc::clone(&modal.bounds_idioma),
                     DesplegableAjustes::Categoria => Rc::clone(&modal.bounds_categoria),
+                    DesplegableAjustes::Escala => Rc::clone(&modal.bounds_escala),
                 };
                 let trigger = match campo {
                     DesplegableAjustes::Idioma => modal.foco_idioma.clone(),
                     DesplegableAjustes::Categoria => modal.foco_categoria.clone(),
+                    DesplegableAjustes::Escala => modal.foco_escala.clone(),
                 };
                 let focos_opcion: Vec<FocusHandle> = match campo {
                     DesplegableAjustes::Idioma => {
@@ -1847,6 +1865,9 @@ impl Raiz {
                     }
                     DesplegableAjustes::Categoria => {
                         modal.focos_categoria_opcion.iter().cloned().collect()
+                    }
+                    DesplegableAjustes::Escala => {
+                        modal.focos_escala_opcion.iter().cloned().collect()
                     }
                 };
                 let rect = bounds.get();
@@ -1890,10 +1911,10 @@ impl Raiz {
                             .ok();
                         window.focus(&foco_fondo, cx);
                     });
-                let letra_campo = if campo == DesplegableAjustes::Idioma {
-                    "idioma"
-                } else {
-                    "categoria"
+                let letra_campo = match campo {
+                    DesplegableAjustes::Idioma => "idioma",
+                    DesplegableAjustes::Categoria => "categoria",
+                    DesplegableAjustes::Escala => "escala",
                 };
                 let mut contenido = div()
                     .id(SharedString::from(format!(
@@ -1917,9 +1938,7 @@ impl Raiz {
                     let foco_trigger_op = trigger.clone();
                     let id_fila = SharedString::from(format!(
                         "desplegable_ajustes_opcion_{}_{}_{}",
-                        if campo == DesplegableAjustes::Idioma { "idioma" } else { "categoria" },
-                        generacion,
-                        indice
+                        letra_campo, generacion, indice
                     ));
                     let mut fila = div()
                         .id(id_fila.clone())
@@ -2018,7 +2037,6 @@ impl Raiz {
             }
         }
 
-        let _ = (panel_c, texto_c, tenue_c, peligro_c, acento, borde_c);
         Some(overlay.into_any_element())
     }
 
@@ -2070,6 +2088,7 @@ impl Raiz {
             let resaltado = match campo {
                 DesplegableAjustes::Idioma => indice_idioma(self.ajustes.idioma),
                 DesplegableAjustes::Categoria => indice_categoria(self.ajustes.categoria_inicial),
+                DesplegableAjustes::Escala => self.ajustes.escala_ui.indice(),
             };
             modal.desplegable_abierto = Some(campo);
             modal.desplegable_resaltado = resaltado;
@@ -2124,12 +2143,19 @@ impl Raiz {
         indice: usize,
         cx: &mut Context<Self>,
     ) {
-        if matches!(campo, DesplegableAjustes::Idioma) {
-            let idioma = idioma_desde_indice(indice);
-            self.cambiar_idioma(idioma, cx);
-        } else {
-            aplicar_opcion_desplegable(&mut self.ajustes, campo, indice);
-            self.persistir_ajustes(cx);
+        match campo {
+            DesplegableAjustes::Idioma => {
+                let idioma = idioma_desde_indice(indice);
+                self.cambiar_idioma(idioma, cx);
+            }
+            DesplegableAjustes::Escala => {
+                let escala = EscalaInterfaz::desde_indice(indice);
+                self.aplicar_escala_ui(escala, cx);
+            }
+            DesplegableAjustes::Categoria => {
+                aplicar_opcion_desplegable(&mut self.ajustes, campo, indice);
+                self.persistir_ajustes(cx);
+            }
         }
         self.cerrar_desplegable_ajustes(cx);
         cx.notify();
@@ -2249,10 +2275,16 @@ impl Raiz {
             .into_any_element(),
         );
 
+        let ancho_escala = ancho_trigger_desplegable(DesplegableAjustes::Escala, window);
+        let abierto_escala = modal.desplegable_abierto == Some(DesplegableAjustes::Escala);
         tarjetas.push(render_tarjeta_escala(
             self.ajustes.escala_ui,
-            modal.focos_zoom.clone(),
+            abierto_escala,
+            ancho_escala,
+            modal.foco_escala.clone(),
+            Rc::clone(&modal.bounds_escala),
             debil.clone(),
+            window,
         ));
 
         // Colores de la interfaz: tres tarjetas con
@@ -2843,6 +2875,7 @@ impl Raiz {
         let panel_alt_c = color(panel_alt_tema());
         let texto_c = color(texto_tema());
         let tenue_c = color(texto_tenue_tema());
+        let peligro_c = color(peligro_tema());
         let mut tarjetas = Vec::<AnyElement>::new();
 
         // Créditos
@@ -3042,8 +3075,10 @@ impl Raiz {
                 .into_any_element(),
             );
         } else {
+            // «Detener actualizaciones» oculta la tarjeta de actualizaciones;
+            // solo queda visible su propio interruptor.
+            if !self.ajustes.actualizaciones_detenidas {
             let debil_auto = debil.clone();
-            let debil_auto_card = debil.clone();
             let debil_buscar = debil.clone();
             let fase = self.actualizacion.fase.clone();
             let (etiqueta_boton, boton_deshabilitado): (SharedString, bool) = match &fase {
@@ -3079,7 +3114,7 @@ impl Raiz {
                 "toggle_actualizacion_automatica",
                 self.ajustes.actualizacion_automatica,
             )
-            .etiqueta(cadena(Clave::AjustesActualizacionesAutomaticas))
+            .etiqueta(cadena(Clave::AjustesInstalacionInmediata))
             .foco(modal.foco_autoactualizar.clone())
             .on_change(move |valor, _, cx| {
                 debil_auto
@@ -3096,13 +3131,7 @@ impl Raiz {
                 .deshabilitado(boton_deshabilitado)
                 .on_click(move |_, _, cx| {
                     debil_buscar
-                        .update(cx, |this, cx| {
-                            if this.actualizacion.fase.lista() {
-                                this.instalar_actualizacion(cx);
-                            } else {
-                                this.comprobar_actualizacion(true, cx);
-                            }
-                        })
+                        .update(cx, |this, cx| this.activar_actualizacion_manual(cx))
                         .ok();
                 });
             let boton = div()
@@ -3110,64 +3139,106 @@ impl Raiz {
                 .flex()
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(boton);
-            let mut tarjeta = tarjeta_ajuste(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(ESPACIO_M))
-                    .w_full()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(ESPACIO_M))
-                            .w_full()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_size(px(TEXTO_M))
-                                    .text_color(texto_c)
-                                    .child(cadena(Clave::AjustesActualizacionesAutomaticas)),
-                            )
-                            .child(interruptor),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(ESPACIO_M))
-                            .w_full()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .text_size(px(TEXTO_S))
-                                    .text_color(tenue_c)
-                                    .child(estado_texto),
-                            )
-                            .child(boton),
-                    )
-                    .into_any_element(),
-                false,
-                borde_c,
-                panel_c,
+            // Excepción a las tarjetas que alternan al pulsarse: aquí solo el
+            // interruptor cambia el ajuste.
+            tarjetas.push(
+                tarjeta_ajuste(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(ESPACIO_M))
+                        .w_full()
+                        .child(
+                            div()
+                                .text_size(px(TEXTO_S))
+                                .text_color(tenue_c)
+                                .child(cadena(Clave::AjustesActualizacionesTitulo)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(ESPACIO_M))
+                                .w_full()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_size(px(TEXTO_M))
+                                        .text_color(texto_c)
+                                        .child(cadena(
+                                            Clave::AjustesInstalacionInmediata,
+                                        )),
+                                )
+                                .child(interruptor),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(ESPACIO_M))
+                                .w_full()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .text_size(px(TEXTO_S))
+                                        .text_color(tenue_c)
+                                        .child(estado_texto),
+                                )
+                                .child(boton),
+                        )
+                        .into_any_element(),
+                    false,
+                    borde_c,
+                    panel_c,
+                )
+                .into_any_element(),
+            );
+            }
+
+            let debil_detener = debil.clone();
+            let interruptor_detener = Interruptor::nuevo(
+                "toggle_detener_actualizaciones",
+                self.ajustes.actualizaciones_detenidas,
             )
-            .id("tarjeta_actualizacion");
-            let foco_card = modal.foco_autoactualizar.clone();
-            let alternar = !self.ajustes.actualizacion_automatica;
-            tarjeta = tarjeta.on_click(move |_, window, cx| {
-                foco_card.focus(window, cx);
-                debil_auto_card
+            .etiqueta(cadena(Clave::AjustesDetenerActualizaciones))
+            .foco(modal.foco_detener_actualizaciones.clone())
+            .on_change(move |valor, _, cx| {
+                debil_detener
                     .update(cx, |this, cx| {
-                        this.ajustes.actualizacion_automatica = alternar;
+                        this.ajustes.actualizaciones_detenidas = valor;
                         this.persistir_ajustes(cx);
                         cx.notify();
                     })
                     .ok();
             });
-            tarjetas.push(tarjeta.into_any_element());
+            // Igual que el automático: solo alterna su interruptor, no la
+            // tarjeta.
+            tarjetas.push(
+                tarjeta_ajuste(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(ESPACIO_M))
+                        .w_full()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(TEXTO_M))
+                                .text_color(peligro_c)
+                                .child(cadena(Clave::AjustesDetenerActualizaciones)),
+                        )
+                        .child(interruptor_detener)
+                        .into_any_element(),
+                    false,
+                    borde_c,
+                    panel_c,
+                )
+                .into_any_element(),
+            );
         }
 
         div().flex().flex_col().gap(px(ESPACIO_M)).w_full().children(tarjetas).into_any_element()
@@ -3303,11 +3374,16 @@ impl Raiz {
         .on_click(move |_, _, cx| {
             debil_defecto
                 .update(cx, |this, cx| {
-                    if let Some(modal) = this.ajustes_modal.as_mut() {
+                    let anadida = if let Some(modal) = this.ajustes_modal.as_mut() {
                         ajustes::agregar_carpeta_borrador(
                             &mut modal.carpetas_borrador,
                             ajustes::carpeta_musica_por_defecto(),
-                        );
+                        )
+                    } else {
+                        true
+                    };
+                    if !anadida {
+                        this.mostrar_aviso(cadena(Clave::AvisoCarpetaNoValida), true, cx);
                     }
                     cx.notify();
                 })
@@ -3318,6 +3394,7 @@ impl Raiz {
         let debil_cancelar = debil.clone();
         let aplicar = BotonRetro::nuevo("ajustes_aplicar_carpetas", cadena(Clave::BienvenidaAceptar))
             .tamano(TamanoBoton::Sm)
+            .icono(RUTA_ICONO_GUARDAR)
             .colores(ColoresBoton::primario_paleta(&PaletaAlbum::del_tema()))
             .foco(modal.foco_aplicar.clone())
             .deshabilitado(!hay_cambios || eligiendo)
@@ -3526,12 +3603,6 @@ impl Raiz {
     }
 }
 
-impl EstadoAjustes {
-    fn eligiendo_borrador_no_aplica(&self) -> bool {
-        false
-    }
-}
-
 /// Tarjeta de tema idéntica en Ajustes y en la bienvenida.
 pub(super) fn render_tarjeta_tema(
     tema_actual: TemaAplicacion,
@@ -3625,37 +3696,48 @@ pub(super) fn render_tarjeta_tema(
     .into_any_element()
 }
 
-/// Tarjeta del tamaño global de la interfaz (S / M / L).
+/// Tarjeta del tamaño global de la interfaz con desplegable de porcentajes.
+#[allow(clippy::too_many_arguments)]
 fn render_tarjeta_escala(
     escala_actual: EscalaInterfaz,
-    focos: [FocusHandle; 3],
+    abierto: bool,
+    ancho: f32,
+    foco: FocusHandle,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
     debil: gpui::WeakEntity<Raiz>,
+    window: &Window,
 ) -> AnyElement {
     let borde_c = color(borde_tema());
     let panel_c = color(panel_tema());
     let texto_c = color(texto_tema());
-
-    let chip = |id: &'static str,
-                etiqueta: &'static str,
-                valor: EscalaInterfaz,
-                foco: FocusHandle,
-                debil: gpui::WeakEntity<Raiz>| {
-        let activo = valor == escala_actual;
-        BotonRetro::nuevo(id, etiqueta)
-            .tamano(TamanoBoton::Sm)
-            .colores(if activo {
-                ColoresBoton::primario_paleta(&PaletaAlbum::del_tema())
-            } else {
-                ColoresBoton::secundario()
-            })
-            .foco(foco)
-            .on_click(move |_, _window, cx| {
-                debil
-                    .update(cx, |this, cx| this.aplicar_escala_ui(valor, cx))
-                    .ok();
-            })
-    };
-
+    let debil_clic = debil.clone();
+    let foco_clic = foco.clone();
+    let boton = trigger_desplegable(
+        "desplegable_escala",
+        SharedString::from(format!("{}%", escala_actual.porcentaje())),
+        ancho,
+        abierto,
+        foco,
+        bounds,
+        move |_, window, cx| {
+            let foco_trigger = foco_clic.clone();
+            debil_clic
+                .update(cx, |this, cx| {
+                    let ya_abierto = this.ajustes_modal.as_ref().is_some_and(|m| {
+                        m.desplegable_abierto == Some(DesplegableAjustes::Escala)
+                            && !m.desplegable_cerrando
+                    });
+                    if ya_abierto {
+                        this.cerrar_desplegable_ajustes(cx);
+                    } else {
+                        this.abrir_desplegable_ajustes(DesplegableAjustes::Escala, cx);
+                    }
+                })
+                .ok();
+            window.focus(&foco_trigger, cx);
+        },
+        window,
+    );
     tarjeta_ajuste(
         div()
             .flex()
@@ -3665,44 +3747,11 @@ fn render_tarjeta_escala(
             .gap(px(ESPACIO_L))
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(ESPACIO_S))
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .child(
-                        div()
-                            .text_size(px(TEXTO_M))
-                            .text_color(texto_c)
-                            .child(cadena(Clave::AjustesZoom)),
-                    ),
+                    .text_size(px(TEXTO_M))
+                    .text_color(texto_c)
+                    .child(cadena(Clave::AjustesZoom)),
             )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(ESPACIO_S))
-                    .child(chip(
-                        "escala_s",
-                        cadena(Clave::AjustesZoomS),
-                        EscalaInterfaz::S,
-                        focos[0].clone(),
-                        debil.clone(),
-                    ))
-                    .child(chip(
-                        "escala_m",
-                        cadena(Clave::AjustesZoomM),
-                        EscalaInterfaz::M,
-                        focos[1].clone(),
-                        debil.clone(),
-                    ))
-                    .child(chip(
-                        "escala_l",
-                        cadena(Clave::AjustesZoomL),
-                        EscalaInterfaz::L,
-                        focos[2].clone(),
-                        debil,
-                    )),
-            )
+            .child(boton)
             .into_any_element(),
         false,
         borde_c,
@@ -4206,13 +4255,14 @@ mod pruebas {
         MS_CINTA_ISO_OCULTA, MS_FUNDIDO_CINTA_ISO, MS_MARGEN_FASE_CINTA_ISO,
         siguiente_fase_cinta_iso,
     };
-    use crate::ajustes::{Ajustes, CategoriaColeccion, IdiomaPreferido};
+    use crate::ajustes::{Ajustes, CategoriaColeccion, EscalaInterfaz, IdiomaPreferido};
     use crate::comps::overlays::mover_seleccion;
 
     #[test]
     fn los_desplegables_de_ajustes_mapean_opciones_y_persisten() {
         assert_eq!(DesplegableAjustes::Idioma.opciones(), 4);
         assert_eq!(DesplegableAjustes::Categoria.opciones(), 5);
+        assert_eq!(DesplegableAjustes::Escala.opciones(), 5);
 
         // Navegación con envoltura y límites del índice resaltado.
         assert_eq!(mover_seleccion(0, 4, -1), 3);
@@ -4236,8 +4286,10 @@ mod pruebas {
         let mut ajustes = Ajustes::default();
         aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Idioma, 2);
         aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Categoria, 3);
+        aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Escala, 3);
         assert_eq!(ajustes.idioma, IdiomaPreferido::Ingles);
         assert_eq!(ajustes.categoria_inicial, CategoriaColeccion::Favoritos);
+        assert_eq!(ajustes.escala_ui, EscalaInterfaz::P110);
 
         let json = serde_json::to_string(&ajustes).expect("serializa los ajustes");
         let leido: Ajustes = serde_json::from_str(&json).expect("lee los ajustes");

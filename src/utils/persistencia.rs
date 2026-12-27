@@ -68,17 +68,29 @@ static AVISO_FALLO: AtomicBool = AtomicBool::new(false);
 
 /// Carpetas de datos candidatas, de la preferida a la de respaldo.
 #[cfg(not(target_os = "linux"))]
-fn candidatas() -> impl Iterator<Item = PathBuf> {
+fn candidatas() -> std::vec::IntoIter<PathBuf> {
+    #[cfg(test)]
+    if let Some(base) = carpeta_de_prueba("datos") {
+        return vec![base].into_iter();
+    }
+
     [dirs::config_dir(), dirs::data_local_dir()]
         .into_iter()
         .flatten()
         .map(|base| base.join(NOMBRE_CARPETA))
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 /// En Linux la carpeta única es la única candidata: no hay respaldo aparte.
 #[cfg(target_os = "linux")]
-fn candidatas() -> impl Iterator<Item = PathBuf> {
-    carpeta_unica().into_iter()
+fn candidatas() -> std::vec::IntoIter<PathBuf> {
+    #[cfg(test)]
+    if let Some(base) = carpeta_de_prueba("datos") {
+        return vec![base].into_iter();
+    }
+
+    carpeta_unica().into_iter().collect::<Vec<_>>().into_iter()
 }
 
 /// Carpeta de datos y caché de las pruebas.
@@ -89,6 +101,14 @@ static CARPETAS_PRUEBA: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::ne
 fn carpeta_de_prueba(nombre: &str) -> Option<PathBuf> {
     let actual = CARPETAS_PRUEBA.lock().ok()?;
     actual.as_ref().map(|base| base.join(nombre))
+}
+
+/// Redirige datos y caché a una carpeta temporal durante las pruebas.
+#[cfg(test)]
+pub(crate) fn fijar_carpetas_prueba(base: Option<PathBuf>) {
+    if let Ok(mut actual) = CARPETAS_PRUEBA.lock() {
+        *actual = base;
+    }
 }
 
 /// Carpeta de datos preferida: resuelve las rutas relativas de una playlist.
@@ -531,6 +551,52 @@ pub fn leer_json<T: DeserializeOwned>(nombre: &str) -> Option<T> {
     leer_json_en(nombre, &existentes(nombre))
 }
 
+/// Lee la copia válida más reciente de `nombre` y, si fallan todas, prueba
+/// `<nombre>.bak`. `Ok(None)` si no existe ninguna copia; `Err` si existe algo
+/// pero no se pudo leer, para no confundirlo con un primer arranque.
+pub fn leer_json_validado<T: DeserializeOwned>(nombre: &str) -> Result<Option<T>> {
+    let rutas = existentes(nombre);
+    if let Some(valor) = leer_json_en(nombre, &rutas) {
+        return Ok(Some(valor));
+    }
+
+    let nombre_respaldo = format!("{nombre}.bak");
+    let respaldos = existentes(&nombre_respaldo);
+    if let Some(valor) = leer_json_en(&nombre_respaldo, &respaldos) {
+        registrar_aviso(&format!("{nombre} recuperado de {nombre_respaldo}"));
+        return Ok(Some(valor));
+    }
+
+    if rutas.is_empty() && respaldos.is_empty() {
+        Ok(None)
+    } else {
+        Err(anyhow!("{nombre} existe pero no se pudo leer"))
+    }
+}
+
+/// Aparta las copias ilegibles de `nombre` (y su `.bak`) como `.bad` para
+/// conservarlas antes de escribir ajustes nuevos.
+pub fn apartar_corrupto(nombre: &str) {
+    let respaldo = format!("{nombre}.bak");
+    for copia in [nombre.to_owned(), respaldo] {
+        for ruta in existentes(&copia) {
+            let destino = ruta.with_file_name(format!("{copia}.bad"));
+            let _ = std::fs::remove_file(&destino);
+            match std::fs::rename(&ruta, &destino) {
+                Ok(()) => registrar_aviso(&format!(
+                    "{} apartado como {}",
+                    ruta.display(),
+                    destino.display()
+                )),
+                Err(error) => registrar_aviso(&format!(
+                    "no se pudo apartar {}: {error}",
+                    ruta.display()
+                )),
+            }
+        }
+    }
+}
+
 /// Lee y deserializa la primera copia válida de `rutas` (de la más reciente a
 /// la más antigua). Una copia corrupta no invalida la siguiente.
 fn leer_json_en<T: DeserializeOwned>(nombre: &str, rutas: &[PathBuf]) -> Option<T> {
@@ -584,7 +650,11 @@ fn existentes_en(carpetas: impl Iterator<Item = PathBuf>, nombre: &str) -> Vec<P
 }
 
 /// Escritura atómica dentro de una carpeta concreta.
-fn escribir_en(carpeta: &std::path::Path, nombre: &str, contenido: &[u8]) -> Result<()> {
+pub(crate) fn escribir_en(
+    carpeta: &std::path::Path,
+    nombre: &str,
+    contenido: &[u8],
+) -> Result<()> {
     std::fs::create_dir_all(carpeta)
         .with_context(|| format!("no se pudo crear la carpeta {}", carpeta.display()))?;
 
@@ -600,6 +670,10 @@ fn escribir_en(carpeta: &std::path::Path, nombre: &str, contenido: &[u8]) -> Res
     if let Err(error) = std::fs::write(&temporal, contenido) {
         let _ = std::fs::remove_file(&temporal);
         return Err(error).with_context(|| format!("no se pudo escribir {}", temporal.display()));
+    }
+
+    if ruta.is_file() {
+        let _ = std::fs::copy(&ruta, carpeta.join(format!("{nombre}.bak")));
     }
 
     if let Err(error) = std::fs::rename(&temporal, &ruta) {

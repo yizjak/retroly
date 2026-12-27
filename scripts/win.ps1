@@ -31,18 +31,27 @@
         redirecciones `2>nul` en shells que no interpretan el dispositivo nulo
         de Windows; muestra su contenido si no está vacío y lo borra con la
         ruta extendida `\\?\`.
+      * Hacer limpieza: limpia `target\`, eligiendo entre rutina (debug,
+        temporales, restos sueltos y PDB; conserva la caché release) o máxima
+        (`cargo clean`, borra todo `target\`).
 
     Sin parámetros pregunta qué hacer (subir versión, release local, MSIX,
-    crear instalador MSI, sincronizar con WSL o quitar archivos nulos) y, en
-    local/msix/msi, si se firma.
+    crear instalador MSI, sincronizar con WSL, quitar archivos nulos o hacer
+    limpieza) y, en local/msix/msi, si se firma.
 
 .PARAMETER Modo
     `local` para el ejecutable, `msix` para el paquete de la Store, `msi` para
     el instalador, `version` para subir la versión, `wsl` para sincronizar con
-    WSL o `nul` para quitar archivos nulos.
+    WSL, `nul` para quitar archivos nulos o `limpiar` para hacer limpieza de
+    `target\`.
 
 .PARAMETER Firma
     `firmar` o `sinfirmar`. Si se omite, se pregunta (local/msix/msi).
+
+.PARAMETER Limpieza
+    En `limpiar`: `rutina` (debug, temporales, restos sueltos y PDB; conserva
+    la caché release) o `maxima` (`cargo clean`, borra todo `target\`). Si se
+    omite, se pregunta.
 
 .PARAMETER Version
     Versión destino de la subida (`x.y.z` o `x.y.z.w`; de dos a cuatro
@@ -104,8 +113,9 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('local', 'msix', 'version', 'wsl', 'msi', 'nul')][string]$Modo,
+    [ValidateSet('local', 'msix', 'version', 'wsl', 'msi', 'nul', 'limpiar')][string]$Modo,
     [ValidateSet('firmar', 'sinfirmar')][string]$Firma,
+    [ValidateSet('rutina', 'maxima')][string]$Limpieza,
     [string]$Version = '',
     [ValidateSet('x64', 'arm64', 'x86')][string]$Arch = 'x64',
     [string]$Sujeto = 'CN=Retroly (autofirmado, solo este equipo)',
@@ -148,6 +158,54 @@ function Preguntar-Opcion {
         }
 
         Write-Host 'Opción no válida.' -ForegroundColor Yellow
+    }
+}
+
+# Limpieza de rutina de target: debug, temporales de rust-analyzer, restos
+# sueltos en la raíz y símbolos PDB. Conserva la caché de compilación release
+# para que el siguiente build sea incremental.
+function Limpiar-Target {
+    $target = Join-Path $raiz 'target'
+    if (-not (Test-Path -LiteralPath $target)) {
+        return
+    }
+
+    Write-Host ''
+    Write-Host '=== Limpieza de target (rutina) ===' -ForegroundColor Cyan
+
+    foreach ($ruta in @(
+        (Join-Path $target 'debug'),
+        (Join-Path $target 'flycheck0'),
+        (Join-Path $target 'appimage\AppDir'),
+        (Join-Path $target 'appimage\retroly.desktop'),
+        (Join-Path $target 'appimage\retroly.png')
+    )) {
+        if (Test-Path -LiteralPath $ruta) {
+            Remove-Item -LiteralPath $ruta -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    Get-ChildItem -LiteralPath $target -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -notin '.rustc_info.json', 'CACHEDIR.TAG' } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+
+    if (Test-Path -LiteralPath $release) {
+        Get-ChildItem -LiteralPath $release -Filter '*.pdb' -Recurse -File -Force -ErrorAction SilentlyContinue |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Limpiar-TargetMaxima {
+    Write-Host ''
+    Write-Host '=== Limpieza máxima de target (cargo clean) ===' -ForegroundColor Cyan
+    Push-Location $raiz
+    try {
+        cargo clean
+        if ($LASTEXITCODE -ne 0) {
+            throw '`cargo clean` falló.'
+        }
+    } finally {
+        Pop-Location
     }
 }
 
@@ -741,9 +799,10 @@ if (-not $Modo) {
         'Subir versión',
         'Sincronizar con WSL',
         'Crear instalador .msi',
-        'Quitar archivos nulos'
+        'Quitar archivos nulos',
+        'Hacer limpieza'
     )
-    $Modo = @('local', 'msix', 'version', 'wsl', 'msi', 'nul')[$indice]
+    $Modo = @('local', 'msix', 'version', 'wsl', 'msi', 'nul', 'limpiar')[$indice]
 }
 
 if ($Modo -eq 'version') {
@@ -758,6 +817,22 @@ if ($Modo -eq 'wsl') {
 
 if ($Modo -eq 'nul') {
     Quitar-ArchivosNulos
+    return
+}
+
+if ($Modo -eq 'limpiar') {
+    if (-not $Limpieza) {
+        $indice = Preguntar-Opcion '¿Qué limpieza quieres hacer?' @(
+            'Rutina (debug, temporales, restos sueltos y PDB; conserva la caché release)',
+            'Máxima (cargo clean: borra todo target\)'
+        )
+        $Limpieza = @('rutina', 'maxima')[$indice]
+    }
+    if ($Limpieza -eq 'maxima') {
+        Limpiar-TargetMaxima
+    } else {
+        Limpiar-Target
+    }
     return
 }
 

@@ -10,6 +10,7 @@ Punto de entrada del proyecto: **qué** se construye, **cómo** está organizado
 | `AGENTS.md` (este) | objetivo, arquitectura, funcionalidad, pulido, reglas y convenciones |
 | `documentado.md` | API y pitfalls de GPUI/`gpui-base`/`rodio`/`lofty`, componentes de `comps/`, notas de implementación y empaquetado |
 | `README.md` | producto, tecnologías usadas, cómo ejecutar y notas de Linux/WSL |
+| `release.md` | publicación en GitHub (MSI, AppImage, SHA256SUMS), actualizador y empaquetado manual |
 
 **Regla de oro:** toda firma, componente, medida o pitfall vive en `documentado.md`;
 aquí solo se referencia (`ver documentado §X`). No dupliques detalle técnico.
@@ -121,7 +122,7 @@ src/
 - **Async**: escaneo, carátulas, paletas, placas del casete y letras en
   `cx.background_spawn(...)` + `cx.notify()`.
 - **Persistencia**: `config.json`, `sesion.json`, `listas.json`,
-  `favoritos.m3u8` y `letras.json` (pines) en datos; `coleccion.json` (índice),
+  `favoritos.m3u8`, `favoritos_albumes.json` y `letras.json` (pines) en datos; `coleccion.json` (índice),
   carátulas y `letras/` en caché. Escrituras atómicas y agrupadas (documentado §5.2).
 - **Vista inmersiva**: overlay animado sobre el layout, que **sigue montado**;
   su estado (`Cerrada/Abriendo/Abierta/Cerrando`) y la generación de transición
@@ -133,8 +134,11 @@ src/
   `[patch.crates-io]` solo para desactivar `windows-manifest` (duplicaría el
   `.res` de `build.rs`, LNK1241); `vendor/gpui_platform_linux` elige el visual
   X11 opaco en vez del ARGB (gpui#192: ventana negra con lavapipe sobre Xvfb,
-  ver documentado §7.3). Revisar si upstream lo permite antes de volver a
-  crates.io.
+  ver documentado §7.3). `vendor/gpui`, `vendor/gpui_renderer_d3d11` y
+  `vendor/gpui_renderer_wgpu` son la 0.3.0 con el backport local del PR #999 de
+  `gpui` (`backdrop_blur`): el núcleo añade el estilo y el plan, D3D11 y WGPU
+  implementan el blur (Windows y Linux). Revisar si upstream lo permite antes
+  de volver a crates.io.
 
 ---
 
@@ -142,102 +146,77 @@ src/
 
 La interfaz se tiñe con la paleta de la carátula. Todo color sale de
 `src/tema.rs`, `src/comps/tokens.rs` o de una `PaletaAlbum`
-(`src/paleta_album.rs` / `ui/tema.rs`). La mecánica está en documentado §4.
+(`src/paleta_album.rs` / `ui/tema.rs`). La mecánica y las mezclas están en
+documentado §4.
 
 **Prioridad (`Raiz::paleta_interfaz(cx)`):**
 
 1. **Detalle de un álbum, o de una lista con portada propia**, con «Página de
-   Álbum Adaptada» → paleta completa de su carátula (fondo, paneles, textos,
-   acento, borde). Una lista sin portada no inventa colores: sigue a la regla 2.
-   Sin el ajuste, la página y el cromo siguen la regla 2.
-2. **Pista sonando con paleta extraída** y «Colores inteligentes globales» activos
-   → `PaletaAlbum::del_tema_con_superficies(..)`: panel, panel alternativo,
-   acento, sobre-acento y borde de la pista; fondos y textos del tema.
+   Álbum Adaptada» → paleta completa de su carátula. Sin el ajuste, la página y
+   el cromo siguen la regla 2. Una lista sin portada no inventa colores.
+2. **Pista sonando con paleta extraída** y «Colores inteligentes globales»
+   activos → superficies de la pista (panel, panel alternativo, acento,
+   sobre-acento y borde) con fondo y textos del tema.
 3. **Resto** → `PaletaAlbum::del_tema()` (verde lima por defecto).
 
 Sin carátula o sin paleta extraíble **no se inventan colores**: se conserva el
-tema. Mientras se extrae una paleta se mantiene la última válida
-(`ultima_paleta_interfaz`/`ultima_paleta_pantalla`). La vista inmersiva y la
-barra usan `Raiz::paleta_pantalla(..)`.
+tema y la última paleta válida mientras se extrae. La vista inmersiva y la barra
+usan `Raiz::paleta_pantalla(..)`.
 
-Los hover de la interfaz (sidebar, acciones de la barra de título, X de los
-modales, botones de ventana y bloque de portada/título de la barra) usan
-`PaletaAlbum::hover()`: `panel_alt` con un 16 % del acento, opaco. Las filas de
-pista usan `hover_fila()` (el mismo `panel_alt` con un 10 % del acento, opaco) de
-la paleta que se ve en su página; en `Neutro` es `panel_alt` con el verde del
-tema. En la selección múltiple la fila seleccionada usa ese mismo color para que
-el hover no lo mezcle ni parpadee.
+Los hover de la interfaz y las filas de pista salen de la paleta visible en su
+página (`PaletaAlbum::hover()` / `hover_fila()`); la fila seleccionada usa el
+mismo color que el hover.
 
 **Qué se tiñe fuera del detalle del álbum** (con pista sonando): el cromo
-(sidebar y barra de título) y los controles de la interfaz toman de la pista
-`panel`, `panel_alt`, `acento`, `sobre_acento` y `borde`; `fondo` y los textos
-siguen en el tema para que el contraste no dependa de la portada. **No se
-tiñen** el fondo de la página, los textos, el sidebar acrílico, el modal de
-ajustes ni el fondo del aviso de escaneo.
+(sidebar y barra de título) y los controles toman de la pista `panel`,
+`panel_alt`, `acento`, `sobre_acento` y `borde`; `fondo` y los textos siguen en
+el tema. **No se tiñen** el fondo de la página, los textos, el sidebar acrílico,
+el modal de ajustes ni el fondo del aviso de escaneo.
 
-El detalle del álbum, y el de una lista que tenga portada, sí tiñen fondo,
-paneles y textos; su fondo va con su área. Una lista sin portada conserva la
-paleta general del sidebar (regla 2). Sin «Página de Álbum Adaptada» la página
-pasa a la regla 2: superficies de la pista con «Colores inteligentes globales»
-activos y tema si no. La página de artista no tiene carátula ni paleta propia:
-conserva siempre la paleta general (regla 2).
-
-**«Fondos de color»** (`Ajustes::usa_fondos_color()`, activo por defecto y en
-`Colorido`): desactivado pone el fondo del tema en la vista inmersiva, la mini
-(que conserva la carátula de fondo) y las páginas de álbum y lista; el resto de
-la paleta no cambia.
+El detalle del álbum, y el de una lista con portada, tiñen fondo, paneles y
+textos. La página de artista y la lista sin portada conservan la paleta general
+(regla 2). **«Fondos de color»** (`Ajustes::usa_fondos_color()`, activo por
+defecto y en `Colorido`) apagado pone el fondo del tema en la vista inmersiva,
+la mini y las páginas de álbum y lista; el resto de la paleta no cambia.
 
 **Texto sobre acento**: usa `paleta.sobre_acento` (el `on-primary` de la
-paleta): en el tema coincide con el color de contraste del acento, y en el
-detalle y en el cromo de la pista con el que garantiza Material.
+paleta).
 
 **Reproductor**: con «Colores en reproducción» activo, la barra y la vista
-inmersiva (casetera y letras) siguen a la pista en curso, no a
-`paleta_interfaz()`; apagado, la casetera, las letras y la mini usan el tema y la
-barra usa `paleta_interfaz()`. Con «Colores en reproducción» activo y sin pista,
-`Raiz::paleta_reproduccion()` sigue la paleta de la página principal
-(`paleta_interfaz()`); con pista sin carátula mantiene `PaletaAlbum::del_tema()`.
-El fondo
-inmersivo funde al cambiar de pista (`TransicionFondo`, 360 ms) y solo se
-anima con «Colores en reproducción» y «Fondos de color». Los modales abiertos
-sobre la vista inmersiva (Información, Letras encontradas, Atajos, editores,
-fusión, formulario y confirmaciones) y el menú de opciones de la pista usan
-`Raiz::paleta_modal`: siguen la paleta de la pista en curso de la inmersiva, no
-la de la página que queda detrás. Con la inmersiva minimizada en la barra, el
-menú de opciones de la barra y el modal de información usan
-`Raiz::paleta_reproduccion` (la pista en curso con «Colores en reproducción»).
+inmersiva (casetera y letras) siguen a la pista en curso; apagado, la casetera,
+las letras y la mini usan el tema y la barra usa `paleta_interfaz()`. Con él
+activo y sin pista, `paleta_reproduccion()` sigue a la página principal; con
+pista sin carátula mantiene `PaletaAlbum::del_tema()`. El fondo inmersivo funde
+al cambiar de pista (360 ms) solo con «Colores en reproducción» y «Fondos de
+color». Los modales abiertos sobre la inmersiva (Información, Letras
+encontradas, Atajos, editores, fusión, formulario y confirmaciones) y el menú de
+opciones de la pista usan `Raiz::paleta_modal`; con la inmersiva minimizada, el
+menú y la información de la barra usan `Raiz::paleta_reproduccion`.
 
-**Ajustes de color:** el nivel `Colores de la Interfaz` se deriva de los
-interruptores guardados.
+**Ajustes de color:** el nivel `Colores de la Interfaz` se deriva de los cuatro
+interruptores guardados (`interfaz_colorida`, `colores_reproduccion`,
+`colores_album`, `fondos_color`):
 
-- `Neutro`: los cuatro interruptores apagados; todo vuelve al tema de la app y
-  no se muestran los interruptores.
-- `Colorido` (defecto): los cuatro encendidos y todos los colores de carátula;
-  el fondo lo decide `Fondos de color` (activo).
-- `Personalizado`: combinación mixta; se muestran cuatro tarjetas independientes
-  (ninguna depende ni apaga a otra): `Colores inteligentes globales` (cromo y
-  controles de la interfaz con las superficies de la pista), `Colores en
-  reproducción` (barra, casetera, letras y mini), `Página de Álbum Adaptada`
-  (página del álbum o de una lista con portada; sin ella, la página sigue a la
-  pista con los colores inteligentes globales) y `Fondos de color` (fondo de
-  carátula en la vista inmersiva, la mini y las páginas de álbum y lista;
-  apagado, el del tema). Pulsar una tarjeta fija ese nivel en la vista y enciende
-  los cuatro interruptores (Colorido y Personalizado) o los apaga (Neutro);
-  mientras el modal siga abierto el nivel no se recalcula al tocar las áreas y se
-  deriva de nuevo al reabrirlo. Volver a pulsar el nivel ya activo no hace nada.
+- `Neutro`: los cuatro apagados; todo vuelve al tema y se ocultan los
+  interruptores.
+- `Colorido` (defecto): los cuatro encendidos; el fondo lo decide `Fondos de
+  color` (activo).
+- `Personalizado`: combinación mixta; se muestran cuatro tarjetas
+  independientes (ninguna depende ni apaga a otra) para colores inteligentes
+  globales, colores en reproducción, página de álbum adaptada y fondos de color.
+  Pulsar una tarjeta fija ese nivel en la vista y enciende los cuatro
+  interruptores (`Colorido`/`Personalizado`) o los apaga (`Neutro`); el nivel no
+  se recalcula mientras el modal siga abierto y se deriva de nuevo al reabrirlo.
+  Volver a pulsar el nivel activo no hace nada.
 - Un `config.json` con el antiguo campo `colores` migra los interruptores según
-  ese nivel (`Neutro`/`Colorido`) y deja de guardar el campo; sin el campo se
-  conservan los interruptores.
-- Con «Fondos de color» activo, los fondos de la inmersiva, la mini y las
-  páginas de álbum y lista acompañan a su área; apagado, son los del tema.
+  ese nivel y deja de guardar el campo.
 - Tema claro/oscuro/sistema: la paleta se deriva por apariencia desde la misma
   extracción, sin redecodificar la carátula.
 
 **Uso**: obtén la paleta con `Raiz::paleta_interfaz(cx)`; `tema::acento()` solo
 se usa en la frontera del tema (`comps/tokens.rs` y `comps/controles.rs`, nunca
-en `ui/`). `del_tema_con_superficies(..)` pinta el cromo y los controles con
-las superficies de una carátula sin tocar fondos ni textos; no sustituye a la
-paleta completa del álbum.
+en `ui/`). `del_tema_con_superficies(..)` pinta el cromo y los controles sin
+tocar fondos ni textos; no sustituye a la paleta completa del álbum.
 
 ---
 
@@ -280,6 +259,11 @@ Reglas:
 - `vendor/gpui_platform_linux` está parcheado con `[patch.crates-io]` para
   elegir el visual X11 opaco; sin él la ventana sale negra con Vulkan software
   (lavapipe) sobre Xvfb (gpui#192, documentado §7.3).
+- `vendor/gpui`, `vendor/gpui_renderer_d3d11` y `vendor/gpui_renderer_wgpu` se
+  parchean con `[patch.crates-io]` para el backport de `backdrop_blur` del
+  PR #999 (D3D11 en Windows y WGPU en Linux). Al actualizar GPUI, retirar o
+  rehacer el backport; `vendor/gpui` y `vendor/gpui_renderer_d3d11` deben
+  conservar `default-features = false` sin `windows-manifest`.
 - `trash` con `coinit_multithreaded` y `catch_unwind` (documentado §3.1).
 - `ureq` con rustls/ring/gzip + `json`, sin `platform-verifier`, `native-tls` ni
   `aws-lc` (documentado §5.5).
@@ -519,17 +503,28 @@ Reglas:
 - [x] Espaciados estándar S/M/L (`tema::ESPACIO_S/M/L`) en toda la interfaz:
   sidebar, barra del reproductor, mini, menús, modales, listas, letras, edición
   y ajustes.
-- [x] Zoom de interfaz S/M/L (`EscalaInterfaz`, `Ajustes::escala_ui`): factor
-  global aplicado en `tema.rs` sobre las medidas de diseño mediante
-  `comps::tokens::px/fu/a_diseno`; tarjeta «Tamaño de la interfaz» en Ajustes
-  justo debajo de «Categoría al abrir» (S / M por defecto / L), persistente,
-  atajos globales `Ctrl +` / `Ctrl -` (también en la mini), mini y mínimos de
-  ventana escalados, pixel art alineado a la rejilla del dispositivo con
+- [x] Zoom de interfaz (`EscalaInterfaz`, `Ajustes::escala_ui`): selector
+  desplegable de porcentajes (80/90/100 por defecto/110/125 %, mismo patrón que
+  el idioma); factor global aplicado en `tema.rs` sobre las medidas de diseño
+  mediante `comps::tokens::px/fu/a_diseno`; tarjeta «Tamaño de la interfaz» en
+  Ajustes justo debajo de «Categoría al abrir», persistente, atajos globales
+  `Ctrl +` / `Ctrl -` (también en la mini), mini y mínimos de ventana
+  escalados, pixel art alineado a la rejilla del dispositivo con
   `scale_factor × zoom`, y geometría de ejecución (bounds, scroll, puntero,
-  medidas de texto) sin doble escala. `Restablecer` vuelve a M.
+  medidas de texto) sin doble escala. `Restablecer` vuelve a 100 %.
 - [x] Tarjeta principal con esquinas izquierdas redondeadas a escala de
   dispositivo, borde y máscara opaca en las cuñas; vidrio del sidebar en toda la
   fila; Mica Alt en caliente claro/oscuro en Windows.
+- [x] Barra del reproductor flotante sobre la columna de contenido, centrada,
+  con ancho máximo de cuatro carátulas de la grilla de álbumes con sus huecos
+  (`ANCHO_MAX_BARRA_FLOTANTE`) y limitada al ancho de la columna con `ESPACIO_S`
+  en ambos laterales y abajo, con esquinas redondeadas, borde de 1 px, sin
+  sombra, `backdrop_blur` de 16 px y 80 % opaca (deja ver el contenido de la
+  página desenfocado con el backport local del PR #999 en `vendor/gpui` +
+  `vendor/gpui_renderer_d3d11` en Windows y `vendor/gpui_renderer_wgpu` en
+  Linux); sin pistas en la colección oculta el transporte y todo el grupo derecho
+  (volumen y mini); el sidebar ocupa todo el alto y los scrolls
+  reservan espacio inferior para que la última fila quede por encima.
 - [x] Barra de título unificada: volver animado (220 ms) en detalles, isotipo de
   tres capas, título medido y recortado con `…`, buscador animado con foco al
   final y `Esc`, orden con invertir/resetear, botón «Carpetas» junto a «Ordenar»
@@ -547,6 +542,26 @@ Reglas:
   carril y `con_inset_superior` bajo la barra; sombras dinámicas de scroll en
   listas, detalles y modales; rueda suave en todo scroll y bloqueo de rueda de
   fondo con modales/menús/orden/bienvenida.
+- [x] Álbumes favoritos: secciones «FAVORITOS» (misma cadena que la categoría,
+  `Clave::CategoriaFavoritos` en mayúsculas) y «TODOS» en la misma lista con
+  scroll de Álbumes, con cabeceras y línea divisora al ancho de la grilla (línea
+  en el borde opaco del tema; los fijados ya no se repiten en «TODOS»). Cada
+  tarjeta muestra al hover un botón redondo S con fondo opaco y sombra en la
+  esquina superior derecha de la carátula: icono de favorito (`fav.svg`) en la
+  grilla para añadir y `fav_lleno.svg` en favoritos para quitar. Solo las
+  tarjetas de favoritos se arrastran, para reordenarlas dentro de la sección; el
+  fantasma es solo la carátula, el hueco de origen no se pinta y solo se ve el
+  hueco de destino con borde de acento, que ocupa la posición final exacta
+  mientras los demás favoritos se compactan y desplazan con muelles (solo durante
+  el arrastre). Al soltar, la tarjeta llega con un desplazamiento suave de 320 ms
+  sin parpadeo de opacidad. El orden es manual e
+  independiente de «Ordenar»; la búsqueda y el filtro de carpeta filtran ambas
+  secciones. Con búsqueda activa o un filtro de carpeta distinto de «Todas» no se
+  reordena y, al intentar arrastrar un favorito, aparece el aviso general «Debes
+  mostrar todo para ordenar tus favoritos». En teclado el cursor recorre favoritos y «TODOS» como filas
+  independientes de las mismas columnas (las flechas cruzan de sección en la
+  misma columna y llegan hasta el último elemento); `Shift+Enter`
+  enfoca el botón `+/−` de la tarjeta y `Enter` lo activa.
 - [x] Rejillas virtualizadas de álbumes, artistas y listas (máx. 3 columnas en
   artistas), transición de carátula tarjeta→detalle (300 ms), detalle de
   álbum/artista/lista con scroll único, carátula 187→93,5 px, título multilínea
@@ -594,7 +609,8 @@ Reglas:
   ocultación inmediata al salir/teclear), textos en caja de frase, cursor
   flecha por defecto y mano solo
   en enlaces/desplegables; I-beam en buscadores.
-- [x] Tooltip/botones/controles con iconografía homologada, medidas normales/
+- [x] Tooltip/botones/controles con iconografía homologada (`exportar.svg` en
+  Exportar y `guardar.svg` en Aplicar de carpetas), medidas normales/
   pequeñas/grandes, `BotonRetro`/`BotonPixelado` con plástica (brillo y sombra),
   texto e iconos centrados ópticamente (incluidos botones de solo icono),
   interruptor 30×15 con bolita de tamaño fijo (de acento apagada), borde
@@ -607,8 +623,9 @@ Reglas:
   activo (el resto de flechas edita el texto),
   acciones de cabecera enfocables, `Retroceso`/botón atrás del ratón y atajos
   globales (`Ctrl+F`, `Ctrl+O`, `Ctrl+Tab`, F1/F2, etc.). Ver documentado §1.
-- [x] Mini horizontal 360×160 fija: marco propio, carátula al 25 %, isotipo en
-  topbar arrastrable, chincheta, minimizar solo si no hay barra nativa, X con
+- [x] Mini horizontal 360×160 fija: marco propio, carátula al 25 % con
+  `backdrop_blur` de 3 px sobre el fondo del panel derecho, isotipo
+  en topbar arrastrable, chincheta, minimizar solo si no hay barra nativa, X con
   tooltip «Volver a la app» e icono `maxi` al hover, carril izquierdo con
   transportes o volumen desplegable (no ambos), relleno simétrico de 6 px en el
   carril y botones algo mayores que los grandes de la barra, topbar con
@@ -668,7 +685,7 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 - [x] Idioma `AUTO`/`ESPAÑOL`/`ENGLISH`/`中文` persistido; `AUTO` cae a español;
   catálogo `recursos/textos/{es,en,zh}.json`.
 - [x] Pestañas `General`, `Carpetas` y `App`; rutas en borrador (`Aplicar`/`Cancelar`,
-  hasta cinco carpetas sin anidarse y categoría inicial). Sin carpeta válida, la bienvenida a
+  el borrador se conserva al cambiar de pestaña y hasta cinco carpetas sin anidarse al añadirlas y categoría inicial). Sin carpeta válida, la bienvenida a
   pantalla completa sustituye el layout y bloquea la app hasta `Aplicar` o
   `Salir`; al arrancar con carpetas configuradas ausentes las muestra prefijadas
   y conserva ajustes e índice hasta que el usuario decida; al quedarse sin
@@ -676,15 +693,18 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   tocar ajustes, pines, favoritos ni listas. La bienvenida muestra arriba las mismas tarjetas
   de Tema (Claro/Oscuro/Sistema) e Idioma (desplegable AUTO/ESPAÑOL/ENGLISH/中文)
   que Ajustes, seguidas de una tarjeta «Carpetas» con el selector; el saludo
-  «Personalicemos tu Retroly» va bajo el título y tema e idioma se previsualizan
-  en vivo y solo se persisten al pulsar `Aceptar` (Salir no guarda cambios). Si el borrador deja la app sin carpetas, pide
+  «Personalicemos tu Retroly» va bajo el título; las carpetas del borrador se
+  persisten al añadirlas o quitarlas aunque se cierre sin `Aceptar`, mientras
+  tema e idioma se previsualizan en vivo y solo se persisten al pulsar `Aceptar`.
+  Si el borrador deja la app sin carpetas, pide
   confirmación final y antes ofrece respaldar favoritos/listas. La bienvenida
   monta la barra de título adaptada: isotipo y botones de ventana (solo Windows),
   sin título/buscador/orden, fondo del tema y contenido centrado.
 - [x] Nivel `Colores de la Interfaz` derivado de cuatro interruptores, tarjetas
   animadas y persistencia del nivel/estado tal como describe la sección de color.
 - [x] Interruptores de Ajustes: toda la tarjeta horizontal del ajuste alterna al
-  pulsarse en cualquier punto (enfocando su interruptor); los botones internos
+  pulsarse en cualquier punto (enfocando su interruptor), salvo «Instalación
+  inmediata», que solo alterna desde su interruptor; los botones internos
   de una tarjeta no tocan el interruptor y el clic en el propio `Interruptor`
   corta la propagación para no alternar dos veces. El `BUCLE` de la barra de
   título comparte un chip con fondo `panel` (hover de la paleta) con su etiqueta
@@ -702,7 +722,7 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   y pie Cancelar/Aplicar alineado a la derecha.
 - [x] `Restablecer`/`Resetear` con respaldo previo de favoritos/listas (si el
   respaldo falla no se avanza al diálogo destructivo);
-  `Restablecer` reaplica volumen, Mica, observador, idioma y textos del sistema;
+  `Restablecer` reaplica volumen, Mica, observador, idioma y textos del sistema y conserva las carpetas configuradas;
   `Borrar caché y letras` limpia memoria, pines y disco, y reinicia sin tocar
   ajustes, favoritos ni listas (volcando antes los ajustes pendientes). Los cambios de idioma refrescan tooltips del
   sistema y re-registran asociaciones.
@@ -710,9 +730,10 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   250/1000 ms), versión, licencia `AGPL-3.0`, enlaces a desarrollador/privacidad
   con icono de enlace y «Hecho en Rust, con ♥ por Yizjak»; debajo, la tarjeta de
   actualizaciones (interruptor y botón).
-- [x] Persistencia centralizada con respaldo, escrituras atómicas con temporal
-  único, guardado de ajustes agrupado (~400 ms) con volcado al cerrar, y registro
-  de fallos.
+- [x] Persistencia centralizada con respaldo (`config.json.bak` y copia apartada
+  `.bad` si es ilegible), escrituras atómicas con temporal único, guardado de
+  ajustes agrupado (~400 ms) con volcado al cerrar, rutas no UTF-8 sin pérdida y
+  registro de fallos.
 
 ### Pulido y acabado
 
@@ -735,7 +756,7 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   y animación de menú contextual; buscador oculto en Cola y Listas principal;
   tarjetas de listas y artistas con superficies neutras del tema; avisos con
   fondo sólido `panel_alt` (sin transparencia ni blur).
-- [x] Pulido de medidas: esquinas izquierdas de contenido y mini a 12 px, relleno de la topbar de 6 px simétrico (alto 38 px), listas de pistas de álbum/artista/lista/canciones/favoritos/cola centradas con ancho máximo de 800 px (`ANCHO_MAX_LISTA_PISTAS`, `PADDING_BARRA_TITULO`, `RADIO_TARJETA` en `tema.rs`) y rejillas principales de artistas y listas centradas a 800 px con 2 columnas por debajo de 600 px de contenido; resplandor del álbum en curso aplicado a la portada en la rejilla y a la carátula grande del detalle solo si esa pista suena (doble sombra de 4 px al 65 % + 8 px al 32 %, sin ampliar el alcance; el fondo de la tarjeta no lleva sombra); el lector de letras pinta fundido de scroll en ambas pestañas; la rejilla de álbumes hace un pestañeo de opacidad al cambiar de columnas (110 ms de salida + 180 ms de entrada, intercambio en opacidad 0, respeta `reduce_motion`).
+- [x] Pulido de medidas: esquinas izquierdas de contenido y mini a 12 px, relleno de la topbar de 6 px simétrico (alto 38 px), listas de pistas de álbum/artista/lista/canciones/favoritos/cola centradas con ancho máximo de 800 px (`ANCHO_MAX_LISTA_PISTAS`, `PADDING_BARRA_TITULO`, `RADIO_TARJETA` en `tema.rs`) y rejillas principales de artistas y listas centradas a 800 px con 2 columnas por debajo de 600 px de contenido; resplandor del álbum en curso aplicado a la portada en la rejilla y a la carátula grande del detalle solo si esa pista suena (doble sombra de 4 px al 65 % + 8 px al 32 %, sin ampliar el alcance; el fondo de la tarjeta no lleva sombra); el lector de letras pinta fundido de scroll en ambas pestañas; la rejilla de álbumes hace un pestañeo de opacidad al cambiar de columnas (110 ms de salida + 180 ms de entrada, intercambio en opacidad 0, espera sin tocar la rejilla mientras se redimensiona hasta que cambian las columnas y respeta `reduce_motion`).
 - [x] Cuarta pasada de pulido: atribución LRCLib del modal como enlace centrado
   con icono y clic acotado; `InputBase` con `.flex()` para centrar texto y
   placeholder; «Ir al álbum» desde la inmersiva la cierra y en modo teclado
@@ -783,17 +804,35 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   progreso y fin con «Abrir Retroly»), `retroly.appimage` (linuxdeploy +
   appimagetool en Ubuntu 22.04 con `scripts/linux.sh appimage` +
   `scripts/appimage.sh`) y `SHA256SUMS.txt`; enlaces de descarga en el README.
+  Limpieza explícita en `scripts/win.ps1` y `scripts/linux.sh` («Hacer
+  limpieza»): rutina (debug, `flycheck0`, restos sueltos de la raíz, `*.pdb` de
+  release y temporales del AppDir, conservando la caché release) o máxima
+  (`cargo clean`).
 - [x] Actualizador en la app (`src/actualizacion/`, `src/ui/actualizacion.rs`,
-  `utils/actualizacion.rs`): comprobación diaria silenciosa (ajuste
-  `actualizacion_automatica`, 24 h), botón «Buscar actualización» en Ajustes
-  («Buscando…» → «Descargando…» → «Instalar»), aviso «Descargando actualización»,
-  fila «Actualizar» en el sidebar solo cuando la actualización está lista,
-  verificación SHA-256 (`sha2`) contra `SHA256SUMS.txt` y descarga en
-  `cache/actualizaciones` (en Windows `retroly.msi`, prefiriendo un
-  `retroly_<versión>.exe` si alguna release lo trae; en Linux
-  `retroly.appimage`). Instalar guarda sesión y notas, instala y relanza (MSI
+  `utils/actualizacion.rs`): comprobación silenciosa cada 12 h al arrancar,
+  activa o no `actualizacion_automatica`, botón «Buscar actualización» en
+  Ajustes («Buscando…» → «Descargando…» → «Instalar»), aviso «Descargando
+  actualización», verificación SHA-256 (`sha2`) contra `SHA256SUMS.txt` y
+  descarga en `cache/actualizaciones` (en Windows `retroly_<versión>.msi` →
+  `retroly_<versión>.exe` → `retroly.msi`; en Linux
+  `retroly_<versión>.appimage` → `retroly.appimage`; 0.3.8 publica ambos
+  nombres y desde 0.3.9 solo los versionados; la descarga usa un agente sin el timeout global de 15 s
+  de las consultas JSON). `lista.json` guarda el SHA-256 verificado y se
+  re-verifica al arrancar y antes de instalar; una instalación fallida no se
+  repite sola al arrancar (deja los botones) y se limpian los instaladores
+  viejos de la caché. Con «Instalación inmediata» activo instala en
+  cuanto la comprobación de arranque termina la descarga y verificación, y al
+  arrancar si ya había una pendiente; desactivado (o con búsqueda manual),
+  deja la actualización pendiente con la fila «Actualizar» en el sidebar y el
+  botón «Instalar» en Ajustes. Tarjeta «ACTUALIZACIONES» con «Instalación
+  inmediata» y «Buscar actualización»; ambos interruptores («Instalación
+  inmediata» y «Detener actualizaciones», en rojo) solo alternan desde su
+  interruptor. «Detener actualizaciones» (`actualizaciones_detenidas`) oculta
+  la tarjeta de actualizaciones y la fila del sidebar, y no busca ni
+  instala nada. Instalar guarda sesión y notas, instala y relanza (MSI
   con `msiexec /qn /norestart` o `.exe` con `/quiet` en Windows; reemplazo del
-  AppImage o guardado en Descargas en Linux) y al reiniciar muestra una vez el
+  AppImage o guardado en Descargas sin sobrescribir en Linux) y al reiniciar
+  muestra una vez el
   modal «Actualizado», con las notas
   de la release interpretadas (títulos, viñetas y texto) y el enlace «Ver
   cambios en GitHub»; se cierra con X, Esc o Enter/Espacio sobre la X. La versión MSIX
