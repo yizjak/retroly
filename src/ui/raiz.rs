@@ -3976,6 +3976,7 @@ impl Raiz {
                 }
                 if self.actualizacion.fase.lista()
                     && crate::utils::actualizacion::soportada()
+                    && !self.ajustes.actualizaciones_detenidas
                 {
                     handles.push(self.foco_sidebar_actualizar.clone());
                 }
@@ -4027,15 +4028,17 @@ impl Raiz {
                     handles.push(self.foco_repetir_barra.clone());
                     handles.push(self.foco_abrir_inmersiva.clone());
                 }
-                handles.push(self.foco_anterior_barra.clone());
-                handles.push(self.foco_play_barra.clone());
-                handles.push(self.foco_siguiente_barra.clone());
-                // Los transportes deshabilitados no son paradas visibles.
-                if !self.puede_anterior() {
-                    handles.retain(|foco| foco != &self.foco_anterior_barra);
-                }
-                if !self.puede_siguiente() {
-                    handles.retain(|foco| foco != &self.foco_siguiente_barra);
+                if !self.canciones.is_empty() {
+                    handles.push(self.foco_anterior_barra.clone());
+                    handles.push(self.foco_play_barra.clone());
+                    handles.push(self.foco_siguiente_barra.clone());
+                    // Los transportes deshabilitados no son paradas visibles.
+                    if !self.puede_anterior() {
+                        handles.retain(|foco| foco != &self.foco_anterior_barra);
+                    }
+                    if !self.puede_siguiente() {
+                        handles.retain(|foco| foco != &self.foco_siguiente_barra);
+                    }
                 }
                 if hay_pista
                     && actual
@@ -4044,11 +4047,13 @@ impl Raiz {
                 {
                     handles.push(self.foco_menu_pista_barra.clone());
                 }
-                handles.push(self.foco_bocina_barra.clone());
-                if self.volumen_popup_abierto {
-                    handles.push(self.foco_volumen_carril_barra.clone());
+                if !self.canciones.is_empty() {
+                    handles.push(self.foco_bocina_barra.clone());
+                    if self.volumen_popup_abierto {
+                        handles.push(self.foco_volumen_carril_barra.clone());
+                    }
+                    handles.push(self.foco_mini_barra.clone());
                 }
-                handles.push(self.foco_mini_barra.clone());
                 handles
             }
         }

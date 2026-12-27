@@ -16,7 +16,7 @@ pub mod modelo;
 pub mod notas;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -56,6 +56,9 @@ pub struct ListaActualizacion {
     pub version: String,
     pub notas: String,
     pub archivo: PathBuf,
+    /// SHA-256 verificado del archivo (hex en minúsculas).
+    #[serde(default)]
+    pub sha256: String,
 }
 
 /// Marca del modal «Actualizado» que se muestra al reiniciar tras instalar.
@@ -141,10 +144,11 @@ pub fn borrar_pendiente() {
     }
 }
 
-/// Consulta la última release y la devuelve solo si supera la versión actual.
+/// Consulta la última release y la devuelve solo si supera la versión actual
+/// y trae asset para este sistema.
 pub fn comprobar() -> Result<Option<Release>, ErrorActualizacion> {
     let release = cliente::ultima_release()?;
-    if release.version > Version::actual() {
+    if release.version > Version::actual() && release.asset_actual().is_some() {
         Ok(Some(release))
     } else {
         Ok(None)
@@ -160,51 +164,108 @@ fn ruta_lista() -> Option<PathBuf> {
     carpeta_descargas().map(|carpeta| carpeta.join(ARCHIVO_LISTO))
 }
 
-/// Descarga y verifica el asset del SO; guarda el estado «lista».
+/// Descarga y verifica el asset del SO; guarda el estado «lista» con su hash.
 pub fn descargar(release: &Release) -> Result<ListaActualizacion, ErrorActualizacion> {
     let carpeta = carpeta_descargas()
         .ok_or_else(|| ErrorActualizacion::Formato("no hay carpeta de caché".into()))?;
     let asset = release.asset_actual().ok_or(ErrorActualizacion::SinAsset)?;
     let destino = carpeta.join(&asset.nombre);
-    descarga::descargar_y_verificar(release, &destino)?;
+    let sha256 = descarga::descargar_y_verificar(release, &destino)?;
+
+    // Solo queda el asset vigente; se retiran instaladores de versiones viejas.
+    limpiar_descargas_anteriores(&carpeta, &asset.nombre);
 
     let lista = ListaActualizacion {
         version: release.version.to_string(),
         notas: release.notas.clone(),
         archivo: destino,
+        sha256,
     };
-    if let Some(ruta) = ruta_lista() {
-        if let Some(padre) = ruta.parent() {
-            let _ = fs::create_dir_all(padre);
+    match serde_json::to_vec(&lista) {
+        Ok(contenido) => {
+            if let Err(error) =
+                crate::utils::persistencia::escribir_en(&carpeta, ARCHIVO_LISTO, &contenido)
+            {
+                crate::utils::diagnostico::anotar(&format!("actualizacion: {error:#}"));
+            }
         }
-        if let Err(error) = fs::write(
-            &ruta,
-            serde_json::to_vec(&lista).unwrap_or_default(),
-        ) {
+        Err(error) => {
             crate::utils::diagnostico::anotar(&format!("actualizacion: {error}"));
         }
     }
     Ok(lista)
 }
 
+fn limpiar_descargas_anteriores(carpeta: &Path, conservar: &str) {
+    let Ok(entradas) = fs::read_dir(carpeta) else {
+        return;
+    };
+    for entrada in entradas.flatten() {
+        let ruta = entrada.path();
+        if !ruta.is_file() {
+            continue;
+        }
+        let nombre = entrada.file_name();
+        let nombre = nombre.to_string_lossy();
+        if nombre == conservar || nombre == ARCHIVO_LISTO || nombre == "lista.json.bak" {
+            continue;
+        }
+        let _ = fs::remove_file(&ruta);
+    }
+}
+
 /// Actualización descargada y verificada de una versión más nueva que la
-/// actual, si sigue en disco. Se restaura al arrancar sin volver a la red.
+/// actual, si sigue en disco y conserva su SHA-256. Se restaura al arrancar
+/// sin volver a la red.
 pub fn cargar_lista() -> Option<ListaActualizacion> {
     let ruta = ruta_lista()?;
     let contenido = fs::read(&ruta).ok()?;
-    let lista: ListaActualizacion = serde_json::from_slice(&contenido).ok()?;
-    let version = Version::parse(&lista.version)?;
+    let lista: ListaActualizacion = match serde_json::from_slice(&contenido) {
+        Ok(lista) => lista,
+        Err(error) => {
+            crate::utils::diagnostico::anotar(&format!(
+                "actualizacion: lista.json ilegible: {error}"
+            ));
+            let _ = fs::remove_file(&ruta);
+            return None;
+        }
+    };
+    let Some(version) = Version::parse(&lista.version) else {
+        let _ = fs::remove_file(&ruta);
+        return None;
+    };
     if version <= Version::actual() {
         // Ya se instaló (o la versión lista quedó vieja): limpia la caché.
         let _ = fs::remove_file(&lista.archivo);
         let _ = fs::remove_file(&ruta);
         return None;
     }
-    if !lista.archivo.is_file() {
+    if lista.sha256.len() != 64
+        || !lista.archivo.is_file()
+        || !descarga::verificar_archivo(&lista.archivo, &lista.sha256)
+    {
+        crate::utils::diagnostico::anotar(
+            "actualizacion: descarga pendiente no supera la verificación SHA-256; se descarta",
+        );
+        let _ = fs::remove_file(&lista.archivo);
         let _ = fs::remove_file(&ruta);
         return None;
     }
     Some(lista)
+}
+
+/// Borra la descarga pendiente y su `lista.json` (p. ej. si el hash deja de
+/// coincidir justo antes de instalar).
+pub fn descartar_lista() {
+    let Some(ruta) = ruta_lista() else {
+        return;
+    };
+    if let Ok(contenido) = fs::read(&ruta) {
+        if let Ok(lista) = serde_json::from_slice::<ListaActualizacion>(&contenido) {
+            let _ = fs::remove_file(&lista.archivo);
+        }
+    }
+    let _ = fs::remove_file(&ruta);
 }
 
 #[cfg(test)]

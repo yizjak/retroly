@@ -480,6 +480,7 @@ impl Raiz {
         let paleta = self.paleta_reproduccion(cx);
         let actual = self.cola.actual().cloned();
         let hay_pista = actual.is_some();
+        let sin_canciones = self.canciones.is_empty();
         let total = actual.as_ref().map(|p| p.duracion).unwrap_or_default();
         let tiempo_actual = crate::utils::formatear::duracion(self.posicion);
         let tiempo_total = crate::utils::formatear::duracion(total);
@@ -686,9 +687,11 @@ impl Raiz {
                 .left_0()
                 .size_full(),
             )
-            .child(boton_anterior)
-            .child(boton_play)
-            .child(boton_siguiente);
+            .when(!sin_canciones, |el| {
+                el.child(boton_anterior)
+                    .child(boton_play)
+                    .child(boton_siguiente)
+            });
 
         // --- Grupo derecho ---
         let pulso = if hay_pista {
@@ -959,7 +962,8 @@ impl Raiz {
                     })
                     .child(bocina),
             )
-            .child(popup_volumen);
+            // En capa diferida para que el borde/desenfoque de la barra no lo tape.
+            .child(gpui::deferred(popup_volumen));
 
         // Botón mini.
         let debil_mini = debil.clone();
@@ -982,17 +986,22 @@ impl Raiz {
             boton_mini,
         );
 
-        let zona_derecha = div()
-            .flex_1()
-            .min_w(px(0.0))
-            .flex()
-            .items_center()
-            .justify_end()
-            .gap(px(ESPACIO_S))
-            .child(pulso)
-            .child(boton_menu)
-            .child(bloque_volumen)
-            .child(boton_mini);
+        // Sin pistas en la colección el grupo derecho queda vacío.
+        let zona_derecha = if sin_canciones {
+            div().flex_1().min_w(px(0.0))
+        } else {
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(ESPACIO_S))
+                .child(pulso)
+                .child(boton_menu)
+                .child(bloque_volumen)
+                .child(boton_mini)
+        };
 
         // --- Fila de seek: siempre visible con pista, encima del transporte ---
         // La altura se anima de 0 a su alto real: al aparecer la primera pista o

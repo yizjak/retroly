@@ -713,31 +713,23 @@ impl Raiz {
             return estado_vacio(self.texto_escaneo(), None);
         }
         if total == 0 {
-            let (mensaje, ayuda) = if self.busqueda_activa() {
-                (
+            if self.busqueda_activa() {
+                let foco_quitar = Some(self.focos_accion_contenido[0].clone());
+                return estado_con_quitar_busqueda(
                     cadena(Clave::ComunSinResultados),
                     Some(cadena(Clave::CancionesSinResultadosDetalle)),
-                )
-            } else if self.coleccion.total_pistas == 0 {
-                (
-                    cadena(Clave::ComunSinCanciones),
-                    Some(cadena(Clave::CancionesEscaneandoDetalle)),
-                )
-            } else {
-                (
-                    cadena(Clave::ComunSinCanciones),
-                    Some(cadena(Clave::CancionesVaciasDetalle)),
-                )
-            };
-            let con_busqueda = self.busqueda_activa();
-            let foco_quitar = con_busqueda.then(|| self.focos_accion_contenido[0].clone());
-            return estado_con_quitar_busqueda(
-                mensaje,
-                ayuda,
-                con_busqueda,
-                paleta_para_botones,
-                foco_quitar,
-                cx,
+                    true,
+                    paleta_para_botones,
+                    foco_quitar,
+                    cx,
+                );
+            }
+            if self.estado == EstadoCarga::Vacio || self.coleccion.total_pistas == 0 {
+                return estado_vacio(cadena(Clave::AlbumesSinMusica), None);
+            }
+            return estado_vacio(
+                cadena(Clave::ComunSinCanciones),
+                Some(cadena(Clave::CancionesVaciasDetalle)),
             );
         }
         let acento = color(paleta.acento);
@@ -956,20 +948,17 @@ impl Raiz {
         if self.estado == EstadoCarga::Escaneando {
             return estado_vacio(self.texto_escaneo(), None);
         }
+        if self.estado == EstadoCarga::Vacio || self.coleccion.total_pistas == 0 {
+            return estado_vacio(cadena(Clave::AlbumesSinMusica), None);
+        }
         let pistas = self.favoritos_visibles();
         let total = pistas.len();
         let fondo_pagina = color(paleta.fondo);
         if total == 0 {
-            let cargando = !self.favoritos.esta_vacio() && self.coleccion.total_pistas == 0;
             let (mensaje, ayuda) = if self.favoritos.esta_vacio() {
                 (
                     cadena(Clave::FavoritosVacios),
                     Some(cadena(Clave::FavoritosVaciosDetalle)),
-                )
-            } else if cargando {
-                (
-                    cadena(Clave::FavoritosCargando),
-                    Some(cadena(Clave::CancionesEscaneandoDetalle)),
                 )
             } else {
                 (

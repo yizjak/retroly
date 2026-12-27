@@ -74,30 +74,49 @@ SO) y `src/ui/actualizacion.rs` (UI y estado).
 1. **Comprobación**: `GET https://api.github.com/repos/yizjak/retroly/releases/latest`
    (`REPO_GITHUB` en `src/actualizacion/cliente.rs`). Si el `tag_name` es mayor
    que `CARGO_PKG_VERSION` (`X.Y.Z`), hay actualización.
-   - **Automática**: al abrir la app, una vez cada 12 h (`actualizacion.json`),
-     solo si el ajuste `actualizacion_automatica` está activo. Es silenciosa
-     mientras comprueba; un fallo también cuenta como intento y no reintenta en
-     bucle.
-   - **Manual**: botón «Buscar actualización» en Ajustes (pestaña App,
-     debajo de Créditos).
+   - **Al arrancar**: una vez cada 12 h (`actualizacion.json`), tanto con
+     «Instalación inmediata» (`actualizacion_automatica`) activo como apagado.
+     Es silenciosa mientras comprueba; un fallo también cuenta como intento y
+     no reintenta en bucle. Con «Detener actualizaciones»
+     (`actualizaciones_detenidas`) activo no se comprueba nada, igual que en la
+     versión MSIX de Microsoft Store.
+   - **Manual**: botón «Buscar actualización» en la tarjeta «ACTUALIZACIONES»
+     de Ajustes (pestaña App, debajo de Créditos). La tarjeta (título,
+     «Instalación inmediata» y botón) se oculta cuando «Detener
+     actualizaciones» está activo.
 2. **Descarga**: al encontrar versión nueva sale el aviso «Descargando
    actualización» y se descarga el asset del SO:
-   - **Windows**: `retroly.msi` (el código publicado en 0.3.6 prueba primero
-     `retroly_<versión>.exe` y cae a `retroly.msi` si no existe).
-   - **Linux**: `retroly.appimage`.
+   - **Windows**: en este orden `retroly_<versión>.msi` →
+     `retroly_<versión>.exe` → `retroly.msi` (el primero que exista).
+   - **Linux**: `retroly_<versión>.appimage` → `retroly.appimage`.
+   - **0.3.8** publica tanto los nombres versionados como los genéricos
+     (`retroly.msi`, `retroly.appimage`) para que puedan actualizar los
+     clientes viejos; desde **0.3.9** solo se publican los versionados.
    Más `SHA256SUMS.txt`. Se verifica el SHA-256 de ese asset con `sha2`; si no
    coincide se borra y se marca error. Queda en `cache/actualizaciones/` con su
-   nombre y `lista.json`, y al arrancar se restaura como lista sin volver a la
-   red.
-3. **Instalar** (solo al pulsar):
-   - Sidebar: aparece la fila «Actualizar» (icono `play.svg`, encima de ATAJOS)
-     únicamente cuando la actualización está descargada y lista.
-   - Ajustes: el botón pasa a «Buscando…» (deshabilitado) → «Descargando…»
-     (deshabilitado) → «Instalar» (habilitado), con línea de estado para «al
-     día», error o «Nueva versión X lista».
-   - Al pulsar «Actualizar»/«Instalar»: se guarda la sesión y los ajustes, se
-     anota la versión y las notas del release (`pendiente` en
-     `actualizacion.json`) y se instala en silencio:
+   nombre y `lista.json` (escrito de forma atómica, con el SHA-256 verificado y
+   retirando los instaladores de versiones viejas); al arrancar se restaura como
+   lista sin volver a la red, re-verificando el hash del archivo.
+3. **Instalar**:
+   - Con `actualizacion_automatica` activo, la comprobación de arranque instala
+     en cuanto la descarga y la verificación terminan; también instala al
+     arrancar si había una descarga pendiente. La búsqueda manual y activar el
+     interruptor con una pendiente no instalan solas.
+   - Sin `actualizacion_automatica` (o tras una búsqueda manual), la
+     actualización queda pendiente: sidebar con la fila «Actualizar» (icono
+     `play.svg`, encima de ATAJOS) y Ajustes con el botón «Instalar» y la línea
+     de estado («al día», error o «Nueva versión X lista»).
+   - El botón de Ajustes pasa a «Buscando…» (deshabilitado) → «Descargando…»
+     (deshabilitado) → «Instalar» (habilitado). Con «Detener actualizaciones»
+     activo se oculta la tarjeta de actualizaciones y la fila del sidebar, y no
+     se busca ni instala nada.
+   - Al pulsar «Actualizar»/«Instalar» (o instalar automáticamente): se guarda
+     la sesión y los ajustes, se re-verifica el SHA-256 del archivo en caché y
+     se instala en silencio. Solo cuando el instalador se ha lanzado se anota la
+     versión y las notas del release (`pendiente` en `actualizacion.json`). Si
+     un intento anterior no llegó a la versión nueva, el siguiente arranque no
+     repite la instalación automática: deja la descarga pendiente con sus
+     botones.
      - **Windows**: PowerShell oculto espera al PID y ejecuta
        `msiexec /i <msi> /qn /norestart`. Si termina bien, abre
        `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`. Las versiones ya
@@ -106,19 +125,20 @@ SO) y `src/ui/actualizacion.rs` (UI y estado).
      - **Linux**: si corre como AppImage (`$APPIMAGE`) y la carpeta es
        escribible, copia el nuevo al lado, conserva el permiso de ejecución, lo
        renombra sobre el actual y lo relanza cuando sale el proceso viejo. Si no
-       (binario suelto o carpeta sin permisos), lo guarda en `~/Descargas` y la
-       app avisa de la ruta.
+       (binario suelto o carpeta sin permisos), lo guarda en `~/Descargas` sin
+       sobrescribir (`retroly-2.appimage`, etc.) y la app avisa de la ruta.
 4. **Tras reiniciar**: si la versión actual coincide con `pendiente`, al
    arrancar se muestra una vez el modal «Actualizado» con las notas del release
    (texto plano, scroll suave) y se borra la marca. Si la instalación no llegó a
    completarse, no se muestra.
 
 **Versiones antiguas en producción**: su actualizador solo conoce el asset
-`retroly.msi` y ejecuta `msiexec /i <msi> /passive /norestart`. Cada release
-sigue publicando ese MSI y su línea en `SHA256SUMS.txt`, así que pueden
-actualizarse sin cambiar nada en ellas. El 0.3.6 recién publicado busca
-`retroly_<versión>.exe`, no lo encuentra en las releases nuevas y cae al
-`retroly.msi` correcto.
+`retroly.msi` y ejecuta `msiexec /i <msi> /passive /norestart`. La 0.3.8 sigue
+publicando ese MSI (y `retroly.appimage`) con su línea en `SHA256SUMS.txt` para
+que actualicen; desde la 0.3.9 solo hay assets versionados, así que un cliente
+anterior a la 0.3.8 debe pasar por la 0.3.8 (o instalar una versión nueva a
+mano) para seguir recibiendo actualizaciones. El 0.3.6 busca
+`retroly_<versión>.exe`, no lo encuentra y cae al `retroly.msi` de la 0.3.8.
 
 **Versión de Microsoft Store (MSIX)**: no tiene actualizador; no comprueba ni
 descarga nada y se ocultan el interruptor, el botón, la fila del sidebar y el

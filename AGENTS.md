@@ -522,8 +522,9 @@ Reglas:
   sombra, `backdrop_blur` de 16 px y 80 % opaca (deja ver el contenido de la
   página desenfocado con el backport local del PR #999 en `vendor/gpui` +
   `vendor/gpui_renderer_d3d11` en Windows y `vendor/gpui_renderer_wgpu` en
-  Linux); el sidebar ocupa todo el alto y los scrolls reservan espacio inferior
-  para que la última fila quede por encima.
+  Linux); sin pistas en la colección oculta el transporte y todo el grupo derecho
+  (volumen y mini); el sidebar ocupa todo el alto y los scrolls
+  reservan espacio inferior para que la última fila quede por encima.
 - [x] Barra de título unificada: volver animado (220 ms) en detalles, isotipo de
   tres capas, título medido y recortado con `…`, buscador animado con foco al
   final y `Esc`, orden con invertir/resetear, botón «Carpetas» junto a «Ordenar»
@@ -557,7 +558,7 @@ Reglas:
   independiente de «Ordenar»; la búsqueda y el filtro de carpeta filtran ambas
   secciones. Con búsqueda activa o un filtro de carpeta distinto de «Todas» no se
   reordena y, al intentar arrastrar un favorito, aparece el aviso general «Debes
-  mostrar todo, para ordenar tus favoritos». En teclado el cursor recorre favoritos y «TODOS» como filas
+  mostrar todo para ordenar tus favoritos». En teclado el cursor recorre favoritos y «TODOS» como filas
   independientes de las mismas columnas (las flechas cruzan de sección en la
   misma columna y llegan hasta el último elemento); `Shift+Enter`
   enfoca el botón `+/−` de la tarjeta y `Enter` lo activa.
@@ -702,7 +703,8 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 - [x] Nivel `Colores de la Interfaz` derivado de cuatro interruptores, tarjetas
   animadas y persistencia del nivel/estado tal como describe la sección de color.
 - [x] Interruptores de Ajustes: toda la tarjeta horizontal del ajuste alterna al
-  pulsarse en cualquier punto (enfocando su interruptor); los botones internos
+  pulsarse en cualquier punto (enfocando su interruptor), salvo «Instalación
+  inmediata», que solo alterna desde su interruptor; los botones internos
   de una tarjeta no tocan el interruptor y el clic en el propio `Interruptor`
   corta la propagación para no alternar dos veces. El `BUCLE` de la barra de
   título comparte un chip con fondo `panel` (hover de la paleta) con su etiqueta
@@ -807,16 +809,30 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   release y temporales del AppDir, conservando la caché release) o máxima
   (`cargo clean`).
 - [x] Actualizador en la app (`src/actualizacion/`, `src/ui/actualizacion.rs`,
-  `utils/actualizacion.rs`): comprobación silenciosa cada 12 h (ajuste
-  `actualizacion_automatica`), botón «Buscar actualización» en Ajustes
-  («Buscando…» → «Descargando…» → «Instalar»), aviso «Descargando actualización»,
-  fila «Actualizar» en el sidebar solo cuando la actualización está lista,
-  verificación SHA-256 (`sha2`) contra `SHA256SUMS.txt` y descarga en
-  `cache/actualizaciones` (en Windows `retroly.msi`, prefiriendo un
-  `retroly_<versión>.exe` si alguna release lo trae; en Linux
-  `retroly.appimage`). Instalar guarda sesión y notas, instala y relanza (MSI
+  `utils/actualizacion.rs`): comprobación silenciosa cada 12 h al arrancar,
+  activa o no `actualizacion_automatica`, botón «Buscar actualización» en
+  Ajustes («Buscando…» → «Descargando…» → «Instalar»), aviso «Descargando
+  actualización», verificación SHA-256 (`sha2`) contra `SHA256SUMS.txt` y
+  descarga en `cache/actualizaciones` (en Windows `retroly_<versión>.msi` →
+  `retroly_<versión>.exe` → `retroly.msi`; en Linux
+  `retroly_<versión>.appimage` → `retroly.appimage`; 0.3.8 publica ambos
+  nombres y desde 0.3.9 solo los versionados; la descarga usa un agente sin el timeout global de 15 s
+  de las consultas JSON). `lista.json` guarda el SHA-256 verificado y se
+  re-verifica al arrancar y antes de instalar; una instalación fallida no se
+  repite sola al arrancar (deja los botones) y se limpian los instaladores
+  viejos de la caché. Con «Instalación inmediata» activo instala en
+  cuanto la comprobación de arranque termina la descarga y verificación, y al
+  arrancar si ya había una pendiente; desactivado (o con búsqueda manual),
+  deja la actualización pendiente con la fila «Actualizar» en el sidebar y el
+  botón «Instalar» en Ajustes. Tarjeta «ACTUALIZACIONES» con «Instalación
+  inmediata» y «Buscar actualización»; ambos interruptores («Instalación
+  inmediata» y «Detener actualizaciones», en rojo) solo alternan desde su
+  interruptor. «Detener actualizaciones» (`actualizaciones_detenidas`) oculta
+  la tarjeta de actualizaciones y la fila del sidebar, y no busca ni
+  instala nada. Instalar guarda sesión y notas, instala y relanza (MSI
   con `msiexec /qn /norestart` o `.exe` con `/quiet` en Windows; reemplazo del
-  AppImage o guardado en Descargas en Linux) y al reiniciar muestra una vez el
+  AppImage o guardado en Descargas sin sobrescribir en Linux) y al reiniciar
+  muestra una vez el
   modal «Actualizado», con las notas
   de la release interpretadas (títulos, viñetas y texto) y el enlace «Ver
   cambios en GitHub»; se cierra con X, Esc o Enter/Espacio sobre la X. La versión MSIX

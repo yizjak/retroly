@@ -572,11 +572,17 @@ pub struct Ajustes {
     /// (menú «Abrir con…» y tipos soportados). Se re-registra al arrancar.
     #[serde(default = "asociar_archivos_por_defecto")]
     pub asociar_archivos: bool,
-    /// Busca actualizaciones en GitHub una vez al día al abrir la app y las
-    /// descarga en segundo plano. Desactivado, solo se busca a mano desde
-    /// Ajustes. La versión MSIX de Microsoft Store no lo usa.
+    /// «Instalación inmediata»: al abrir la app busca actualizaciones (cada
+    /// 12 h), las descarga y las verifica; con esto activo además las instala
+    /// en cuanto están listas. Desactivado, busca y descarga igual, pero deja
+    /// la instalación pendiente para el usuario. La versión MSIX de Microsoft
+    /// Store no lo usa.
     #[serde(default = "actualizacion_automatica_por_defecto")]
     pub actualizacion_automatica: bool,
+    /// «Detener actualizaciones»: no busca nada al arrancar ni permite buscar o
+    /// instalar desde la app. La versión MSIX de Microsoft Store no lo usa.
+    #[serde(default)]
+    pub actualizaciones_detenidas: bool,
 }
 
 /// Carpeta de música predeterminada del sistema.
@@ -680,6 +686,7 @@ impl Default for Ajustes {
             mini_pantalla: None,
             asociar_archivos: asociar_archivos_por_defecto(),
             actualizacion_automatica: actualizacion_automatica_por_defecto(),
+            actualizaciones_detenidas: false,
         }
     }
 }

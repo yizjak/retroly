@@ -89,9 +89,13 @@ impl Release {
             .unwrap_or("")
             .to_string();
 
+        let nombre_msi = format!("retroly_{version}.msi");
         let nombre_exe = format!("retroly_{version}.exe");
+        let nombre_appimage = format!("retroly_{version}.appimage");
+        let mut windows_msi_versionado = None;
         let mut windows_exe = None;
         let mut windows_msi = None;
+        let mut appimage_versionado = None;
         let mut appimage = None;
         let mut url_sums = None;
         if let Some(assets) = valor.get("assets").and_then(|v| v.as_array()) {
@@ -106,10 +110,14 @@ impl Release {
                     nombre: nombre.to_string(),
                     url: url.to_string(),
                 };
-                if nombre == nombre_exe {
+                if nombre == nombre_msi {
+                    windows_msi_versionado = Some(crear());
+                } else if nombre == nombre_exe {
                     windows_exe = Some(crear());
                 } else if nombre == "retroly.msi" {
                     windows_msi = Some(crear());
+                } else if nombre == nombre_appimage {
+                    appimage_versionado = Some(crear());
                 } else if nombre == "retroly.appimage" {
                     appimage = Some(crear());
                 } else if nombre == "SHA256SUMS.txt" {
@@ -121,8 +129,10 @@ impl Release {
         Ok(Self {
             version,
             notas,
-            windows: windows_exe.or(windows_msi),
-            appimage,
+            // Prioridad Windows: msi versionado → exe versionado → msi genérico.
+            windows: windows_msi_versionado.or(windows_exe).or(windows_msi),
+            // Prioridad Linux: AppImage versionado → AppImage genérico.
+            appimage: appimage_versionado.or(appimage),
             url_sums,
         })
     }
@@ -214,6 +224,61 @@ mod pruebas {
         let windows = release.windows.as_ref().unwrap();
         assert_eq!(windows.nombre, "retroly.msi");
         assert_eq!(windows.url, "https://x/retroly.msi");
+    }
+
+    #[test]
+    fn prefiere_assets_versionados_y_cae_a_los_genericos() {
+        // Todos presentes: gana el MSI/AppImage versionado.
+        let completo = r#"{
+            "tag_name": "v0.3.8",
+            "body": "",
+            "assets": [
+                {"name": "retroly.msi", "browser_download_url": "https://x/retroly.msi"},
+                {"name": "retroly_0.3.8.exe", "browser_download_url": "https://x/retroly_0.3.8.exe"},
+                {"name": "retroly_0.3.8.msi", "browser_download_url": "https://x/retroly_0.3.8.msi"},
+                {"name": "retroly.appimage", "browser_download_url": "https://x/retroly.appimage"},
+                {"name": "retroly_0.3.8.appimage", "browser_download_url": "https://x/retroly_0.3.8.appimage"}
+            ]
+        }"#;
+        let release = Release::parse(completo).unwrap();
+        assert_eq!(release.windows.as_ref().unwrap().nombre, "retroly_0.3.8.msi");
+        assert_eq!(
+            release.appimage.as_ref().unwrap().nombre,
+            "retroly_0.3.8.appimage"
+        );
+        assert_eq!(
+            release.asset_actual().map(|asset| asset.nombre.as_str()),
+            Some(if cfg!(windows) {
+                "retroly_0.3.8.msi"
+            } else {
+                "retroly_0.3.8.appimage"
+            })
+        );
+
+        // Sin MSI versionado: prefiere el exe versionado al MSI genérico.
+        let sin_msi_versionado = r#"{
+            "tag_name": "v0.3.8",
+            "body": "",
+            "assets": [
+                {"name": "retroly.msi", "browser_download_url": "https://x/retroly.msi"},
+                {"name": "retroly_0.3.8.exe", "browser_download_url": "https://x/retroly_0.3.8.exe"}
+            ]
+        }"#;
+        let release = Release::parse(sin_msi_versionado).unwrap();
+        assert_eq!(release.windows.as_ref().unwrap().nombre, "retroly_0.3.8.exe");
+
+        // Solo genéricos (retrocompatibilidad).
+        let genericos = r#"{
+            "tag_name": "v0.3.8",
+            "body": "",
+            "assets": [
+                {"name": "retroly.msi", "browser_download_url": "https://x/retroly.msi"},
+                {"name": "retroly.appimage", "browser_download_url": "https://x/retroly.appimage"}
+            ]
+        }"#;
+        let release = Release::parse(genericos).unwrap();
+        assert_eq!(release.windows.as_ref().unwrap().nombre, "retroly.msi");
+        assert_eq!(release.appimage.as_ref().unwrap().nombre, "retroly.appimage");
     }
 
     #[test]

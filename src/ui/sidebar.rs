@@ -312,7 +312,10 @@ impl Raiz {
 
         // «Actualizar»: solo aparece cuando la actualización ya está descargada
         // y lista para instalar (nunca en la versión MSIX de Microsoft Store).
-        if self.actualizacion.fase.lista() && crate::utils::actualizacion::soportada() {
+        if self.actualizacion.fase.lista()
+            && crate::utils::actualizacion::soportada()
+            && !self.ajustes.actualizaciones_detenidas
+        {
             let debil_actualizar = debil.clone();
             let debil_hover_actualizar = debil.clone();
             let foco_actualizar = self.foco_sidebar_actualizar.clone();

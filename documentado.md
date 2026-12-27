@@ -578,11 +578,14 @@ firma, componente, medida o pitfall va en este archivo.
 
 - `comps/scroll.rs::lista_virtual_con_tope` aplica el relleno superior de
   `ALTO_BARRA_TITULO` dentro del `uniform_list` (GPUI descuenta el padding del
-  `max_offset`); los detalles (álbum, artista y lista) usan un espaciador como
-  primer hijo de su scroll unificado. `sombra_superior_bajo_barra` arranca con
-  `color_sombra_bajo_barra` (el mismo `fondo` al `ALFA_BARRA_TITULO`) y funde a
-  transparente. Las cabeceras fijas (Canciones, Favoritos, Listas) llevan sombra
-  superior sobre su lista.
+  `max_offset`) y la reserva inferior `alto_reserva_barra()` con
+  `UniformList::with_bottom_inset` (suma altura al contenido y al `max_offset`
+  sin encoger el viewport, así el contenido pasa bajo la barra y al final deja
+  la última fila encima); los detalles (álbum, artista y lista) usan un
+  espaciador como primer hijo de su scroll unificado. `sombra_superior_bajo_barra`
+  arranca con `color_sombra_bajo_barra` (el mismo `fondo` al `ALFA_BARRA_TITULO`)
+  y funde a transparente. Las cabeceras fijas (Canciones, Favoritos, Listas)
+  llevan sombra superior sobre su lista.
 - `BarraScroll` acepta acento, `VisibilidadBarra::{AlPasar, AlAcercarse}` y
   `respetar_bloqueo()`: dos hitboxes (contenido y franja de 16 px), cursor
   flecha, grosor animado 2→6 px (140 ms), fundido 180 ms y arrastre con
@@ -795,8 +798,9 @@ firma, componente, medida o pitfall va en este archivo.
   `backdrop_blur(DESENFOQUE_BARRA_FLOTANTE)` (16 px). `occlude()` evita que la
   rueda/clic atraviesen; sin `overflow_hidden` el popup de volumen y los menús
   salen por encima. El sidebar queda a todo el alto; los scrolls no virtuales y
-  la rejilla de álbumes suman `alto_reserva_barra()` al final; los `uniform_list`
-  conservan su viewport completo (GPUI no admite relleno inferior desplazable).
+  la rejilla de álbumes suman `alto_reserva_barra()` al final y las listas
+  virtuales lo reciben como `reserva_inferior` (`UniformList::with_bottom_inset`),
+  conservando su viewport completo.
 - La fila de seek va antes del transporte, siempre visible con pista y oculta sin
   pista; el padding vertical vive en la fila de transporte, de alto fijo
   (`ALTO_FILA_TRANSPORTE` = portada 40 + 2×6, más 2×6 de relleno), y el relleno
@@ -1883,22 +1887,44 @@ SHA-256, instalación y modal «Actualizado») están en `release.md`. Aquí que
 solo los detalles internos y pitfalls que no se repiten allí:
 
 - **Lógica sin UI** (`src/actualizacion/`): `cliente.rs` consulta
-  `releases/latest` con `REPO_GITHUB` (ureq, timeout 15 s); `modelo.rs` compara
-  `X.Y.Z` con prefijo `v` opcional y elige asset (`retroly_<versión>.exe` o
-  `retroly.msi` en Windows; `retroly.appimage` en Linux); `descarga.rs` baja en
-  streaming con tope de 512 MB, verifica SHA-256 con `sha2` contra
-  `SHA256SUMS.txt` y solo renombra si coincide.
+  `releases/latest` con `REPO_GITHUB` (ureq, timeout **global** de 15 s solo
+  para el JSON y `SHA256SUMS.txt`); el asset usa `agente_descarga()` sin límite
+  global corto (conexión 15 s, cabeceras y cada lectura 30 s, cuerpo 1 h),
+  porque `timeout_global` de ureq 3 cubre la lectura del cuerpo y cortaría un
+  instalador/AppImage grande. `modelo.rs` compara `X.Y.Z` con prefijo `v`
+  opcional y elige asset por prioridad: en Windows
+  `retroly_<versión>.msi` → `retroly_<versión>.exe` → `retroly.msi`; en Linux
+  `retroly_<versión>.appimage` → `retroly.appimage`; `comprobar()` exige asset
+  para este SO.
+  `descarga.rs` baja en streaming con tope de 512 MB, verifica SHA-256 con
+  `sha2` contra `SHA256SUMS.txt`, solo renombra si coincide y devuelve el hash;
+  `verificar_archivo()` re-comprueba un archivo cacheado.
 - **Frontera** `utils/actualizacion.rs`: `es_tienda()` =
   `asociaciones::empaquetado()` (MSIX); `soportada()` = Windows no-MSIX o
   Linux; `instalar()` en Windows usa PowerShell oculto (`CREATE_NO_WINDOW`) y
   espera el PID (`msiexec /i <msi> /qn /norestart -Wait` o `.exe` con
-  `'/quiet' -Wait`); en Linux (`//NoRevisadoLinux`) copia el AppImage o guarda
-  en `~/Descargas` (`Instalacion::Guardada`).
+  `'/quiet' -Wait`) con el comando en `comando_instalador_windows()` (testado
+  con rutas con espacios y comillas simples); en Linux (`//NoRevisadoLinux`)
+  copia el AppImage o guarda en `~/Descargas` con `ruta_descarga_libre()` para
+  no sobrescribir (`Instalacion::Guardada`).
 - **Estado y UI**: `actualizacion.json` guarda `ultimo_chequeo` y `pendiente`;
-  `cache/actualizaciones/` guarda el archivo y `lista.json` (`cargar_lista`).
-  `Raiz::actualizacion` (`src/ui/actualizacion.rs`) restaura el estado, muestra
-  el modal «Actualizado» con `actualizacion::notas::interpretar_notas` y la
-  versión MSIX muestra `ajustes.actualizaciones_tienda` sin controles.
+  `cache/actualizaciones/` guarda el archivo y `lista.json` (escrito con
+  `persistencia::escribir_en` atómico; incluye su `sha256`; `cargar_lista` lo
+  re-verifica y descarta si no coincide o no parsea, y `descargar` limpia los
+  instaladores viejos). `Raiz::actualizacion` (`src/ui/actualizacion.rs`)
+  restaura el estado, muestra el modal «Actualizado» con
+  `actualizacion::notas::interpretar_notas` y la versión MSIX muestra
+  `ajustes.actualizaciones_tienda` sin controles. Antes de instalar se
+  re-verifica el hash y solo se guarda `pendiente` cuando el instalador ya se
+  lanzó (`Instalacion::Reiniciar`). Un `pendiente` de otra versión indica un
+  intento fallido: el arranque no repite la instalación automática de esa misma
+  descarga (evita el bucle de cierres si el MSI falla). Al auto-instalar una
+  descarga pendiente restaurada al arrancar se difiere con `cx.spawn` para no
+  cerrar la app durante la construcción de `Raiz`; el auto-instalado solo aplica
+  a la comprobación de arranque (nunca a la búsqueda manual ni a activar el
+  interruptor) y se omite con `Ajustes::actualizaciones_detenidas`. Las reglas
+  viven en `instalar_tras_descarga()` / `instalar_pendiente_al_arrancar()` con
+  pruebas.
 - **Pitfalls del MSI**: `scripts/instalador.ps1` debe seguir en UTF-8 con BOM
   (PowerShell 5.1); fijar WiX v5 (v6 cambia atributos como
   `Id`/`UpgradeStrategy`); las transformaciones de idioma `es-ES`/`zh-CN` se

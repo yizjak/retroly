@@ -319,6 +319,7 @@ pub(super) struct EstadoAjustes {
     pub foco_resetear: FocusHandle,
     pub foco_autoactualizar: FocusHandle,
     pub foco_buscar_actualizacion: FocusHandle,
+    pub foco_detener_actualizaciones: FocusHandle,
     pub foco_agregar: FocusHandle,
     pub foco_defecto: FocusHandle,
     pub foco_aplicar: FocusHandle,
@@ -378,6 +379,7 @@ impl EstadoAjustes {
             foco_resetear: tab(),
             foco_autoactualizar: tab(),
             foco_buscar_actualizacion: tab(),
+            foco_detener_actualizaciones: tab(),
             foco_agregar: tab(),
             foco_defecto: tab(),
             foco_aplicar: tab(),
@@ -1355,11 +1357,11 @@ impl Raiz {
             self.persistir_ajustes(cx);
             cx.notify();
         } else if modal.foco_buscar_actualizacion.is_focused(window) {
-            if self.actualizacion.fase.lista() {
-                self.instalar_actualizacion(cx);
-            } else {
-                self.comprobar_actualizacion(true, cx);
-            }
+            self.activar_actualizacion_manual(cx);
+        } else if modal.foco_detener_actualizaciones.is_focused(window) {
+            self.ajustes.actualizaciones_detenidas = !self.ajustes.actualizaciones_detenidas;
+            self.persistir_ajustes(cx);
+            cx.notify();
         } else if modal.foco_agregar.is_focused(window) {
             self.anadir_carpeta_ajustes(None, cx);
         } else if modal.foco_defecto.is_focused(window) {
@@ -1433,8 +1435,11 @@ impl Raiz {
             } else {
                 focos.extend(modal.foco_enlaces.iter().cloned());
                 if !crate::utils::actualizacion::es_tienda() {
-                    focos.push(modal.foco_autoactualizar.clone());
-                    focos.push(modal.foco_buscar_actualizacion.clone());
+                    if !self.ajustes.actualizaciones_detenidas {
+                        focos.push(modal.foco_autoactualizar.clone());
+                        focos.push(modal.foco_buscar_actualizacion.clone());
+                    }
+                    focos.push(modal.foco_detener_actualizaciones.clone());
                 }
             }
             focos.push(modal.foco_cerrar.clone());
@@ -2870,6 +2875,7 @@ impl Raiz {
         let panel_alt_c = color(panel_alt_tema());
         let texto_c = color(texto_tema());
         let tenue_c = color(texto_tenue_tema());
+        let peligro_c = color(peligro_tema());
         let mut tarjetas = Vec::<AnyElement>::new();
 
         // Créditos
@@ -3069,8 +3075,10 @@ impl Raiz {
                 .into_any_element(),
             );
         } else {
+            // «Detener actualizaciones» oculta la tarjeta de actualizaciones;
+            // solo queda visible su propio interruptor.
+            if !self.ajustes.actualizaciones_detenidas {
             let debil_auto = debil.clone();
-            let debil_auto_card = debil.clone();
             let debil_buscar = debil.clone();
             let fase = self.actualizacion.fase.clone();
             let (etiqueta_boton, boton_deshabilitado): (SharedString, bool) = match &fase {
@@ -3106,7 +3114,7 @@ impl Raiz {
                 "toggle_actualizacion_automatica",
                 self.ajustes.actualizacion_automatica,
             )
-            .etiqueta(cadena(Clave::AjustesActualizacionesAutomaticas))
+            .etiqueta(cadena(Clave::AjustesInstalacionInmediata))
             .foco(modal.foco_autoactualizar.clone())
             .on_change(move |valor, _, cx| {
                 debil_auto
@@ -3123,13 +3131,7 @@ impl Raiz {
                 .deshabilitado(boton_deshabilitado)
                 .on_click(move |_, _, cx| {
                     debil_buscar
-                        .update(cx, |this, cx| {
-                            if this.actualizacion.fase.lista() {
-                                this.instalar_actualizacion(cx);
-                            } else {
-                                this.comprobar_actualizacion(true, cx);
-                            }
-                        })
+                        .update(cx, |this, cx| this.activar_actualizacion_manual(cx))
                         .ok();
                 });
             let boton = div()
@@ -3137,64 +3139,106 @@ impl Raiz {
                 .flex()
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(boton);
-            let mut tarjeta = tarjeta_ajuste(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(ESPACIO_M))
-                    .w_full()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(ESPACIO_M))
-                            .w_full()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_size(px(TEXTO_M))
-                                    .text_color(texto_c)
-                                    .child(cadena(Clave::AjustesActualizacionesAutomaticas)),
-                            )
-                            .child(interruptor),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(ESPACIO_M))
-                            .w_full()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .text_size(px(TEXTO_S))
-                                    .text_color(tenue_c)
-                                    .child(estado_texto),
-                            )
-                            .child(boton),
-                    )
-                    .into_any_element(),
-                false,
-                borde_c,
-                panel_c,
+            // Excepción a las tarjetas que alternan al pulsarse: aquí solo el
+            // interruptor cambia el ajuste.
+            tarjetas.push(
+                tarjeta_ajuste(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(ESPACIO_M))
+                        .w_full()
+                        .child(
+                            div()
+                                .text_size(px(TEXTO_S))
+                                .text_color(tenue_c)
+                                .child(cadena(Clave::AjustesActualizacionesTitulo)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(ESPACIO_M))
+                                .w_full()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_size(px(TEXTO_M))
+                                        .text_color(texto_c)
+                                        .child(cadena(
+                                            Clave::AjustesInstalacionInmediata,
+                                        )),
+                                )
+                                .child(interruptor),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(ESPACIO_M))
+                                .w_full()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .text_size(px(TEXTO_S))
+                                        .text_color(tenue_c)
+                                        .child(estado_texto),
+                                )
+                                .child(boton),
+                        )
+                        .into_any_element(),
+                    false,
+                    borde_c,
+                    panel_c,
+                )
+                .into_any_element(),
+            );
+            }
+
+            let debil_detener = debil.clone();
+            let interruptor_detener = Interruptor::nuevo(
+                "toggle_detener_actualizaciones",
+                self.ajustes.actualizaciones_detenidas,
             )
-            .id("tarjeta_actualizacion");
-            let foco_card = modal.foco_autoactualizar.clone();
-            let alternar = !self.ajustes.actualizacion_automatica;
-            tarjeta = tarjeta.on_click(move |_, window, cx| {
-                foco_card.focus(window, cx);
-                debil_auto_card
+            .etiqueta(cadena(Clave::AjustesDetenerActualizaciones))
+            .foco(modal.foco_detener_actualizaciones.clone())
+            .on_change(move |valor, _, cx| {
+                debil_detener
                     .update(cx, |this, cx| {
-                        this.ajustes.actualizacion_automatica = alternar;
+                        this.ajustes.actualizaciones_detenidas = valor;
                         this.persistir_ajustes(cx);
                         cx.notify();
                     })
                     .ok();
             });
-            tarjetas.push(tarjeta.into_any_element());
+            // Igual que el automático: solo alterna su interruptor, no la
+            // tarjeta.
+            tarjetas.push(
+                tarjeta_ajuste(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(ESPACIO_M))
+                        .w_full()
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_size(px(TEXTO_M))
+                                .text_color(peligro_c)
+                                .child(cadena(Clave::AjustesDetenerActualizaciones)),
+                        )
+                        .child(interruptor_detener)
+                        .into_any_element(),
+                    false,
+                    borde_c,
+                    panel_c,
+                )
+                .into_any_element(),
+            );
         }
 
         div().flex().flex_col().gap(px(ESPACIO_M)).w_full().children(tarjetas).into_any_element()

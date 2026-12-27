@@ -650,7 +650,11 @@ fn existentes_en(carpetas: impl Iterator<Item = PathBuf>, nombre: &str) -> Vec<P
 }
 
 /// Escritura atómica dentro de una carpeta concreta.
-fn escribir_en(carpeta: &std::path::Path, nombre: &str, contenido: &[u8]) -> Result<()> {
+pub(crate) fn escribir_en(
+    carpeta: &std::path::Path,
+    nombre: &str,
+    contenido: &[u8],
+) -> Result<()> {
     std::fs::create_dir_all(carpeta)
         .with_context(|| format!("no se pudo crear la carpeta {}", carpeta.display()))?;
 
