@@ -610,7 +610,7 @@ impl Raiz {
                 .track_focus(&foco)
                 .relative()
                 .px(px(ESPACIO_M))
-                .py(px(ESPACIO_S))
+                .py(px(ESPACIO_S / 2.0))
                 .border_b_2()
                 .border_color(if activa { acento } else { borde_c })
                 .text_size(px(TEXTO_M))

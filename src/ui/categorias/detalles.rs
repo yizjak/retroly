@@ -306,15 +306,10 @@ impl Raiz {
             })
             .on_click({
                 let debil = debil.clone();
-                let origen = origen.clone();
                 move |_, _, cx| {
                     debil
                         .update(cx, |this, cx| {
-                            if this.es_misma_cola(&origen) {
-                                this.alternar_reproduccion(cx);
-                            } else {
-                                this.reproducir_pista(indice_album, 0, cx);
-                            }
+                            this.alternar_reproduccion_album(indice_album, cx)
                         })
                         .ok();
                 }
@@ -667,6 +662,7 @@ impl Raiz {
             .w_full()
             .bg(fondo_pagina)
             .rounded_tl(px(radio_tarjeta))
+            .rounded_bl(px(radio_tarjeta))
             .text_color(color_texto)
             .child(
                 gpui::canvas(
@@ -1107,6 +1103,7 @@ impl Raiz {
             .w_full()
             .bg(fondo_pagina)
             .rounded_tl(px(radio_tarjeta))
+            .rounded_bl(px(radio_tarjeta))
             .text_color(color_texto)
             .child(scroll)
             .child(observador_scroll_detalle(entidad, handle_obs))

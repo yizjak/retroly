@@ -137,6 +137,16 @@ impl MonitorBarra {
             Self::Puntitos => Self::HiloFrecuenciador,
         }
     }
+
+    /// Animación mostrada: en ahorro de batería se fuerza a los tres puntos
+    /// sin tocar la preferencia guardada.
+    pub fn efectivo(self, ahorro_bateria: bool) -> Self {
+        if ahorro_bateria {
+            Self::Puntitos
+        } else {
+            self
+        }
+    }
 }
 
 /// Categoría de la colección que se muestra al abrir la aplicación.
@@ -1041,6 +1051,14 @@ mod pruebas {
         assert_eq!(
             MonitorBarra::Puntitos.siguiente(),
             MonitorBarra::HiloFrecuenciador
+        );
+        assert_eq!(
+            MonitorBarra::HiloFrecuenciador.efectivo(true),
+            MonitorBarra::Puntitos
+        );
+        assert_eq!(
+            MonitorBarra::OndaAmplitud.efectivo(false),
+            MonitorBarra::OndaAmplitud
         );
 
         let mut apagado: Ajustes =

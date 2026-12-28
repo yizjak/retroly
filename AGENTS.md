@@ -107,8 +107,9 @@ src/
 │                        casete, pantalla completa, letras, mini).
 └── utils/               Sin UI: persistencia, ventana, guardar, instancia
                          (named pipe/socket), asociaciones, diagnóstico, carpeta,
-                         formateo, barra de tareas y controles multimedia.
-                         Cada frontera tiene una pieza por SO con `#[cfg]`.
+                         formateo, energía/ahorro de batería, barra de tareas y
+                         controles multimedia. Cada frontera tiene una pieza por
+                         SO con `#[cfg]`.
 ```
 
 ---
@@ -237,7 +238,7 @@ tocar fondos ni textos; no sustituye a la paleta completa del álbum.
 | `sys-locale` | Idioma del sistema para `Auto` |
 | `dirs` | Rutas estándar de datos/caché/música |
 | `raw-window-handle` | Acceso a la ventana nativa (`HWND` en Windows) |
-| `windows` (solo Windows) | `ITaskbarList3`, SMTC y diálogos/registro de Windows |
+| `windows` (solo Windows) | `ITaskbarList3`, SMTC, aviso de ahorro de batería y diálogos/registro de Windows |
 | `zbus` (solo Linux) | MPRIS 2 y teclas multimedia |
 | `x11rb` (solo Linux) | Soporte X11 auxiliar |
 | `anyhow` / `thiserror` | Errores en `main`/arranque / en módulos |
@@ -402,7 +403,9 @@ Reglas:
   `hilo_frecuenciador` (doble hilo, por defecto), `onda_amplitud` (banda
   simétrica rellena del inicio, `indicador_onda_amplitud`) y `puntitos`
   (indicador animado de tres puntos), persistido en `Ajustes::monitor_barra`
-  (migra el antiguo `onda_barra`); la cajita tiene caja de hover con espaciado
+  (migra el antiguo `onda_barra`); con ahorro de batería del sistema el monitor
+  se fuerza a `puntitos` sin tocar el ajuste y no cicla al pulsar, y al volver
+  a modo normal recupera la animación elegida; la cajita tiene caja de hover con espaciado
   interior igual a la de los botones vecinos (`silueta_pixelada` con
   `paleta.panel_alt`, sin tooltip) y refuerza la opacidad del monitor o de los
   puntos en pausa para que se sigan viendo sobre ella; el indicador de tres
@@ -545,11 +548,10 @@ Reglas:
   escalados, pixel art alineado a la rejilla del dispositivo con
   `scale_factor × zoom`, y geometría de ejecución (bounds, scroll, puntero,
   medidas de texto) sin doble escala. `Restablecer` vuelve a 100 %.
-- [x] Tarjeta principal con la esquina superior izquierda redondeada a escala
-  de dispositivo (la inferior izquierda recta, como la mini), borde solo en la
-  izquierda (la barra flotante llega al borde inferior) y máscara opaca en la
-  cuña; vidrio del sidebar en toda la fila; Mica Alt en caliente claro/oscuro
-  en Windows.
+- [x] Tarjeta principal con esquinas izquierdas redondeadas a escala de
+  dispositivo, borde solo en la izquierda (la barra flotante llega al borde
+  inferior) y máscara opaca en las cuñas; vidrio del sidebar en toda la
+  fila; Mica Alt en caliente claro/oscuro en Windows.
 - [x] Barra del reproductor flotante sobre la columna de contenido, centrada,
   con ancho máximo de cuatro carátulas de la grilla de álbumes con sus huecos
   (`ANCHO_MAX_BARRA_FLOTANTE`) y limitada al ancho de la columna con `ESPACIO_S`
@@ -582,9 +584,12 @@ Reglas:
   `Clave::CategoriaFavoritos` en mayúsculas) y «TODOS» en la misma lista con
   scroll de Álbumes, con cabeceras y línea divisora al ancho de la grilla (línea
   en el borde opaco del tema; los fijados ya no se repiten en «TODOS»). Cada
-  tarjeta muestra al hover un botón redondo S con fondo opaco y sombra en la
-  esquina superior derecha de la carátula: icono de favorito (`fav.svg`) en la
-  grilla para añadir y `fav_lleno.svg` en favoritos para quitar. Solo las
+  tarjeta muestra al hover dos botones redondos S apilados con fondo opaco y
+  sombra en la esquina superior derecha de la carátula, que aparecen y se
+  ocultan juntos con fundido y 4 px de deslizamiento vertical: arriba el de
+  favorito (`fav.svg` en la grilla para añadir y `fav_lleno.svg` en favoritos
+  para quitar) y debajo el de reproducir/pausa del álbum (`pausa` si suena la
+  cola de ese álbum). Solo las
   tarjetas de favoritos se arrastran, para reordenarlas dentro de la sección; el
   fantasma es solo la carátula, el hueco de origen no se pinta y solo se ve el
   hueco de destino con borde de acento, que ocupa la posición final exacta
@@ -597,7 +602,8 @@ Reglas:
   mostrar todo para ordenar tus favoritos». En teclado el cursor recorre favoritos y «TODOS» como filas
   independientes de las mismas columnas (las flechas cruzan de sección en la
   misma columna y llegan hasta el último elemento); `Shift+Enter`
-  enfoca el botón `+/−` de la tarjeta y `Enter` lo activa.
+  enfoca el botón de favorito de la tarjeta, `↑`/`↓` alternan entre favorito y
+  reproducir/pausa, `Enter` activa el enfocado y `Esc` sale.
 - [x] Rejillas virtualizadas de álbumes, artistas y listas (máx. 3 columnas en
   artistas), transición de carátula tarjeta→detalle (300 ms), detalle de
   álbum/artista/lista con scroll único, carátula 187→93,5 px, título multilínea
@@ -833,6 +839,18 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   limitan su alto con margen de 24 px y scroll interno (incluidos formulario de
   lista y confirmación); «Quitar búsqueda» centrado justo bajo el mensaje en
   Canciones sin resultados.
+- [x] Iteración de diseño: `scripts/win.ps1 -Modo dev` sondea `src/`,
+  `recursos/`, `Cargo.toml` y `build.rs`, recompila el perfil `dev` (app a
+  `opt-level = 0` y solo tablas de líneas; dependencias a 3 sin depuración;
+  linker `rust-lld` en Windows x64) y relanza la app al guardar; `Ctrl+C`
+  detiene el ciclo y cierra la instancia lanzada. Si hay sesiones activas de
+  OpenCode/Rune en este repo (`GET /api/session/active`, filtradas por
+  `location.directory`), espera a que terminen todas —la previa sigue abierta
+  y los agentes pueden ejecutar `cargo check`/`cargo test`— y si queda un
+  `cargo`/`rustc` en marcha también espera antes de compilar. Al arrancar y
+  tras cada build detecta `target\`/`Retroly.exe` con integridad baja y lo sube
+  a nivel medio con `icacls`; si la terminal es de baja integridad avisa y no
+  lanza la previa.
 - [ ] Verificación Linux/WSLg (a cargo del desarrollador): ya se verificaron
   compilación release, arranque, bienvenida, Kode Mono, carpeta por defecto,
   selector `zenity` y Salir; sigue probando el resto del shell, audio, MPRIS,
@@ -852,7 +870,9 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   Limpieza explícita en `scripts/win.ps1` y `scripts/linux.sh` («Hacer
   limpieza»): rutina (debug, `flycheck0`, restos sueltos de la raíz, `*.pdb` de
   release y temporales del AppDir, conservando la caché release) o máxima
-  (`cargo clean`).
+  (`cargo clean`); `win.ps1 -Modo limpiar` permite elegir `-Donde
+  windows|wsl|ambos` (en WSL llama a `scripts/linux.sh wsl limpiar` en el
+  destino sincronizado).
 - [x] Actualizador en la app (`src/actualizacion/`, `src/ui/actualizacion.rs`,
   `utils/actualizacion.rs`): comprobación silenciosa cada 12 h al arrancar,
   activa o no `actualizacion_automatica`, botón «Buscar actualización» en

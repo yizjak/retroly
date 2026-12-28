@@ -188,7 +188,7 @@ pub fn medidas_pixeladas_en_escala(paso: f32, grosor: f32, escala: f32) -> (f32,
 pub const ANCHO_LATERAL: f32 = 210.0;
 /// Ancho del sidebar cuando está contraído (solo iconos).
 pub const ANCHO_LATERAL_CONTRAIDO: f32 = 50.0;
-/// Radio de la esquina superior izquierda de la tarjeta de contenido (topbar + vista).
+/// Radio de las esquinas izquierdas de la tarjeta de contenido (topbar + vista).
 pub const RADIO_TARJETA: f32 = 12.0;
 /// Ancho máximo centrado de las listas de pistas en los detalles.
 pub const ANCHO_MAX_LISTA_PISTAS: f32 = 800.0;

@@ -15,6 +15,12 @@
       * Release local: compila con `cargo build --release` y, si se elige,
         firma `target\release\Retroly.exe` con un certificado autofirmado
         confiado solo en este equipo.
+      * Modo dev: compila en debug y relanza `target\debug\Retroly.exe` al
+        guardar cambios en `src\`, `recursos\`, `Cargo.toml` o `build.rs`
+        (Ctrl+C para salir), para iterar en el diseño sin ejecutar `cargo run`
+        a mano. Si hay sesiones de agentes de OpenCode/Rune trabajando en este
+        repo, espera a que terminen todas antes de compilar y relanzar (la
+        previa actual sigue abierta y los agentes pueden usar cargo check/test).
       * MSIX para la Microsoft Store: compila con `cargo build --release`,
         prepara un directorio autocontenido y lo empaqueta con `winapp` en
         `target\release\`. El paquete sin firmar es el que se sube al Partner
@@ -33,17 +39,19 @@
         ruta extendida `\\?\`.
       * Hacer limpieza: limpia `target\`, eligiendo entre rutina (debug,
         temporales, restos sueltos y PDB; conserva la caché release) o máxima
-        (`cargo clean`, borra todo `target\`).
+        (`cargo clean`, borra todo `target\`). Se puede hacer en Windows, en
+        Linux/WSL (en el destino sincronizado con `scripts/linux.sh limpiar`)
+        o en ambos.
 
     Sin parámetros pregunta qué hacer (subir versión, release local, MSIX,
-    crear instalador MSI, sincronizar con WSL, quitar archivos nulos o hacer
-    limpieza) y, en local/msix/msi, si se firma.
+    crear instalador MSI, sincronizar con WSL, quitar archivos nulos, hacer
+    limpieza o modo dev) y, en local/msix/msi, si se firma.
 
 .PARAMETER Modo
     `local` para el ejecutable, `msix` para el paquete de la Store, `msi` para
     el instalador, `version` para subir la versión, `wsl` para sincronizar con
-    WSL, `nul` para quitar archivos nulos o `limpiar` para hacer limpieza de
-    `target\`.
+    WSL, `nul` para quitar archivos nulos, `limpiar` para hacer limpieza de
+    `target\` o `dev` para recompilar y relanzar al guardar.
 
 .PARAMETER Firma
     `firmar` o `sinfirmar`. Si se omite, se pregunta (local/msix/msi).
@@ -52,6 +60,10 @@
     En `limpiar`: `rutina` (debug, temporales, restos sueltos y PDB; conserva
     la caché release) o `maxima` (`cargo clean`, borra todo `target\`). Si se
     omite, se pregunta.
+
+.PARAMETER Donde
+    En `limpiar`: `windows`, `wsl` (Linux/WSL, en el destino sincronizado) o
+    `ambos`. Si se omite, se pregunta.
 
 .PARAMETER Version
     Versión destino de la subida (`x.y.z` o `x.y.z.w`; de dos a cuatro
@@ -100,6 +112,12 @@
 .EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo nul
 
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo dev
+
+.EXAMPLE
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo limpiar -Limpieza rutina -Donde ambos
+
 .NOTES
     Para el MSIX hace falta `winget install Microsoft.WinAppCli`.
     Para el instalador MSI hace falta WiX v5 con las extensiones UI y Util
@@ -113,9 +131,10 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('local', 'msix', 'version', 'wsl', 'msi', 'nul', 'limpiar')][string]$Modo,
+    [ValidateSet('local', 'msix', 'version', 'wsl', 'msi', 'nul', 'limpiar', 'dev')][string]$Modo,
     [ValidateSet('firmar', 'sinfirmar')][string]$Firma,
     [ValidateSet('rutina', 'maxima')][string]$Limpieza,
+    [ValidateSet('windows', 'wsl', 'ambos')][string]$Donde,
     [string]$Version = '',
     [ValidateSet('x64', 'arm64', 'x86')][string]$Arch = 'x64',
     [string]$Sujeto = 'CN=Retroly (autofirmado, solo este equipo)',
@@ -224,6 +243,278 @@ function Compilar-Release {
 
     if (-not (Test-Path -LiteralPath $exe)) {
         throw "No se generó '$exe'."
+    }
+}
+
+# Huella barata del árbol fuente (rutas, mtime y tamaño). Se sondea en vez de
+# usar FileSystemWatcher porque los editores guardan con renombrados atómicos y
+# el watcher pierde eventos; el árbol es pequeño y el coste es despreciable.
+function Obtener-HuellaFuente {
+    $items = @()
+    foreach ($carpeta in 'src', 'recursos') {
+        $ruta = Join-Path $raiz $carpeta
+        if (Test-Path -LiteralPath $ruta) {
+            $items += Get-ChildItem -LiteralPath $ruta -Recurse -File -ErrorAction SilentlyContinue
+        }
+    }
+    foreach ($archivo in 'Cargo.toml', 'build.rs') {
+        $ruta = Join-Path $raiz $archivo
+        if (Test-Path -LiteralPath $ruta) {
+            $items += Get-Item -LiteralPath $ruta -ErrorAction SilentlyContinue
+        }
+    }
+    return (($items | Sort-Object FullName | ForEach-Object {
+        '{0}|{1}|{2}' -f $_.FullName, $_.LastWriteTimeUtc.Ticks, $_.Length
+    }) -join "`n")
+}
+
+# Detección de agentes de OpenCode/Rune trabajando en este repo: consulta
+# `GET /api/session/active` con el CLI de OpenCode y filtra por la carpeta de
+# la sesión. Si no hay CLI disponible, avisa una vez y no frena el modo dev.
+$script:CliOpenCode = $null
+$script:CliOpenCodeBuscado = $false
+$script:CliOpenCodeAvisado = $false
+$script:CarpetasSesiones = @{}
+$script:CarpetaRepo = [System.IO.Path]::GetFullPath($raiz).TrimEnd([char[]]@('\', '/'))
+
+function Invocar-ApiOpenCode {
+    param([Parameter(Mandatory = $true)][string]$Ruta)
+
+    try {
+        $salida = & $script:CliOpenCode api get $Ruta 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $salida) { return $null }
+        return (($salida -join "`n") | ConvertFrom-Json)
+    } catch {
+        return $null
+    }
+}
+
+function Buscar-CliOpenCode {
+    $candidatos = @()
+    foreach ($proceso in @(Get-Process -Name 'opencode-cli' -ErrorAction SilentlyContinue)) {
+        if ($proceso.Path) { $candidatos += $proceso.Path }
+    }
+    $enPath = Get-Command opencode -ErrorAction SilentlyContinue
+    if ($enPath -and $enPath.Source) { $candidatos += $enPath.Source }
+    $baseRune = Join-Path $env:APPDATA 'rune-opencode.stable\cli'
+    if (Test-Path -LiteralPath $baseRune) {
+        $candidatos += @(Get-ChildItem -LiteralPath $baseRune -Recurse -Filter 'opencode-cli.exe' -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | ForEach-Object { $_.FullName })
+    }
+
+    foreach ($candidato in ($candidatos | Select-Object -Unique)) {
+        if (-not (Test-Path -LiteralPath $candidato)) { continue }
+        try {
+            $prueba = & $candidato api get /api/session/active 2>$null
+            if ($LASTEXITCODE -eq 0 -and $prueba) { return $candidato }
+        } catch { }
+    }
+    return $null
+}
+
+# Devuelve los IDs de sesiones activas cuya carpeta es este repo (incluye subagentes).
+function Obtener-AgentesActivos {
+    if (-not $script:CliOpenCode) {
+        if (-not $script:CliOpenCodeBuscado) {
+            $script:CliOpenCodeBuscado = $true
+            $script:CliOpenCode = Buscar-CliOpenCode
+        }
+        if (-not $script:CliOpenCode) {
+            if (-not $script:CliOpenCodeAvisado) {
+                $script:CliOpenCodeAvisado = $true
+                Write-Host 'aviso: no encuentro la API de OpenCode; el modo dev no esperará a los agentes.' -ForegroundColor Yellow
+            }
+            return @()
+        }
+    }
+
+    $respuesta = Invocar-ApiOpenCode -Ruta '/api/session/active'
+    if (-not $respuesta -or -not $respuesta.data) { return @() }
+
+    $ids = @($respuesta.data.PSObject.Properties | ForEach-Object { $_.Name })
+    foreach ($clave in @($script:CarpetasSesiones.Keys)) {
+        if ($ids -notcontains $clave) { $script:CarpetasSesiones.Remove($clave) }
+    }
+
+    $activos = @()
+    foreach ($id in $ids) {
+        $carpeta = $script:CarpetasSesiones[$id]
+        if (-not $carpeta) {
+            $sesion = Invocar-ApiOpenCode -Ruta "/api/session/$id"
+            if (-not $sesion -or -not $sesion.data -or -not $sesion.data.location) { continue }
+            $carpeta = [System.IO.Path]::GetFullPath([string]$sesion.data.location.directory).TrimEnd([char[]]@('\', '/'))
+            $script:CarpetasSesiones[$id] = $carpeta
+        }
+        if ($carpeta -ieq $script:CarpetaRepo) { $activos += $id }
+    }
+    return $activos
+}
+
+# Un `target\` compilado desde un sandbox de baja integridad (Codex u otro)
+# hereda la etiqueta Low: el `.exe` arranca en integridad baja y la app no
+# puede escribir en %APPDATA%/%LOCALAPPDATA% ni en HKCU (ver AGENTS.md).
+# Se detecta y se sube a nivel medio con `icacls`; si la terminal actual
+# también es de baja integridad no se puede y se avisa.
+function Testar-IntegridadBaja {
+    param([Parameter(Mandatory = $true)][string]$Ruta)
+
+    if (-not (Test-Path -LiteralPath $Ruta)) { return $false }
+    try {
+        $salida = (& icacls.exe $Ruta 2>$null) -join "`n"
+        return ($salida -match '(?i)obligatorio bajo|low mandatory level')
+    } catch {
+        return $false
+    }
+}
+
+function Reparar-IntegridadTarget {
+    $target = Join-Path $raiz 'target'
+    $exeDebug = Join-Path $target 'debug\Retroly.exe'
+    if (-not (Testar-IntegridadBaja $target) -and -not (Testar-IntegridadBaja $exeDebug)) {
+        return $true
+    }
+
+    Write-Host 'Integridad baja detectada en target; pasando a nivel medio…' -ForegroundColor Yellow
+    # Sin /T: basta con las carpetas que crean ficheros nuevos y el .exe; el
+    # resto de artefactos no afecta a la integridad del proceso.
+    if (Test-Path -LiteralPath $target) {
+        & icacls.exe $target /setintegritylevel '(OI)(CI)M' | Out-Null
+    }
+    $debugDir = Join-Path $target 'debug'
+    if (Test-Path -LiteralPath $debugDir) {
+        & icacls.exe $debugDir /setintegritylevel '(OI)(CI)M' | Out-Null
+    }
+    if (Test-Path -LiteralPath $exeDebug) {
+        & icacls.exe $exeDebug /setintegritylevel M | Out-Null
+    }
+    if (-not (Testar-IntegridadBaja $target) -and -not (Testar-IntegridadBaja $exeDebug)) {
+        Write-Host 'Integridad de target reparada.' -ForegroundColor Green
+        return $true
+    }
+
+    Write-Host 'No pude subir la integridad de target (terminal en sandbox o sin permisos).' -ForegroundColor Red
+    Write-Host 'Ejecuta esto en una terminal normal y vuelve a lanzar el modo dev:' -ForegroundColor Red
+    Write-Host '  icacls . /setintegritylevel ''(OI)(CI)M'' /T /C /Q' -ForegroundColor Red
+    return $false
+}
+
+# Compila en debug y relanza la app al guardar. La instancia anterior se cierra
+# antes de compilar porque Windows bloquea el .exe en ejecución al enlazar.
+# Si hay agentes de OpenCode trabajando en este repo, espera a que terminen
+# todos: no compila ni relanza mientras tanto y la previa sigue abierta.
+function Iniciar-Desarrollo {
+    $exeDebug = Join-Path $raiz 'target\debug\Retroly.exe'
+    $proceso = $null
+    $huellaCompilada = ''
+    $esperandoAgentes = $false
+    $lanzarPendiente = $false
+
+    Write-Host '=== Modo dev: recompila y relanza al guardar (Ctrl+C para salir) ===' -ForegroundColor Cyan
+    [void](Reparar-IntegridadTarget)
+
+    try {
+        while ($true) {
+            $huella = Obtener-HuellaFuente
+            $hayCambios = ($huella -ne $huellaCompilada)
+            if (-not $hayCambios -and -not $lanzarPendiente) {
+                Start-Sleep -Milliseconds 300
+                continue
+            }
+
+            if ($hayCambios) {
+                # Espera a que se asienten los guardados (formateadores, varios archivos).
+                do {
+                    Start-Sleep -Milliseconds 250
+                    $nueva = Obtener-HuellaFuente
+                    if ($nueva -eq $huella) { break }
+                    $huella = $nueva
+                } while ($true)
+            }
+
+            $activos = @(Obtener-AgentesActivos)
+            if ($activos.Count -gt 0) {
+                if (-not $esperandoAgentes) {
+                    $esperandoAgentes = $true
+                    if ($lanzarPendiente) {
+                        Write-Host ("Agente(s) trabajando ({0}); compilación lista, espero a que terminen para abrir la previa." -f $activos.Count) -ForegroundColor Yellow
+                    } else {
+                        Write-Host ("Agente(s) trabajando ({0}); espero a que terminen para compilar y relanzar." -f $activos.Count) -ForegroundColor Yellow
+                    }
+                }
+                Start-Sleep -Milliseconds 1500
+                continue
+            }
+            if ($esperandoAgentes) {
+                $esperandoAgentes = $false
+                Write-Host 'Sin agentes trabajando; continúo.' -ForegroundColor Cyan
+            }
+
+            if ($hayCambios) {
+                if ($proceso) {
+                    try {
+                        $proceso.Refresh()
+                        if (-not $proceso.HasExited) {
+                            $proceso.Kill()
+                            $proceso.WaitForExit(5000) | Out-Null
+                        }
+                    } catch { }
+                    $proceso = $null
+                }
+
+                # Otra compilación en marcha (cargo check/test de un agente) puede tener el lock de target.
+                $esperandoCargo = $false
+                while (Get-Process -Name 'cargo', 'rustc' -ErrorAction SilentlyContinue) {
+                    if (-not $esperandoCargo) {
+                        $esperandoCargo = $true
+                        Write-Host 'Hay cargo/rustc en marcha; espero a que termine.' -ForegroundColor Yellow
+                    }
+                    Start-Sleep -Milliseconds 500
+                }
+
+                Push-Location $raiz
+                try {
+                    cargo build
+                    $ok = ($LASTEXITCODE -eq 0)
+                } finally {
+                    Pop-Location
+                }
+
+                $huellaCompilada = $huella
+                if ($ok -and (Test-Path -LiteralPath $exeDebug) -and (Reparar-IntegridadTarget)) {
+                    $lanzarPendiente = $true
+                } else {
+                    $lanzarPendiente = $false
+                    if (-not $ok) {
+                        Write-Host 'La compilación falló; se reintentará al guardar.' -ForegroundColor Yellow
+                    } else {
+                        Write-Host 'No lanzo la previa: el .exe quedó con integridad baja; corrige permisos y guarda de nuevo.' -ForegroundColor Red
+                    }
+                }
+            }
+
+            if ($lanzarPendiente) {
+                # Un agente pudo empezar durante el build: no se abre la previa hasta que terminen.
+                $activos = @(Obtener-AgentesActivos)
+                if ($activos.Count -gt 0) {
+                    $esperandoAgentes = $true
+                    Write-Host ("Agente(s) trabajando ({0}); compilación lista, espero a que terminen para abrir la previa." -f $activos.Count) -ForegroundColor Yellow
+                    Start-Sleep -Milliseconds 1500
+                    continue
+                }
+                $proceso = Start-Process -FilePath $exeDebug -WorkingDirectory $raiz -PassThru
+                Write-Host ("Retroly lanzado (PID {0}). Guarda un archivo para reconstruir." -f $proceso.Id) -ForegroundColor Green
+                $lanzarPendiente = $false
+            }
+        }
+    } finally {
+        if ($proceso) {
+            try {
+                $proceso.Refresh()
+                if (-not $proceso.HasExited) { $proceso.Kill() }
+            } catch { }
+        }
+        Write-Host ''
+        Write-Host 'Modo dev detenido.'
     }
 }
 
@@ -433,16 +724,8 @@ function Convertir-DestinoBash([string]$Ruta) {
     return Convertir-RutaBash $Ruta
 }
 
-# Sincroniza el árbol de trabajo al sistema de archivos de WSL (ext4) y,
-# según la acción, compila/ejecuta con scripts/linux.sh dentro de WSL.
-function Sincronizar-Wsl {
-    param(
-        [Parameter(Mandatory = $true)][string]$Distro,
-        [Parameter(Mandatory = $true)][string]$Destino,
-        [ValidateSet('release', 'debug', 'check', 'ninguno')]
-        [string]$ModoWsl = 'release',
-        [switch]$SinBorrar
-    )
+function Comprobar-DistroWsl {
+    param([Parameter(Mandatory = $true)][string]$Distro)
 
     if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
         throw 'No se encontró wsl.exe. Instala WSL 2 con: wsl --install -d Ubuntu'
@@ -456,6 +739,41 @@ function Sincronizar-Wsl {
     if ($distros -notcontains $Distro) {
         throw ("No existe la distribución '{0}'. Disponibles: {1}." -f $Distro, ($distros -join ', '))
     }
+}
+
+# Ejecuta la limpieza de scripts/linux.sh en el destino ya sincronizado de WSL.
+function Limpiar-Wsl {
+    param(
+        [Parameter(Mandatory = $true)][string]$Distro,
+        [Parameter(Mandatory = $true)][string]$Destino,
+        [ValidateSet('rutina', 'maxima')]
+        [string]$Limpieza = 'rutina'
+    )
+
+    Comprobar-DistroWsl -Distro $Distro
+    $destinoBash = Convertir-DestinoBash $Destino
+
+    Write-Host ''
+    Write-Host ('=== Limpieza en {0} ({1}): {2} ===' -f $Distro, $Destino, $Limpieza) -ForegroundColor Cyan
+    & wsl.exe -d $Distro -- bash -lc "cd $destinoBash && bash scripts/linux.sh wsl limpiar $Limpieza"
+    $estado = $LASTEXITCODE
+    if ($estado -ne 0) {
+        throw ("Falló la limpieza en WSL (código {0}). Comprueba que el destino existe y está sincronizado con -Modo wsl." -f $estado)
+    }
+}
+
+# Sincroniza el árbol de trabajo al sistema de archivos de WSL (ext4) y,
+# según la acción, compila/ejecuta con scripts/linux.sh dentro de WSL.
+function Sincronizar-Wsl {
+    param(
+        [Parameter(Mandatory = $true)][string]$Distro,
+        [Parameter(Mandatory = $true)][string]$Destino,
+        [ValidateSet('release', 'debug', 'check', 'ninguno')]
+        [string]$ModoWsl = 'release',
+        [switch]$SinBorrar
+    )
+
+    Comprobar-DistroWsl -Distro $Distro
 
     & wsl.exe -d $Distro -- bash -lc 'command -v rsync >/dev/null 2>&1'
     if ($LASTEXITCODE -ne 0) {
@@ -800,9 +1118,10 @@ if (-not $Modo) {
         'Sincronizar con WSL',
         'Crear instalador .msi',
         'Quitar archivos nulos',
-        'Hacer limpieza'
+        'Hacer limpieza',
+        'Modo dev (recompilar y relanzar al guardar)'
     )
-    $Modo = @('local', 'msix', 'version', 'wsl', 'msi', 'nul', 'limpiar')[$indice]
+    $Modo = @('local', 'msix', 'version', 'wsl', 'msi', 'nul', 'limpiar', 'dev')[$indice]
 }
 
 if ($Modo -eq 'version') {
@@ -828,11 +1147,29 @@ if ($Modo -eq 'limpiar') {
         )
         $Limpieza = @('rutina', 'maxima')[$indice]
     }
-    if ($Limpieza -eq 'maxima') {
-        Limpiar-TargetMaxima
-    } else {
-        Limpiar-Target
+    if (-not $Donde) {
+        $indice = Preguntar-Opcion '¿Dónde quieres limpiar?' @(
+            'Windows (target\ de este equipo)',
+            'Linux/WSL (destino sincronizado)',
+            'Ambos'
+        )
+        $Donde = @('windows', 'wsl', 'ambos')[$indice]
     }
+    if ($Donde -ne 'wsl') {
+        if ($Limpieza -eq 'maxima') {
+            Limpiar-TargetMaxima
+        } else {
+            Limpiar-Target
+        }
+    }
+    if ($Donde -ne 'windows') {
+        Limpiar-Wsl -Distro $Distro -Destino $Destino -Limpieza $Limpieza
+    }
+    return
+}
+
+if ($Modo -eq 'dev') {
+    Iniciar-Desarrollo
     return
 }
 

@@ -515,7 +515,15 @@ firma, componente, medida o pitfall va en este archivo.
   `canvas` de onda se estira a lo ancho con `ALTO_ONDA_BARRA` fijo y los puntos
   de `Puntitos` se centran algo menores que el área interna; ambas leen el mismo
   `Ajustes::monitor_barra` y el clic cicla la opción compartida
-  (`Raiz::ciclar_monitor_onda`). Cada monitor tiene su `FocusHandle`
+  (`Raiz::ciclar_monitor_onda`). `Raiz::iniciar_vigilancia_energia` crea
+  `utils::energia::VigilanciaEnergia`, que envía el estado inicial y cada
+  cambio al canal: en Windows usa el evento WinRT
+  `PowerManager::EnergySaverStatusChanged` (con `GetSystemPowerStatus` como
+  respaldo) y en Linux un hilo con `PropertiesChanged` de power-profiles-daemon
+  (solo zbus; sin el servicio no aplica cambios); actualiza `Raiz::ahorro_bateria`:
+  con ahorro activo `MonitorBarra::efectivo` fuerza `Puntitos`, el clic no
+  cambia el ajuste y al desactivarse vuelve la animación elegida. Cada
+  monitor tiene su `FocusHandle`
   (`foco_monitor_barra` y `foco_monitor_casetera`): `.track_focus`, anillo de
   `anillo_foco_pixelado(RECORTE_BOTON)` con `anillo_visible`, está en la lista
   de recorrido de su sección (`handles_seccion` del reproductor y
@@ -1131,17 +1139,16 @@ firma, componente, medida o pitfall va en este archivo.
   maximizar lleva `Max` (Snap Layouts); minimizar/cerrar son botones cliente con
   `on_click` sin `Min`/`Close` para no duplicar tooltip nativo. `window_control_area`
   solo genera hitbox si el div tiene `.id` y el área está en el mismo elemento.
-- Esquina superior izquierda de la tarjeta principal: GPUI 0.3 solo recorta en
-  rectángulo. Sin Mica, `Raiz::vista` añade
-  `mascara_esquinas_tarjeta(radio, color(panel()))` sobre el contenido (una cuña
-  con `PathBuilder::fill` y un cuarto de círculo Bézier pintada con
-  `Window::paint_path`); con Mica se omite porque el cuerpo es translúcido. La
-  esquina inferior izquierda es recta, como en la mini. Las cabeceras
-  desplazables de detalles no llevan `.bg(fondo_pagina)` propio (el fondo lo pone
-  la raíz con `.rounded_tl`); las filas pintan hover/selección con
-  `ui::indicador::resalte_fila` (capa absoluta inset 4 px y radio 8 px con
-  `group_hover`) para no tocar la cuña; las raíces de vista, detalle y barra de
-  título conservan `.rounded_tl` y `sombra_inferior` ya no redondea abajo.
+- Esquinas de la tarjeta principal: GPUI 0.3 solo recorta en rectángulo. Sin
+  Mica, `Raiz::vista` añade `mascara_esquinas_tarjeta(radio, color(panel()))`
+  sobre el contenido (dos cuñas con `PathBuilder::fill` y un cuarto de círculo
+  Bézier pintadas con `Window::paint_path`); con Mica se omite porque el cuerpo
+  es translúcido. Las cabeceras desplazables de detalles no llevan
+  `.bg(fondo_pagina)` propio (el fondo lo pone la raíz con `.rounded_tl`/`.rounded_bl`);
+  las filas pintan hover/selección con `ui::indicador::resalte_fila` (capa
+  absoluta inset 4 px y radio 8 px con `group_hover`) para no tocar la cuña; las
+  raíces de vista, detalle y barra de título conservan `.rounded_tl`/`.rounded_bl`
+  y `sombra_inferior` lleva `.rounded_bl(RADIO_TARJETA)`.
 - Mica Alt: `utils::ventana::aplicar_fondo_ventana` aplica en Windows
   `DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE=38, 4)` +
   `DwmExtendFrameIntoClientArea(-1)` + `set_background_appearance(MicaAltBackdrop)`
@@ -2182,4 +2189,5 @@ Linux/WSLg (MPRIS, asociaciones, icono, marcos, audio y watcher) está en §5.
 
 - Toolchain por defecto `windows-gnu` **no tiene `dlltool`** → falla al compilar `windows-sys`. `rust-toolchain.toml` fija `channel = "stable"` sin triple (rustup resuelve el host); si en Windows el rustup quedó GNU, forzarlo con `rustup default stable-x86_64-pc-windows-msvc` (requiere VS 2022 Build Tools con workload C++).
 - Sin el workload C++, `link.exe` resuelve al `link.exe` de Git y da *"extra operand"*. La solución es instalar `Microsoft.VisualStudio.2022.BuildTools`.
+- Modo dev (`scripts/win.ps1 -Modo dev`): perfil `dev` con la app a `opt-level = 0`, dependencias a 3 con `debug = false`, la app con `debug = "line-tables-only"` y `linker = "rust-lld"` en `.cargo/config.toml` para Windows x64 (`rust-lld` viene en el sysroot y enlaza más rápido que `link.exe`). El script sondea `src/`, `recursos/`, `Cargo.toml` y `build.rs` cada 300 ms, espera a que los guardados se asienten, cierra la instancia anterior antes de compilar (Windows bloquea el `.exe` al enlazar) y relanza; si la compilación falla sigue esperando al siguiente guardado. Antes de compilar o relanzar consulta `GET /api/session/active` con el CLI de OpenCode (`opencode-cli.exe api get ...`, localizado por el proceso de Rune, el PATH o `%APPDATA%\rune-opencode.stable\cli`) y espera hasta que no haya sesiones activas cuya `location.directory` sea este repo (incluye subagentes); si no encuentra el CLI avisa una vez y sigue sin esperar agentes. La previa actual sigue abierta mientras espera y también espera a que no haya procesos `cargo`/`rustc` en marcha antes de construir. Al arrancar y después de cada build comprueba con `icacls` si `target\` o `target\debug\Retroly.exe` tienen integridad baja (típico si el build lo hizo un sandbox como Codex) y los pasa a nivel medio con `icacls` (sin `/T`: `target`, `target\debug` con `(OI)(CI)M` y el `.exe` con `M`); si la propia terminal es de baja integridad no puede repararlo, avisa con el comando a ejecutar y no lanza la previa. Cualquier otro Retroly abierto estorba por la instancia única. Cambiar el perfil o el linker recompila las dependencias una vez.
 

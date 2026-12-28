@@ -3,6 +3,10 @@
 # elimina esa dependencia y deja el `.exe` con solo DLL del sistema.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+# `rust-lld` viene en el sysroot y enlaza más rápido que `link.exe` (el build
+# de desarrollo se nota, sobre todo con `scripts/win.ps1 -Modo dev`). Solo
+# afecta a Windows x64; Linux y aarch64 siguen con su linker habitual.
+linker = "rust-lld"
 
 [target.aarch64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

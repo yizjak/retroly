@@ -21,6 +21,7 @@ const MS_SONDEO_ARCHIVOS: u64 = 250;
 const MS_SONDEO_OBSERVADOR: u64 = 300;
 const MS_SONDEO_CARPETAS: u64 = 30_000;
 const MS_SONDEO_SISTEMAS: u64 = 100;
+const MS_ESPERA_ENERGIA: u64 = 100;
 const MS_MIN_COMPROBACION: u64 = 2000;
 
 impl Raiz {
@@ -54,6 +55,46 @@ impl Raiz {
                     })
                     .is_ok()
                 };
+                if !vivo {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Recibe los avisos del sistema sobre el ahorro de batería y refresca la
+    /// UI cuando cambia, para forzar el monitor de tres puntos sin tocar el
+    /// ajuste.
+    pub(super) fn iniciar_vigilancia_energia(&mut self, cx: &mut Context<Self>) {
+        let (emisor, receptor) = std::sync::mpsc::channel();
+        self.vigilancia_energia = Some(crate::utils::energia::VigilanciaEnergia::nueva(emisor));
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(MS_ESPERA_ENERGIA))
+                    .await;
+                let mut ahorro = None;
+                loop {
+                    match receptor.try_recv() {
+                        Ok(valor) => ahorro = Some(valor),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                    }
+                }
+                let Some(ahorro) = ahorro else {
+                    continue;
+                };
+                let vivo = this
+                    .update(cx, |this, cx| {
+                        if this.ahorro_bateria != ahorro {
+                            this.ahorro_bateria = ahorro;
+                            this.onda_intensidad = 0.0;
+                            this.onda_instante = None;
+                            cx.notify();
+                        }
+                    })
+                    .is_ok();
                 if !vivo {
                     break;
                 }

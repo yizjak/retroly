@@ -93,7 +93,7 @@ const MARCA_CASETE_X: f32 = 447.5;
 const MARCA_CASETE_Y: f32 = 375.0;
 /// Tamaño base del rótulo `RETROLY` (algo más de la mitad del alto de la
 /// etiqueta), en coordenadas de diseño; se escala con el casete mediante `s`.
-const MARCA_CASETE_TAMANO: f32 = ETIQUETA_CARATULA * 0.6;
+const MARCA_CASETE_TAMANO: f32 = ETIQUETA_CARATULA * 0.7;
 /// Desplazamiento de la sombra del rótulo, en coordenadas de diseño.
 const MARCA_SOMBRA: f32 = 2.0;
 

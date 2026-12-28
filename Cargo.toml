@@ -49,12 +49,16 @@ trash = { version = "5", default-features = false, features = ["coinit_multithre
 ureq = { version = "3.5", features = ["json"] }
 walkdir = "2.5.0"
 
-# GPUI es lento en debug; compilamos dependencias con optimizaciones.
+# GPUI es lento en debug; compilamos dependencias con optimizaciones. La app va
+# a opt-level 0 (recompila rápido) y sin depuración en las dependencias: menos
+# codegen y enlaces más veloces para iterar con `scripts/win.ps1 -Modo dev`.
 [profile.dev]
-opt-level = 1
+opt-level = 0
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 # Release más pequeño: LTO fino y ejecutable sin símbolos (en Windows el PDB
 # sigue aparte). Sin `panic = "abort"` porque `trash` depende de `catch_unwind`.
@@ -86,6 +90,8 @@ windows = { version = "0.62", features = [
     "Media",
     "Storage",
     "Storage_Streams",
+    # Aviso de cambio de ahorro de batería (`PowerManager::EnergySaverStatusChanged`).
+    "System_Power",
     # `GetDriveTypeW` y `DRIVE_REMOTE` para marcar las unidades de red
     # mapeadas como «requiere sondeo» (mismo paquete `windows`; no añade
     # dependencias nuevas).

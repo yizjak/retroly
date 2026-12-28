@@ -4,6 +4,7 @@
 use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -37,7 +38,7 @@ use crate::ui::indicador::{
 };
 use crate::ui::menus::OrigenCancion;
 use crate::ui::raiz::{
-    ArrastreAlbum, ArrastreFila, EstadoCarga, Raiz, TipoArrastreFila, Vista,
+    ArrastreAlbum, ArrastreFila, BotonTarjetaAlbum, EstadoCarga, Raiz, TipoArrastreFila, Vista,
 };
 use crate::ui::reproductor::barra_play::alto_reserva_barra;
 use crate::ui::seleccion::{Ambito, CursorLista, ZonaLista};
@@ -49,6 +50,7 @@ use crate::recursos::{
     RUTA_ICONO_ARRASTRAR, RUTA_ICONO_BORRAR_LETRAS, RUTA_ICONO_EDITAR,
     RUTA_ICONO_EXPORTAR, RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS,
     RUTA_ICONO_IMPORTAR, RUTA_ICONO_LISTA_REP, RUTA_ICONO_MAS, RUTA_ICONO_MEZCLAR,
+    RUTA_ICONO_PAUSA, RUTA_ICONO_PLAY,
 };
 use crate::sesion::OrigenCola;
 use crate::tema::LADO_PORTADA;
@@ -156,6 +158,7 @@ impl Raiz {
                     .w_full()
                     .bg(color(fondo_pagina))
                     .rounded_tl(px(radio_tarjeta))
+                    .rounded_bl(px(radio_tarjeta))
                     .when(!sin_cabecera, |el| el.pt(px(ALTO_BARRA_TITULO)))
                     .child(contenido)
                     .into_any_element()
@@ -305,6 +308,7 @@ impl Raiz {
             paleta,
             acento,
             pista_actual,
+            origen_cola: self.origen_cola.clone(),
             reproduciendo,
             resplandor,
             hover: hover_actual,
@@ -313,9 +317,9 @@ impl Raiz {
             interactiva,
             debil: debil.clone(),
             recien_soltado: self.album_soltado,
-            portada_sin_fundido: self.album_portada_sin_fundido,
+            portada_sin_fundido: self.albumes_sin_fundido_portada.clone(),
             album_con_boton_foco: if self.modo_teclado {
-                self.album_foco_favorito
+                self.album_foco_accion
             } else {
                 None
             },
@@ -2124,6 +2128,7 @@ impl Raiz {
             .w_full()
             .bg(fondo_pagina)
             .rounded_tl(px(radio_tarjeta))
+            .rounded_bl(px(radio_tarjeta))
             .text_color(color_texto)
             .child(scroll)
             .child(crate::ui::categorias::detalles::observador_scroll_detalle(
@@ -2456,6 +2461,7 @@ struct EstiloTarjetaAlbum {
     paleta: PaletaAlbum,
     acento: Hsla,
     pista_actual: Option<PathBuf>,
+    origen_cola: OrigenCola,
     reproduciendo: bool,
     resplandor: f32,
     hover: Option<usize>,
@@ -2464,9 +2470,35 @@ struct EstiloTarjetaAlbum {
     interactiva: bool,
     debil: gpui::WeakEntity<Raiz>,
     recien_soltado: Option<(usize, u64)>,
-    portada_sin_fundido: Option<usize>,
-    /// Álbum cuyo botón de favorito está enfocado en modo teclado.
-    album_con_boton_foco: Option<usize>,
+    portada_sin_fundido: HashSet<usize>,
+    /// Álbum y botón de la tarjeta enfocados en modo teclado.
+    album_con_boton_foco: Option<(usize, BotonTarjetaAlbum)>,
+}
+
+const MUELLE_HOVER_ACCIONES_ALBUM: SpringConfig = SpringConfig::new(625.0, 50.0, 1.0);
+
+/// Botón redondo de las acciones que aparecen al pasar sobre una tarjeta.
+fn boton_redondo_tarjeta_album(icono: &'static str) -> Div {
+    div()
+        .size(px(LADO_BOTON_ICONO_PEQUENO))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(color(crate::tema::panel_alt()))
+        .shadow(vec![BoxShadow {
+            color: crate::comps::tokens::con_alfa(0x000000, 0x66),
+            offset: point(px(0.0), px(2.0)),
+            blur_radius: px(6.0),
+            spread_radius: px(0.0),
+            inset: false,
+        }])
+        .child(
+            svg()
+                .path(icono)
+                .size(px(ICONO_S))
+                .text_color(color(crate::tema::texto())),
+        )
 }
 
 /// Tarjeta de álbum reutilizada por la grilla y por la sección de favoritos.
@@ -2522,7 +2554,7 @@ fn construir_tarjeta_album(
     let recien_soltado = estilo
         .recien_soltado
         .filter(|(soltado, _)| *soltado == indice);
-    let cover = if estilo.portada_sin_fundido == Some(indice) {
+    let cover = if estilo.portada_sin_fundido.contains(&indice) {
         portada_sin_fundido(caratula.as_ref(), LADO_PORTADA, color(panel_alt()))
     } else {
         portada(caratula.as_ref(), LADO_PORTADA, color(panel_alt()))
@@ -2556,53 +2588,93 @@ fn construir_tarjeta_album(
     );
 
     let es_favorito = desde_favoritos.is_some();
-    let boton_foco = estilo.album_con_boton_foco == Some(indice);
-    if hovered || boton_foco {
-        let debil_boton = estilo.debil.clone();
-        let mut boton = div()
-            .id(SharedString::from(format!("album-favorito-boton-{indice}")))
-            .absolute()
-            .top(px(ESPACIO_S / 2.0))
-            .right(px(ESPACIO_S / 2.0))
-            .size(px(LADO_BOTON_ICONO_PEQUENO))
-            .rounded_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(color(crate::tema::panel_alt()))
-            .shadow(vec![BoxShadow {
-                color: crate::comps::tokens::con_alfa(0x000000, 0x66),
-                offset: point(px(0.0), px(2.0)),
-                blur_radius: px(6.0),
-                spread_radius: px(0.0),
-                inset: false,
-            }])
-            .child(
-                svg()
-                    .path(if es_favorito {
-                        RUTA_ICONO_FAVORITO_LLENO
-                    } else {
-                        RUTA_ICONO_FAVORITOS
-                    })
-                    .size(px(ICONO_S))
-                    .text_color(color(crate::tema::texto())),
-            )
+    let boton_foco = estilo
+        .album_con_boton_foco
+        .filter(|(album, _)| *album == indice)
+        .map(|(_, boton)| boton);
+    let mostrar_acciones = hovered || boton_foco.is_some();
+    let origen_album = OrigenCola::Album(
+        album
+            .pistas
+            .first()
+            .map(|pista| pista.ruta.clone())
+            .unwrap_or_default(),
+    );
+    let misma_cola = estilo.pista_actual.is_some() && estilo.origen_cola == origen_album;
+    let sonando_este = misma_cola && estilo.reproduciendo;
+
+    let mut boton_favorito = boton_redondo_tarjeta_album(if es_favorito {
+        RUTA_ICONO_FAVORITO_LLENO
+    } else {
+        RUTA_ICONO_FAVORITOS
+    })
+    .id(SharedString::from(format!("album-favorito-boton-{indice}")));
+    let mut boton_reproducir = boton_redondo_tarjeta_album(if sonando_este {
+        RUTA_ICONO_PAUSA
+    } else {
+        RUTA_ICONO_PLAY
+    })
+    .id(SharedString::from(format!("album-play-boton-{indice}")));
+    // Sin acciones visibles no llevan listeners: el grupo a opacidad 0 sigue
+    // montado para animar la salida, pero no debe capturar clics.
+    if mostrar_acciones {
+        let debil_favorito = estilo.debil.clone();
+        boton_favorito = boton_favorito
             .on_mouse_down(MouseButton::Left, |_, _, cx| {
                 cx.stop_propagation();
             })
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
-                debil_boton
+                debil_favorito
                     .update(cx, |this, cx| this.alternar_favorito_album(indice, cx))
                     .ok();
             });
-        if boton_foco {
-            boton = boton
+        if boton_foco == Some(BotonTarjetaAlbum::Favorito) {
+            boton_favorito = boton_favorito
                 .border_2()
                 .border_color(color(crate::tema::anillo_foco()));
         }
-        portada_el = portada_el.child(boton);
+
+        let debil_play = estilo.debil.clone();
+        boton_reproducir = boton_reproducir
+            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                cx.stop_propagation();
+            })
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                debil_play
+                    .update(cx, |this, cx| this.alternar_reproduccion_album(indice, cx))
+                    .ok();
+            });
+        if boton_foco == Some(BotonTarjetaAlbum::Reproducir) {
+            boton_reproducir = boton_reproducir
+                .border_2()
+                .border_color(color(crate::tema::anillo_foco()));
+        }
     }
+
+    let desplazamiento = ESPACIO_S / 2.0;
+    let acciones = div()
+        .absolute()
+        .right(px(ESPACIO_S / 2.0))
+        .flex()
+        .flex_col()
+        .gap(px(ESPACIO_S / 2.0))
+        .child(boton_favorito)
+        .child(boton_reproducir)
+        .with_spring(
+            SharedString::from(format!("album-acciones-hover-{indice}")),
+            SpringAnimation::new(MUELLE_HOVER_ACCIONES_ALBUM)
+                .to(if mostrar_acciones { 1.0f32 } else { 0.0 })
+                .from(0.0)
+                .with_epsilon(0.01),
+            move |el, progreso| {
+                let progreso = progreso.clamp(0.0, 1.0);
+                el.top(px(desplazamiento * progreso))
+                    .opacity(progreso)
+            },
+        );
+    portada_el = portada_el.child(acciones);
 
     let titulo_color = if actual {
         acento

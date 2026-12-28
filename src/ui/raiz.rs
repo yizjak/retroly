@@ -55,6 +55,13 @@ use crate::tema::{
     FAMILIA_UI, borde, fondo, panel, texto as texto_color, texto_tenue,
 };
 
+/// Botón de acción de una tarjeta de álbum enfocado con el teclado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BotonTarjetaAlbum {
+    Favorito,
+    Reproducir,
+}
+
 /// Transición de vuelo de la carátula de la rejilla al detalle del álbum (4.8).
 #[derive(Debug, Clone)]
 pub(super) struct TransicionCaratula {
@@ -508,8 +515,8 @@ pub struct Raiz {
     pub(super) transicion_caratula: Option<TransicionCaratula>,
     pub(super) generacion_transicion_caratula: u64,
     pub(super) album_tarjeta_hover: Option<usize>,
-    /// Álbum cuyo botón +/− está enfocado desde el cursor de teclado.
-    pub(super) album_foco_favorito: Option<usize>,
+    /// Álbum y botón de su tarjeta enfocados desde el cursor de teclado.
+    pub(super) album_foco_accion: Option<(usize, BotonTarjetaAlbum)>,
     pub(super) arrastre_album: Option<ArrastreAlbumEstado>,
     /// Rectángulo visible de la lista unificada de Álbumes (favoritos + grilla).
     pub(super) bounds_lista_albumes: Rc<Cell<Bounds<Pixels>>>,
@@ -520,9 +527,13 @@ pub struct Raiz {
     pub(super) inicio_filas_grilla_albumes: f32,
     /// Álbum recién soltado y generación para animar su llegada a la lista.
     pub(super) album_soltado: Option<(usize, u64)>,
-    /// Álbum cuya portada se mantiene sin fundido tras soltarlo para que no
+    /// Álbumes cuya portada se mantiene sin fundido tras soltarlos para que no
     /// parpadee al remontar la tarjeta; se limpia al salir de la vista.
-    pub(super) album_portada_sin_fundido: Option<usize>,
+    ///
+    /// Es un conjunto y no solo el último soltado porque, si se reemplazara por
+    /// cada nuevo soltado, los anteriores volverían a montar el fundido de
+    /// entrada y parpadearían.
+    pub(super) albumes_sin_fundido_portada: HashSet<usize>,
     pub(super) generacion_album_soltado: u64,
     pub(super) resplandor_album: f32,
     pub(super) resplandor_reproduciendo: bool,
@@ -600,6 +611,8 @@ pub struct Raiz {
     pub(super) onda_intensidad: f32,
     /// Instante del último paso de la envolvente del monitor.
     pub(super) onda_instante: Option<Instant>,
+    /// El sistema está en ahorro de batería: el monitor se fuerza a los puntos.
+    pub(super) ahorro_bateria: bool,
     pub(super) volumen_popup_abierto: bool,
     pub(super) volumen_popup_teclado: bool,
     pub(super) bounds_bocina_barra: Rc<Cell<Bounds<Pixels>>>,
@@ -749,6 +762,7 @@ pub struct Raiz {
     pub(super) comprobacion_pendiente: bool,
     pub(super) barra_tareas: crate::utils::barra_tareas::BarraTareas,
     pub(super) controles_media: crate::utils::controles_media::ControlesMedia,
+    pub(super) vigilancia_energia: Option<crate::utils::energia::VigilanciaEnergia>,
     pub(super) receptor_barra:
         Option<std::sync::mpsc::Receiver<crate::utils::barra_tareas::EventoBarra>>,
     pub(super) receptor_media:
@@ -1004,14 +1018,14 @@ impl Raiz {
             transicion_caratula: None,
             generacion_transicion_caratula: 0,
             album_tarjeta_hover: None,
-            album_foco_favorito: None,
+            album_foco_accion: None,
             arrastre_album: None,
             bounds_lista_albumes: Rc::new(Cell::new(Bounds::default())),
             columnas_albumes: 0,
             inicio_filas_favoritas_albumes: 0.0,
             inicio_filas_grilla_albumes: 0.0,
             album_soltado: None,
-            album_portada_sin_fundido: None,
+            albumes_sin_fundido_portada: HashSet::new(),
             generacion_album_soltado: 0,
             resplandor_album: 0.0,
             resplandor_reproduciendo: false,
@@ -1078,6 +1092,7 @@ impl Raiz {
             onda_picos: OndaBarra::VACIA,
             onda_intensidad: 0.0,
             onda_instante: None,
+            ahorro_bateria: false,
             volumen_popup_abierto: false,
             volumen_popup_teclado: false,
             bounds_bocina_barra: Rc::new(Cell::new(Bounds::default())),
@@ -1212,6 +1227,7 @@ impl Raiz {
             comprobacion_pendiente: false,
             barra_tareas: crate::utils::barra_tareas::BarraTareas::vacia(),
             controles_media: crate::utils::controles_media::ControlesMedia::vacia(),
+            vigilancia_energia: None,
             receptor_barra: Some(receptor_barra),
             receptor_media: Some(receptor_media),
             emisor_barra: Some(emisor_barra),
@@ -1229,6 +1245,7 @@ impl Raiz {
         }
         raiz.iniciar_reloj(cx);
         raiz.iniciar_sondeo_archivos(cx);
+        raiz.iniciar_vigilancia_energia(cx);
         raiz.iniciar_actualizacion(cx);
         raiz._obs_ventana = Some(cx.observe_window_bounds(
             window,
@@ -3195,7 +3212,7 @@ impl Raiz {
         self.foco_accion_contenido_pendiente = None;
         self.ultima_accion_contenido = 0;
         self.album_soltado = None;
-        self.album_portada_sin_fundido = None;
+        self.albumes_sin_fundido_portada.clear();
         self.cerrar_ordenar_sin_foco(cx);
         self.cerrar_menu_cancion_sin_animacion(cx);
         self.cerrar_menu_album_sin_animacion(cx);
@@ -3237,7 +3254,7 @@ impl Raiz {
         self.arrastre_fila = None;
         self.arrastre_album = None;
         self.album_soltado = None;
-        self.album_portada_sin_fundido = None;
+        self.albumes_sin_fundido_portada.clear();
         self.scroll_unificado
             .set_offset(gpui::point(px(0.0), px(0.0)));
         self.handle_detalle
@@ -3299,7 +3316,7 @@ impl Raiz {
         self.arrastre_fila = None;
         self.arrastre_album = None;
         self.album_soltado = None;
-        self.album_portada_sin_fundido = None;
+        self.albumes_sin_fundido_portada.clear();
         self.scroll_unificado
             .set_offset(gpui::point(px(0.0), px(0.0)));
         self.handle_detalle
@@ -3374,7 +3391,7 @@ impl Raiz {
         self.arrastre_fila = None;
         self.arrastre_album = None;
         self.album_soltado = None;
-        self.album_portada_sin_fundido = None;
+        self.albumes_sin_fundido_portada.clear();
         self.fantasma_fila.borrow_mut().take();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -3440,7 +3457,7 @@ impl Raiz {
         self.arrastre_fila = None;
         self.arrastre_album = None;
         self.album_soltado = None;
-        self.album_portada_sin_fundido = None;
+        self.albumes_sin_fundido_portada.clear();
         self.fantasma_fila.borrow_mut().take();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -3582,7 +3599,7 @@ impl Raiz {
                 .wrapping_add(1);
         }
         self.fundido_rejilla_albumes = FundidoRejillaAlbumes::nueva();
-        self.album_portada_sin_fundido = None;
+        self.albumes_sin_fundido_portada.clear();
     }
 
     pub(super) fn alternar_buscador(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3863,6 +3880,30 @@ impl Raiz {
         self.cola = Cola::nueva(album.pistas);
         self.cola.ir_a(pista_indice);
         self.reproducir_cola_actual(cx);
+    }
+
+    /// Reproduce el álbum desde su primera pista o alterna pausa/reanudar si
+    /// su cola es la actual.
+    pub(super) fn alternar_reproduccion_album(
+        &mut self,
+        album_indice: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(primera) = self
+            .coleccion
+            .albums
+            .get(album_indice)
+            .and_then(|album| album.pistas.first())
+            .map(|pista| pista.ruta.clone())
+        else {
+            return;
+        };
+        let origen = OrigenCola::Album(primera);
+        if self.es_misma_cola(&origen) {
+            self.alternar_reproduccion(cx);
+        } else {
+            self.reproducir_pista(album_indice, 0, cx);
+        }
     }
 
     pub(super) fn reproducir_album_aleatorio(
@@ -4483,7 +4524,7 @@ impl Raiz {
         self.foco_accion_contenido_pendiente = None;
         if self.modo_teclado {
             self.modo_teclado = false;
-            self.album_foco_favorito = None;
+            self.album_foco_accion = None;
             self.cursor_lista = None;
             cx.notify();
         }
@@ -4500,29 +4541,54 @@ impl Raiz {
         let sin_mods = !mods.control && !mods.shift && !mods.alt && !mods.platform;
         crate::comps::controles::ocultar_tooltips(window, cx);
 
-        // Botón +/− enfocado desde el cursor con `Shift + Enter`.
+        // Botones de la tarjeta de álbum enfocados desde el cursor con
+        // `Shift + Enter`: `↑`/`↓` recorren favorito y reproducir/pausa.
         if self.modo_teclado
             && self.estado_pantalla == EstadoPantalla::Cerrada
-            && self.album_foco_favorito.is_some()
+            && let Some((album, boton)) = self.album_foco_accion
         {
             if clave == "enter" && sin_mods {
-                if let Some(album) = self.album_foco_favorito.take() {
-                    self.alternar_favorito_album(album, cx);
+                match boton {
+                    BotonTarjetaAlbum::Favorito => {
+                        self.album_foco_accion = None;
+                        self.alternar_favorito_album(album, cx);
+                    }
+                    BotonTarjetaAlbum::Reproducir => {
+                        self.alternar_reproduccion_album(album, cx);
+                        cx.notify();
+                    }
                 }
                 cx.stop_propagation();
                 return;
             }
             if clave == "escape" {
-                self.album_foco_favorito = None;
+                self.album_foco_accion = None;
                 cx.notify();
                 cx.stop_propagation();
                 return;
+            }
+            if sin_mods && matches!(clave, "up" | "down") {
+                let nuevo = match (boton, clave) {
+                    (BotonTarjetaAlbum::Favorito, "down") => {
+                        Some(BotonTarjetaAlbum::Reproducir)
+                    }
+                    (BotonTarjetaAlbum::Reproducir, "up") => {
+                        Some(BotonTarjetaAlbum::Favorito)
+                    }
+                    _ => None,
+                };
+                if let Some(boton) = nuevo {
+                    self.album_foco_accion = Some((album, boton));
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
             }
             if matches!(
                 clave,
                 "tab" | "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown"
             ) {
-                self.album_foco_favorito = None;
+                self.album_foco_accion = None;
                 cx.notify();
             }
         }
@@ -5620,7 +5686,7 @@ impl Raiz {
             let Some(album) = self.album_en_cursor(indice) else {
                 return false;
             };
-            self.album_foco_favorito = Some(album);
+            self.album_foco_accion = Some((album, BotonTarjetaAlbum::Favorito));
             cx.notify();
             return true;
         }
@@ -5816,7 +5882,7 @@ impl Raiz {
         let Some(estado) = self.arrastre_album.take() else {
             return;
         };
-        self.album_portada_sin_fundido = Some(estado.album);
+        self.albumes_sin_fundido_portada.insert(estado.album);
         let mut cambiado = false;
         if estado.sobre_favoritos {
             let visibles = self.albumes_favoritos_visibles();
@@ -6012,7 +6078,7 @@ impl Raiz {
             self.arrastre_fila = None;
         self.arrastre_album = None;
         self.album_soltado = None;
-        self.album_portada_sin_fundido = None;
+        self.albumes_sin_fundido_portada.clear();
             self.fantasma_fila.borrow_mut().take();
             self.fijar_categoria(base.siguiente(), cx);
             cx.stop_propagation();
@@ -6120,6 +6186,7 @@ impl Raiz {
                     .min_h(px(0.0))
                     .bg(color(fondo()))
                     .rounded_tl(px(radio))
+                    .rounded_bl(px(radio))
                     .overflow_hidden()
                     .border_l_1()
                     .border_color(borde_tarjeta)
@@ -6144,24 +6211,25 @@ impl Raiz {
                             .right_0()
                             .child(barra),
                     )
-                    // GPUI 0.3 solo recorta con máscaras rectangulares: la
-                    // esquina superior izquierda se remata en una capa superior
-                    // con el fondo del cuerpo opaco para que ningún hijo
-                    // (sombras, filas en hover, cabeceras) pinte sobre la
-                    // silueta redondeada. Con Mica el cuerpo es translúcido: la
-                    // máscara opaca se notaría como un cuadrado, así que se
-                    // omite y las vistas evitan fondos opacos propios en la cuña.
+                    // GPUI 0.3 solo recorta con máscaras rectangulares: las
+                    // esquinas izquierdas se rematan en una capa superior con
+                    // el fondo del cuerpo opaco para que ningún hijo (sombras,
+                    // filas en hover, cabeceras) pinte sobre la silueta
+                    // redondeada. Con Mica el cuerpo es translúcido: la máscara
+                    // opaca se notaría como un cuadrado, así que se omite y las
+                    // vistas evitan fondos opacos propios en la cuña.
                     .when(!usa_mica, |el| {
                         el.child(mascara_esquinas_tarjeta(radio, color(panel())))
                     })
                     // Reborde del contenido con el teclado dentro: repasa el
                     // borde izquierdo que ya tiene sin mover nada y siguiendo
-                    // la curva de la esquina superior izquierda.
+                    // la curva de las esquinas izquierdas.
                     .child(
                         div()
                             .absolute()
                             .inset_0()
                             .rounded_tl(px(radio))
+                            .rounded_bl(px(radio))
                             .border_l_2()
                             .border_color(color(paleta.acento))
                             .when(!contenido_enfocado, |el| el.opacity(0.0)),
@@ -6610,11 +6678,11 @@ impl Render for Raiz {
         // sliders, botones), la ventana lo refleja en este frame.
         if self.modo_teclado && !crate::comps::foco::modo_teclado() {
             self.modo_teclado = false;
-            self.album_foco_favorito = None;
+            self.album_foco_accion = None;
             self.cursor_lista = None;
         }
         if !self.modo_teclado {
-            self.album_foco_favorito = None;
+            self.album_foco_accion = None;
         }
         crate::comps::foco::fijar_modo(self.modo_teclado);
         self.aplicar_foco_acciones_contenido(window, cx);
@@ -6794,17 +6862,18 @@ fn mover_indice_accion(actual: usize, cantidad: usize, clave: &str) -> Option<us
     }
 }
 
-/// Remata la esquina superior izquierda de la tarjeta con el fondo del cuerpo.
+/// Remata las esquinas izquierdas de la tarjeta con el fondo del cuerpo.
 ///
-/// La cuña es el cuadrado de la esquina menos el cuarto de círculo del radio;
-/// se pinta encima del contenido para que las sombras, filas o cabeceras no
-/// dejen la esquina recta al cambiar de vista.
+/// Cada cuña es el cuadrado de la esquina menos el cuarto de círculo del
+/// radio; se pinta encima del contenido para que las sombras, filas o
+/// cabeceras no dejen esquinas rectas al cambiar de vista.
 fn mascara_esquinas_tarjeta(radio: f32, fondo: Hsla) -> AnyElement {
     gpui::canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let ox = bounds.origin.x;
             let oy = bounds.origin.y;
+            let oy_b = bounds.origin.y + bounds.size.height;
             let r = px(radio);
             let k = px(radio * 0.552_284_75);
             // Superior izquierda: (0,0) → (r,0) → arco → (0,r).
@@ -6817,7 +6886,20 @@ fn mascara_esquinas_tarjeta(radio: f32, fondo: Hsla) -> AnyElement {
                 point(ox, oy + r - k),
             );
             sup.line_to(point(ox, oy));
+            // Inferior izquierda: (0,abajo) → (r,abajo) → arco → (0,abajo-r).
+            let mut inf = gpui::PathBuilder::fill();
+            inf.move_to(point(ox, oy_b));
+            inf.line_to(point(ox + r, oy_b));
+            inf.cubic_bezier_to(
+                point(ox, oy_b - r),
+                point(ox + r - k, oy_b),
+                point(ox, oy_b - r + k),
+            );
+            inf.line_to(point(ox, oy_b));
             if let Ok(path) = sup.build() {
+                window.paint_path(path, fondo);
+            }
+            if let Ok(path) = inf.build() {
                 window.paint_path(path, fondo);
             }
         },

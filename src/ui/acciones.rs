@@ -220,7 +220,7 @@ impl Raiz {
         if cambiado {
             self.guardar_favoritos_albumes(cx);
         }
-        self.album_foco_favorito = None;
+        self.album_foco_accion = None;
         cx.notify();
     }
 

@@ -145,63 +145,47 @@ impl Raiz {
             boton_alternar
         };
 
-        // Expandido: «RETROLY» a la izquierda y el botón a la derecha.
-        // Contraído: el botón centrado con zona de arrastre a ambos lados.
+        // El botón pasa sin saltos de centrado (contraído) a la izquierda
+        // (expandido); «RETROLY» va a su lado y la versión al borde derecho.
+        let margen_contraido = (crate::tema::ANCHO_LATERAL_CONTRAIDO - LADO_BOTON_ICONO) / 2.0;
+        let avance = ((self.ancho_lateral - crate::tema::ANCHO_LATERAL_CONTRAIDO)
+            / (crate::tema::ANCHO_LATERAL - crate::tema::ANCHO_LATERAL_CONTRAIDO))
+            .clamp(0.0, 1.0);
+        let relleno_izquierdo =
+            margen_contraido + (PADDING_BARRA_TITULO - margen_contraido) * avance;
         //NoRevisadoLinux: el arrastre de la franja superior depende del gestor
         //de ventanas en Linux.
-        let barra_superior: AnyElement = if mostrar_textos {
-            div()
-                .w_full()
-                .h(px(ALTO_BARRA_TITULO))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(ESPACIO_S))
-                .px(px(PADDING_BARRA_TITULO))
-                .child(
-                    div()
-                        .id("sidebar_superior")
-                        .flex_1()
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .window_control_area(WindowControlArea::Drag)
-                        .child(
+        let barra_superior: AnyElement = div()
+            .w_full()
+            .h(px(ALTO_BARRA_TITULO))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(ESPACIO_S))
+            .pl(px(relleno_izquierdo))
+            .pr(px(PADDING_BARRA_TITULO))
+            .child(boton_alternar)
+            .child(
+                div()
+                    .id("sidebar_superior")
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .window_control_area(WindowControlArea::Drag)
+                    .when(mostrar_textos, |el| {
+                        el.child(
                             div()
                                 .text_size(px(TEXTO_M))
                                 .text_color(color(crate::tema::texto_tenue()))
                                 .opacity(opacidad_textos)
                                 .font_family(familia_ui())
                                 .child(cadena(Clave::SidebarMarca)),
-                        ),
-                )
-                .child(boton_alternar)
-                .into_any_element()
-        } else {
-            div()
-                .w_full()
-                .h(px(ALTO_BARRA_TITULO))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .px(px(PADDING_BARRA_TITULO))
-                .child(
-                    div()
-                        .id("sidebar_contraida_izquierda")
-                        .flex_1()
-                        .h_full()
-                        .window_control_area(WindowControlArea::Drag),
-                )
-                .child(boton_alternar)
-                .child(
-                    div()
-                        .id("sidebar_contraida_derecha")
-                        .flex_1()
-                        .h_full()
-                        .window_control_area(WindowControlArea::Drag),
-                )
-                .into_any_element()
-        };
+                        )
+                    }),
+            )
+            .into_any_element();
 
         let total_albumes = self.coleccion.albums.len();
         let total_canciones = self.coleccion.total_pistas;

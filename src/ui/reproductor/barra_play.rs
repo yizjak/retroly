@@ -1353,7 +1353,12 @@ impl Raiz {
     }
 
     /// Cicla la animación del monitor (hilo → amplitud → puntitos) y persiste.
+    /// En ahorro de batería queda bloqueada en los tres puntos sin cambiar la
+    /// preferencia del usuario.
     pub(crate) fn ciclar_monitor_onda(&mut self, cx: &mut Context<Self>) {
+        if self.ahorro_bateria {
+            return;
+        }
         self.ajustes.monitor_barra = self.ajustes.monitor_barra.siguiente();
         self.persistir_ajustes(cx);
         cx.notify();
@@ -1388,7 +1393,8 @@ impl Raiz {
         let acento = color(paleta.acento);
         let panel_alt_c = color(paleta.panel_alt);
         let ancho_onda = (ancho_caja - 2.0 * MARGEN_ICONO).max(0.0);
-        let contenido: AnyElement = match self.ajustes.monitor_barra {
+        let modo = self.ajustes.monitor_barra.efectivo(self.ahorro_bateria);
+        let contenido: AnyElement = match modo {
             MonitorBarra::Puntitos => indicador_reproduccion_con_alfa(
                 reproduciendo,
                 acento,
