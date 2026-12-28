@@ -12,7 +12,8 @@ use gpui::{
     Pixels, Render, SharedString, Styled, Subscription, Window, WindowBounds, WindowControlArea,
     WindowOptions, canvas, div, img, point, size, svg,
 };
-use crate::comps::tokens::px;
+use crate::comps::overlays::{CajaDespliegueVertical, panel_desplegable_vertical};
+use crate::comps::tokens::{MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, px};
 use gpui_base::input::{InputEvent, InputState};
 
 use crate::ajustes::Ajustes;
@@ -36,7 +37,7 @@ use crate::recursos::{
 };
 use crate::tema::{
     ALTO_BARRA_TITULO, ALTO_ISO, ANCHO_CAMPO_PORCENTAJE, ANCHO_ISO, FAMILIA_UI, ICONO_M, ICONO_S,
-    LADO_BOTON_ICONO_GRANDE, PADDING_BARRA_TITULO, panel,
+    LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE, PADDING_BARRA_TITULO, panel,
 };
 
 pub const ANCHO_MINI: f32 = 360.0;
@@ -50,6 +51,13 @@ const GAP_TRANSPORTE_MINI: f32 = 4.0;
 const LADO_TRANSPORTE_MINI: f32 = 36.0;
 const EXTRA_TRANSPORTE_MINI: f32 = LADO_TRANSPORTE_MINI - LADO_BOTON_ICONO_GRANDE;
 const ANCHO_COLUMNA_VOLUMEN: f32 = LADO_TRANSPORTE_MINI + RELLENO_COLUMNA_MINI * 2.0;
+/// Altura de la capa de volumen bajo la bocina: llega hasta el borde inferior
+/// de la mini (incluye el relleno inferior, que se descuenta en el contenido).
+const ALTO_VOLUMEN_MINI: f32 = ALTO_MINI - RELLENO_COLUMNA_MINI - LADO_BOTON_ICONO;
+/// Carril vertical de la mini 8 px más corto para que el thumb no toque el
+/// recorte del panel en los extremos.
+const LARGO_CARRIL_VOLUMEN_MINI: f32 =
+    crate::comps::deslizador::LARGO_CARRIL_VERTICAL - ESPACIO_S;
 const MS_POPUP_VOLUMEN: u64 = 180;
 const MARGEN_MINI: f32 = ESPACIO_S;
 
@@ -73,12 +81,14 @@ pub struct Mini {
     /// cerrar la bandeja al pulsar o arrastrar dentro de ella.
     bounds_columna: Rc<Cell<Bounds<Pixels>>>,
     popup_volumen: bool,
+    popup_volumen_cerrando: bool,
     popup_teclado: bool,
     hover_bocina: bool,
     hover_panel: bool,
     arrastrando_volumen: bool,
     modo_teclado: bool,
     generacion_popup: u64,
+    generacion_anim_popup: u64,
     edicion_volumen: Option<Entity<InputState>>,
     edicion_sub: Option<Subscription>,
     #[cfg(target_os = "linux")]
@@ -110,12 +120,14 @@ impl Mini {
             bounds_volumen: Rc::new(Cell::new(Bounds::default())),
             bounds_columna: Rc::new(Cell::new(Bounds::default())),
             popup_volumen: false,
+            popup_volumen_cerrando: false,
             popup_teclado: false,
             hover_bocina: false,
             hover_panel: false,
             arrastrando_volumen: false,
             modo_teclado: false,
             generacion_popup: 0,
+            generacion_anim_popup: 0,
             edicion_volumen: None,
             edicion_sub: None,
             #[cfg(target_os = "linux")]
@@ -140,19 +152,51 @@ impl Mini {
         // puntero al abrirse; sin esto su `on_hover` no vuelve a dispararse al
         // bajar por el carril y el cierre diferido lo plegaba a los 180 ms.
         self.hover_panel = true;
-        if !self.popup_volumen {
-            self.popup_volumen = true;
+        if !self.popup_volumen || self.popup_volumen_cerrando {
+            if !self.popup_volumen {
+                self.popup_volumen = true;
+            }
+            self.popup_volumen_cerrando = false;
+            self.generacion_anim_popup = self.generacion_anim_popup.wrapping_add(1);
             cx.notify();
         }
         self.generacion_popup = self.generacion_popup.wrapping_add(1);
     }
 
-    fn cerrar_popup_sin_foco(&mut self) {
-        self.popup_volumen = false;
+    /// Inicia el cierre animado del carril de volumen; se desmonta al terminar.
+    fn iniciar_cierre_popup(&mut self, cx: &mut Context<Self>) {
+        if !self.popup_volumen || self.popup_volumen_cerrando {
+            return;
+        }
+        self.popup_volumen_cerrando = true;
+        self.generacion_anim_popup = self.generacion_anim_popup.wrapping_add(1);
+        let generacion = self.generacion_anim_popup;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(
+                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
+                ))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.generacion_anim_popup == generacion && this.popup_volumen_cerrando {
+                    this.popup_volumen = false;
+                    this.popup_volumen_cerrando = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn cerrar_popup_sin_foco(&mut self, cx: &mut Context<Self>) {
         self.popup_teclado = false;
         self.hover_bocina = false;
         self.hover_panel = false;
+        self.arrastrando_volumen = false;
         self.generacion_popup = self.generacion_popup.wrapping_add(1);
+        self.iniciar_cierre_popup(cx);
     }
 
     fn programar_cierre_popup(&mut self, cx: &mut Context<Self>) {
@@ -170,8 +214,7 @@ impl Mini {
                     && this.edicion_volumen.is_none()
                     && !this.popup_teclado
                 {
-                    this.popup_volumen = false;
-                    cx.notify();
+                    this.iniciar_cierre_popup(cx);
                 }
             })
             .ok();
@@ -269,7 +312,11 @@ impl Mini {
         enfocar_al_final(&input, &texto, window, cx);
         self.edicion_volumen = Some(input);
         self.edicion_sub = Some(sub);
-        self.popup_volumen = true;
+        if !self.popup_volumen || self.popup_volumen_cerrando {
+            self.popup_volumen = true;
+            self.popup_volumen_cerrando = false;
+            self.generacion_anim_popup = self.generacion_anim_popup.wrapping_add(1);
+        }
         cx.notify();
     }
 
@@ -351,15 +398,10 @@ impl Mini {
                     let tenia_foco = self.popup_teclado
                         || self.foco_volumen.is_focused(window)
                         || self.foco_porcentaje.is_focused(window);
-                    self.popup_volumen = false;
-                    self.popup_teclado = false;
-                    self.hover_panel = false;
-                    self.hover_bocina = false;
-                    self.arrastrando_volumen = false;
+                    self.cerrar_popup_sin_foco(cx);
                     if tenia_foco {
                         window.focus(&self.foco_raiz, cx);
                     }
-                    cx.notify();
                 } else {
                     self.volver_a_principal(cx);
                 }
@@ -456,7 +498,8 @@ impl Mini {
                     self.volver_a_principal(cx);
                     cx.stop_propagation();
                 } else if self.foco_pin.is_focused(window) {
-                    self.raiz.update(cx, |raiz, cx| raiz.alternar_fijar_mini(cx));
+                    self.raiz
+                        .update(cx, |raiz, cx| raiz.alternar_fijar_mini(window, cx));
                     cx.stop_propagation();
                 } else if self.foco_porcentaje.is_focused(window) {
                     self.abrir_edicion_volumen(window, cx);
@@ -607,7 +650,8 @@ impl Render for Mini {
         })
         .grande()
         .ampliar(EXTRA_TRANSPORTE_MINI)
-        .foco(self.foco_play.clone());
+        .foco(self.foco_play.clone())
+        .redondo(!reproduciendo);
         let debil_next = debil.clone();
         let boton_next = BotonPixelado::nuevo(
             "mini_siguiente",
@@ -714,7 +758,7 @@ impl Render for Mini {
                     .ok();
             },
         )
-        .vertical(crate::comps::deslizador::LARGO_CARRIL_VERTICAL)
+        .vertical(LARGO_CARRIL_VOLUMEN_MINI)
         .ayuda_a_la_derecha()
         .foco(self.foco_volumen.clone())
         .relleno(acento)
@@ -789,10 +833,11 @@ impl Render for Mini {
             "mini_pin",
             RUTA_ICONO_FIJAR,
             pin,
-            move |_, _, cx| {
+            move |_, window, cx| {
                 debil_pin
                     .update(cx, |this, cx| {
-                        this.raiz.update(cx, |raiz, cx| raiz.alternar_fijar_mini(cx));
+                        this.raiz
+                            .update(cx, |raiz, cx| raiz.alternar_fijar_mini(window, cx));
                     })
                     .ok();
             },
@@ -1052,14 +1097,31 @@ impl Render for Mini {
                     .ok();
             })
             .child(boton_bocina);
-        let contenido_carril = if self.popup_volumen {
+        // Los transportes solo quedan debajo mientras se funde el cierre: con
+        // el carril abierto no deben capturar el puntero ni el hover.
+        let transportes_carril = if !self.popup_volumen || self.popup_volumen_cerrando {
             div()
                 .flex()
                 .flex_col()
                 .items_center()
+                .gap(px(GAP_TRANSPORTE_MINI))
+                .child(boton_prev)
+                .child(boton_next)
+                .child(boton_play)
+                .into_any_element()
+        } else {
+            div().into_any_element()
+        };
+        let panel_volumen = if self.popup_volumen {
+            let contenido_volumen = div()
+                .flex()
+                .flex_col()
+                .items_center()
                 .justify_between()
-                .flex_1()
-                .w_full()
+                .w(px(ANCHO_COLUMNA_VOLUMEN))
+                .h(px(ALTO_VOLUMEN_MINI))
+                .pt(px(ESPACIO_S))
+                .pb(px(RELLENO_COLUMNA_MINI))
                 .gap(px(ESPACIO_S))
                 .child(
                     div()
@@ -1077,19 +1139,42 @@ impl Render for Mini {
                         .flex()
                         .justify_center()
                         .child(porcentaje_widget),
-                )
-                .into_any_element()
+                );
+            let panel = div()
+                .absolute()
+                .bg(fondo_sidebar)
+                .child(contenido_volumen);
+            panel_desplegable_vertical(
+                panel,
+                "mini_volumen",
+                "mini_volumen",
+                self.generacion_anim_popup,
+                self.popup_volumen_cerrando,
+                CajaDespliegueVertical {
+                    izquierda: 0.0,
+                    arriba: 0.0,
+                    ancho: ANCHO_COLUMNA_VOLUMEN,
+                    alto_estimado: ALTO_VOLUMEN_MINI,
+                    borde: 0.0,
+                    desde_abajo: false,
+                },
+                window,
+                cx,
+            )
         } else {
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(GAP_TRANSPORTE_MINI))
-                .child(boton_prev)
-                .child(boton_next)
-                .child(boton_play)
-                .into_any_element()
+            div().into_any_element()
         };
+        let zona_baja = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_end()
+            .flex_1()
+            .w_full()
+            .min_h(px(0.0))
+            .child(transportes_carril)
+            .child(panel_volumen);
         // La columna izquierda mantiene la bandeja abierta mientras el puntero
         // o un arrastre siguen dentro de ella.
         let debil_columna = debil.clone();
@@ -1131,21 +1216,26 @@ impl Render for Mini {
                             if *hovered {
                                 this.generacion_popup =
                                     this.generacion_popup.wrapping_add(1);
+                                if this.popup_volumen_cerrando {
+                                    this.popup_volumen_cerrando = false;
+                                    this.generacion_anim_popup =
+                                        this.generacion_anim_popup.wrapping_add(1);
+                                    cx.notify();
+                                }
                             } else if !this.arrastrando_volumen
                                 && this.edicion_volumen.is_none()
                                 && !this.popup_teclado
                             {
-                                // Salir del carril pliega de inmediato y deja
-                                // ver los transportes, sin espera de hover.
-                                this.cerrar_popup_sin_foco();
-                                cx.notify();
+                                // Salir del carril pliega con el fundido de
+                                // cierre y deja ver los transportes.
+                                this.cerrar_popup_sin_foco(cx);
                             }
                         }
                     })
                     .ok();
             })
             .child(bocina_zona)
-            .child(contenido_carril);
+            .child(zona_baja);
         let _ = &bounds_columna;
 
         let fondo_raiz = fondo_card;
@@ -1244,13 +1334,12 @@ impl Render for Mini {
                     this.apagar_modo_teclado_por_raton(cx);
                     this.arrastrando_volumen = dentro;
                     if this.popup_volumen && !dentro {
-                        this.cerrar_popup_sin_foco();
+                        this.cerrar_popup_sin_foco(cx);
                         if this.foco_volumen.is_focused(window)
                             || this.foco_porcentaje.is_focused(window)
                         {
                             window.focus(&this.foco_raiz, cx);
                         }
-                        cx.notify();
                     } else if estaba_teclado {
                         cx.notify();
                     }
@@ -1267,8 +1356,7 @@ impl Render for Mini {
                         && !this.popup_teclado
                         && !this.bounds_columna.get().contains(&evento.position)
                     {
-                        this.cerrar_popup_sin_foco();
-                        cx.notify();
+                        this.cerrar_popup_sin_foco(cx);
                     }
                 })
                 .ok();
@@ -1586,15 +1674,19 @@ impl Raiz {
         cx.notify();
     }
 
-    pub(crate) fn alternar_fijar_mini(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn alternar_fijar_mini(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.ajustes.mini_siempre_visible = !self.ajustes.mini_siempre_visible;
         let pin = self.ajustes.mini_siempre_visible;
         self.persistir_ajustes(cx);
+        // Se aplica con la ventana actual: `mini_handle.update` reentrante
+        // falla en silencio porque la mini ya está sacada de `cx.windows`.
+        crate::utils::ventana::fijar_siempre_encima(window, pin);
+        #[cfg(target_os = "linux")]
         if let Some(manejador) = self.mini_handle {
-            let _ = manejador.update(cx, |_, window, _| {
-                crate::utils::ventana::fijar_siempre_encima(window, pin);
-            });
-            #[cfg(target_os = "linux")]
             cx.spawn(async move |this, cx| {
                 cx.background_executor()
                     .timer(Duration::from_millis(100))

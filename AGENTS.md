@@ -107,8 +107,9 @@ src/
 │                        casete, pantalla completa, letras, mini).
 └── utils/               Sin UI: persistencia, ventana, guardar, instancia
                          (named pipe/socket), asociaciones, diagnóstico, carpeta,
-                         formateo, barra de tareas y controles multimedia.
-                         Cada frontera tiene una pieza por SO con `#[cfg]`.
+                         formateo, energía/ahorro de batería, barra de tareas y
+                         controles multimedia. Cada frontera tiene una pieza por
+                         SO con `#[cfg]`.
 ```
 
 ---
@@ -237,7 +238,7 @@ tocar fondos ni textos; no sustituye a la paleta completa del álbum.
 | `sys-locale` | Idioma del sistema para `Auto` |
 | `dirs` | Rutas estándar de datos/caché/música |
 | `raw-window-handle` | Acceso a la ventana nativa (`HWND` en Windows) |
-| `windows` (solo Windows) | `ITaskbarList3`, SMTC y diálogos/registro de Windows |
+| `windows` (solo Windows) | `ITaskbarList3`, SMTC, aviso de ahorro de batería y diálogos/registro de Windows |
 | `zbus` (solo Linux) | MPRIS 2 y teclas multimedia |
 | `x11rb` (solo Linux) | Soporte X11 auxiliar |
 | `anyhow` / `thiserror` | Errores en `main`/arranque / en módulos |
@@ -328,7 +329,9 @@ Reglas:
   que falla en marcha; comprobación al recuperar el foco.
 - [x] La vista abierta de un álbum se conserva al reindexar (por título/artista
   o rutas); si se queda sin pistas, vuelve a `Vista::Principal`.
-- [x] Carátulas de 192/480 px con caché por bytes, carga diferida y listas
+- [x] Carátulas de 192/480 px con caché por bytes (las visibles en la rejilla de
+  álbumes no se expulsan aunque superen el presupuesto, para que no pestañeen
+  con zoom reducido o pantallas grandes), carga diferida y listas
   virtualizadas. Las carátulas sin imagen muestran el icono de curvas centrado;
   la mini no lo pinta.
 - [x] Menú contextual de pista («Abrir en la carpeta» encima de «Editar») y
@@ -360,7 +363,8 @@ Reglas:
 
 - [x] `play::motor` (rodio + vúmetro) y cola circular; `BUCLE` y `REPETIR`
   persistentes; auto-avance y salto con envoltura. `BUCLE` vive en la barra de
-  título (izquierda de minimizar) en la cola.
+  título (izquierda de minimizar) en la cola. Siguiente y anterior conservan el
+  estado de pausa: si la pista estaba en pausa, la nueva se carga en pausa.
 - [x] Reproducir/aleatorio de álbum, artista, canciones y favoritos. Sin cola,
   el transporte arranca el aleatorio de Canciones. El «Aleatorio» del álbum solo
   aparece con más de dos pistas; «Reproducir» siempre.
@@ -375,14 +379,43 @@ Reglas:
 - [x] Cola: reordenar arrastrando con hueco y fantasma vivo, menú contextual y
   quitar; menús «Añadir a la Lista» y «Añadir a la Cola» (Al final, Después de
   esta canción, Reproducir en nueva cola) sin duplicar y omitiendo la pista que
-  suena.
+  suena; el título de la vista muestra «En cola temporal» con cola temporal.
 - [x] Seek y volumen arrastrables con rueda/trackpad, porcentaje editable, mute,
   info técnica y `ATAJOS`; línea de seek/duración integrada siempre visible sobre
   el transporte, que tiene alto fijo y no se mueve cuando la fila de seek se
   despliega encima; rellenos simétricos de 6 px en sidebar y barra; carril
   vertical de volumen en la barra con animación y cierre
-  por clic fuera; volumen cuantizado al 1 %; pulso de reproducción en el grupo
-  derecho.
+  por clic fuera; popup de volumen de la barra y capa de la mini aparecen y
+  desaparecen con la máscara y el fundido de los menús solo en vertical (barra
+  de abajo arriba, mini de arriba abajo); volumen cuantizado al 1 %; monitor de
+  forma de onda en el grupo derecho de la barra (`ui/reproductor/onda.rs` sobre
+  `MotorAudio::onda()`), en el acento de la barra: dos hilos con dinámica propia
+  (graves y agudos) a partir de picos recientes normalizados al
+  máximo de la ventana (detalle también a volumen alto), con curva, suavizado y
+  ventana centrada que muere en dos puntos; cada hilo se inclina a su lado con
+  `hilo_inclinado` y `SESGO_ONDA` (graves hacia arriba, agudos hacia abajo):
+  con el signo a favor alcanza su altura máxima y en contra cruza al otro lado
+  solo una fracción (`1 - 2 * SESGO_ONDA`), sin franja plana en el centro, así
+  se cruzan sin mezclarse del todo; en calma, pausa o fin sus dos hilos
+  plegados forman la línea central (sin línea base aparte), con envolvente
+  animada de amplitud y de opacidad sobre el acento de la barra (atenuada en
+  pausa, plena al sonar); plano con `reduce_motion`. Un clic cicla entre
+  `hilo_frecuenciador` (doble hilo, por defecto), `onda_amplitud` (banda
+  simétrica rellena del inicio, `indicador_onda_amplitud`) y `puntitos`
+  (indicador animado de tres puntos), persistido en `Ajustes::monitor_barra`
+  (migra el antiguo `onda_barra`); con ahorro de batería del sistema el monitor
+  se fuerza a `puntitos` sin tocar el ajuste y no cicla al pulsar, y al volver
+  a modo normal recupera la animación elegida; la cajita tiene caja de hover con espaciado
+  interior igual a la de los botones vecinos (`silueta_pixelada` con
+  `paleta.panel_alt`, sin tooltip) y refuerza la opacidad del monitor o de los
+  puntos en pausa para que se sigan viendo sobre ella; el indicador de tres
+  puntos sigue en listas; la casetera de la inmersiva clona el mismo monitor
+  bajo la info de la canción (misma animación y clic para cambiarla, caja del
+  ancho de la portada con el alto delgado de la barra y puntos algo menores que
+  el área interna); el de la barra no se calcula con la inmersiva abierta (solo
+  reserva su caja); ambos monitores son enfocables en modo teclado (anillo de
+  foco en la caja) y `Enter` cicla la animación igual que el clic; el título de
+  la inmersiva (`CASETE`/`LETRAS`) va solo, sin puntos.
 - [x] Persistencia de cola, pista en curso, volumen y tamaño/maximizado; reloj
   de reproducción ~30 fps solo con audio y ventana visible o mini abierta; X de
   barra/inmersiva con cola temporal.
@@ -398,7 +431,10 @@ Reglas:
   duración, con llenado proporcional a la duración (tope 3 min 30 s) y giro
   continuo extrapolado entre ticks del reloj; anillo 2/6 px en pausa/reproducción.
 - [x] Casete: fórmula de inclinación/parallax con zona fantasma de 20 px, caja
-  transformada (`Caja`), etiqueta sin marquesina con sus medidas, icono de
+  transformada (`Caja`), etiqueta sin marquesina con sus medidas, rótulo
+  `RETROLY` en DotMatrix a media altura de la etiqueta y escalado con el
+  casete, con sombra y acento del contexto (se oculta con ella en la
+  casetera), icono de
   curvas sin carátula, cruz de brillo, sacudida al pulsar siguiente/anterior y
   placas/cinta rasterizadas en segundo plano al ancho mostrado (bucket 64 px,
   tope 1792; un solo trabajo en vuelo con generación) con caché de actual y
@@ -416,9 +452,14 @@ Reglas:
   engrosa (2↔6 px), el punto crece (hasta 1,35×), el color pasa suavemente entre
   `tenue` y el acento de la paleta y la opacidad del conjunto sigue la
   intensidad de la pista (`0,4→1,0`) y vuelve suavemente a la base al pausar.
-- [x] La subida/bajada de la vista avanza por frame al ritmo del monitor; con la
-  vista abierta no se reconstruye el layout base; fondo con fundido de 360 ms y
-  respeto de `reduce_motion`.
+- [x] La vista se abre y cierra con un morph de la caja bordeada de la barra
+  flotante (`bounds_barra_reproductor`) hasta toda la ventana y vuelta: radio y
+  borde se asientan, la barra se funde en el primer 30 %, el contenido de la
+  inmersiva entra del 40 % al 100 % y el fondo pasa de translúcido a sólido;
+  al abrir, la casetera/casete sube desde abajo un 20 % de su altura con
+  ease-out cúbico (solo en `Abriendo`, sin animación inversa al cerrar ni con
+  letras); avanza por frame
+  al ritmo del monitor; fondo con fundido de 360 ms y respeto de `reduce_motion`.
 - [x] Carátula de casetera y etiqueta del casete son tab stops con anillo; `Enter`
   alterna entre ambas vistas; en modo teclado el foco pasa al equivalente.
 
@@ -473,8 +514,9 @@ Reglas:
 ### Interfaz y estética
 
 - [x] Sidebar colapsable con recuentos, rótulo `RETROLY`, plegado animado por
-  frame, hover/accento y foco de teclado; filas a 6 px del borde y relleno
-  simétrico de 6 px; contraído a 50 px; `ATAJOS` (F1) y `AJUSTES` (F2).
+  frame, hover/accento y foco de teclado; filas a 8 px del borde, relleno
+  horizontal de 8 px y vertical de 4 px; contraído a 50 px; `ATAJOS` (F1) y
+  `AJUSTES` (F2).
 - [x] Escala tipográfica unificada en `tema.rs` (`TEXTO_S/M/L/TITULO`:
   12/14/18/24 px; el antiguo 16 px integrado en M y el antiguo XL ahora es L;
   karaoke 17/22 redondeado y parallax 24→36 con tokens propios; excepciones
@@ -494,12 +536,17 @@ Reglas:
   (`INTERLINEADO_TITULO` 1,05; texto base 1,4286; casete 1,15; insignia 18/14)
   convertidos con `alto_linea` redondeado (`alto_titulo_h4()` = 25 px) y hueco
   título-artista de la tarjeta de álbum a 2 px.
-- [x] Cambio de categoría animado: la página actual sale 80 ms (fundido y 8 px
-  hacia arriba/abajo según el orden del sidebar) y la nueva entra en 140 ms;
-  clics rápidos durante la salida conservan el fundido y solo cambian el
-  destino; el fondo resaltado de la categoría se desliza con un muelle crítico
-  hasta la elegida (también en clics rápidos, sin esperar la salida de la
-  página); `reduce_motion` cambia al instante.
+- [x] Cambio de categoría animado: la página actual se funde con un velo del
+  fondo del tema (130 ms, 8 px hacia arriba/abajo según el orden del sidebar) y
+  la nueva emerge (165 ms); el velo funde el contenido como un todo (sin
+  opacidad por elemento, sin transparencias internas) y el cambio ocurre solo
+  con el velo opaco; la paleta de la interfaz (barra de título, sidebar y
+  controles) se mezcla suavemente de la anterior a la nueva durante la entrada
+  (el borde de la barra también); clics rápidos durante la salida
+  conservan el fundido y solo cambian el destino; el fondo resaltado de la
+  categoría se desliza con un muelle crítico hasta la elegida (también en clics
+  rápidos, sin esperar la salida de la página); `reduce_motion` cambia al
+  instante.
 - [x] Espaciados estándar S/M/L (`tema::ESPACIO_S/M/L`) en toda la interfaz:
   sidebar, barra del reproductor, mini, menús, modales, listas, letras, edición
   y ajustes.
@@ -513,7 +560,8 @@ Reglas:
   `scale_factor × zoom`, y geometría de ejecución (bounds, scroll, puntero,
   medidas de texto) sin doble escala. `Restablecer` vuelve a 100 %.
 - [x] Tarjeta principal con esquinas izquierdas redondeadas a escala de
-  dispositivo, borde y máscara opaca en las cuñas; vidrio del sidebar en toda la
+  dispositivo, borde solo en la izquierda (la barra flotante llega al borde
+  inferior) y máscara opaca en las cuñas; vidrio del sidebar en toda la
   fila; Mica Alt en caliente claro/oscuro en Windows.
 - [x] Barra del reproductor flotante sobre la columna de contenido, centrada,
   con ancho máximo de cuatro carátulas de la grilla de álbumes con sus huecos
@@ -522,8 +570,9 @@ Reglas:
   sombra, `backdrop_blur` de 16 px y 80 % opaca (deja ver el contenido de la
   página desenfocado con el backport local del PR #999 en `vendor/gpui` +
   `vendor/gpui_renderer_d3d11` en Windows y `vendor/gpui_renderer_wgpu` en
-  Linux); sin pistas en la colección oculta el transporte y todo el grupo derecho
-  (volumen y mini); el sidebar ocupa todo el alto y los scrolls
+  Linux); sin pistas en la colección ni cola oculta el transporte y todo el
+  grupo derecho (volumen y mini); con una canción externa en cola se muestran
+  los controles salvo el menú de opciones; el sidebar ocupa todo el alto y los scrolls
   reservan espacio inferior para que la última fila quede por encima.
 - [x] Barra de título unificada: volver animado (220 ms) en detalles, isotipo de
   tres capas, título medido y recortado con `…`, buscador animado con foco al
@@ -546,9 +595,12 @@ Reglas:
   `Clave::CategoriaFavoritos` en mayúsculas) y «TODOS» en la misma lista con
   scroll de Álbumes, con cabeceras y línea divisora al ancho de la grilla (línea
   en el borde opaco del tema; los fijados ya no se repiten en «TODOS»). Cada
-  tarjeta muestra al hover un botón redondo S con fondo opaco y sombra en la
-  esquina superior derecha de la carátula: icono de favorito (`fav.svg`) en la
-  grilla para añadir y `fav_lleno.svg` en favoritos para quitar. Solo las
+  tarjeta muestra al hover dos botones redondos S apilados con fondo opaco y
+  sombra en la esquina superior derecha de la carátula, que aparecen y se
+  ocultan juntos con fundido y 4 px de deslizamiento vertical: arriba el de
+  favorito (`fav.svg` en la grilla para añadir y `fav_lleno.svg` en favoritos
+  para quitar) y debajo el de reproducir/pausa del álbum (`pausa` si suena la
+  cola de ese álbum). Solo las
   tarjetas de favoritos se arrastran, para reordenarlas dentro de la sección; el
   fantasma es solo la carátula, el hueco de origen no se pinta y solo se ve el
   hueco de destino con borde de acento, que ocupa la posición final exacta
@@ -561,7 +613,8 @@ Reglas:
   mostrar todo para ordenar tus favoritos». En teclado el cursor recorre favoritos y «TODOS» como filas
   independientes de las mismas columnas (las flechas cruzan de sección en la
   misma columna y llegan hasta el último elemento); `Shift+Enter`
-  enfoca el botón `+/−` de la tarjeta y `Enter` lo activa.
+  enfoca el botón de favorito de la tarjeta, `↑`/`↓` alternan entre favorito y
+  reproducir/pausa, `Enter` activa el enfocado y `Esc` sale.
 - [x] Rejillas virtualizadas de álbumes, artistas y listas (máx. 3 columnas en
   artistas), transición de carátula tarjeta→detalle (300 ms), detalle de
   álbum/artista/lista con scroll único, carátula 187→93,5 px, título multilínea
@@ -612,6 +665,10 @@ Reglas:
 - [x] Tooltip/botones/controles con iconografía homologada (`exportar.svg` en
   Exportar y `guardar.svg` en Aplicar de carpetas), medidas normales/
   pequeñas/grandes, `BotonRetro`/`BotonPixelado` con plástica (brillo y sombra),
+  play/pausa/aleatorio de barra, inmersiva y mini: redondo animado con icono
+  play o aleatorio y cuadrado pixelado solo con pausa (morph fluido de esquina
+  con brillo curvo y sin sombra desplazada: la cara ocupa todo el cuadrado o
+  círculo, mismo alto que ancho),
   texto e iconos centrados ópticamente (incluidos botones de solo icono),
   interruptor 30×15 con bolita de tamaño fijo (de acento apagada), borde
   pixelado de acento y foco visible.
@@ -622,7 +679,9 @@ Reglas:
   `↑`/`↓` salen del campo en los `InputState` de una línea con modo teclado
   activo (el resto de flechas edita el texto),
   acciones de cabecera enfocables, `Retroceso`/botón atrás del ratón y atajos
-  globales (`Ctrl+F`, `Ctrl+O`, `Ctrl+Tab`, F1/F2, etc.). Ver documentado §1.
+  globales (`Ctrl+F`, `Ctrl+O`, `Ctrl+Tab`, F1/F2, etc.); los atajos del listado
+  de detrás (`Shift+Enter`/menú contextual, `Enter` sobre `/−` de favorito,
+  `Ctrl+F`/`Ctrl+O`) no actúan con la inmersiva abierta. Ver documentado §1.
 - [x] Mini horizontal 360×160 fija: marco propio, carátula al 25 % con
   `backdrop_blur` de 3 px sobre el fondo del panel derecho, isotipo
   en topbar arrastrable, chincheta, minimizar solo si no hay barra nativa, X con
@@ -633,7 +692,8 @@ Reglas:
   de la barra de título, seek/tiempos al pie, edición de porcentaje y teclado
   completo; recuerda monitor y posición, y al cerrar vuelve la principal.
 - [x] Apertura inmersiva desde pista en curso (primera suena, segunda abre) y
-  overlay animado por frame; cabecera con minimizar/bajar/X/columna de arrastre;
+  overlay animado por frame que expande la barra flotante y la contrae al
+  cerrar; cabecera con minimizar/bajar/X/columna de arrastre;
   filas seek/transporte/volumen con medidas propias; anterior/play/siguiente
   del mismo tamaño que en la barra y animados con rebote entre barra e
   inmersiva al abrir/cerrar; letras y casetera.
@@ -645,7 +705,9 @@ Reglas:
   línea intactos), traer al frente la ventana correcta, restaurar y mover al
   escritorio virtual actual en Windows.
 - [x] Recuerda tamaño, posición, monitor y maximizado de la principal y monitor
-  de la mini; respeta tamaño mínimo (760×600); ventana principal oculta con
+  de la mini; la principal prioriza el monitor guardado (aunque el cursor esté
+  en otro) y, si ya no existe, abre centrada con tamaño por defecto en un
+  monitor visible; respeta tamaño mínimo (760×600); ventana principal oculta con
   archivos externos y mini encima; la activación en Windows mueve la ventana al
   escritorio virtual actual.
 - [x] Icono de ventana, manifiesto y recursos PE en un único `.res` (ID 1 app,
@@ -662,7 +724,8 @@ Reglas:
   elección local; la cola temporal no toca la sesión guardada, reconcilia contra
   la existencia de archivos y restaura la sesión anterior al terminar o salir;
   las rutas iniciales se abren al resolver la colección y con archivos en
-  `argv` la principal nace oculta con la mini encima.
+  `argv` la principal nace oculta con la mini encima. Abrir un archivo que ya es
+  la pista actual restaurada en pausa la reproduce; si está sonando no la reinicia.
 - [x] Observador de carpetas con watcher + sondeo de respaldo, comprobación al
   recuperar foco y escaneo incremental silencioso con aviso si tarda.
 - [x] Diálogos nativos modales con la ventana activa como dueña (mini o
@@ -748,8 +811,8 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   Maximizar reproductor, Mini, Información y Quitar cola; botón de
   expandir/contraer del sidebar con `aria_label` dinámico (sin tooltip); ayuda
   derecha del carril
-  vertical de la mini (por encima de la tarjeta) y cierre inmediato al salir de
-  su columna; popup de volumen de la barra pegado a la bocina; modal de Atajos
+  vertical de la mini (por encima de la tarjeta) y cierre con fundido al salir
+  de su columna; popup de volumen de la barra pegado a la bocina; modal de Atajos
   acotado al viewport como Ajustes; scroll y sombras del modal de «Letras
   encontradas»; franja de arrastre superior en la inmersiva maximizada; sombra
   común en menús, desplegables y opciones; menú de opciones de lista con estilo
@@ -788,6 +851,18 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   limitan su alto con margen de 24 px y scroll interno (incluidos formulario de
   lista y confirmación); «Quitar búsqueda» centrado justo bajo el mensaje en
   Canciones sin resultados.
+- [x] Iteración de diseño: `scripts/win.ps1 -Modo dev` sondea `src/`,
+  `recursos/`, `Cargo.toml` y `build.rs`, recompila el perfil `dev` (app a
+  `opt-level = 0` y solo tablas de líneas; dependencias a 3 sin depuración;
+  linker `rust-lld` en Windows x64) y relanza la app al guardar; `Ctrl+C`
+  detiene el ciclo y cierra la instancia lanzada. Si hay sesiones activas de
+  OpenCode/Rune en este repo (`GET /api/session/active`, filtradas por
+  `location.directory`), espera a que terminen todas —la previa sigue abierta
+  y los agentes pueden ejecutar `cargo check`/`cargo test`— y si queda un
+  `cargo`/`rustc` en marcha también espera antes de compilar. Al arrancar y
+  tras cada build detecta `target\`/`Retroly.exe` con integridad baja y lo sube
+  a nivel medio con `icacls`; si la terminal es de baja integridad avisa y no
+  lanza la previa.
 - [ ] Verificación Linux/WSLg (a cargo del desarrollador): ya se verificaron
   compilación release, arranque, bienvenida, Kode Mono, carpeta por defecto,
   selector `zenity` y Salir; sigue probando el resto del shell, audio, MPRIS,
@@ -807,7 +882,9 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   Limpieza explícita en `scripts/win.ps1` y `scripts/linux.sh` («Hacer
   limpieza»): rutina (debug, `flycheck0`, restos sueltos de la raíz, `*.pdb` de
   release y temporales del AppDir, conservando la caché release) o máxima
-  (`cargo clean`).
+  (`cargo clean`); `win.ps1 -Modo limpiar` permite elegir `-Donde
+  windows|wsl|ambos` (en WSL llama a `scripts/linux.sh wsl limpiar` en el
+  destino sincronizado).
 - [x] Actualizador en la app (`src/actualizacion/`, `src/ui/actualizacion.rs`,
   `utils/actualizacion.rs`): comprobación silenciosa cada 12 h al arrancar,
   activa o no `actualizacion_automatica`, botón «Buscar actualización» en

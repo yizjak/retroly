@@ -306,15 +306,10 @@ impl Raiz {
             })
             .on_click({
                 let debil = debil.clone();
-                let origen = origen.clone();
                 move |_, _, cx| {
                     debil
                         .update(cx, |this, cx| {
-                            if this.es_misma_cola(&origen) {
-                                this.alternar_reproduccion(cx);
-                            } else {
-                                this.reproducir_pista(indice_album, 0, cx);
-                            }
+                            this.alternar_reproduccion_album(indice_album, cx)
                         })
                         .ok();
                 }

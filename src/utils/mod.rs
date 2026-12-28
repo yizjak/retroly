@@ -8,6 +8,7 @@ pub mod controles_media;
 pub mod diagnostico;
 #[cfg(windows)]
 pub mod dialogo;
+pub mod energia;
 pub mod enlace;
 pub mod formatear;
 pub mod guardar;

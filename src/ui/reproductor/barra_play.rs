@@ -11,7 +11,8 @@ use gpui::{
     AnimationExt as _, AnyElement, ClickEvent, Context, Entity, FocusHandle, Hsla, IntoElement,
     ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div,
 };
-use crate::comps::tokens::{a_diseno, px};
+use crate::comps::tokens::{MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, a_diseno, px};
+use crate::comps::overlays::{CajaDespliegueVertical, panel_desplegable_vertical};
 use gpui_base::input::{Input, InputBase, InputEvent, InputState};
 
 use crate::comps::campo::{enfocar_al_final, nuevo_estado};
@@ -22,7 +23,12 @@ use crate::comps::deslizador::{
 };
 use crate::comps::interaccion::Marquesina;
 use crate::ui::caratulas::portada;
-use crate::ui::indicador::indicador_reproduccion;
+use crate::comps::foco::anillo_visible;
+use crate::comps::pintura::{anillo_foco_pixelado, silueta_pixelada};
+use crate::ui::indicador::{TAMANO_PUNTO, indicador_reproduccion_con_alfa};
+use super::onda::{indicador_onda, indicador_onda_amplitud};
+use super::pantalla_completa::{EstadoPantalla, opacidad_pildora_morph};
+use crate::ajustes::MonitorBarra;
 use crate::ui::menus::OrigenCancion;
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
@@ -35,9 +41,15 @@ use crate::recursos::{
 };
 use crate::tema::{
     ALFA_BARRA_FLOTANTE, ALTO_CAMPO_COMPACTO, ALTO_SEEK, ANCHO_CAMPO_PORCENTAJE,
-    ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE, ANCHO_TIEMPO_MINIMO, RADIO_TARJETA, borde,
-    panel, panel_alt, texto as texto_color, texto_tenue,
+    ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE, ANCHO_ONDA_BARRA,
+    ANCHO_TIEMPO_MINIMO, LADO_BOTON_ICONO, MARGEN_ICONO, MS_CAIDA_ONDA, MS_SUBIDA_ONDA,
+    RADIO_TARJETA,
+    RECORTE_BOTON, borde, panel, panel_alt, texto as texto_color, texto_tenue,
 };
+/// Punto en pausa del indicador de tres puntos (monitor y resto de la app) y
+/// su refuerzo sobre la caja de hover del monitor.
+const ALFA_PAUSA_PUNTOS: f32 = 0.25;
+const ALFA_PAUSA_PUNTOS_HOVER: f32 = 0.85;
 
 /// Aire del panel de información de la barra.
 const AIRE_PANEL_INFO: f32 = ESPACIO_S;
@@ -53,6 +65,11 @@ const RELLENO_BARRA: f32 = ESPACIO_S;
 const ESPACIO_SOBRE_SEEK: f32 = RELLENO_BARRA;
 const MS_SEEK: u64 = 200;
 const MS_VOLUMEN_POPUP: u64 = 180;
+/// Ancho del popup de volumen y alto de referencia mientras se mide su contenido.
+const ANCHO_POPUP_VOLUMEN: f32 = 48.0;
+const ALTO_ESTIMADO_VOLUMEN: f32 = 130.0;
+/// El popup se sale 6 px por la derecha de la bocina.
+const DESBORDE_POPUP_VOLUMEN: f32 = 6.0;
 
 /// Ancho de texto disponible en la zona izquierda de la barra antes de chocar
 /// con el transporte central (descontando portada y aire del panel).
@@ -405,8 +422,7 @@ impl Raiz {
                     && this.volumen_editando.is_none()
                     && !this.volumen_popup_teclado
                 {
-                    this.volumen_popup_abierto = false;
-                    cx.notify();
+                    this.cerrar_popup_volumen_animado(cx);
                 }
             })
             .ok();
@@ -416,12 +432,58 @@ impl Raiz {
 
     pub(crate) fn abrir_popup_volumen(&mut self, cx: &mut Context<Self>) {
         self.hover_bocina = true;
-        if !self.volumen_popup_abierto {
-            self.volumen_popup_abierto = true;
+        if !self.volumen_popup_abierto || self.volumen_popup_cerrando {
+            if !self.volumen_popup_abierto {
+                self.volumen_popup_abierto = true;
+            }
+            self.volumen_popup_cerrando = false;
+            self.volumen_popup_animacion = self.volumen_popup_animacion.wrapping_add(1);
             cx.notify();
         }
         self.hover_panel_volumen = false;
         self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
+    }
+
+    /// Inicia el cierre animado del popup de volumen; se desmonta al terminar.
+    pub(crate) fn cerrar_popup_volumen_animado(&mut self, cx: &mut Context<Self>) {
+        if !self.volumen_popup_abierto || self.volumen_popup_cerrando {
+            return;
+        }
+        self.volumen_popup_cerrando = true;
+        self.volumen_popup_animacion = self.volumen_popup_animacion.wrapping_add(1);
+        self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
+        let generacion = self.volumen_popup_animacion;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(
+                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
+                ))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.volumen_popup_animacion == generacion && this.volumen_popup_cerrando {
+                    this.volumen_popup_abierto = false;
+                    this.volumen_popup_cerrando = false;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Recoge el popup de volumen sin animación (cambio a inmersiva).
+    pub(crate) fn cerrar_popup_volumen_sin_animacion(&mut self) {
+        if self.volumen_popup_abierto || self.volumen_popup_cerrando {
+            self.volumen_popup_abierto = false;
+            self.volumen_popup_cerrando = false;
+            self.volumen_popup_teclado = false;
+            self.arrastrando_volumen = false;
+            self.hover_panel_volumen = false;
+            self.hover_bocina = false;
+            self.volumen_popup_animacion = self.volumen_popup_animacion.wrapping_add(1);
+            self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
+        }
     }
 
     pub(crate) fn cerrar_popup_volumen_si_lejos(&mut self, cx: &mut Context<Self>) {
@@ -480,7 +542,7 @@ impl Raiz {
         let paleta = self.paleta_reproduccion(cx);
         let actual = self.cola.actual().cloned();
         let hay_pista = actual.is_some();
-        let sin_canciones = self.canciones.is_empty();
+        let sin_contenido = self.canciones.is_empty() && self.cola.pistas().is_empty();
         let total = actual.as_ref().map(|p| p.duracion).unwrap_or_default();
         let tiempo_actual = crate::utils::formatear::duracion(self.posicion);
         let tiempo_total = crate::utils::formatear::duracion(total);
@@ -504,6 +566,9 @@ impl Raiz {
         let tenue_c = color(texto_tenue());
         if actual.is_none() && self.hover_info_barra {
             self.hover_info_barra = false;
+        }
+        if actual.is_none() && self.hover_monitor_barra {
+            self.hover_monitor_barra = false;
         }
         let hover_info = self.hover_info_barra;
 
@@ -652,7 +717,8 @@ impl Raiz {
         .etiqueta(etiqueta_play)
         .foco(self.foco_play_barra.clone())
         .grande()
-        .ampliar(crate::tema::AUMENTO_BOTON_PLAY);
+        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
+        .redondo(!reproduciendo);
         let boton_siguiente = BotonPixelado::nuevo(
             "siguiente",
             RUTA_ICONO_SIGUIENTE,
@@ -687,21 +753,32 @@ impl Raiz {
                 .left_0()
                 .size_full(),
             )
-            .when(!sin_canciones, |el| {
+            .when(!sin_contenido, |el| {
                 el.child(boton_anterior)
                     .child(boton_play)
                     .child(boton_siguiente)
             });
 
         // --- Grupo derecho ---
-        let pulso = if hay_pista {
-            div()
-                .flex()
-                .items_center()
-                .child(indicador_reproduccion(reproduciendo, acento))
-                .into_any_element()
+        // Con la vista inmersiva abierta la barra queda tapada: se reserva la
+        // caja para no mover los botones, pero no se calcula ni pinta la onda.
+        let pulso = if self.estado_pantalla == EstadoPantalla::Cerrada {
+            let foco_monitor = self.foco_monitor_barra.clone();
+            self.render_monitor_onda(
+                "monitor-barra",
+                ANCHO_ONDA_BARRA + MARGEN_ICONO * 2.0,
+                TAMANO_PUNTO,
+                &foco_monitor,
+                &paleta,
+                window,
+                cx,
+            )
         } else {
-            div().into_any_element()
+            div()
+                .flex_shrink_0()
+                .w(px(ANCHO_ONDA_BARRA + MARGEN_ICONO * 2.0))
+                .h(px(LADO_BOTON_ICONO))
+                .into_any_element()
         };
 
         let boton_menu = if hay_pista && en_coleccion {
@@ -882,22 +959,15 @@ impl Raiz {
             });
         let bounds_popup_pintura = Rc::clone(&self.bounds_popup_volumen);
         let popup_volumen = if self.volumen_popup_abierto {
-            div()
+            let contenido_popup = div()
                 .id("popup-volumen")
-                .occlude()
-                .absolute()
-                .bottom(px(crate::comps::tokens::LADO_BOTON_ICONO))
-                .right(px(-6.0))
-                .w(px(48.0))
+                .relative()
+                .w(px(ANCHO_POPUP_VOLUMEN - 2.0))
                 .py(px(ESPACIO_S))
                 .flex()
                 .flex_col()
                 .items_center()
                 .gap(px(ESPACIO_S))
-                .rounded(px(6.0))
-                .bg(color(panel()))
-                .border_1()
-                .border_color(borde_c)
                 .child(
                     canvas(
                         move |bounds, _, _| bounds_popup_pintura.set(bounds),
@@ -908,6 +978,8 @@ impl Raiz {
                     .left_0()
                     .size_full(),
                 )
+                .child(porcentaje_widget)
+                .child(carril_volumen)
                 .on_hover(move |hovered, _window, cx| {
                     debil_hover_fuera
                         .update(cx, |this, cx| {
@@ -915,6 +987,12 @@ impl Raiz {
                             if *hovered {
                                 this.volumen_popup_generacion =
                                     this.volumen_popup_generacion.wrapping_add(1);
+                                if this.volumen_popup_cerrando {
+                                    this.volumen_popup_cerrando = false;
+                                    this.volumen_popup_animacion =
+                                        this.volumen_popup_animacion.wrapping_add(1);
+                                    cx.notify();
+                                }
                             } else if this.volumen_popup_abierto
                                 && !this.arrastrando_volumen
                                 && this.volumen_editando.is_none()
@@ -923,10 +1001,34 @@ impl Raiz {
                             }
                         })
                         .ok();
-                })
-                .child(porcentaje_widget)
-                .child(carril_volumen)
-                .into_any_element()
+                });
+            let panel_volumen = div()
+                .occlude()
+                .absolute()
+                .rounded(px(6.0))
+                .bg(color(panel()))
+                .border_1()
+                .border_color(borde_c)
+                .child(contenido_popup);
+            panel_desplegable_vertical(
+                panel_volumen,
+                "popup_volumen",
+                "popup_volumen",
+                self.volumen_popup_animacion,
+                self.volumen_popup_cerrando,
+                CajaDespliegueVertical {
+                    izquierda: crate::comps::tokens::LADO_BOTON_ICONO
+                        + DESBORDE_POPUP_VOLUMEN
+                        - ANCHO_POPUP_VOLUMEN,
+                    arriba: -ALTO_ESTIMADO_VOLUMEN,
+                    ancho: ANCHO_POPUP_VOLUMEN,
+                    alto_estimado: ALTO_ESTIMADO_VOLUMEN,
+                    borde: 1.0,
+                    desde_abajo: true,
+                },
+                window,
+                cx,
+            )
         } else {
             div().into_any_element()
         };
@@ -986,8 +1088,8 @@ impl Raiz {
             boton_mini,
         );
 
-        // Sin pistas en la colección el grupo derecho queda vacío.
-        let zona_derecha = if sin_canciones {
+        // Sin pistas en la colección ni cola el grupo derecho queda vacío.
+        let zona_derecha = if sin_contenido {
             div().flex_1().min_w(px(0.0))
         } else {
             div()
@@ -1205,6 +1307,13 @@ impl Raiz {
         let fondo_barra = crate::comps::tokens::panel_traslucido(ALFA_BARRA_FLOTANTE);
         let debil_salida = debil.clone();
         let foco_reproductor = self.foco_area_reproductor.clone();
+        let opacidad_barra = match self.estado_pantalla {
+            EstadoPantalla::Abriendo | EstadoPantalla::Cerrando => {
+                opacidad_pildora_morph(self.progreso_pantalla)
+            }
+            _ => 1.0,
+        };
+        let bounds_barra = Rc::clone(&self.bounds_barra_reproductor);
         div()
             .absolute()
             .bottom(px(ESPACIO_S))
@@ -1213,6 +1322,11 @@ impl Raiz {
             .px(px(ESPACIO_S))
             .flex()
             .justify_center()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(bounds) = bounds.first() {
+                    bounds_barra.set(*bounds);
+                }
+            })
             .child(
                 div()
                     .id("barra-reproductor")
@@ -1228,6 +1342,7 @@ impl Raiz {
                     .border_color(borde_c)
                     .backdrop_blur(px(crate::tema::DESENFOQUE_BARRA_FLOTANTE))
                     .bg(fondo_barra)
+                    .opacity(opacidad_barra)
                     .on_hover(move |hovered, _window, cx| {
                         if !*hovered {
                             debil_salida
@@ -1258,6 +1373,142 @@ impl Raiz {
                             .child(zona_derecha),
                     ),
             )
+            .into_any_element()
+    }
+
+    /// Cicla la animación del monitor (hilo → amplitud → puntitos) y persiste.
+    /// En ahorro de batería queda bloqueada en los tres puntos sin cambiar la
+    /// preferencia del usuario.
+    pub(crate) fn ciclar_monitor_onda(&mut self, cx: &mut Context<Self>) {
+        if self.ahorro_bateria {
+            return;
+        }
+        self.ajustes.monitor_barra = self.ajustes.monitor_barra.siguiente();
+        self.persistir_ajustes(cx);
+        cx.notify();
+    }
+
+    /// Monitor de la pista en curso: alterna al pulsar (o con `Enter` enfocado
+    /// en modo teclado) entre las tres animaciones de `Ajustes::monitor_barra`.
+    /// `ancho_caja` y `lado_puntos` van en unidades de diseño; la casetera usa
+    /// el ancho de la portada y unos puntos algo menores que el área interna,
+    /// siempre con el alto delgado de la barra.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_monitor_onda(
+        &mut self,
+        id: &'static str,
+        ancho_caja: f32,
+        lado_puntos: f32,
+        foco: &FocusHandle,
+        paleta: &PaletaAlbum,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self.cola.actual().is_none() {
+            self.hover_monitor_barra = false;
+            return div().into_any_element();
+        }
+        let debil_onda = cx.entity().downgrade();
+        let debil_hover_monitor = cx.entity().downgrade();
+        let foco_click = foco.clone();
+        let enfocado = anillo_visible(Some(foco), window);
+        let reproduciendo = self.reproduciendo;
+        let hover_monitor = self.hover_monitor_barra;
+        let acento = color(paleta.acento);
+        let panel_alt_c = color(paleta.panel_alt);
+        let ancho_onda = (ancho_caja - 2.0 * MARGEN_ICONO).max(0.0);
+        let modo = self.ajustes.monitor_barra.efectivo(self.ahorro_bateria);
+        let contenido: AnyElement = match modo {
+            MonitorBarra::Puntitos => indicador_reproduccion_con_alfa(
+                reproduciendo,
+                acento,
+                lado_puntos,
+                if hover_monitor {
+                    ALFA_PAUSA_PUNTOS_HOVER
+                } else {
+                    ALFA_PAUSA_PUNTOS
+                },
+            ),
+            modo => {
+                let reduce = cx.reduce_motion();
+                let objetivo = if reproduciendo && !reduce { 1.0 } else { 0.0 };
+                if reduce {
+                    self.onda_intensidad = 0.0;
+                } else {
+                    let ahora = std::time::Instant::now();
+                    let dt = self.onda_instante.map_or(0.0, |antes| {
+                        (ahora - antes).as_secs_f32().clamp(0.0, 0.05)
+                    });
+                    self.onda_instante = Some(ahora);
+                    let tau = if objetivo > self.onda_intensidad {
+                        MS_SUBIDA_ONDA as f32 / 1000.0
+                    } else {
+                        MS_CAIDA_ONDA as f32 / 1000.0
+                    };
+                    let paso = 1.0 - (-dt / tau).exp();
+                    self.onda_intensidad += (objetivo - self.onda_intensidad) * paso;
+                    if (objetivo - self.onda_intensidad).abs() < 0.01 {
+                        self.onda_intensidad = objetivo;
+                    }
+                }
+                if reproduciendo && !reduce {
+                    if let Some(motor) = &self.motor {
+                        self.onda_picos = motor.onda();
+                    }
+                }
+                let animando = (objetivo - self.onda_intensidad).abs() > 0.001;
+                match modo {
+                    MonitorBarra::OndaAmplitud => indicador_onda_amplitud(
+                        self.onda_picos,
+                        acento,
+                        self.onda_intensidad,
+                        animando,
+                        hover_monitor,
+                        ancho_onda,
+                    ),
+                    _ => indicador_onda(
+                        self.onda_picos,
+                        acento,
+                        self.onda_intensidad,
+                        animando,
+                        hover_monitor,
+                        ancho_onda,
+                    ),
+                }
+            }
+        };
+        div()
+            .id(id)
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .w(px(ancho_caja))
+            .h(px(LADO_BOTON_ICONO))
+            .track_focus(foco)
+            .on_hover(move |hovered, _window, cx| {
+                debil_hover_monitor
+                    .update(cx, |this, cx| {
+                        if this.hover_monitor_barra != *hovered {
+                            this.hover_monitor_barra = *hovered;
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+            })
+            .on_click(move |_, window, cx| {
+                foco_click.focus(window, cx);
+                debil_onda
+                    .update(cx, |this, cx| this.ciclar_monitor_onda(cx))
+                    .ok();
+            })
+            .child(
+                silueta_pixelada(panel_alt_c, RECORTE_BOTON)
+                    .opacity(if hover_monitor { 1.0 } else { 0.0 }),
+            )
+            .child(contenido)
+            .when(enfocado, |el| el.child(anillo_foco_pixelado(RECORTE_BOTON)))
             .into_any_element()
     }
 }

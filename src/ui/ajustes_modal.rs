@@ -1547,7 +1547,7 @@ impl Raiz {
         let debil_tab_carpetas = debil.clone();
         let debil_tab_app = debil.clone();
         // Mismo diseño que las pestañas del lector de letras (punto 5 del pulido):
-        // borde inferior de 2 px, padding 14×8, texto LabelSmall y anillo opaco.
+        // borde inferior de 2 px, relleno 12×4, texto LabelSmall y anillo opaco.
         let hover_tab = color(PaletaAlbum::del_tema().hover());
         let pestana_boton = |id: &'static str,
                              etiqueta: SharedString,
@@ -1562,7 +1562,7 @@ impl Raiz {
                 .track_focus(&foco)
                 .relative()
                 .px(px(ESPACIO_M))
-                .py(px(ESPACIO_S))
+                .py(px(ESPACIO_S / 2.0))
                 .border_b_2()
                 .border_color(if activa { acento } else { borde_c })
                 .text_size(px(TEXTO_M))
@@ -2338,8 +2338,7 @@ impl Raiz {
                 .items_center()
                 .justify_center()
                 .gap(px(ESPACIO_S))
-                .px(px(ESPACIO_S))
-                .py(px(ESPACIO_M))
+                .p(px(ESPACIO_S))
                 .flex_1()
                 .min_w(px(0.0))
                 .rounded(px(crate::tema::RADIO_TARJETA))
@@ -4239,7 +4238,8 @@ pub(super) fn tarjeta_ajuste(
     let _ = panel_c;
     div()
         .w_full()
-        .p(px(ESPACIO_M))
+        .px(px(ESPACIO_M))
+        .py(px(ESPACIO_S))
         .rounded(px(6.0))
         .border_1()
         .border_color(borde_c)

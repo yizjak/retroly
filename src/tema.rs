@@ -216,6 +216,24 @@ pub const ALFA_BARRA_FLOTANTE: u8 = 0xCC;
 pub const DESENFOQUE_BARRA_FLOTANTE: f32 = 16.0;
 /// Radio de desenfoque del fondo del panel derecho de la mini.
 pub const DESENFOQUE_MINI: f32 = 3.0;
+/// Monitor de forma de onda del grupo derecho de la barra.
+pub const ANCHO_ONDA_BARRA: f32 = 48.0;
+pub const ALTO_ONDA_BARRA: f32 = 22.0;
+pub const RADIO_PUNTO_ONDA: f32 = 1.5;
+/// Grosor de cada uno de los dos hilos (graves y agudos).
+pub const GROSOR_HILO_ONDA: f32 = 2.0;
+/// Techo de la amplitud respecto a la mitad del alto del monitor.
+pub const ALTURA_ONDA: f32 = 1.0;
+/// Peso del lado propio de cada hilo del monitor: con el signo en contra invade
+/// el otro lado un `1 - 2 * SESGO_ONDA` (0.6 con 0.2).
+pub const SESGO_ONDA: f32 = 0.2;
+/// Piso de normalización del monitor: por debajo no se amplifica el silencio.
+pub const PISO_ONDA: f32 = 0.06;
+/// Exponente de la curva relativa del monitor (más alto, valles más marcados).
+pub const CURVA_ONDA: f32 = 1.3;
+/// Constantes de tiempo de subida y caída de la envolvente del monitor (ms).
+pub const MS_SUBIDA_ONDA: u64 = 60;
+pub const MS_CAIDA_ONDA: u64 = 120;
 /// Ancho de la portada en las cuadrículas.
 pub const LADO_PORTADA: f32 = 162.0;
 
@@ -225,7 +243,7 @@ pub const PALETA_OSCURA: Paleta = Paleta {
     panel_alt: 0x232323,
     texto: 0xe6e6e6,
     texto_tenue: 0x8a8a8a,
-    acento: 0xb6f542,
+    acento: 0x94da19,
     borde: 0x2e2e2e,
     peligro: 0xff6b6b,
     sobre_acento: 0x0e0e0e,

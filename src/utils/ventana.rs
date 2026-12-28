@@ -407,10 +407,28 @@ fn calcular_bounds(
     Bounds::new(point(px(x), px(y)), size(px(ancho), px(alto)))
 }
 
+/// Tamaño y posición a restaurar: si el monitor guardado sigue existiendo se
+/// reutilizan; si había monitor guardado pero ya no está, se descartan ambos
+/// para abrir centrada con el tamaño por defecto en un monitor visible.
+fn datos_restauracion(
+    pantalla: Option<&str>,
+    encontrada: bool,
+    tamano: Option<(f32, f32)>,
+    posicion: Option<(f32, f32)>,
+) -> (Option<(f32, f32)>, Option<(f32, f32)>) {
+    if encontrada || pantalla.is_none() {
+        (tamano, posicion)
+    } else {
+        (None, None)
+    }
+}
+
 /// Calcula las bounds iniciales de la ventana principal en píxeles lógicos.
 ///
-/// Prioridad: monitor bajo el cursor (Windows), pantalla guardada, pantalla
-/// principal. La posición guardada solo se reutiliza si su centro cae dentro.
+/// Prioridad: pantalla guardada (con su posición y tamaño); si ya no está
+/// disponible, monitor bajo el cursor (Windows), primario o primero visible,
+/// centrada con el tamaño por defecto. La posición guardada solo se reutiliza
+/// si su centro cae dentro de la pantalla elegida.
 pub fn bounds_iniciales(
     cx: &App,
     tamano: Option<(f32, f32)>,
@@ -429,10 +447,14 @@ pub fn bounds_iniciales(
                     .find(|monitor| monitor.id == id)
                     .cloned()
             });
-            let objetivo = guardada
-                .or_else(|| monitores.iter().find(|monitor| monitor.primary).cloned())
-                .or_else(|| monitores.first().cloned());
-            if let Some(monitor) = objetivo {
+            let visible = monitores
+                .iter()
+                .find(|monitor| monitor.primary)
+                .or_else(|| monitores.first())
+                .cloned();
+            let (tamano, posicion) =
+                datos_restauracion(pantalla, guardada.is_some(), tamano, posicion);
+            if let Some(monitor) = guardada.or(visible) {
                 return (calcular_bounds(monitor.bounds, tamano, posicion), None);
             }
         }
@@ -452,13 +474,13 @@ pub fn bounds_iniciales(
             })
             .cloned()
     });
-
-    let objetivo = pantalla_del_cursor(cx)
-        .or(guardada)
+    let visible = pantalla_del_cursor(cx)
         .or_else(|| cx.primary_display())
         .or_else(|| pantallas.first().cloned());
+    let (tamano, posicion) =
+        datos_restauracion(pantalla, guardada.is_some(), tamano, posicion);
 
-    let Some(pantalla) = objetivo else {
+    let Some(pantalla) = guardada.or(visible) else {
         let (ancho, alto) = tamano.unwrap_or((1100.0, 750.0));
         let ancho = ancho.max(crate::tema::escalar(ANCHO_MINIMO_VENTANA));
         let alto = alto.max(crate::tema::escalar(ALTO_MINIMO_VENTANA));
@@ -980,6 +1002,32 @@ fn capturar_entrada_x11(ventana: isize) {
     }
 
     *captura = Some(CapturaEntradaX11 { conexion, ventana });
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::datos_restauracion;
+
+    #[test]
+    fn la_ventana_restaura_datos_solo_si_el_monitor_guardado_existe() {
+        let tamano = Some((1400.0, 900.0));
+        let posicion = Some((100.0, 80.0));
+        assert_eq!(
+            datos_restauracion(Some("monitor-a"), true, tamano, posicion),
+            (tamano, posicion)
+        );
+        // Monitor guardado ausente: tamaño y posición por defecto.
+        assert_eq!(
+            datos_restauracion(Some("monitor-a"), false, tamano, posicion),
+            (None, None)
+        );
+        // Sin monitor guardado (config antigua o primer arranque): se conservan
+        // los datos disponibles.
+        assert_eq!(
+            datos_restauracion(None, false, tamano, posicion),
+            (tamano, posicion)
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]

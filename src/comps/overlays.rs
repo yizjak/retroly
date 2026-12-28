@@ -102,6 +102,29 @@ fn opacidad_cierre(progreso: f32) -> f32 {
     1.0 - t * t
 }
 
+/// Caja de un panel desplegable solo en vertical (el ancho no se recorta).
+#[derive(Clone, Copy, Debug)]
+pub struct CajaDespliegueVertical {
+    /// Borde izquierdo final.
+    pub izquierda: f32,
+    /// Borde superior final de referencia (calculado con `alto_estimado`).
+    pub arriba: f32,
+    pub ancho: f32,
+    /// Alto total de referencia (incluido el borde) mientras no se ha medido
+    /// el contenido.
+    pub alto_estimado: f32,
+    /// Grosor del borde exterior en cada lado.
+    pub borde: f32,
+    /// `true` crece desde abajo hacia arriba; `false`, desde arriba hacia abajo.
+    pub desde_abajo: bool,
+}
+
+#[derive(Clone, Copy)]
+enum ModoDespliegue {
+    Esquina(EsquinaDespliegue),
+    Vertical { desde_abajo: bool },
+}
+
 /// Despliega un panel con una máscara que crece desde `caja.esquina`.
 ///
 /// El panel debe llevar su chrome completo (fondo, borde, radio y sombra) y un
@@ -120,8 +143,71 @@ pub fn panel_desplegable(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let id: SharedString = id.into();
-    let clave: SharedString = clave_medida.into();
+    panel_desplegable_modo(
+        panel,
+        id.into(),
+        clave_medida.into(),
+        generacion,
+        cerrando,
+        caja.izquierda,
+        caja.arriba,
+        caja.ancho,
+        caja.alto_estimado,
+        caja.borde,
+        ModoDespliegue::Esquina(caja.esquina),
+        window,
+        cx,
+    )
+}
+
+/// Como [`panel_desplegable`], pero la máscara solo crece en alto (sin recorte
+/// horizontal): desde abajo hacia arriba o desde arriba hacia abajo.
+#[allow(clippy::too_many_arguments)]
+pub fn panel_desplegable_vertical(
+    panel: Div,
+    id: impl Into<SharedString>,
+    clave_medida: impl Into<SharedString>,
+    generacion: u64,
+    cerrando: bool,
+    caja: CajaDespliegueVertical,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    panel_desplegable_modo(
+        panel,
+        id.into(),
+        clave_medida.into(),
+        generacion,
+        cerrando,
+        caja.izquierda,
+        caja.arriba,
+        caja.ancho,
+        caja.alto_estimado,
+        caja.borde,
+        ModoDespliegue::Vertical {
+            desde_abajo: caja.desde_abajo,
+        },
+        window,
+        cx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn panel_desplegable_modo(
+    panel: Div,
+    id: SharedString,
+    clave: SharedString,
+    generacion: u64,
+    cerrando: bool,
+    izquierda_base: f32,
+    arriba_base: f32,
+    ancho: f32,
+    alto_estimado: f32,
+    borde: f32,
+    modo: ModoDespliegue,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let medicion = window
         .use_keyed_state(
             SharedString::from(format!("medida_panel_desplegable_{clave}")),
@@ -131,13 +217,25 @@ pub fn panel_desplegable(
         .read(cx)
         .clone();
     let medicion_prepintado = Rc::clone(&medicion);
-    let panel = match caja.esquina {
-        EsquinaDespliegue::ArribaIzquierda => {
+    let panel = match modo {
+        ModoDespliegue::Esquina(EsquinaDespliegue::ArribaIzquierda) => {
             panel.flex().items_start().justify_start()
         }
-        EsquinaDespliegue::ArribaDerecha => panel.flex().items_start().justify_end(),
-        EsquinaDespliegue::AbajoIzquierda => panel.flex().items_end().justify_start(),
-        EsquinaDespliegue::AbajoDerecha => panel.flex().items_end().justify_end(),
+        ModoDespliegue::Esquina(EsquinaDespliegue::ArribaDerecha) => {
+            panel.flex().items_start().justify_end()
+        }
+        ModoDespliegue::Esquina(EsquinaDespliegue::AbajoIzquierda) => {
+            panel.flex().items_end().justify_start()
+        }
+        ModoDespliegue::Esquina(EsquinaDespliegue::AbajoDerecha) => {
+            panel.flex().items_end().justify_end()
+        }
+        ModoDespliegue::Vertical { desde_abajo: true } => {
+            panel.flex().items_end().justify_center()
+        }
+        ModoDespliegue::Vertical { desde_abajo: false } => {
+            panel.flex().items_start().justify_center()
+        }
     }
     .overflow_hidden()
     .on_children_prepainted(move |bounds, _, app| {
@@ -168,35 +266,48 @@ pub fn panel_desplegable(
             move |el, progreso| {
                 let alto = medicion
                     .get()
-                    .map_or(caja.alto_estimado, |alto| alto + 2.0 * caja.borde)
+                    .map_or(alto_estimado, |alto| alto + 2.0 * borde)
                     .max(0.0);
                 let (ancho_visible, alto_visible, opacidad) = if cerrando {
-                    (caja.ancho, alto, opacidad_cierre(progreso))
+                    (ancho, alto, opacidad_cierre(progreso))
                 } else {
                     let avance = avance_despliegue(progreso);
-                    (
-                        caja.ancho * avance.ancho,
-                        alto * avance.alto,
-                        avance.opacidad,
-                    )
+                    let ancho_visible = match modo {
+                        ModoDespliegue::Esquina(_) => ancho * avance.ancho,
+                        ModoDespliegue::Vertical { .. } => ancho,
+                    };
+                    (ancho_visible, alto * avance.alto, avance.opacidad)
                 };
-                let desde_derecha = matches!(
-                    caja.esquina,
-                    EsquinaDespliegue::ArribaDerecha | EsquinaDespliegue::AbajoDerecha
-                );
-                let desde_abajo = matches!(
-                    caja.esquina,
-                    EsquinaDespliegue::AbajoIzquierda | EsquinaDespliegue::AbajoDerecha
-                );
-                let izquierda = if desde_derecha {
-                    caja.izquierda + caja.ancho - ancho_visible
-                } else {
-                    caja.izquierda
-                };
-                let arriba = if desde_abajo {
-                    caja.arriba + caja.alto_estimado - alto_visible
-                } else {
-                    caja.arriba
+                let (izquierda, arriba) = match modo {
+                    ModoDespliegue::Esquina(esquina) => {
+                        let desde_derecha = matches!(
+                            esquina,
+                            EsquinaDespliegue::ArribaDerecha | EsquinaDespliegue::AbajoDerecha
+                        );
+                        let desde_abajo = matches!(
+                            esquina,
+                            EsquinaDespliegue::AbajoIzquierda | EsquinaDespliegue::AbajoDerecha
+                        );
+                        let izquierda = if desde_derecha {
+                            izquierda_base + ancho - ancho_visible
+                        } else {
+                            izquierda_base
+                        };
+                        let arriba = if desde_abajo {
+                            arriba_base + alto_estimado - alto_visible
+                        } else {
+                            arriba_base
+                        };
+                        (izquierda, arriba)
+                    }
+                    ModoDespliegue::Vertical { desde_abajo } => {
+                        let arriba = if desde_abajo {
+                            arriba_base + alto_estimado - alto_visible
+                        } else {
+                            arriba_base
+                        };
+                        (izquierda_base, arriba)
+                    }
                 };
                 el.left(px(izquierda))
                     .top(px(arriba))

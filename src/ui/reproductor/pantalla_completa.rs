@@ -2,7 +2,8 @@
 //! casete y controles.
 
 use crate::tema::{
-    AUMENTO_BOTON_PLAY, ICONO_M, INTERLINEADO_TEXTO, TEXTO_L, TEXTO_M, TEXTO_TITULO, alto_linea,
+    ALFA_BARRA_FLOTANTE, AUMENTO_BOTON_PLAY, DESENFOQUE_BARRA_FLOTANTE, ICONO_M,
+    INTERLINEADO_TEXTO, RADIO_TARJETA, TEXTO_L, TEXTO_M, TEXTO_TITULO, alto_linea,
 };
 use crate::tema::{ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
@@ -15,7 +16,7 @@ use gpui::{
     ParentElement, Point, SharedString, Styled, Window, WindowControlArea,
     canvas, div, img, svg,
 };
-use crate::comps::tokens::{a_diseno, px};
+use crate::comps::tokens::{a_diseno, panel_traslucido, px};
 
 use crate::ajustes::PestanaLetras;
 use crate::comps::controles::BotonPixelado;
@@ -29,7 +30,6 @@ use crate::ui::reproductor::casete::{
     preparar_placas_casete, render_carrete, render_casete, render_panel_casetera,
     relleno_casetera, relleno_horizontal_casetera, sombra_audio, soltar_imagenes_casete,
 };
-use crate::ui::indicador::indicador_reproduccion_lado;
 use crate::ui::raiz::Raiz;
 use crate::ui::reproductor::barra_play::{
     ancho_tiempo, con_tooltip, porcentaje_editable,
@@ -54,10 +54,11 @@ const MS_ESPERA_PALETA_PANTALLA: u64 = 260;
 const MS_VELO_CASETERA: u64 = 200;
 /// Duración de la sacudida del casete al cambiar de pista.
 const MS_SACUDIDA_CASETE: u64 = 520;
+/// Fracción de la altura de la casetera/casete que baja al empezar a abrir.
+const FRACCION_DESPLAZAMIENTO_ENTRADA_CASETE: f32 = 0.20;
 /// Amplitud máxima de la inclinación ficticia durante la sacudida.
 const AMPLITUD_SACUDIDA: f32 = 2.0;
 const ESCALA_CASETE: f32 = 1.05;
-const PUNTO_CABECERA: f32 = 7.0;
 const ALTO_CABECERA: f32 = 26.0;
 const SEGUNDOS_ENTRADA_RESPLANDOR: f32 = 3.0;
 const SEGUNDOS_SALIDA_RESPLANDOR: f32 = 3.0;
@@ -153,6 +154,88 @@ pub(crate) fn progreso_pantalla(
     }
 }
 
+/// Altura visible (en unidades de diseño) de la casetera o del casete suelto,
+/// la misma que usan `render_casete`/`render_panel_casetera`.
+fn altura_casete_pantalla(alto_ventana: f32, ancho_ventana: f32, casete_suelto: bool) -> f32 {
+    let alto_casete = (alto_ventana * 0.45).clamp(120.0, 400.0) * ESCALA_CASETE;
+    if casete_suelto {
+        let relleno_h = relleno_horizontal_casetera(alto_casete);
+        let ancho = (alto_casete * (890.0 / 564.0))
+            .min((ancho_ventana - 40.0 - 2.0 * relleno_h).max(1.0));
+        ancho * (564.0 / 890.0)
+    } else {
+        alto_casete + 2.0 * relleno_casetera(alto_casete)
+    }
+}
+
+/// Deslizamiento de la casetera/casete al abrir la inmersiva: empieza un 20 %
+/// de su altura más abajo y sube a su sitio con ease-out cúbico. Solo al abrir
+/// y sin letras; al cerrar no hay animación inversa.
+pub(crate) fn desplazamiento_entrada_casete(
+    estado: EstadoPantalla,
+    letras_visibles: bool,
+    transcurrido: Duration,
+    altura: f32,
+) -> f32 {
+    if estado != EstadoPantalla::Abriendo || letras_visibles {
+        return 0.0;
+    }
+    let duracion = MS_ABRIR_PANTALLA as f32 / 1000.0;
+    let avance = (transcurrido.as_secs_f32() / duracion).clamp(0.0, 1.0);
+    let suave = 1.0 - (1.0 - avance).powi(3);
+    (1.0 - suave) * altura * FRACCION_DESPLAZAMIENTO_ENTRADA_CASETE
+}
+
+/// Fundido del contenido de la barra al empezar a expandirse hacia la vista
+/// inmersiva: desaparece en el primer 30 % del recorrido (como la píldora de
+/// Mensajes que se abre en panel).
+pub(crate) fn opacidad_pildora_morph(progreso: f32) -> f32 {
+    (1.0 - progreso.clamp(0.0, 1.0) / 0.3).clamp(0.0, 1.0)
+}
+
+/// Caja, radio y fundidos del morph entre la barra flotante y la inmersiva.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MorphPantalla {
+    pub izquierda: f32,
+    pub arriba: f32,
+    pub ancho: f32,
+    pub alto: f32,
+    pub radio: f32,
+    pub opacidad_panel: f32,
+    pub fondo: f32,
+    pub borde: f32,
+    pub desenfoque: bool,
+}
+
+/// Expande la caja de la barra (`origen`) hasta toda la ventana: el borde y el
+/// radio se asientan mientras el contenido del panel entra entre el 40 % y el
+/// 100 % del recorrido.
+pub(crate) fn morph_pantalla(
+    origen: Bounds<gpui::Pixels>,
+    destino_ancho: f32,
+    destino_alto: f32,
+    progreso: f32,
+    radio_barra: f32,
+) -> MorphPantalla {
+    let t = progreso.clamp(0.0, 1.0);
+    let ox = f32::from(origen.origin.x);
+    let oy = f32::from(origen.origin.y);
+    let ow = f32::from(origen.size.width);
+    let oh = f32::from(origen.size.height);
+    let fondo = (t / 0.35).clamp(0.0, 1.0);
+    MorphPantalla {
+        izquierda: ox * (1.0 - t),
+        arriba: oy * (1.0 - t),
+        ancho: ow + (destino_ancho - ow) * t,
+        alto: oh + (destino_alto - oh) * t,
+        radio: radio_barra * (1.0 - t),
+        opacidad_panel: ((t - 0.4) / 0.6).clamp(0.0, 1.0),
+        fondo,
+        borde: (1.0 - t / 0.5).clamp(0.0, 1.0),
+        desenfoque: t < 0.35,
+    }
+}
+
 fn envolvente_resplandor(segundos: f32, duracion: Duration) -> f32 {
     let total = duracion.as_secs_f32();
     if total <= 0.0 {
@@ -170,7 +253,7 @@ impl Raiz {
         cx: &mut Context<Self>,
     ) {
         self.orden_abierto = false;
-        self.volumen_popup_abierto = false;
+        self.cerrar_popup_volumen_sin_animacion();
         if matches!(
             self.estado_pantalla,
             EstadoPantalla::Abriendo | EstadoPantalla::Abierta
@@ -651,6 +734,9 @@ impl Raiz {
             focos.push(self.foco_etiqueta_casete.clone());
         } else {
             focos.push(self.foco_casetera.clone());
+            if self.cola.actual().is_some() {
+                focos.push(self.foco_monitor_casetera.clone());
+            }
         }
         focos.push(self.foco_seek_pantalla.clone());
         focos.push(self.foco_mini_pantalla.clone());
@@ -725,6 +811,10 @@ impl Raiz {
                 true
             }
             "enter" if sin_mods => {
+                if self.foco_monitor_casetera.is_focused(window) {
+                    self.ciclar_monitor_onda(cx);
+                    return true;
+                }
                 if self.foco_casetera.is_focused(window)
                     || self.foco_etiqueta_casete.is_focused(window)
                 {
@@ -898,7 +988,6 @@ impl Raiz {
         let panel_alt_c = color(paleta.panel_alt);
         let debil = cx.entity().downgrade();
 
-        let alto_ventana = a_diseno(f32::from(window.viewport_size().height));
         let menu_fallback_x =
             f32::from(window.viewport_size().width) - crate::tema::escalar(8.0);
         let reproduciendo = self.reproduciendo;
@@ -1144,11 +1233,6 @@ impl Raiz {
                     //NoRevisadoLinux: en Linux el arrastre lo lleva el gestor.
                     .occlude()
                     .window_control_area(WindowControlArea::Drag)
-                    .child(indicador_reproduccion_lado(
-                        reproduciendo,
-                        acento,
-                        PUNTO_CABECERA,
-                    ))
                     .child(
                         div()
                             .font_family(FAMILIA_FUENTE)
@@ -1269,7 +1353,8 @@ impl Raiz {
         } else {
             cadena(Clave::ComunReproducir)
         })
-        .foco(self.foco_play_pantalla.clone());
+        .foco(self.foco_play_pantalla.clone())
+        .redondo(!reproduciendo);
         let debil_siguiente = debil.clone();
         let boton_siguiente = BotonPixelado::nuevo(
             "pantalla_siguiente",
@@ -1525,31 +1610,78 @@ impl Raiz {
                     .child(bloque_volumen),
             );
 
-        let progreso = self.progreso_pantalla;
-        let desplazamiento = (1.0 - progreso) * (alto_ventana + 40.0);
+        let progreso = self.progreso_pantalla.clamp(0.0, 1.0);
+        let tamano_ventana = window.viewport_size();
+        let ancho_ventana_px = f32::from(tamano_ventana.width);
+        let alto_ventana_px = f32::from(tamano_ventana.height);
+        let bounds_barra = self.bounds_barra_reproductor.get();
+        let origen = if f32::from(bounds_barra.size.width) > 0.5
+            && f32::from(bounds_barra.size.height) > 0.5
+        {
+            bounds_barra
+        } else {
+            Bounds::new(
+                Point::new(gpui::px(0.0), gpui::px(0.0)),
+                gpui::size(gpui::px(ancho_ventana_px), gpui::px(alto_ventana_px)),
+            )
+        };
+        let caja = morph_pantalla(
+            origen,
+            ancho_ventana_px,
+            alto_ventana_px,
+            progreso,
+            f32::from(px(RADIO_TARJETA)),
+        );
+        let fondo_mezcla = mezclar_hsla(
+            panel_traslucido(ALFA_BARRA_FLOTANTE),
+            fondo_inicial,
+            caja.fondo,
+        );
+        let fondo_caja = Hsla {
+            a: fondo_mezcla.a * caja.fondo,
+            ..fondo_mezcla
+        };
+        let mut caja_morph = div()
+            .absolute()
+            .left(gpui::px(caja.izquierda))
+            .top(gpui::px(caja.arriba))
+            .w(gpui::px(caja.ancho))
+            .h(gpui::px(caja.alto))
+            .rounded(gpui::px(caja.radio))
+            .overflow_hidden()
+            .bg(fondo_caja);
+        let borde_interior = if caja.borde > 0.001 {
+            caja_morph = caja_morph.border_1().border_color(Hsla {
+                a: caja.borde,
+                ..color(crate::tema::borde())
+            });
+            1.0
+        } else {
+            0.0
+        };
+        if caja.desenfoque {
+            caja_morph =
+                caja_morph.backdrop_blur(px(DESENFOQUE_BARRA_FLOTANTE));
+        }
+        // El contenido se queda fijo a tamaño de ventana y la caja lo recorta:
+        // así no se recompone mientras crece (mismo truco que los menús).
         // El fundido de fondo va en una capa hija propia: envolver toda la
         // inmersiva en un `with_animation` con id por generación cambiaba el
         // id global de sus descendientes y reiniciaba sus estados (el fundido
         // de la carátula de la casetera volvía a empezar: parpadeo).
-        let mut overlay = div()
-            .id("pantalla-inmersiva")
-            .occlude()
-            .track_focus(&self.foco_pantalla)
+        let mut capa_contenido = div()
             .absolute()
-            .left_0()
-            .right_0()
-            .top(px(desplazamiento))
-            .bottom_0()
+            .left(gpui::px(-(caja.izquierda + borde_interior)))
+            .top(gpui::px(-(caja.arriba + borde_interior)))
+            .w(gpui::px(ancho_ventana_px))
+            .h(gpui::px(alto_ventana_px))
             .flex()
             .flex_col()
-            .bg(fondo_inicial)
-            .text_color(texto_c)
-            .font_family(FAMILIA_UI)
-            .opacity(progreso.max(0.0).min(1.0));
+            .opacity(caja.opacidad_panel);
         if let Some(transicion) = transicion_fondo_actual
             && transicion.desde != transicion.hacia
         {
-            overlay = overlay.child(
+            capa_contenido = capa_contenido.child(
                 div()
                     .absolute()
                     .inset_0()
@@ -1569,10 +1701,25 @@ impl Raiz {
                     ),
             );
         }
-        let overlay = overlay
+        let altura_casete = altura_casete_pantalla(
+            a_diseno(alto_ventana_px),
+            a_diseno(ancho_ventana_px),
+            self.vista_casete_suelto,
+        );
+        let desplazamiento_casete = desplazamiento_entrada_casete(
+            self.estado_pantalla,
+            self.letras_visibles,
+            self.inicio_pantalla
+                .map(|inicio| inicio.elapsed())
+                .unwrap_or_default(),
+            altura_casete,
+        );
+        let capa_contenido = capa_contenido
             .child(cabecera)
             .child(
                 div()
+                    .relative()
+                    .top(px(desplazamiento_casete))
                     .flex()
                     .flex_col()
                     .flex_1()
@@ -1581,7 +1728,16 @@ impl Raiz {
                     .justify_center()
                     .child(contenido),
             )
-            .child(controles)
+            .child(controles);
+        let overlay = div()
+            .id("pantalla-inmersiva")
+            .occlude()
+            .track_focus(&self.foco_pantalla)
+            .absolute()
+            .inset_0()
+            .text_color(texto_c)
+            .font_family(FAMILIA_UI)
+            .child(caja_morph.child(capa_contenido))
             .into_any_element();
         Some(overlay)
     }
@@ -2042,6 +2198,16 @@ impl Raiz {
                 .child(cadena(Clave::ComunSinReproduccion))
                 .into_any_element(),
         };
+        let foco_monitor = self.foco_monitor_casetera.clone();
+        let monitor = self.render_monitor_onda(
+            "monitor-casetera",
+            lado_portada,
+            ICONO_M * 0.75,
+            &foco_monitor,
+            &paleta,
+            window,
+            cx,
+        );
         let contenido = div()
             .flex()
             .flex_col()
@@ -2059,6 +2225,7 @@ impl Raiz {
                     .child(carrete_der),
             )
             .child(textos)
+            .when(pista.is_some(), |el| el.child(monitor))
             .into_any_element();
 
         // Suavizado del resplandor sin cambiar la estructura del árbol: así
@@ -2171,6 +2338,107 @@ mod pruebas {
             progreso_pantalla(false, Duration::from_millis(MS_CERRAR_PANTALLA)),
             0.0
         );
+    }
+
+    #[test]
+    fn la_casetera_entra_desde_abajo_solo_al_abrir() {
+        use super::{
+            desplazamiento_entrada_casete, EstadoPantalla,
+            FRACCION_DESPLAZAMIENTO_ENTRADA_CASETE,
+        };
+        let altura = 400.0;
+        let inicio = altura * FRACCION_DESPLAZAMIENTO_ENTRADA_CASETE;
+        assert_eq!(
+            desplazamiento_entrada_casete(EstadoPantalla::Abriendo, false, Duration::ZERO, altura),
+            inicio
+        );
+        let medio = desplazamiento_entrada_casete(
+            EstadoPantalla::Abriendo,
+            false,
+            Duration::from_millis(MS_ABRIR_PANTALLA / 2),
+            altura,
+        );
+        assert!(medio > 0.0 && medio < inicio);
+        assert_eq!(
+            desplazamiento_entrada_casete(
+                EstadoPantalla::Abriendo,
+                false,
+                Duration::from_millis(MS_ABRIR_PANTALLA),
+                altura
+            ),
+            0.0
+        );
+        assert_eq!(
+            desplazamiento_entrada_casete(
+                EstadoPantalla::Abriendo,
+                true,
+                Duration::ZERO,
+                altura
+            ),
+            0.0
+        );
+        assert_eq!(
+            desplazamiento_entrada_casete(
+                EstadoPantalla::Abierta,
+                false,
+                Duration::ZERO,
+                altura
+            ),
+            0.0
+        );
+        assert_eq!(
+            desplazamiento_entrada_casete(
+                EstadoPantalla::Cerrando,
+                false,
+                Duration::ZERO,
+                altura
+            ),
+            0.0
+        );
+    }
+
+    #[test]
+    fn el_morph_expande_la_barra_y_funde_contenidos() {
+        use super::{morph_pantalla, opacidad_pildora_morph};
+        let origen = gpui::Bounds::new(
+            gpui::Point::new(gpui::px(100.0), gpui::px(500.0)),
+            gpui::size(gpui::px(400.0), gpui::px(96.0)),
+        );
+        let inicio = morph_pantalla(origen, 1000.0, 700.0, 0.0, 12.0);
+        assert_eq!(inicio.izquierda, 100.0);
+        assert_eq!(inicio.arriba, 500.0);
+        assert_eq!(inicio.ancho, 400.0);
+        assert_eq!(inicio.alto, 96.0);
+        assert_eq!(inicio.radio, 12.0);
+        assert_eq!(inicio.opacidad_panel, 0.0);
+        assert_eq!(inicio.fondo, 0.0);
+        assert_eq!(inicio.borde, 1.0);
+        assert!(inicio.desenfoque);
+        assert_eq!(opacidad_pildora_morph(0.0), 1.0);
+        assert!((opacidad_pildora_morph(0.15) - 0.5).abs() < 1e-4);
+        assert_eq!(opacidad_pildora_morph(0.3), 0.0);
+
+        let mitad = morph_pantalla(origen, 1000.0, 700.0, 0.5, 12.0);
+        assert!((mitad.izquierda - 50.0).abs() < 1e-4);
+        assert!((mitad.arriba - 250.0).abs() < 1e-4);
+        assert!((mitad.ancho - 700.0).abs() < 1e-4);
+        assert!((mitad.alto - 398.0).abs() < 1e-4);
+        assert!((mitad.radio - 6.0).abs() < 1e-4);
+        assert!((mitad.opacidad_panel - 1.0 / 6.0).abs() < 1e-4);
+        assert_eq!(mitad.fondo, 1.0);
+        assert_eq!(mitad.borde, 0.0);
+        assert!(!mitad.desenfoque);
+
+        let fin = morph_pantalla(origen, 1000.0, 700.0, 1.0, 12.0);
+        assert_eq!(fin.izquierda, 0.0);
+        assert_eq!(fin.arriba, 0.0);
+        assert_eq!(fin.ancho, 1000.0);
+        assert_eq!(fin.alto, 700.0);
+        assert_eq!(fin.radio, 0.0);
+        assert_eq!(fin.opacidad_panel, 1.0);
+        assert_eq!(fin.fondo, 1.0);
+        assert_eq!(fin.borde, 0.0);
+        assert!(!fin.desenfoque);
     }
 
     #[test]

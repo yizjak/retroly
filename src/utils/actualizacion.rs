@@ -161,6 +161,7 @@ fn instalar_linux(archivo: &Path) -> Result<Instalacion, String> {
 
 /// Nombre libre en una carpeta para no sobrescribir un archivo existente
 /// (`retroly.appimage` → `retroly-2.appimage`, `retroly-3.appimage`…).
+#[cfg(target_os = "linux")]
 fn ruta_descarga_libre(carpeta: &Path, nombre: &Path) -> PathBuf {
     let directo = carpeta.join(nombre);
     if !directo.exists() {
@@ -191,6 +192,7 @@ fn ruta_descarga_libre(carpeta: &Path, nombre: &Path) -> PathBuf {
 mod pruebas {
     use super::*;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn no_sobrescribe_una_descarga_existente() {
         let carpeta = std::env::temp_dir().join(format!(

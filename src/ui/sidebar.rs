@@ -1,7 +1,7 @@
 //! Sidebar del shell GPUI: categorías, acciones y plegado animado.
 
 use crate::tema::{TEXTO_S, TEXTO_M};
-use crate::tema::{ESPACIO_M, ESPACIO_S};
+use crate::tema::ESPACIO_S;
 use gpui::prelude::*;
 use gpui::{
     AnimationExt as _, AnyElement, Context, Div, FocusHandle, Hsla, IntoElement, ParentElement,
@@ -33,13 +33,15 @@ use crate::tema::anillo_foco;
 const ANCHO_MIN_TEXTO: f32 = 140.0;
 /// Recorte de esquina del resalte y la selección de las filas.
 const RECORTE_FILA: f32 = 4.0;
-/// Relleno de las filas (izquierda, derecha, arriba y abajo simétricos).
+/// Relleno horizontal de las filas.
 const RELLENO_FILA: f32 = ESPACIO_S;
+/// Relleno vertical de las filas, más estrecho que el horizontal.
+const RELLENO_FILA_V: f32 = ESPACIO_S / 2.0;
 /// Muelle crítico del resalte deslizante (~200 ms, sin rebote).
 const MUELLE_RESALTE: SpringConfig = SpringConfig::new(987.0, 62.8, 1.0);
-/// Alto de una fila de categoría: línea de texto base + relleno simétrico.
+/// Alto de una fila de categoría: línea de texto base + relleno vertical.
 fn alto_fila() -> f32 {
-    crate::tema::alto_linea(TEXTO_M, crate::tema::INTERLINEADO_TEXTO) + RELLENO_FILA * 2.0
+    crate::tema::alto_linea(TEXTO_M, crate::tema::INTERLINEADO_TEXTO) + RELLENO_FILA_V * 2.0
 }
 
 /// Anillo de foco de 2 px fuera de la fila (no desplaza ni la recorta).
@@ -143,63 +145,47 @@ impl Raiz {
             boton_alternar
         };
 
-        // Expandido: «RETROLY» a la izquierda y el botón a la derecha.
-        // Contraído: el botón centrado con zona de arrastre a ambos lados.
+        // El botón pasa sin saltos de centrado (contraído) a la izquierda
+        // (expandido); «RETROLY» va a su lado y la versión al borde derecho.
+        let margen_contraido = (crate::tema::ANCHO_LATERAL_CONTRAIDO - LADO_BOTON_ICONO) / 2.0;
+        let avance = ((self.ancho_lateral - crate::tema::ANCHO_LATERAL_CONTRAIDO)
+            / (crate::tema::ANCHO_LATERAL - crate::tema::ANCHO_LATERAL_CONTRAIDO))
+            .clamp(0.0, 1.0);
+        let relleno_izquierdo =
+            margen_contraido + (PADDING_BARRA_TITULO - margen_contraido) * avance;
         //NoRevisadoLinux: el arrastre de la franja superior depende del gestor
         //de ventanas en Linux.
-        let barra_superior: AnyElement = if mostrar_textos {
-            div()
-                .w_full()
-                .h(px(ALTO_BARRA_TITULO))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(ESPACIO_S))
-                .px(px(PADDING_BARRA_TITULO))
-                .child(
-                    div()
-                        .id("sidebar_superior")
-                        .flex_1()
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .window_control_area(WindowControlArea::Drag)
-                        .child(
+        let barra_superior: AnyElement = div()
+            .w_full()
+            .h(px(ALTO_BARRA_TITULO))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(ESPACIO_S))
+            .pl(px(relleno_izquierdo))
+            .pr(px(PADDING_BARRA_TITULO))
+            .child(boton_alternar)
+            .child(
+                div()
+                    .id("sidebar_superior")
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .window_control_area(WindowControlArea::Drag)
+                    .when(mostrar_textos, |el| {
+                        el.child(
                             div()
                                 .text_size(px(TEXTO_M))
                                 .text_color(color(crate::tema::texto_tenue()))
                                 .opacity(opacidad_textos)
                                 .font_family(familia_ui())
                                 .child(cadena(Clave::SidebarMarca)),
-                        ),
-                )
-                .child(boton_alternar)
-                .into_any_element()
-        } else {
-            div()
-                .w_full()
-                .h(px(ALTO_BARRA_TITULO))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .px(px(PADDING_BARRA_TITULO))
-                .child(
-                    div()
-                        .id("sidebar_contraida_izquierda")
-                        .flex_1()
-                        .h_full()
-                        .window_control_area(WindowControlArea::Drag),
-                )
-                .child(boton_alternar)
-                .child(
-                    div()
-                        .id("sidebar_contraida_derecha")
-                        .flex_1()
-                        .h_full()
-                        .window_control_area(WindowControlArea::Drag),
-                )
-                .into_any_element()
-        };
+                        )
+                    }),
+            )
+            .into_any_element();
 
         let total_albumes = self.coleccion.albums.len();
         let total_canciones = self.coleccion.total_pistas;
@@ -226,8 +212,9 @@ impl Raiz {
             .flex_1()
             .min_h(px(0.0))
             .w_full()
-            .p(px(RELLENO_FILA))
-            .gap(px(ESPACIO_M))
+            .px(px(RELLENO_FILA))
+            .pb(px(RELLENO_FILA))
+            .gap(px(ESPACIO_S))
             .items_center();
 
         let posicion_resalte = CATEGORIAS_SIDEBAR
@@ -235,7 +222,7 @@ impl Raiz {
             .filter(|categoria| self.categoria_visible(**categoria))
             .position(|categoria| *categoria == actual);
         if let Some(posicion) = posicion_resalte {
-            let y = RELLENO_FILA + posicion as f32 * (alto_fila + ESPACIO_M);
+            let y = posicion as f32 * (alto_fila + ESPACIO_S);
             cuerpo = cuerpo.child(
                 div()
                     .absolute()
@@ -537,7 +524,7 @@ fn fila_categoria(
         .items_center()
         .w_full()
         .px(px(RELLENO_FILA))
-        .py(px(RELLENO_FILA))
+        .py(px(RELLENO_FILA_V))
         .gap(px(SEPARACION_ICONO_TEXTO))
         .when(!mostrar_textos, |el| el.justify_center())
         .child(icono_el)
@@ -643,7 +630,7 @@ fn fila_accion(
         .items_center()
         .w_full()
         .px(px(RELLENO_FILA))
-        .py(px(RELLENO_FILA))
+        .py(px(RELLENO_FILA_V))
         .gap(px(SEPARACION_ICONO_TEXTO))
         .when(!mostrar_textos, |el| el.justify_center())
         .child(icono_el)

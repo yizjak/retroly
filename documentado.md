@@ -108,21 +108,35 @@ firma, componente, medida o pitfall va en este archivo.
   180° (usado en contraer/expandir). `F1`/`F2` y las filas ATAJOS/AJUSTES
   llaman a `abrir_atajos`/`abrir_ajustes`.
 - **Cambio de categoría animado**: `Raiz::fijar_categoria` no aplica el cambio
-  al instante; `pagina_con_transicion_categoria` (en `Raiz::vista`, alrededor
-  de `render_vista`) envuelve el contenido con `with_animation`:
-  - Salida (`categoria_salida_{generacion}`, 80 ms, ease-in cuadrático):
-    opacidad `1→0` y `relative().top(-8·dir·p)`.
-  - Entrada (`categoria_entrada_{generacion}`, 140 ms, ease-out cúbico):
-    opacidad `0→1` y `top(+8·dir·(1-p))`.
-  `dir` = +1 si el destino está más abajo en `CATEGORIAS_SIDEBAR` y -1 si está
-  arriba. Un clic en otra categoría durante la salida conserva `generacion` (el
-  fundido no se reinicia), actualiza `destino`/`direccion` y aplaza el cambio
-  con `generacion_espera_categoria`; el temporizador aplica la categoría con
-  `aplicar_categoria` y pasa a la fase de entrada con el mismo `generacion`.
-  `reduce_motion` aplica el cambio al instante (GPUI pinta la entrada en su
-  estado final). `transicion_categoria` empieza en `None`: el arranque no anima
-  ni envuelve la página; tras el primer cambio el envoltorio permanece con el
-  id de entrada estable (animación terminada, sin coste).
+  al instante; la máquina `TransicionCategoria` (fases `Estable`/`Salida`/
+  `Entrada`, `velo` 0..1 y `offset` en px) la avanza un bucle de frames de
+  16 ms (`iniciar_bucle_transicion_categoria`/`avanzar_transicion_categoria`,
+  reloj `Instant` real, no un temporizador fijo de salida):
+  - Salida (130 ms, smoothstep): el velo `0→1` y el contenido se desplaza a
+    `-8·dir`; al llegar a 1 (velo opaco) se llama a `aplicar_categoria` y
+    arranca la entrada con reloj propio. El cambio nunca ocurre antes de que la
+    salida termine, así que no hay corte a mitad de fundido aunque un frame se
+    retrase.
+  - Entrada (165 ms, ease-out cúbico): el velo `1→0`, el contenido entra desde
+    `+8·dir` hasta 0 y `mezcla_paleta` va de 0 a 1. `paleta_interfaz` devuelve
+    `paleta_desde.mezclar(paleta_base, mezcla_paleta)` (`PaletaAlbum::mezclar`,
+    RGB por canal), así la barra de título, el sidebar y los controles cambian
+    de paleta sin saltos al salir de un detalle adaptado; `render_barra_titulo`
+    mezcla su borde desde el de la vista adaptada (o el del tema) al del tema
+    (el fondo de la barra sigue la regla de página adaptada, sin animarse).
+  `pagina_con_transicion_categoria` (en `Raiz::vista`, alrededor de
+  `render_vista`) mantiene el envoltorio desde la primera transición y pinta
+  un `div` absoluto con `bg(tema::fondo()).opacity(velo)` sobre el contenido en
+  lugar de aplicar `.opacity` al contenido: el velo funde tarjetas, sombras y
+  carátulas como un todo sin transparencias internas, y el fondo de página
+  (mismo color) no parpadea al cambiar. `dir` = +1 si el destino está más abajo
+  en `CATEGORIAS_SIDEBAR` y -1 si está arriba. Un clic en otra categoría
+  durante la salida conserva el fundido y solo cambia `destino` (reancla
+  `velo`/`offset` si cambia el sentido); cancelar con la categoría actual pasa
+  a entrada desde el velo actual; interrumpir una entrada arranca la salida
+  desde el velo/offset actuales. `reduce_motion` aplica el cambio al instante.
+  `transicion_categoria` empieza en `None`: el arranque no anima ni envuelve la
+  página.
 - **Cuadro de orden**: el botón captura su rectángulo con un `canvas` en
   `bounds_orden` y el panel se ancla ahí; despliegue por máscara de 200 ms y
   cierre con fundido de 120 ms + 20 ms de margen (`panel_desplegable`), con id
@@ -472,12 +486,104 @@ firma, componente, medida o pitfall va en este archivo.
   `.borde_thumb(Hsla)`; `fraccion_desde_y` invierte el eje. El reloj usa
   `periodo_reloj(sonando, visible)`: ~30 fps solo con audio y ventana visible;
   el indicador de tres puntos comparte `PULSO_INICIO` y `brillo_pulso` (fase
-  triangular con desfase de 1/3 entre puntos).
+  triangular con desfase de 1/3 entre puntos). El grupo derecho de la barra
+  monta el monitor (`ui/reproductor/onda.rs`) con tres animaciones que se
+  ciclan al pulsar: `indicador_onda` (`hilo_frecuenciador`) pinta en un `canvas`
+  dos hilos en un único relleno `PathBuilder::fill` con `FillRule::NonZero`:
+  cada hilo es una cinta de ancho constante con normal media por vértice
+  (evita el trazado por CPU de `PathBuilder::stroke`, tiny-skia), uno por
+  cada banda (graves y agudos), ambos oscilando a los dos lados del centro:
+  `perfil_onda` toma la muestra dominante con signo de cada bloque relativa al
+  máximo absoluto de su ventana (con piso `PISO_ONDA` para no amplificar el
+  silencio), la eleva a `CURVA_ONDA` (tabla `CURVA_LUT` con interpolación
+  lineal en vez de `powf`), la suaviza con los vecinos con el signo,
+  la multiplica por la ventana de Hann (cero en los extremos, máximo en el
+  centro) y la acota a `ALTURA_ONDA` (techo común). `hilo_inclinado(perfil,
+  lado)` inclina cada hilo a su lado (`+1` arriba para graves, `-1` abajo para
+  agudos): con el signo a favor alcanza su altura máxima (`SESGO_ONDA * |p| +
+  (1 - SESGO_ONDA) * p`) y con el signo en contra cruza al otro lado solo una
+  fracción (`1 - 2 * SESGO_ONDA`, 0.6 con `SESGO_ONDA = 0.2`), así se cruzan
+  sin mezclarse del todo y nunca quedan planos en el centro salvo en calma o
+  pausa; en calma ambos caen al centro y, al no haber línea base aparte, forman
+  por sí solos la línea central. Un punto redondeado (radio `RADIO_PUNTO_ONDA`)
+  en cada extremo. `indicador_onda_amplitud` (`onda_amplitud`) pinta la banda
+  simétrica rellena original (`PathBuilder::fill`) con la línea base, los
+  mismos puntos y `perfil_amplitud`: pico combinado `max(|grave|, |agudo|)` de
+  cada bloque normalizado y con la misma curva, suavizado y ventana; ambos
+  comparten `marco_onda` (canvas de ancho paramétrico, en unidades de diseño,
+  con petición de frame si `animando`),
+  `suavizar_y_ventanear` (ventana de Hann en `VENTANA_HANN`, sin `cos` por
+  frame) y `puntos_dibujo`/`indice_muestra`: la curva se pinta con 25 puntos
+  en la barra (<80 px) o 45 en la casetera, muestreando los 48 bloques tanto en
+  la banda rellena (sin `Vec` intermedio) como en las cintas. El color es el acento de la barra; la envolvente
+  `intensidad` escala la amplitud y la opacidad (`color.opacity(alfa + (1 -
+  alfa) * intensidad)`, 0.4 en pausa u 0.9 con la caja en hover, para que el
+  acento no se pierda contra el fondo del hover), así que al plegarse queda la
+  línea central atenuada y translúcida y al sonar recupera el acento pleno.
+  La caja del monitor mide `ANCHO_ONDA_BARRA + 2 * MARGEN_ICONO` por
+  `LADO_BOTON_ICONO` y centra el contenido (espaciado interior); en hover pinta
+  `silueta_pixelada(color(paleta.panel_alt), RECORTE_BOTON)`, el mismo fondo
+  que `BotonPixelado` de los botones vecinos, sin tooltip; el estado vive en
+  `Raiz::hover_monitor_barra` y lo actualiza `on_hover` (también sube la
+  opacidad de pausa de los puntos con `indicador_reproduccion_con_alfa`,
+  `ALFA_PAUSA_PUNTOS_HOVER` 0.85 frente a 0.25). Todo el widget lo monta
+  `Raiz::render_monitor_onda(id, ancho_caja, lado_puntos, foco, paleta, window,
+  cx)`: la barra lo llama con `ANCHO_ONDA_BARRA + 2 * MARGEN_ICONO` y
+  `TAMANO_PUNTO`, y la casetera de la inmersiva con `lado_portada` e
+  `ICONO_M * 0.75`, así que la caja mide el ancho de la portada con el alto
+  delgado de la barra (`LADO_BOTON_ICONO`), va bajo la info de la canción, el
+  `canvas` de onda se estira a lo ancho con `ALTO_ONDA_BARRA` fijo y los puntos
+  de `Puntitos` se centran algo menores que el área interna; el de la barra no
+  se calcula con la vista inmersiva abierta (`EstadoPantalla != Cerrada`), solo
+  se reserva su caja; ambas leen el mismo
+  `Ajustes::monitor_barra` y el clic cicla la opción compartida
+  (`Raiz::ciclar_monitor_onda`). `Raiz::iniciar_vigilancia_energia` crea
+  `utils::energia::VigilanciaEnergia`, que envía el estado inicial y cada
+  cambio al canal: en Windows usa el evento WinRT
+  `PowerManager::EnergySaverStatusChanged` (con `GetSystemPowerStatus` como
+  respaldo) y en Linux un hilo con `PropertiesChanged` de power-profiles-daemon
+  (solo zbus; sin el servicio no aplica cambios); actualiza `Raiz::ahorro_bateria`:
+  con ahorro activo `MonitorBarra::efectivo` fuerza `Puntitos`, el clic no
+  cambia el ajuste y al desactivarse vuelve la animación elegida. Cada
+  monitor tiene su `FocusHandle`
+  (`foco_monitor_barra` y `foco_monitor_casetera`): `.track_focus`, anillo de
+  `anillo_foco_pixelado(RECORTE_BOTON)` con `anillo_visible`, está en la lista
+  de recorrido de su sección (`handles_seccion` del reproductor y
+  `focos_pantalla` bajo la casetera) y `Enter` sin modificadores llama a
+  `ciclar_monitor_onda` consumiendo la tecla, igual que el clic. La
+  intensidad es una envolvente en `Raiz` (`onda_intensidad`, `onda_picos`,
+  `onda_instante`) que persigue 1/0 con constantes `MS_SUBIDA_ONDA` /
+  `MS_CAIDA_ONDA`; mientras no asienta, el prepaint del `canvas` pide el
+  siguiente frame con `window.request_animation_frame()` (al pausar o terminar
+  el reloj de 30 fps ya no repinta, y así se pliega igualmente sin cortes); al
+  recuperarse vuelve a subir. Con `reduce_motion` queda plano. Un clic sobre el
+  monitor (o sobre el indicador de tres puntos, `indicador_reproduccion`)
+  cicla `Ajustes::monitor_barra`: `MonitorBarra::HiloFrecuenciador`
+  (`hilo_frecuenciador`, por defecto) → `OndaAmplitud` (`onda_amplitud`) →
+  `Puntitos` (`puntitos`) → vuelta; se persiste con `Raiz::persistir_ajustes`.
+  El antiguo `onda_barra` booleano se migra en `cargar` (`false` → `Puntitos`,
+  `true` → `HiloFrecuenciador`) y deja de escribirse. Medidas y curvas en
+  `tema.rs` (`ANCHO_ONDA_BARRA`, `ALTO_ONDA_BARRA`, `GROSOR_HILO_ONDA`,
+  `RADIO_PUNTO_ONDA`, `ALTURA_ONDA`, `PISO_ONDA`, `CURVA_ONDA`, `SESGO_ONDA`).
 - **Inmersiva**: `EstadoPantalla` (`Cerrada/Abriendo/Abierta/
   Cerrando`) se anima con `progreso_pantalla` por `on_next_frame`
-  (`pantalla_frame_activo` evita cadenas duplicadas) y desplazamiento vertical;
-  al completar `Abierta`, `Render for Raiz` usa `vista_pantalla` para no
-  reconstruir la base. El fondo mezcla `Hsla` con `mezclar_hsla` durante 360 ms
+  (`pantalla_frame_activo` evita cadenas duplicadas). El overlay es un morph
+  tipo burbuja de chat (`ui/reproductor/pantalla_completa.rs`): la barra captura
+  su caja bordeada en `Raiz::bounds_barra_reproductor` con
+  `on_children_prepainted` y `morph_pantalla` interpola `left/top/w/h` desde esa
+  caja hasta toda la ventana al abrir y al revés al cerrar (`radio` baja de
+  `RADIO_TARJETA` a 0, `borde` se funde en 50 %, fondo translúcido→`fondo_inicial`
+  en 35 %, `desenfoque` hasta 35 %); el contenido de la inmersiva se maqueta fijo
+  al tamaño de ventana y la caja lo recorta, con opacidad `((t-0.4)/0.6)` y la
+  barra con `opacidad_pildora_morph` `(1 - t/0.3)` (la barra cubre su reproductor
+  con esa opacidad mientras el estado sea `Abriendo`/`Cerrando`). Si la caja de
+  la barra aún no está medida se usa la ventana completa como origen.
+  `desplazamiento_entrada_casete` aplica al contenedor central de la casetera o
+  casete un `top` del 20 % de su altura (`altura_casete_pantalla`: panel de la
+  casetera o alto proporcional del casete suelto) que baja a 0 con ease-out
+  cúbico durante `MS_ABRIR_PANTALLA`, solo en `Abriendo` y sin letras visibles.
+  El fondo
+  mezcla `Hsla` con `mezclar_hsla` durante 360 ms
   (`TransicionFondo`) y solo pide frames mientras dura la transición.
   `ui/reproductor/casete.rs` compone placas, bobinas con `Transformation::rotate`, cinta y
   etiqueta (`EtiquetaCasete`); la casetera pinta el casete detrás del vidrio
@@ -559,7 +665,9 @@ firma, componente, medida o pitfall va en este archivo.
   `cola_temporal`; `reconciliar_cola` conserva las pistas externas existentes y
   usa el mismo `siguiente_que_sobrevive` que la cola normal; `salir_cola_temporal`
   restaura `bucle`/`repetir_actual` y `terminar_cola_temporal` restaura la
-  sesión guardada. El reloj sigue activo con la mini abierta
+  sesión guardada. Si el archivo abierto ya es la pista actual restaurada (sin
+  motor) o en pausa, `abrir_archivos` la reproduce; si suena, no la reinicia.
+  El reloj sigue activo con la mini abierta
   (`ventana_visible || mini_handle.is_some()`). El velo de hover de la carátula
   de la casetera pinta su propio `rounded(px(radio_interior))` (GPUI 0.3 no
   recorta hijos redondeados).
@@ -821,8 +929,10 @@ firma, componente, medida o pitfall va en este archivo.
   transparente la zona desenfocada se pinta opaca (comprobar con Mica).
 - Inmersiva: `EstadoPantalla` (`Cerrada/Abriendo/Abierta/Cerrando`) avanza con
   `progreso_pantalla` por `on_next_frame` (`pantalla_frame_activo` evita cadenas
-  duplicadas); al completar `Abierta`, `Render for Raiz` usa `vista_pantalla`
-  para no reconstruir la base. `abrir_pantalla` deja `inicio_pantalla = None` y
+  duplicadas). El overlay expande la caja de la barra hasta la ventana completa
+  con `morph_pantalla` (misma fórmula al abrir y al cerrar; contenido fijo al
+  tamaño de ventana recortado por la caja y barra atenuada con
+  `opacidad_pildora_morph`). `abrir_pantalla` deja `inicio_pantalla = None` y
   difiere un frame (`pantalla_inicio_diferido`/`encolar_frame_pantalla`) para que
   la primera apertura no salte `ease_out_quint`; con `reduce_motion` abre directa
   en `Abierta` con `progreso = 1.0`. Filas: seek → transporte grande → volumen
@@ -833,7 +943,8 @@ firma, componente, medida o pitfall va en este archivo.
   `bounds_transporte_pantalla` y `factor_transporte_pantalla` (250 ms + 30 ms de
   retardo `ease_out_back` al abrir; 220 ms al cerrar). La cabecera tiene arrastre
   en título y huecos (con `h(ALTO_CABECERA)` explícito y `.occlude()`; un
-  `h_full()` en fila automática puede medir 0 y perder `HTCAPTION`), minimizar
+  `h_full()` en fila automática puede medir 0 y perder `HTCAPTION`), título
+  `CASETE`/`LETRAS` solo (sin indicador de puntos), minimizar
   solo sin barra nativa, bajar (`cerrar_pantalla`) y X (`quitar_cola`), botones a
   medida normal y menú anclado a su botón. El overlay se pinta antes de
   popups/menús/modales. `TransicionFondo` (`{desde, hacia, generacion}`) funde el
@@ -897,7 +1008,12 @@ firma, componente, medida o pitfall va en este archivo.
   juego exacto pinta el último; solo sin ninguno cae al SVG en vivo. La portada
   grande rota con `caratulas::rotar_grande(actual, anterior, nuevo)` y
   `CacheCaratulas::eliminar` suelta la antepasada (RGBA y tile del atlas) aunque
-  estuviera pintada. Las carátulas redondeadas llevan `.rounded(...)` en el
+  estuviera pintada. `CacheCaratulas::marcar_visibles` (llamado por
+  `render_albumes` con las portadas de las tarjetas renderizadas; se limpia al
+  salir de la rejilla) impide que `recortar` expulse carátulas en pantalla: el
+  presupuesto de 16 MB es blando cuando la ventana grande o el zoom al 80 %
+  muestran más carátulas y evita el ciclo de expulsar/recargar que las hacía
+  pestañear. Las carátulas redondeadas llevan `.rounded(...)` en el
   propio `img` (GPUI no recorta el hijo con el `rounded` del contenedor):
   rejilla, casetera, transición y mini (`rounded_tl` al radio ajustado).
   `desplazamiento_sacudida_en` produce la oscilación amortiguada de 520 ms al
@@ -926,7 +1042,9 @@ firma, componente, medida o pitfall va en este archivo.
   filtra a 200 ms) y `BarraTareas::actualizar` (deduplicado).
   `alternar_reproduccion`, `reproducir_cola_actual`, fin de pista, detener y cola
   temporal llaman a `sincronizar_sistemas` para Play/Pausa inmediato aunque la
-  principal esté oculta; `BarraTareas::refrescar_textos` republica tooltips tras
+  principal esté oculta; `poner_cola_actual(reproducir)` carga la pista con
+  `MotorAudio::reproducir` o `MotorAudio::cargar_en_pausa` y siguiente/anterior
+  conservan el estado de pausa; `BarraTareas::refrescar_textos` republica tooltips tras
   cambiar idioma. El reloj sigue activo con `ventana_visible || mini_handle.is_some()`.
 - Listados visibles: `indices_visibles`, `artistas_visibles`,
   `canciones_visibles` y `favoritos_*` devuelven `Rc<Vec<…>>` cacheado por
@@ -941,9 +1059,10 @@ firma, componente, medida o pitfall va en este archivo.
   existente y `sonando_desde` decide la etiqueta «Pausa».
 - `raiz.rs` también conserva los atajos de ratón/teclado globales y
   `Raiz::manejar_tecla_soltar` (corta `Ctrl+Tab` y `KeyUp` de `Espacio`), la
-  máquina de transición de categoría (`TransicionCategoria`, salida 80 ms /
-  entrada 140 ms, `reduce_motion` instantáneo, `pagina_con_transicion_categoria`)
-  y `aplicar_categoria`/`fijar_categoria` descritos en §1.
+  máquina de transición de categoría (`TransicionCategoria`, salida 130 ms /
+  entrada 165 ms con velo del fondo del tema y mezcla de paleta de interfaz,
+  `reduce_motion` instantáneo, `pagina_con_transicion_categoria`) y
+  `aplicar_categoria`/`fijar_categoria` descritos en §1.
 
 ##### Mini reproductor
 
@@ -959,7 +1078,10 @@ firma, componente, medida o pitfall va en este archivo.
   actualización). `on_window_should_close` devuelve `false` y programa la vuelta
   para que Alt+F4/WM_CLOSE dejen solo la principal. La chincheta usa
   `fijar_siempre_encima` (`ShowWindow`/`SetWindowPos` en Windows y
-  `_NET_WM_STATE_ABOVE` en X11; WSLg no anuncia ABOVE). En Linux publica
+  `_NET_WM_STATE_ABOVE` en X11; WSLg no anuncia ABOVE) directamente con la
+  `Window` actual al pulsar/`Enter`, no con `mini_handle.update`: durante el
+  despacho de la propia mini su ventana ya está fuera de `cx.windows` y el
+  `update` reentrante falla en silencio. En Linux publica
   `WM_NORMAL_HINTS` con mínimo = máximo (`fijar_tamano_fijo`), vuelve a `360×160`
   si el gestor la maximiza y su topbar solo muestra chincheta (X/minimizar los
   aporta el marco del gestor).
@@ -1039,7 +1161,7 @@ firma, componente, medida o pitfall va en este archivo.
 
 - El resalte del sidebar es un único fondo absoluto tras las filas
   (`silueta_pixelada` de `ancho_fila` ×
-  `alto_linea(TEXTO_M, INTERLINEADO_TEXTO) + 2·RELLENO_FILA`; las filas fijan ese
+  `alto_linea(TEXTO_M, INTERLINEADO_TEXTO) + 2·RELLENO_FILA_V`; las filas fijan ese
   alto y `flex_shrink_0` para que no se encojan con poco espacio al subir el zoom)
   y mueve su `top` con `with_spring(SpringConfig::new(987., 62.8, 1.))`
   (~200 ms crítico, id `resalte_categoria_sidebar`); el objetivo es
@@ -1130,6 +1252,7 @@ reproductor.play();
 - Para que el volumen de la app no altere la medida, el envoltorio va **dentro** de lo que se pasa a `Player::append`: rodio aplica `set_volume` con un `amplify` **posterior** en la cadena.
 - Implementa `Source` delegando `current_span_len`, `channels`, `sample_rate` y `total_duration`, y **reenvía `try_seek`** (`rodio::source::SeekError`): el método por defecto devuelve `NotSupported` y rompería `Player::try_seek`.
 - En `Iterator::next` se acumulan las muestras por bloques (p. ej. 512) y se publica una envolvente RMS en un `Arc<AtomicU32>` (`f32::to_bits`, `Ordering::Relaxed`). El ataque rápido y la caída lenta viven en el bloque, así la UI puede leer el nivel en cada frame sin tocar el hilo de audio.
+- **Onda de la barra:** el mismo bloque publica dos picos con signo (la muestra dominante `max |muestra|` de cada banda, conservando su signo) en `HistorialOnda`, un anillo de `BLOQUES_ONDA` (48) pares de `AtomicU32` (graves y agudos) con índice `AtomicUsize` (`store` Release tras escribir ambos; lectura Acquire en `MotorAudio::onda() -> OndaBarra`, que devuelve los últimos bloques en orden cronológico con ceros delante). La separación es un paso bajo de un polo por muestra con corte `CORTE_GRAVES_HZ` (180 Hz): lo filtrado da la banda de graves y `muestra - filtrado` la de agudos, así cada hilo tiene su propia dinámica y el signo le permite cruzar el centro y al otro hilo. Sin locks ni reservas en el hilo de audio. `cargar`, `detener` y `buscar` limpian el anillo para no arrastrar la onda anterior (pausar no lo limpia: la UI conserva la última lectura y la pliega con su envolvente); el nivel se mide antes del volumen, así que el monitor sigue a la canción aunque el volumen esté a 0. La UI lo lee a 30 fps desde el reloj de reproducción y suaviza cada banda con la ventana de `onda.rs`.
 - `Sample` es un alias de `Float` (`f32` por defecto) y `ChannelCount` / `SampleRate` son `NonZero<u16>` / `NonZero<u32>`.
 
 
@@ -1237,6 +1360,15 @@ no recibe paleta usa los tokens de `comps::tokens` o del tema activo.
 - **Botones y controles**: `BotonPixelado::paleta(PaletaAlbum)` y
   `BotonRetro` reciben la paleta de la vista; el contorno/relleno y la pulsación
   salen de `comps::controles` (sin el tema visual de `gpui-component`).
+  `BotonPixelado::redondo(bool)` anima la cara rellena entre la silueta
+  pixelada cuadrada (`false`, icono pausa) y el círculo (`true`, icono play o
+  aleatorio) en 260 ms (`ease_out_quint`, respeta `reduce_motion`). La esquina
+  se interpola punto a punto entre la escalera de píxeles y el cuarto de círculo
+  (`pintura::puntos_forma_boton` / `pintar_forma_boton`), sin sombra
+  desplazada (la cara llena exactamente el cuadrado o el círculo del botón,
+  mismo alto que ancho), con brillo superior curvo (`pintar_brillo_redondeado`)
+  y anillo de foco (`pintar_contorno_forma`) siguiendo la misma forma. Lo usan
+  los botones play/pausa/aleatorio de barra, inmersiva y mini.
   `Deslizador` acepta `.relleno(..)`, `.carril_paleta(..)` y
   `.resalte_foco(..)`; el thumb se pinta en el acento con `comps::pintura`.
 - **Crates**: se usan las sub-crates `mcu-dynamiccolor`, `mcu-hct`, `mcu-quantize`,
@@ -1504,7 +1636,10 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   como texto y, si no son UTF-8, como `\0hex:` (`rutas_json`), sin pérdida en
   Linux ni Windows. `config.json` guarda también la posición y el UUID de pantalla de la ventana
   principal y de la mini (`mini_pantalla`), para reabrirlas en el mismo monitor
-  (`bounds_iniciales` y `abrir_mini`/`origen_mini_en_area`).
+  (`bounds_iniciales` y `abrir_mini`/`origen_mini_en_area`). `bounds_iniciales`
+  prioriza el monitor guardado sobre el cursor; si el monitor guardado ya no
+  existe, usa uno visible (cursor/primario/primero) centrada con tamaño por
+  defecto (`datos_restauracion` descarta tamaño y posición guardados).
 - Favoritos: `HashSet` de claves normalizadas para consulta O(1) por fila.
 
 ### 5.3 Colección y escaneo
@@ -2093,4 +2228,5 @@ Linux/WSLg (MPRIS, asociaciones, icono, marcos, audio y watcher) está en §5.
 
 - Toolchain por defecto `windows-gnu` **no tiene `dlltool`** → falla al compilar `windows-sys`. `rust-toolchain.toml` fija `channel = "stable"` sin triple (rustup resuelve el host); si en Windows el rustup quedó GNU, forzarlo con `rustup default stable-x86_64-pc-windows-msvc` (requiere VS 2022 Build Tools con workload C++).
 - Sin el workload C++, `link.exe` resuelve al `link.exe` de Git y da *"extra operand"*. La solución es instalar `Microsoft.VisualStudio.2022.BuildTools`.
+- Modo dev (`scripts/win.ps1 -Modo dev`): perfil `dev` con la app a `opt-level = 0`, dependencias a 3 con `debug = false`, la app con `debug = "line-tables-only"` y `linker = "rust-lld"` en `.cargo/config.toml` para Windows x64 (`rust-lld` viene en el sysroot y enlaza más rápido que `link.exe`). El script sondea `src/`, `recursos/`, `Cargo.toml` y `build.rs` cada 300 ms, espera a que los guardados se asienten, cierra la instancia anterior antes de compilar (Windows bloquea el `.exe` al enlazar) y relanza; si la compilación falla sigue esperando al siguiente guardado. Antes de compilar o relanzar consulta `GET /api/session/active` con el CLI de OpenCode (`opencode-cli.exe api get ...`, localizado por el proceso de Rune, el PATH o `%APPDATA%\rune-opencode.stable\cli`) y espera hasta que no haya sesiones activas cuya `location.directory` sea este repo (incluye subagentes); si no encuentra el CLI avisa una vez y sigue sin esperar agentes. La previa actual sigue abierta mientras espera y también espera a que no haya procesos `cargo`/`rustc` en marcha antes de construir. Al arrancar y después de cada build comprueba con `icacls` si `target\` o `target\debug\Retroly.exe` tienen integridad baja (típico si el build lo hizo un sandbox como Codex) y los pasa a nivel medio con `icacls` (sin `/T`: `target`, `target\debug` con `(OI)(CI)M` y el `.exe` con `M`); si la propia terminal es de baja integridad no puede repararlo, avisa con el comando a ejecutar y no lanza la previa. Cualquier otro Retroly abierto estorba por la instancia única. Cambiar el perfil o el linker recompila las dependencias una vez.
 

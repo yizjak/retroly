@@ -59,6 +59,7 @@ claves! {
     TituloListaPlural => "titulo.lista.plural",
     TituloColaSingular => "titulo.cola.singular",
     TituloColaPlural => "titulo.cola.plural",
+    TituloColaTemporal => "titulo.cola.temporal",
     VistaAlbum => "vista.album",
     VistaArtista => "vista.artista",
     VistaLista => "vista.lista",

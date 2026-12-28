@@ -14,7 +14,7 @@ use gpui::{
     FontWeight, Hsla, IntoElement, Point, RenderImage, SvgSize, Transformation, canvas, div,
     ease_out_quint, fill, img, linear_color_stop, linear_gradient, point, radians, size, svg,
 };
-use crate::comps::tokens::{a_diseno, px};
+use crate::comps::tokens::{a_diseno, con_alfa, px};
 use std::f32::consts::TAU;
 
 use crate::comps::tokens::mezclar_hsla;
@@ -86,6 +86,16 @@ const ETIQUETA_CARATULA: f32 = 70.0;
 const ETIQUETA_MARGEN_DERECHO: f32 = ETIQUETA_LEFT;
 const ETIQUETA_TITULO_PADDING: f32 = 10.0;
 const ETIQUETA_ALFA: u8 = 180;
+
+/// Centro del rótulo `RETROLY` impreso en el frente del casete, en
+/// coordenadas de diseño (donde estaba en `frente.png`).
+const MARCA_CASETE_X: f32 = 447.5;
+const MARCA_CASETE_Y: f32 = 375.0;
+/// Tamaño base del rótulo `RETROLY` (algo más de la mitad del alto de la
+/// etiqueta), en coordenadas de diseño; se escala con el casete mediante `s`.
+const MARCA_CASETE_TAMANO: f32 = ETIQUETA_CARATULA * 0.7;
+/// Desplazamiento de la sombra del rótulo, en coordenadas de diseño.
+const MARCA_SOMBRA: f32 = 2.0;
 
 const CENTRO_CARRETE: f32 = 8.0 / 64.0;
 const CRECIMIENTO_CARRETE: f32 = 0.35;
@@ -644,6 +654,41 @@ pub(crate) fn render_casete(
         // La etiqueta se mide en píxeles fijos (no por `s`),
         // solo la escala de la caja la agranda o encoge al inclinarse.
         let (frente_dx, frente_dy) = parallax(1.0, inclinacion);
+        let k = caja.escala;
+        // Rótulo del frente dibujado con DotMatrix, a media altura de la
+        // etiqueta y escalado con el casete; vive con la etiqueta para
+        // desaparecer dentro de la casetera.
+        let tamano_marca = MARCA_CASETE_TAMANO * s * k;
+        let ancho_marca = ancho * k;
+        let (marca_cx, marca_cy) = caja.punto(
+            MARCA_CASETE_X * s + frente_dx,
+            MARCA_CASETE_Y * s + frente_dy,
+        );
+        let marca = |color: Hsla, dx: f32, dy: f32| {
+            div()
+                .absolute()
+                .left(px(marca_cx - ancho_marca * 0.5 + dx))
+                .top(px(marca_cy - tamano_marca * 0.5 + dy))
+                .w(px(ancho_marca))
+                .h(px(tamano_marca))
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_family(FAMILIA_FUENTE)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(tamano_marca))
+                .line_height(px(tamano_marca))
+                .whitespace_nowrap()
+                .text_color(color)
+                .child("RETROLY")
+        };
+        contenedor = contenedor
+            .child(marca(
+                con_alfa(0x000000, 0x66),
+                MARCA_SOMBRA * s * k,
+                MARCA_SOMBRA * s * k,
+            ))
+            .child(marca(datos.acento, 0.0, 0.0));
         let ancho_etiqueta = (ancho - ETIQUETA_LEFT - ETIQUETA_MARGEN_DERECHO).max(0.0);
         let alto_etiqueta = ETIQUETA_CARATULA;
         let (etiqueta_left, etiqueta_top, etiqueta_ancho, etiqueta_alto) = caja.caja(
@@ -652,7 +697,6 @@ pub(crate) fn render_casete(
             ancho_etiqueta,
             alto_etiqueta,
         );
-        let k = caja.escala;
         let lado_caratula = ETIQUETA_CARATULA * k;
         let mut etiqueta_div = div()
             .absolute()
