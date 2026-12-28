@@ -412,7 +412,8 @@ Reglas:
   puntos sigue en listas; la casetera de la inmersiva clona el mismo monitor
   bajo la info de la canción (misma animación y clic para cambiarla, caja del
   ancho de la portada con el alto delgado de la barra y puntos algo menores que
-  el área interna); ambos monitores son enfocables en modo teclado (anillo de
+  el área interna); el de la barra no se calcula con la inmersiva abierta (solo
+  reserva su caja); ambos monitores son enfocables en modo teclado (anillo de
   foco en la caja) y `Enter` cicla la animación igual que el clic; el título de
   la inmersiva (`CASETE`/`LETRAS`) va solo, sin puntos.
 - [x] Persistencia de cola, pista en curso, volumen y tamaño/maximizado; reloj

@@ -7,10 +7,12 @@
 //!
 //! En ambas, la intensidad es la envolvente animada que los pliega al pausar.
 
+use std::sync::LazyLock;
+
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Bounds, Hsla, IntoElement, LineCap, LineJoin, PathBuilder, PathStyle, Pixels,
-    Point, StrokeOptions, Window, canvas, div, fill, point, px, size,
+    AnyElement, Bounds, FillOptions, FillRule, Hsla, IntoElement, PathBuilder, PathStyle, Pixels,
+    Point, Window, canvas, div, fill, point, px, size,
 };
 
 use crate::comps::tokens::{fu, px as px_diseno};
@@ -26,13 +28,46 @@ const OPACIDAD_PAUSA: f32 = 0.4;
 /// Opacidad de pausa sobre la caja de hover, para que el acento no se pierda
 /// contra el fondo del hover.
 const OPACIDAD_PAUSA_HOVER: f32 = 0.9;
+/// Puntos que se pintan por curva: 25 en la barra y 45 en la casetera (más
+/// ancha). Evita dibujar los 48 bloques sobre 48 px.
+const PUNTOS_BARRA: usize = 25;
+const PUNTOS_CASETERA: usize = 45;
+/// Resolución de la tabla de la curva relativa (`powf` una sola vez).
+const PASOS_CURVA: usize = 256;
+
+/// Ventana de Hann precalculada (cero en los extremos, máximo en el centro).
+static VENTANA_HANN: LazyLock<[f32; BLOQUES_ONDA]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let t = i as f32 / (BLOQUES_ONDA - 1) as f32;
+        0.5 - 0.5 * (std::f32::consts::TAU * t).cos()
+    })
+});
+
+/// Tabla de `x.powf(CURVA_ONDA)` para no llamar a `powf` en cada bloque.
+static CURVA_LUT: LazyLock<[f32; PASOS_CURVA + 1]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let x = i as f32 / PASOS_CURVA as f32;
+        x.powf(CURVA_ONDA)
+    })
+});
+
+/// Curva relativa con interpolación lineal sobre la tabla.
+#[inline]
+fn curva_relativa(x: f32) -> f32 {
+    let pos = x.clamp(0.0, 1.0) * PASOS_CURVA as f32;
+    let i = pos as usize;
+    if i >= PASOS_CURVA {
+        return 1.0;
+    }
+    let a = CURVA_LUT[i];
+    a + (CURVA_LUT[i + 1] - a) * (pos - i as f32)
+}
 
 /// Suaviza entre vecinos y aplica la ventana de Hann (cero en los extremos,
 /// máximo en el centro) y el techo común [`ALTURA_ONDA`].
 fn suavizar_y_ventanear(base: &[f32; BLOQUES_ONDA]) -> [f32; BLOQUES_ONDA] {
     std::array::from_fn(|i| {
-        let t = i as f32 / (BLOQUES_ONDA - 1) as f32;
-        let ventana = 0.5 - 0.5 * (std::f32::consts::TAU * t).cos();
+        let ventana = VENTANA_HANN[i];
         let suave = if i == 0 || i == BLOQUES_ONDA - 1 {
             base[i]
         } else {
@@ -53,7 +88,7 @@ pub(crate) fn perfil_onda(picos: &[f32; BLOQUES_ONDA]) -> [f32; BLOQUES_ONDA] {
         .max(PISO_ONDA);
     let mut base = [0.0f32; BLOQUES_ONDA];
     for (i, pico) in picos.iter().enumerate() {
-        let magnitud = (pico.abs() / maximo).clamp(0.0, 1.0).powf(CURVA_ONDA);
+        let magnitud = curva_relativa(pico.abs() / maximo);
         base[i] = if *pico < 0.0 { -magnitud } else { magnitud };
     }
     suavizar_y_ventanear(&base)
@@ -69,7 +104,7 @@ pub(crate) fn perfil_amplitud(picos: &[f32; BLOQUES_ONDA]) -> [f32; BLOQUES_ONDA
         .max(PISO_ONDA);
     let mut base = [0.0f32; BLOQUES_ONDA];
     for (i, pico) in picos.iter().enumerate() {
-        base[i] = (pico.abs() / maximo).clamp(0.0, 1.0).powf(CURVA_ONDA);
+        base[i] = curva_relativa(pico.abs() / maximo);
     }
     suavizar_y_ventanear(&base)
 }
@@ -171,6 +206,108 @@ pub(crate) fn indicador_onda_amplitud(
     })
 }
 
+/// Cuántos puntos de la curva se pintan según el ancho útil del monitor.
+fn puntos_dibujo(ancho_util: f32) -> usize {
+    if ancho_util < 80.0 {
+        PUNTOS_BARRA
+    } else {
+        PUNTOS_CASETERA
+    }
+}
+
+/// Índice del bloque fuente que corresponde al punto `j` de `n`.
+#[inline]
+fn indice_muestra(j: usize, n: usize) -> usize {
+    j * (BLOQUES_ONDA - 1) / (n - 1)
+}
+
+/// Polígono de la banda de amplitud (sin reservas intermedias).
+fn poligono_amplitud(
+    builder: &mut PathBuilder,
+    perfil: &[f32; BLOQUES_ONDA],
+    inicio_x: f32,
+    ancho_util: f32,
+    centro: f32,
+    mitad: f32,
+    n: usize,
+) {
+    let paso_x = ancho_util / (n - 1) as f32;
+    for j in 0..n {
+        let i = indice_muestra(j, n);
+        let p = Point::new(
+            px(inicio_x + j as f32 * paso_x),
+            px(centro - perfil[i] * mitad),
+        );
+        if j == 0 {
+            builder.move_to(p);
+        } else {
+            builder.line_to(p);
+        }
+    }
+    for j in (0..n).rev() {
+        let i = indice_muestra(j, n);
+        builder.line_to(Point::new(
+            px(inicio_x + j as f32 * paso_x),
+            px(centro + perfil[i] * mitad),
+        ));
+    }
+    builder.close();
+}
+
+/// Añade un hilo como cinta rellena de ancho constante con normal media por
+/// vértice: evita el trazado de `PathBuilder::stroke` (tiny-skia) por frame.
+#[allow(clippy::too_many_arguments)]
+fn anadir_hilo(
+    builder: &mut PathBuilder,
+    perfil: &[f32; BLOQUES_ONDA],
+    inicio_x: f32,
+    ancho_util: f32,
+    centro: f32,
+    mitad: f32,
+    grosor: f32,
+    n: usize,
+) {
+    let mut ys = [0.0f32; PUNTOS_CASETERA];
+    for j in 0..n {
+        ys[j] = centro - perfil[indice_muestra(j, n)] * mitad;
+    }
+    let mitad_grosor = grosor * 0.5;
+    let paso_x = ancho_util / (n - 1) as f32;
+    let mut nxs = [0.0f32; PUNTOS_CASETERA];
+    let mut nys = [0.0f32; PUNTOS_CASETERA];
+    for j in 0..n {
+        let dx = if j == 0 || j + 1 == n {
+            paso_x
+        } else {
+            2.0 * paso_x
+        };
+        let dy = if j == 0 {
+            ys[1] - ys[0]
+        } else if j + 1 == n {
+            ys[n - 1] - ys[n - 2]
+        } else {
+            ys[j + 1] - ys[j - 1]
+        };
+        let inv = mitad_grosor / (dx * dx + dy * dy).sqrt();
+        nxs[j] = -dy * inv;
+        nys[j] = dx * inv;
+    }
+    for j in 0..n {
+        let x = inicio_x + j as f32 * paso_x;
+        let p = Point::new(px(x + nxs[j]), px(ys[j] + nys[j]));
+        if j == 0 {
+            builder.move_to(p);
+        } else {
+            builder.line_to(p);
+        }
+    }
+    for j in (0..n).rev() {
+        let x = inicio_x + j as f32 * paso_x;
+        builder.line_to(Point::new(px(x - nxs[j]), px(ys[j] - nys[j])));
+    }
+    builder.close();
+}
+
 #[allow(clippy::too_many_arguments)]
 fn pintar_onda(
     window: &mut Window,
@@ -192,31 +329,39 @@ fn pintar_onda(
     let mitad = ((alto - radio * 2.0) * 0.5).max(0.0);
     let inicio_x = x0 + radio;
     let ancho_util = (ancho - radio * 2.0).max(0.0);
+    let n = puntos_dibujo(ancho_util);
 
     // Sin línea base: al estar calmados, los dos hilos plegados sobre el
     // centro forman por sí solos la línea central. Cada hilo llega a su
     // altura máxima con el signo a favor e invade un poco el otro lado con el
-    // signo en contra, así se cruzan sin mezclarse del todo.
-    pintar_hilo(
-        window,
+    // signo en contra, así se cruzan sin mezclarse del todo. Ambos van en un
+    // solo relleno `NonZero` para una única ruta por frame.
+    let mut builder = PathBuilder::fill().with_style(PathStyle::Fill(FillOptions {
+        fill_rule: FillRule::NonZero,
+    }));
+    anadir_hilo(
+        &mut builder,
         perfil_graves,
         inicio_x,
         ancho_util,
         centro,
         mitad,
         grosor_hilo,
-        color,
+        n,
     );
-    pintar_hilo(
-        window,
+    anadir_hilo(
+        &mut builder,
         perfil_agudos,
         inicio_x,
         ancho_util,
         centro,
         mitad,
         grosor_hilo,
-        color,
+        n,
     );
+    if let Ok(path) = builder.build() {
+        window.paint_path(path, color);
+    }
     pintar_puntos(window, inicio_x, x0 + ancho - radio, centro, radio, color);
 }
 
@@ -240,6 +385,7 @@ fn pintar_amplitud(
     let mitad = ((alto - radio * 2.0) * 0.5).max(0.0);
     let inicio_x = x0 + radio;
     let ancho_util = (ancho - radio * 2.0).max(0.0);
+    let n = puntos_dibujo(ancho_util);
 
     // Línea base como en el monitor original.
     let base = Bounds::new(
@@ -249,63 +395,20 @@ fn pintar_amplitud(
     window.paint_quad(fill(base, color));
 
     // Banda simétrica rellena: borde superior izquierda→derecha y vuelta abajo.
-    let puntos: Vec<(f32, f32)> = perfil
-        .iter()
-        .enumerate()
-        .map(|(i, &amplitud)| {
-            let t = i as f32 / (BLOQUES_ONDA - 1) as f32;
-            (inicio_x + t * ancho_util, centro - amplitud * mitad)
-        })
-        .collect();
     let mut builder = PathBuilder::fill();
-    for (i, &(x, y)) in puntos.iter().enumerate() {
-        let p = Point::new(px(x), px(y));
-        if i == 0 {
-            builder.move_to(p);
-        } else {
-            builder.line_to(p);
-        }
-    }
-    for &(x, y) in puntos.iter().rev() {
-        builder.line_to(Point::new(px(x), px(centro + (centro - y))));
-    }
+    poligono_amplitud(
+        &mut builder,
+        perfil,
+        inicio_x,
+        ancho_util,
+        centro,
+        mitad,
+        n,
+    );
     if let Ok(path) = builder.build() {
         window.paint_path(path, color);
     }
     pintar_puntos(window, inicio_x, x0 + ancho - radio, centro, radio, color);
-}
-
-fn pintar_hilo(
-    window: &mut Window,
-    perfil: &[f32; BLOQUES_ONDA],
-    inicio_x: f32,
-    ancho_util: f32,
-    centro: f32,
-    mitad: f32,
-    grosor: f32,
-    color: Hsla,
-) {
-    let mut builder = PathBuilder::stroke(px(grosor)).with_style(PathStyle::Stroke(StrokeOptions {
-        line_width: grosor,
-        line_cap: LineCap::Round,
-        line_join: LineJoin::Round,
-        ..Default::default()
-    }));
-    for (i, &amplitud) in perfil.iter().enumerate() {
-        let t = i as f32 / (BLOQUES_ONDA - 1) as f32;
-        let p = Point::new(
-            px(inicio_x + t * ancho_util),
-            px(centro - amplitud * mitad),
-        );
-        if i == 0 {
-            builder.move_to(p);
-        } else {
-            builder.line_to(p);
-        }
-    }
-    if let Ok(path) = builder.build() {
-        window.paint_path(path, color);
-    }
 }
 
 fn pintar_puntos(
@@ -327,8 +430,21 @@ fn pintar_puntos(
 
 #[cfg(test)]
 mod pruebas {
-    use super::{BLOQUES_ONDA, hilo_inclinado, perfil_amplitud, perfil_onda};
-    use crate::tema::{ALTURA_ONDA, SESGO_ONDA};
+    use super::{
+        BLOQUES_ONDA, curva_relativa, hilo_inclinado, perfil_amplitud, perfil_onda,
+    };
+    use crate::tema::{ALTURA_ONDA, CURVA_ONDA, SESGO_ONDA};
+
+    #[test]
+    fn la_tabla_aproxima_la_curva() {
+        for i in 0..=64 {
+            let x = i as f32 / 64.0;
+            let exacto = x.powf(CURVA_ONDA);
+            assert!((curva_relativa(x) - exacto).abs() < 1e-3);
+        }
+        assert_eq!(curva_relativa(0.0), 0.0);
+        assert_eq!(curva_relativa(1.0), 1.0);
+    }
 
     #[test]
     fn cada_hilo_alcanza_su_maximo_y_cruza_solo_un_poco() {

@@ -760,16 +760,26 @@ impl Raiz {
             });
 
         // --- Grupo derecho ---
-        let foco_monitor = self.foco_monitor_barra.clone();
-        let pulso = self.render_monitor_onda(
-            "monitor-barra",
-            ANCHO_ONDA_BARRA + MARGEN_ICONO * 2.0,
-            TAMANO_PUNTO,
-            &foco_monitor,
-            &paleta,
-            window,
-            cx,
-        );
+        // Con la vista inmersiva abierta la barra queda tapada: se reserva la
+        // caja para no mover los botones, pero no se calcula ni pinta la onda.
+        let pulso = if self.estado_pantalla == EstadoPantalla::Cerrada {
+            let foco_monitor = self.foco_monitor_barra.clone();
+            self.render_monitor_onda(
+                "monitor-barra",
+                ANCHO_ONDA_BARRA + MARGEN_ICONO * 2.0,
+                TAMANO_PUNTO,
+                &foco_monitor,
+                &paleta,
+                window,
+                cx,
+            )
+        } else {
+            div()
+                .flex_shrink_0()
+                .w(px(ANCHO_ONDA_BARRA + MARGEN_ICONO * 2.0))
+                .h(px(LADO_BOTON_ICONO))
+                .into_any_element()
+        };
 
         let boton_menu = if hay_pista && en_coleccion {
             let pista = actual.clone().unwrap_or_else(|| unreachable!());

@@ -489,11 +489,14 @@ firma, componente, medida o pitfall va en este archivo.
   triangular con desfase de 1/3 entre puntos). El grupo derecho de la barra
   monta el monitor (`ui/reproductor/onda.rs`) con tres animaciones que se
   ciclan al pulsar: `indicador_onda` (`hilo_frecuenciador`) pinta en un `canvas`
-  dos hilos con `PathBuilder::stroke` (`LineJoin::Round`), uno por
+  dos hilos en un único relleno `PathBuilder::fill` con `FillRule::NonZero`:
+  cada hilo es una cinta de ancho constante con normal media por vértice
+  (evita el trazado por CPU de `PathBuilder::stroke`, tiny-skia), uno por
   cada banda (graves y agudos), ambos oscilando a los dos lados del centro:
   `perfil_onda` toma la muestra dominante con signo de cada bloque relativa al
   máximo absoluto de su ventana (con piso `PISO_ONDA` para no amplificar el
-  silencio), la eleva a `CURVA_ONDA`, la suaviza con los vecinos con el signo,
+  silencio), la eleva a `CURVA_ONDA` (tabla `CURVA_LUT` con interpolación
+  lineal en vez de `powf`), la suaviza con los vecinos con el signo,
   la multiplica por la ventana de Hann (cero en los extremos, máximo en el
   centro) y la acota a `ALTURA_ONDA` (techo común). `hilo_inclinado(perfil,
   lado)` inclina cada hilo a su lado (`+1` arriba para graves, `-1` abajo para
@@ -508,8 +511,11 @@ firma, componente, medida o pitfall va en este archivo.
   mismos puntos y `perfil_amplitud`: pico combinado `max(|grave|, |agudo|)` de
   cada bloque normalizado y con la misma curva, suavizado y ventana; ambos
   comparten `marco_onda` (canvas de ancho paramétrico, en unidades de diseño,
-  con petición de frame si `animando`) y
-  `suavizar_y_ventanear`. El color es el acento de la barra; la envolvente
+  con petición de frame si `animando`),
+  `suavizar_y_ventanear` (ventana de Hann en `VENTANA_HANN`, sin `cos` por
+  frame) y `puntos_dibujo`/`indice_muestra`: la curva se pinta con 25 puntos
+  en la barra (<80 px) o 45 en la casetera, muestreando los 48 bloques tanto en
+  la banda rellena (sin `Vec` intermedio) como en las cintas. El color es el acento de la barra; la envolvente
   `intensidad` escala la amplitud y la opacidad (`color.opacity(alfa + (1 -
   alfa) * intensidad)`, 0.4 en pausa u 0.9 con la caja en hover, para que el
   acento no se pierda contra el fondo del hover), así que al plegarse queda la
@@ -527,7 +533,9 @@ firma, componente, medida o pitfall va en este archivo.
   `ICONO_M * 0.75`, así que la caja mide el ancho de la portada con el alto
   delgado de la barra (`LADO_BOTON_ICONO`), va bajo la info de la canción, el
   `canvas` de onda se estira a lo ancho con `ALTO_ONDA_BARRA` fijo y los puntos
-  de `Puntitos` se centran algo menores que el área interna; ambas leen el mismo
+  de `Puntitos` se centran algo menores que el área interna; el de la barra no
+  se calcula con la vista inmersiva abierta (`EstadoPantalla != Cerrada`), solo
+  se reserva su caja; ambas leen el mismo
   `Ajustes::monitor_barra` y el clic cicla la opción compartida
   (`Raiz::ciclar_monitor_onda`). `Raiz::iniciar_vigilancia_energia` crea
   `utils::energia::VigilanciaEnergia`, que envía el estado inicial y cada
