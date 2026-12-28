@@ -2654,6 +2654,13 @@ fn construir_tarjeta_album(
     }
 
     let desplazamiento = ESPACIO_S / 2.0;
+    // Si la tarjeta aterriza recién soltada bajo el cursor, los botones ya
+    // estaban visibles: el muelle nace en 1 para no fundirse desde cero.
+    let progreso_inicial = if recien_soltado.is_some() && mostrar_acciones {
+        1.0
+    } else {
+        0.0
+    };
     let acciones = div()
         .absolute()
         .right(px(ESPACIO_S / 2.0))
@@ -2666,7 +2673,7 @@ fn construir_tarjeta_album(
             SharedString::from(format!("album-acciones-hover-{indice}")),
             SpringAnimation::new(MUELLE_HOVER_ACCIONES_ALBUM)
                 .to(if mostrar_acciones { 1.0f32 } else { 0.0 })
-                .from(0.0)
+                .from(progreso_inicial)
                 .with_epsilon(0.01),
             move |el, progreso| {
                 let progreso = progreso.clamp(0.0, 1.0);
@@ -2775,20 +2782,25 @@ fn construir_tarjeta_album(
     if atenuada {
         tarjeta_el = tarjeta_el.opacity(0.35);
     }
-    if let Some((_, generacion)) = recien_soltado {
-        tarjeta_el
-            .with_animation(
-                SharedString::from(format!("album-soltado-{indice}-{generacion}")),
-                gpui::Animation::new(std::time::Duration::from_millis(320))
-                    .with_easing(gpui::ease_out_quint()),
-                |el, progreso| {
-                    el.relative().top(px((1.0 - progreso) * 12.0))
-                },
-            )
-            .into_any_element()
+    // El envoltorio de llegada queda siempre montado con id estable: quitarlo
+    // al acabar la animación cambiaría la ruta de los hijos y reiniciaría el
+    // muelle de los botones (parpadeo tras soltar).
+    let duracion_llegada = if recien_soltado.is_some() {
+        std::time::Duration::from_millis(320)
     } else {
-        tarjeta_el.into_any_element()
-    }
+        std::time::Duration::from_millis(1)
+    };
+    let desplazamiento_llegada = if recien_soltado.is_some() { 12.0 } else { 0.0 };
+    tarjeta_el
+        .with_animation(
+            SharedString::from(format!("album-llegada-{indice}")),
+            gpui::Animation::new(duracion_llegada)
+                .with_easing(gpui::ease_out_quint()),
+            move |el, progreso| {
+                el.relative().top(px((1.0 - progreso) * desplazamiento_llegada))
+            },
+        )
+        .into_any_element()
 }
 
 /// Posiciones verticales y horizontales de las secciones de la lista de Álbumes.

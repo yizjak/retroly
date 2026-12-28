@@ -27,6 +27,7 @@ use crate::comps::foco::anillo_visible;
 use crate::comps::pintura::{anillo_foco_pixelado, silueta_pixelada};
 use crate::ui::indicador::{TAMANO_PUNTO, indicador_reproduccion_con_alfa};
 use super::onda::{indicador_onda, indicador_onda_amplitud};
+use super::pantalla_completa::{EstadoPantalla, opacidad_pildora_morph};
 use crate::ajustes::MonitorBarra;
 use crate::ui::menus::OrigenCancion;
 use crate::ui::raiz::Raiz;
@@ -1296,6 +1297,13 @@ impl Raiz {
         let fondo_barra = crate::comps::tokens::panel_traslucido(ALFA_BARRA_FLOTANTE);
         let debil_salida = debil.clone();
         let foco_reproductor = self.foco_area_reproductor.clone();
+        let opacidad_barra = match self.estado_pantalla {
+            EstadoPantalla::Abriendo | EstadoPantalla::Cerrando => {
+                opacidad_pildora_morph(self.progreso_pantalla)
+            }
+            _ => 1.0,
+        };
+        let bounds_barra = Rc::clone(&self.bounds_barra_reproductor);
         div()
             .absolute()
             .bottom(px(ESPACIO_S))
@@ -1304,6 +1312,11 @@ impl Raiz {
             .px(px(ESPACIO_S))
             .flex()
             .justify_center()
+            .on_children_prepainted(move |bounds, _, _| {
+                if let Some(bounds) = bounds.first() {
+                    bounds_barra.set(*bounds);
+                }
+            })
             .child(
                 div()
                     .id("barra-reproductor")
@@ -1319,6 +1332,7 @@ impl Raiz {
                     .border_color(borde_c)
                     .backdrop_blur(px(crate::tema::DESENFOQUE_BARRA_FLOTANTE))
                     .bg(fondo_barra)
+                    .opacity(opacidad_barra)
                     .on_hover(move |hovered, _window, cx| {
                         if !*hovered {
                             debil_salida

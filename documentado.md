@@ -108,21 +108,35 @@ firma, componente, medida o pitfall va en este archivo.
   180° (usado en contraer/expandir). `F1`/`F2` y las filas ATAJOS/AJUSTES
   llaman a `abrir_atajos`/`abrir_ajustes`.
 - **Cambio de categoría animado**: `Raiz::fijar_categoria` no aplica el cambio
-  al instante; `pagina_con_transicion_categoria` (en `Raiz::vista`, alrededor
-  de `render_vista`) envuelve el contenido con `with_animation`:
-  - Salida (`categoria_salida_{generacion}`, 80 ms, ease-in cuadrático):
-    opacidad `1→0` y `relative().top(-8·dir·p)`.
-  - Entrada (`categoria_entrada_{generacion}`, 140 ms, ease-out cúbico):
-    opacidad `0→1` y `top(+8·dir·(1-p))`.
-  `dir` = +1 si el destino está más abajo en `CATEGORIAS_SIDEBAR` y -1 si está
-  arriba. Un clic en otra categoría durante la salida conserva `generacion` (el
-  fundido no se reinicia), actualiza `destino`/`direccion` y aplaza el cambio
-  con `generacion_espera_categoria`; el temporizador aplica la categoría con
-  `aplicar_categoria` y pasa a la fase de entrada con el mismo `generacion`.
-  `reduce_motion` aplica el cambio al instante (GPUI pinta la entrada en su
-  estado final). `transicion_categoria` empieza en `None`: el arranque no anima
-  ni envuelve la página; tras el primer cambio el envoltorio permanece con el
-  id de entrada estable (animación terminada, sin coste).
+  al instante; la máquina `TransicionCategoria` (fases `Estable`/`Salida`/
+  `Entrada`, `velo` 0..1 y `offset` en px) la avanza un bucle de frames de
+  16 ms (`iniciar_bucle_transicion_categoria`/`avanzar_transicion_categoria`,
+  reloj `Instant` real, no un temporizador fijo de salida):
+  - Salida (130 ms, smoothstep): el velo `0→1` y el contenido se desplaza a
+    `-8·dir`; al llegar a 1 (velo opaco) se llama a `aplicar_categoria` y
+    arranca la entrada con reloj propio. El cambio nunca ocurre antes de que la
+    salida termine, así que no hay corte a mitad de fundido aunque un frame se
+    retrase.
+  - Entrada (165 ms, ease-out cúbico): el velo `1→0`, el contenido entra desde
+    `+8·dir` hasta 0 y `mezcla_paleta` va de 0 a 1. `paleta_interfaz` devuelve
+    `paleta_desde.mezclar(paleta_base, mezcla_paleta)` (`PaletaAlbum::mezclar`,
+    RGB por canal), así la barra de título, el sidebar y los controles cambian
+    de paleta sin saltos al salir de un detalle adaptado; `render_barra_titulo`
+    mezcla su borde desde el de la vista adaptada (o el del tema) al del tema
+    (el fondo de la barra sigue la regla de página adaptada, sin animarse).
+  `pagina_con_transicion_categoria` (en `Raiz::vista`, alrededor de
+  `render_vista`) mantiene el envoltorio desde la primera transición y pinta
+  un `div` absoluto con `bg(tema::fondo()).opacity(velo)` sobre el contenido en
+  lugar de aplicar `.opacity` al contenido: el velo funde tarjetas, sombras y
+  carátulas como un todo sin transparencias internas, y el fondo de página
+  (mismo color) no parpadea al cambiar. `dir` = +1 si el destino está más abajo
+  en `CATEGORIAS_SIDEBAR` y -1 si está arriba. Un clic en otra categoría
+  durante la salida conserva el fundido y solo cambia `destino` (reancla
+  `velo`/`offset` si cambia el sentido); cancelar con la categoría actual pasa
+  a entrada desde el velo actual; interrumpir una entrada arranca la salida
+  desde el velo/offset actuales. `reduce_motion` aplica el cambio al instante.
+  `transicion_categoria` empieza en `None`: el arranque no anima ni envuelve la
+  página.
 - **Cuadro de orden**: el botón captura su rectángulo con un `canvas` en
   `bounds_orden` y el panel se ancla ahí; despliegue por máscara de 200 ms y
   cierre con fundido de 120 ms + 20 ms de margen (`panel_desplegable`), con id
@@ -545,9 +559,23 @@ firma, componente, medida o pitfall va en este archivo.
   `RADIO_PUNTO_ONDA`, `ALTURA_ONDA`, `PISO_ONDA`, `CURVA_ONDA`, `SESGO_ONDA`).
 - **Inmersiva**: `EstadoPantalla` (`Cerrada/Abriendo/Abierta/
   Cerrando`) se anima con `progreso_pantalla` por `on_next_frame`
-  (`pantalla_frame_activo` evita cadenas duplicadas) y desplazamiento vertical;
-  al completar `Abierta`, `Render for Raiz` usa `vista_pantalla` para no
-  reconstruir la base. El fondo mezcla `Hsla` con `mezclar_hsla` durante 360 ms
+  (`pantalla_frame_activo` evita cadenas duplicadas). El overlay es un morph
+  tipo burbuja de chat (`ui/reproductor/pantalla_completa.rs`): la barra captura
+  su caja bordeada en `Raiz::bounds_barra_reproductor` con
+  `on_children_prepainted` y `morph_pantalla` interpola `left/top/w/h` desde esa
+  caja hasta toda la ventana al abrir y al revés al cerrar (`radio` baja de
+  `RADIO_TARJETA` a 0, `borde` se funde en 50 %, fondo translúcido→`fondo_inicial`
+  en 35 %, `desenfoque` hasta 35 %); el contenido de la inmersiva se maqueta fijo
+  al tamaño de ventana y la caja lo recorta, con opacidad `((t-0.4)/0.6)` y la
+  barra con `opacidad_pildora_morph` `(1 - t/0.3)` (la barra cubre su reproductor
+  con esa opacidad mientras el estado sea `Abriendo`/`Cerrando`). Si la caja de
+  la barra aún no está medida se usa la ventana completa como origen.
+  `desplazamiento_entrada_casete` aplica al contenedor central de la casetera o
+  casete un `top` del 20 % de su altura (`altura_casete_pantalla`: panel de la
+  casetera o alto proporcional del casete suelto) que baja a 0 con ease-out
+  cúbico durante `MS_ABRIR_PANTALLA`, solo en `Abriendo` y sin letras visibles.
+  El fondo
+  mezcla `Hsla` con `mezclar_hsla` durante 360 ms
   (`TransicionFondo`) y solo pide frames mientras dura la transición.
   `ui/reproductor/casete.rs` compone placas, bobinas con `Transformation::rotate`, cinta y
   etiqueta (`EtiquetaCasete`); la casetera pinta el casete detrás del vidrio
@@ -893,8 +921,10 @@ firma, componente, medida o pitfall va en este archivo.
   transparente la zona desenfocada se pinta opaca (comprobar con Mica).
 - Inmersiva: `EstadoPantalla` (`Cerrada/Abriendo/Abierta/Cerrando`) avanza con
   `progreso_pantalla` por `on_next_frame` (`pantalla_frame_activo` evita cadenas
-  duplicadas); al completar `Abierta`, `Render for Raiz` usa `vista_pantalla`
-  para no reconstruir la base. `abrir_pantalla` deja `inicio_pantalla = None` y
+  duplicadas). El overlay expande la caja de la barra hasta la ventana completa
+  con `morph_pantalla` (misma fórmula al abrir y al cerrar; contenido fijo al
+  tamaño de ventana recortado por la caja y barra atenuada con
+  `opacidad_pildora_morph`). `abrir_pantalla` deja `inicio_pantalla = None` y
   difiere un frame (`pantalla_inicio_diferido`/`encolar_frame_pantalla`) para que
   la primera apertura no salte `ease_out_quint`; con `reduce_motion` abre directa
   en `Abierta` con `progreso = 1.0`. Filas: seek → transporte grande → volumen
@@ -1021,9 +1051,10 @@ firma, componente, medida o pitfall va en este archivo.
   existente y `sonando_desde` decide la etiqueta «Pausa».
 - `raiz.rs` también conserva los atajos de ratón/teclado globales y
   `Raiz::manejar_tecla_soltar` (corta `Ctrl+Tab` y `KeyUp` de `Espacio`), la
-  máquina de transición de categoría (`TransicionCategoria`, salida 80 ms /
-  entrada 140 ms, `reduce_motion` instantáneo, `pagina_con_transicion_categoria`)
-  y `aplicar_categoria`/`fijar_categoria` descritos en §1.
+  máquina de transición de categoría (`TransicionCategoria`, salida 130 ms /
+  entrada 165 ms con velo del fondo del tema y mezcla de paleta de interfaz,
+  `reduce_motion` instantáneo, `pagina_con_transicion_categoria`) y
+  `aplicar_categoria`/`fijar_categoria` descritos en §1.
 
 ##### Mini reproductor
 

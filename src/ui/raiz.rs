@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Bounds, Context, Entity, FocusHandle,
+    AnyElement, App, Bounds, Context, Entity, FocusHandle,
     Focusable, Hsla, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, Pixels, Point, Render,
     ScrollHandle, SharedString, Styled, Subscription, UniformListScrollHandle, Window, div, point, };
 use crate::comps::tokens::px;
@@ -322,21 +322,196 @@ pub(super) const CATEGORIAS_SIDEBAR: [CategoriaColeccion; 6] = [
     CategoriaColeccion::ColaActual,
 ];
 
-/// Transición entre categorías: la página actual sale (80 ms, fundido y
-/// 8 px en el sentido del sidebar) y la nueva entra (140 ms).
-const MS_SALIDA_CATEGORIA: u64 = 80;
-const MS_ENTRADA_CATEGORIA: u64 = 140;
+/// Transición entre categorías: la página actual se oscurece hacia el fondo
+/// del tema (130 ms) y la nueva emerge (165 ms). El contenido no usa opacidad
+/// por elemento: un velo sólido encima lo funde como un todo, sin que las
+/// capas internas (tarjetas, sombras, carátulas) se transparenten entre sí.
+/// La paleta de la interfaz (barra de título, sidebar y controles) se mezcla
+/// de la anterior a la nueva durante la entrada.
+const MS_SALIDA_CATEGORIA: u64 = 130;
+const MS_ENTRADA_CATEGORIA: u64 = 165;
+const MS_FRAME_CATEGORIA: u64 = 16;
 const DESPLAZAMIENTO_CATEGORIA: f32 = 8.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FaseTransicionCategoria {
+    Estable,
+    Salida,
+    Entrada,
+}
 
 /// Estado de la transición animada al cambiar de categoría en el sidebar.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct TransicionCategoria {
-    generacion: u64,
     /// +1 si el destino está más abajo en el sidebar, -1 si está más arriba.
     direccion: f32,
     /// Categoría pendiente mientras la página actual sale; `None` cuando ya
     /// se mostró el destino (fase de entrada).
     pub(super) destino: Option<CategoriaColeccion>,
+    fase: FaseTransicionCategoria,
+    inicio: Instant,
+    velo_inicio: f32,
+    offset_inicio: f32,
+    velo: f32,
+    offset: f32,
+    /// Paleta efectiva al arrancar la transición; la nueva se alcanza con
+    /// `mezcla_paleta` durante la entrada.
+    paleta_desde: Option<PaletaAlbum>,
+    /// La vista de origen tenía paleta adaptada: el borde de la barra salía
+    /// de `paleta_desde.borde` en vez del borde del tema.
+    adaptada_desde: bool,
+    mezcla_paleta: f32,
+}
+
+/// Curva suave (smoothstep) de la salida.
+fn suavizar_salida(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl TransicionCategoria {
+    /// Estado en reposo: el envoltorio permanece montado, sin velo ni desplazamiento.
+    fn estable() -> Self {
+        Self {
+            direccion: 1.0,
+            destino: None,
+            fase: FaseTransicionCategoria::Estable,
+            inicio: Instant::now(),
+            velo_inicio: 0.0,
+            offset_inicio: 0.0,
+            velo: 0.0,
+            offset: 0.0,
+            paleta_desde: None,
+            adaptada_desde: false,
+            mezcla_paleta: 1.0,
+        }
+    }
+
+    fn activa(&self) -> bool {
+        self.fase != FaseTransicionCategoria::Estable
+    }
+
+    fn en_salida(&self) -> bool {
+        self.fase == FaseTransicionCategoria::Salida
+    }
+
+    /// Arranca una salida conservando el velo y el desplazamiento actuales
+    /// (así una interrupción durante la entrada no salta de posición).
+    fn salida_desde(
+        &self,
+        destino: CategoriaColeccion,
+        direccion: f32,
+        ahora: Instant,
+        paleta_desde: PaletaAlbum,
+        adaptada_desde: bool,
+    ) -> Self {
+        Self {
+            direccion,
+            destino: Some(destino),
+            fase: FaseTransicionCategoria::Salida,
+            inicio: ahora,
+            velo_inicio: self.velo,
+            offset_inicio: self.offset,
+            velo: self.velo,
+            offset: self.offset,
+            paleta_desde: Some(paleta_desde),
+            adaptada_desde,
+            mezcla_paleta: 0.0,
+        }
+    }
+
+    /// Paleta de origen de la barra y cuánto se ha mezclado con la actual.
+    pub(super) fn mezcla_barra(&self) -> Option<(PaletaAlbum, f32, bool)> {
+        self.paleta_desde
+            .map(|desde| (desde, self.mezcla_paleta, self.adaptada_desde))
+    }
+
+    /// Cambia el destino durante una salida sin reiniciar el fundido, salvo
+    /// que cambie el sentido (entonces reancla para no saltar de posición).
+    fn cambiar_destino(&mut self, destino: CategoriaColeccion, direccion: f32, ahora: Instant) {
+        self.destino = Some(destino);
+        if (self.direccion - direccion).abs() > f32::EPSILON {
+            self.direccion = direccion;
+            self.inicio = ahora;
+            self.velo_inicio = self.velo;
+            self.offset_inicio = self.offset;
+        }
+    }
+
+    /// Cancela una salida pendiente y vuelve a mostrar la página actual.
+    fn cancelar_salida(&mut self, ahora: Instant) {
+        self.destino = None;
+        self.fase = FaseTransicionCategoria::Entrada;
+        self.inicio = ahora;
+        self.velo_inicio = self.velo;
+        self.offset_inicio = self.offset;
+    }
+
+    /// Avanza la fase actual. Devuelve la categoría a aplicar cuando termina
+    /// la salida; en ese momento la entrada arranca con su propio reloj.
+    fn avanzar(&mut self, ahora: Instant, reduce_motion: bool) -> Option<CategoriaColeccion> {
+        if reduce_motion {
+            let destino = if self.fase == FaseTransicionCategoria::Salida {
+                self.destino
+            } else {
+                None
+            };
+            self.terminar();
+            return destino;
+        }
+        match self.fase {
+            FaseTransicionCategoria::Estable => None,
+            FaseTransicionCategoria::Salida => {
+                let duracion = MS_SALIDA_CATEGORIA as f32 / 1000.0;
+                let t = (ahora.saturating_duration_since(self.inicio).as_secs_f32() / duracion)
+                    .clamp(0.0, 1.0);
+                let suave = suavizar_salida(t);
+                let objetivo = -DESPLAZAMIENTO_CATEGORIA * self.direccion;
+                self.velo = self.velo_inicio + (1.0 - self.velo_inicio) * suave;
+                self.offset = self.offset_inicio + (objetivo - self.offset_inicio) * suave;
+                if t < 1.0 {
+                    return None;
+                }
+                let destino = self.destino;
+                if destino.is_some() {
+                    self.velo = 1.0;
+                    self.destino = None;
+                    self.fase = FaseTransicionCategoria::Entrada;
+                    self.inicio = ahora;
+                    self.velo_inicio = 1.0;
+                    self.offset_inicio = DESPLAZAMIENTO_CATEGORIA * self.direccion;
+                    self.offset = self.offset_inicio;
+                    self.mezcla_paleta = 0.0;
+                } else {
+                    self.terminar();
+                }
+                destino
+            }
+            FaseTransicionCategoria::Entrada => {
+                let duracion = MS_ENTRADA_CATEGORIA as f32 / 1000.0;
+                let t = (ahora.saturating_duration_since(self.inicio).as_secs_f32() / duracion)
+                    .clamp(0.0, 1.0);
+                let ease = 1.0 - (1.0 - t).powi(3);
+                self.velo = self.velo_inicio * (1.0 - ease);
+                self.offset = self.offset_inicio * (1.0 - ease);
+                self.mezcla_paleta = ease;
+                if t >= 1.0 {
+                    self.terminar();
+                }
+                None
+            }
+        }
+    }
+
+    fn terminar(&mut self) {
+        self.fase = FaseTransicionCategoria::Estable;
+        self.destino = None;
+        self.velo = 0.0;
+        self.offset = 0.0;
+        self.paleta_desde = None;
+        self.adaptada_desde = false;
+        self.mezcla_paleta = 1.0;
+    }
 }
 
 /// Sentido del desplazamiento entre dos categorías según su orden en el
@@ -409,8 +584,6 @@ pub struct Raiz {
     /// Transición animada entre categorías del sidebar (`None` hasta el
     /// primer cambio; después queda en fase de entrada estable).
     pub(super) transicion_categoria: Option<TransicionCategoria>,
-    /// Token de la espera de salida: invalida temporizadores anteriores.
-    generacion_espera_categoria: u64,
     pub(super) vista: Vista,
     pub(super) busqueda: String,
     pub(super) placeholder_busqueda: &'static str,
@@ -649,6 +822,8 @@ pub struct Raiz {
     /// entre ambos al abrir o cerrar la vista inmersiva.
     pub(super) bounds_transporte_barra: Rc<Cell<Bounds<Pixels>>>,
     pub(super) bounds_transporte_pantalla: Rc<Cell<Bounds<Pixels>>>,
+    /// Caja bordeada de la barra flotante: origen del morph hacia la inmersiva.
+    pub(super) bounds_barra_reproductor: Rc<Cell<Bounds<Pixels>>>,
     pub(super) ancho_info_barra: Rc<Cell<f32>>,
     pub(super) acumulador_rueda_volumen: f32,
 
@@ -928,7 +1103,6 @@ impl Raiz {
             listas,
             categoria,
             transicion_categoria: None,
-            generacion_espera_categoria: 0,
             vista: Vista::Principal,
             busqueda: String::new(),
             buscador_abierto: false,
@@ -1127,6 +1301,7 @@ impl Raiz {
             bounds_volumen_inmersiva: Rc::new(Cell::new(Bounds::default())),
             bounds_transporte_barra: Rc::new(Cell::new(Bounds::default())),
             bounds_transporte_pantalla: Rc::new(Cell::new(Bounds::default())),
+            bounds_barra_reproductor: Rc::new(Cell::new(Bounds::default())),
             ancho_info_barra: Rc::new(Cell::new(0.0)),
             acumulador_rueda_volumen: 0.0,
             estado_pantalla: EstadoPantalla::Cerrada,
@@ -2332,6 +2507,16 @@ impl Raiz {
     }
 
     pub(super) fn paleta_interfaz(&mut self, cx: &mut Context<Self>) -> PaletaAlbum {
+        let base = self.paleta_interfaz_base(cx);
+        if let Some(t) = self.transicion_categoria.as_ref()
+            && let Some(desde) = t.paleta_desde
+        {
+            return desde.mezclar(base, t.mezcla_paleta);
+        }
+        base
+    }
+
+    fn paleta_interfaz_base(&mut self, cx: &mut Context<Self>) -> PaletaAlbum {
         if self.pagina_con_paleta_adaptada() {
             let caratula = match &self.vista {
                 Vista::Album(indice) => self
@@ -3101,8 +3286,9 @@ impl Raiz {
     // Navegación y acciones de vista
     // -----------------------------------------------------------------
 
-    /// Cambia de categoría con la transición del sidebar: la página actual
-    /// sale 80 ms y la nueva entra 140 ms (ver `pagina_con_transicion_categoria`).
+    /// Cambia de categoría con la transición del sidebar: la página actual se
+    /// funde con el velo 150 ms y la nueva emerge 190 ms (ver
+    /// `pagina_con_transicion_categoria`).
     pub(super) fn fijar_categoria(
         &mut self,
         categoria: CategoriaColeccion,
@@ -3114,91 +3300,99 @@ impl Raiz {
         let en_salida = self
             .transicion_categoria
             .as_ref()
-            .is_some_and(|t| t.destino.is_some());
+            .is_some_and(|t| t.en_salida());
         if categoria == self.categoria {
             if en_salida {
-                // Cancelar un salto pendiente: se queda la página actual.
-                self.generacion_espera_categoria =
-                    self.generacion_espera_categoria.wrapping_add(1);
-                self.transicion_categoria = None;
+                // Cancelar un salto pendiente: se queda la página actual y el
+                // velo se retira suavemente.
+                if let Some(t) = self.transicion_categoria.as_mut() {
+                    t.cancelar_salida(Instant::now());
+                }
+                cx.notify();
             }
             self.aplicar_categoria(categoria, cx);
             return;
         }
-        if self
-            .transicion_categoria
-            .as_ref()
-            .is_some_and(|t| t.destino == Some(categoria))
-        {
+        if self.transicion_categoria.as_ref().is_some_and(|t| {
+            t.en_salida() && t.destino == Some(categoria)
+        }) {
             return;
         }
-        let siguiente = self
-            .transicion_categoria
-            .as_ref()
-            .map_or(1, |t| t.generacion.wrapping_add(1));
         let actual = self
             .transicion_categoria
             .as_ref()
             .and_then(|t| t.destino)
             .unwrap_or(self.categoria);
         let direccion = direccion_categoria(actual, categoria);
-        self.generacion_espera_categoria = self.generacion_espera_categoria.wrapping_add(1);
+        let ahora = Instant::now();
         if cx.reduce_motion() {
-            // Sin animación: GPUI pinta la entrada en su estado final.
             self.aplicar_categoria(categoria, cx);
-            self.transicion_categoria = Some(TransicionCategoria {
-                generacion: siguiente,
-                direccion,
-                destino: None,
-            });
+            self.transicion_categoria = Some(TransicionCategoria::estable());
             cx.notify();
             return;
         }
-        // Con una salida ya en curso (clic rápido en otra categoría) se
-        // conserva la generación: el fundido no se reinicia, solo cambia el
-        // destino y el cambio se aplaza 80 ms desde el último clic.
-        let generacion = if en_salida {
-            self.transicion_categoria
-                .as_ref()
-                .map_or(siguiente, |t| t.generacion)
+        let ya_activa = self
+            .transicion_categoria
+            .as_ref()
+            .is_some_and(|t| t.activa());
+        if en_salida {
+            // Clic rápido en otra categoría: se conserva la salida en curso y
+            // solo cambia el destino.
+            if let Some(t) = self.transicion_categoria.as_mut() {
+                t.cambiar_destino(categoria, direccion, ahora);
+            }
         } else {
-            siguiente
-        };
-        self.transicion_categoria = Some(TransicionCategoria {
-            generacion,
-            direccion,
-            destino: Some(categoria),
-        });
-        let espera = self.generacion_espera_categoria;
+            let paleta_desde = self.paleta_interfaz(cx);
+            let adaptada_desde = self.pagina_con_paleta_adaptada();
+            let base = self
+                .transicion_categoria
+                .unwrap_or_else(TransicionCategoria::estable);
+            self.transicion_categoria = Some(base.salida_desde(
+                categoria,
+                direccion,
+                ahora,
+                paleta_desde,
+                adaptada_desde,
+            ));
+        }
+        if !ya_activa {
+            self.iniciar_bucle_transicion_categoria(cx);
+        }
+        cx.notify();
+    }
+
+    fn iniciar_bucle_transicion_categoria(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(MS_SALIDA_CATEGORIA))
-                .await;
-            this.update(cx, |this, cx| {
-                if this.generacion_espera_categoria != espera {
-                    return;
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(MS_FRAME_CATEGORIA))
+                    .await;
+                let seguir = this
+                    .update(cx, |this, cx| this.avanzar_transicion_categoria(cx))
+                    .unwrap_or(false);
+                if !seguir {
+                    break;
                 }
-                let Some(t) = this.transicion_categoria.as_ref() else {
-                    return;
-                };
-                if t.generacion != generacion {
-                    return;
-                }
-                let Some(destino) = t.destino else {
-                    return;
-                };
-                this.aplicar_categoria(destino, cx);
-                if let Some(t) = this.transicion_categoria.as_mut()
-                    && t.generacion == generacion
-                {
-                    t.destino = None;
-                }
-                cx.notify();
-            })
-            .ok();
+            }
         })
         .detach();
+    }
+
+    /// Avanza la transición en cada frame. El cambio de categoría ocurre cuando
+    /// la salida llega al velo opaco, nunca antes; devuelve si sigue activa.
+    fn avanzar_transicion_categoria(&mut self, cx: &mut Context<Self>) -> bool {
+        let reduce = cx.reduce_motion();
+        let Some(mut transicion) = self.transicion_categoria else {
+            return false;
+        };
+        let destino = transicion.avanzar(Instant::now(), reduce);
+        self.transicion_categoria = Some(transicion);
+        if let Some(destino) = destino {
+            self.aplicar_categoria(destino, cx);
+        }
+        let activa = transicion.activa();
         cx.notify();
+        activa
     }
 
     fn aplicar_categoria(&mut self, categoria: CategoriaColeccion, cx: &mut Context<Self>) {
@@ -6090,16 +6284,17 @@ impl Raiz {
     // -----------------------------------------------------------------
 
 
-    /// Envuelve el contenido en la animación de cambio de categoría: la
-    /// página sale hacia arriba/abajo 8 px mientras se desvanece y la nueva
-    /// entra desde el lado contrario. Sin transición devuelve el contenido tal
-    /// cual (no envuelve nada al arrancar).
+    /// Envuelve el contenido en la animación de cambio de categoría: el
+    /// contenido se desplaza 8 px hacia arriba/abajo mientras un velo del
+    /// fondo del tema lo funde como un todo (sin opacidad por elemento). Sin
+    /// transición previa devuelve el contenido tal cual; tras la primera, el
+    /// envoltorio permanece montado en reposo para no remontar la vista.
     fn pagina_con_transicion_categoria(&self, contenido: AnyElement) -> AnyElement {
         let Some(transicion) = self.transicion_categoria.as_ref() else {
             return contenido;
         };
-        let generacion = transicion.generacion;
-        let direccion = transicion.direccion;
+        let velo = transicion.velo.clamp(0.0, 1.0);
+        let offset = transicion.offset;
         let pagina = div()
             .relative()
             .flex()
@@ -6108,34 +6303,28 @@ impl Raiz {
             .min_h(px(0.0))
             .min_w(px(0.0))
             .w_full()
-            .child(contenido);
-        if transicion.destino.is_some() {
-            pagina
-                .with_animation(
-                    SharedString::from(format!("categoria_salida_{generacion}")),
-                    Animation::new(Duration::from_millis(MS_SALIDA_CATEGORIA))
-                        .with_easing(|t| t * t),
-                    move |el, progreso| {
-                        el.opacity(1.0 - progreso).relative().top(px(
-                            -DESPLAZAMIENTO_CATEGORIA * direccion * progreso,
-                        ))
-                    },
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .min_w(px(0.0))
+                    .w_full()
+                    .top(px(offset))
+                    .child(contenido),
+            )
+            .when(velo > 0.0, |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(color(crate::tema::fondo()))
+                        .opacity(velo),
                 )
-                .into_any_element()
-        } else {
-            pagina
-                .with_animation(
-                    SharedString::from(format!("categoria_entrada_{generacion}")),
-                    Animation::new(Duration::from_millis(MS_ENTRADA_CATEGORIA))
-                        .with_easing(|t| 1.0 - (1.0 - t).powi(3)),
-                    move |el, progreso| {
-                        el.opacity(progreso).relative().top(px(
-                            DESPLAZAMIENTO_CATEGORIA * direccion * (1.0 - progreso),
-                        ))
-                    },
-                )
-                .into_any_element()
-        }
+            });
+        pagina.into_any_element()
     }
 
     fn vista(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -6927,6 +7116,76 @@ mod pruebas {
             direccion_categoria(CategoriaColeccion::Favoritos, CategoriaColeccion::Favoritos),
             1.0
         );
+    }
+
+    #[test]
+    fn la_salida_de_categoria_termina_el_velo_antes_de_cambiar_de_pagina() {
+        let t0 = Instant::now();
+        let tema = PaletaAlbum::del_tema();
+        let mut t = TransicionCategoria::estable().salida_desde(
+            CategoriaColeccion::Canciones,
+            1.0,
+            t0,
+            tema,
+            false,
+        );
+        let mitad = t0 + Duration::from_millis(MS_SALIDA_CATEGORIA / 2);
+        assert_eq!(t.avanzar(mitad, false), None);
+        assert!(t.en_salida());
+        assert!(t.velo > 0.0 && t.velo < 1.0);
+        assert_eq!(t.destino, Some(CategoriaColeccion::Canciones));
+        assert_eq!(t.mezcla_paleta, 0.0);
+
+        let fin = t0 + Duration::from_millis(MS_SALIDA_CATEGORIA);
+        assert_eq!(t.avanzar(fin, false), Some(CategoriaColeccion::Canciones));
+        assert_eq!(t.destino, None);
+        assert_eq!(t.velo, 1.0);
+        assert_eq!(t.offset, DESPLAZAMIENTO_CATEGORIA);
+        assert_eq!(t.mezcla_paleta, 0.0);
+
+        let media_entrada = fin + Duration::from_millis(MS_ENTRADA_CATEGORIA / 2);
+        assert_eq!(t.avanzar(media_entrada, false), None);
+        assert!(t.mezcla_paleta > 0.0 && t.mezcla_paleta < 1.0);
+
+        let fin_entrada = fin + Duration::from_millis(MS_ENTRADA_CATEGORIA);
+        assert_eq!(t.avanzar(fin_entrada, false), None);
+        assert!(!t.activa());
+        assert_eq!(t.velo, 0.0);
+        assert_eq!(t.offset, 0.0);
+        assert_eq!(t.mezcla_paleta, 1.0);
+        assert!(t.paleta_desde.is_none());
+    }
+
+    #[test]
+    fn la_transicion_de_categoria_conserva_el_velo_al_interrumpirse() {
+        let t0 = Instant::now();
+        let tema = PaletaAlbum::del_tema();
+        let mut t = TransicionCategoria::estable().salida_desde(
+            CategoriaColeccion::Canciones,
+            1.0,
+            t0,
+            tema,
+            false,
+        );
+        let mitad = t0 + Duration::from_millis(MS_SALIDA_CATEGORIA / 2);
+        t.avanzar(mitad, false);
+        let velo = t.velo;
+        let offset = t.offset;
+        let mut inversa = t.salida_desde(
+            CategoriaColeccion::Artistas,
+            -1.0,
+            mitad,
+            tema,
+            false,
+        );
+        assert_eq!(inversa.velo, velo);
+        assert_eq!(inversa.offset, offset);
+        assert_eq!(
+            inversa.avanzar(mitad, true),
+            Some(CategoriaColeccion::Artistas)
+        );
+        assert!(!inversa.activa());
+        assert_eq!(inversa.velo, 0.0);
     }
 
     #[test]

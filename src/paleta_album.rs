@@ -106,6 +106,21 @@ impl PaletaAlbum {
         mezclar_rgb(self.panel, tema::panel(), 0.5)
     }
 
+    /// Mezcla lineal en RGB con otra paleta (`t` 0 = esta, 1 = `hacia`).
+    pub(crate) fn mezclar(self, hacia: Self, t: f32) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        Self {
+            fondo: mezclar_rgb(self.fondo, hacia.fondo, t),
+            panel: mezclar_rgb(self.panel, hacia.panel, t),
+            panel_alt: mezclar_rgb(self.panel_alt, hacia.panel_alt, t),
+            texto: mezclar_rgb(self.texto, hacia.texto, t),
+            texto_tenue: mezclar_rgb(self.texto_tenue, hacia.texto_tenue, t),
+            acento: mezclar_rgb(self.acento, hacia.acento, t),
+            sobre_acento: mezclar_rgb(self.sobre_acento, hacia.sobre_acento, t),
+            borde: mezclar_rgb(self.borde, hacia.borde, t),
+        }
+    }
+
     /// Fondo de hover opaco: la superficie alternativa con un toque del acento.
     ///
     /// Sustituye al gris de `panel_alt` en las zonas hover de la interfaz
@@ -335,6 +350,20 @@ mod pruebas {
 
         assert_eq!(paletas.oscura.fondo, rgb_de_argb(paletas.oscura.fondo));
         assert_eq!(paletas.clara.fondo, rgb_de_argb(paletas.clara.fondo));
+    }
+
+    #[test]
+    fn la_paleta_se_mezcla_por_canales_rgb() {
+        let a = PaletaAlbum::del_tema();
+        let mut b = a;
+        b.fondo = 0x112233;
+        assert_eq!(a.mezclar(b, 0.0).fondo, a.fondo);
+        assert_eq!(a.mezclar(b, 1.0).fondo, b.fondo);
+        let medio = a.mezclar(b, 0.5).fondo;
+        assert_eq!(
+            medio,
+            mezclar_rgb(a.fondo, b.fondo, 0.5)
+        );
     }
 
     #[test]

@@ -182,6 +182,12 @@ impl Raiz {
         let en_salida_atras = !bloqueado && !con_atras && self.salida_atras;
         let mostrar_atras = con_atras || en_salida_atras;
         let adaptada = !bloqueado && self.pagina_con_paleta_adaptada();
+        let transicion_paleta = self
+            .transicion_categoria
+            .as_ref()
+            .and_then(|t| t.mezcla_barra());
+        // La paleta mezclada tiñe iconos, isotipo y controles; el fondo de la
+        // barra sigue la regla de la página adaptada sin animarse.
         let fondo_pagina = if adaptada && self.ajustes.usa_fondos_color() {
             paleta.fondo
         } else {
@@ -189,8 +195,16 @@ impl Raiz {
         };
         let con_cabecera = !bloqueado && !self.vista_sin_cabecera();
         let color_barra = con_alfa(fondo_pagina, ALFA_BARRA_TITULO);
+        let borde_objetivo = if adaptada { paleta.borde } else { borde() };
         let borde_barra: Hsla = if !con_cabecera || mostrar_atras {
             Hsla::transparent_black()
+        } else if let Some((desde, mezcla, adaptada_desde)) = transicion_paleta {
+            let inicio = if adaptada_desde { desde.borde } else { borde() };
+            crate::comps::tokens::mezclar_hsla(
+                color(inicio),
+                color(borde_objetivo),
+                mezcla,
+            )
         } else if adaptada {
             color(paleta.borde)
         } else {

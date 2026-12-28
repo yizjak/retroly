@@ -451,9 +451,14 @@ Reglas:
   engrosa (2↔6 px), el punto crece (hasta 1,35×), el color pasa suavemente entre
   `tenue` y el acento de la paleta y la opacidad del conjunto sigue la
   intensidad de la pista (`0,4→1,0`) y vuelve suavemente a la base al pausar.
-- [x] La subida/bajada de la vista avanza por frame al ritmo del monitor; con la
-  vista abierta no se reconstruye el layout base; fondo con fundido de 360 ms y
-  respeto de `reduce_motion`.
+- [x] La vista se abre y cierra con un morph de la caja bordeada de la barra
+  flotante (`bounds_barra_reproductor`) hasta toda la ventana y vuelta: radio y
+  borde se asientan, la barra se funde en el primer 30 %, el contenido de la
+  inmersiva entra del 40 % al 100 % y el fondo pasa de translúcido a sólido;
+  al abrir, la casetera/casete sube desde abajo un 20 % de su altura con
+  ease-out cúbico (solo en `Abriendo`, sin animación inversa al cerrar ni con
+  letras); avanza por frame
+  al ritmo del monitor; fondo con fundido de 360 ms y respeto de `reduce_motion`.
 - [x] Carátula de casetera y etiqueta del casete son tab stops con anillo; `Enter`
   alterna entre ambas vistas; en modo teclado el foco pasa al equivalente.
 
@@ -530,12 +535,17 @@ Reglas:
   (`INTERLINEADO_TITULO` 1,05; texto base 1,4286; casete 1,15; insignia 18/14)
   convertidos con `alto_linea` redondeado (`alto_titulo_h4()` = 25 px) y hueco
   título-artista de la tarjeta de álbum a 2 px.
-- [x] Cambio de categoría animado: la página actual sale 80 ms (fundido y 8 px
-  hacia arriba/abajo según el orden del sidebar) y la nueva entra en 140 ms;
-  clics rápidos durante la salida conservan el fundido y solo cambian el
-  destino; el fondo resaltado de la categoría se desliza con un muelle crítico
-  hasta la elegida (también en clics rápidos, sin esperar la salida de la
-  página); `reduce_motion` cambia al instante.
+- [x] Cambio de categoría animado: la página actual se funde con un velo del
+  fondo del tema (130 ms, 8 px hacia arriba/abajo según el orden del sidebar) y
+  la nueva emerge (165 ms); el velo funde el contenido como un todo (sin
+  opacidad por elemento, sin transparencias internas) y el cambio ocurre solo
+  con el velo opaco; la paleta de la interfaz (barra de título, sidebar y
+  controles) se mezcla suavemente de la anterior a la nueva durante la entrada
+  (el borde de la barra también); clics rápidos durante la salida
+  conservan el fundido y solo cambian el destino; el fondo resaltado de la
+  categoría se desliza con un muelle crítico hasta la elegida (también en clics
+  rápidos, sin esperar la salida de la página); `reduce_motion` cambia al
+  instante.
 - [x] Espaciados estándar S/M/L (`tema::ESPACIO_S/M/L`) en toda la interfaz:
   sidebar, barra del reproductor, mini, menús, modales, listas, letras, edición
   y ajustes.
@@ -681,7 +691,8 @@ Reglas:
   de la barra de título, seek/tiempos al pie, edición de porcentaje y teclado
   completo; recuerda monitor y posición, y al cerrar vuelve la principal.
 - [x] Apertura inmersiva desde pista en curso (primera suena, segunda abre) y
-  overlay animado por frame; cabecera con minimizar/bajar/X/columna de arrastre;
+  overlay animado por frame que expande la barra flotante y la contrae al
+  cerrar; cabecera con minimizar/bajar/X/columna de arrastre;
   filas seek/transporte/volumen con medidas propias; anterior/play/siguiente
   del mismo tamaño que en la barra y animados con rebote entre barra e
   inmersiva al abrir/cerrar; letras y casetera.
