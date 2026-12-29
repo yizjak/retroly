@@ -6939,6 +6939,7 @@ impl Render for Raiz {
                     cx.entity().downgrade(),
                     window,
                     cx,
+                    &crate::paleta_album::PaletaAlbum::del_tema(),
                 )
             {
                 raiz = raiz.child(overlay);

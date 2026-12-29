@@ -455,7 +455,9 @@ firma, componente, medida o pitfall va en este archivo.
   → `pedir_reseteo` + `cx.restart()`, `Borrar caché y letras` con confirmación),
   créditos/enlaces y carpetas con borrador Aplicar/Cancelar y confirmación al
   vaciarlas; el borrador no se reinicia al cambiar de pestaña ni al cerrar un
-  diálogo con Esc. `Restablecer` conserva las carpetas configuradas. Los
+  diálogo con Esc. El modal toma acento, hovers, cierres, botones primarios e
+  interruptores de `Raiz::paleta_modal` (como Atajos); solo la caja de créditos
+  de la pestaña App usa `PaletaAlbum::del_tema()`. `Restablecer` conserva las carpetas configuradas. Los
   diálogos internos usan `DialogoAjustes`.
 - **Atajos, info, edición y fusión**: `render_atajos` con las tres
   secciones y scroll suave; `render_info_pista` con las filas de información y
@@ -725,10 +727,10 @@ firma, componente, medida o pitfall va en este archivo.
   X). `modal_animado_con_fondo(id, cerrando, FondoModal::{Animado, Fijo}, panel,
   window, cx)` permite clavar el velo para pasar de «Editar álbum» a «Fusionar
   con…» sin doble fondo.
-- `panel_modal()` pinta `silueta_pixelada(panel, RECORTE_MODAL)` con resalte
-  superior de 2 px del acento al 50 % (`resalte_modal`), sin `rounded`/`border_1`
-  y con sombra suave. `panel_modal_con_acento(Hsla)` cambia el acento;
-  `min_w(0)` permite encoger. `modal_animado_con_fondo` da al wrapper `w_full()`
+- `panel_modal_con_acento(Hsla)` pinta `silueta_pixelada(panel,
+  RECORTE_MODAL)` con resalte superior de 2 px del acento al 50 %
+  (`resalte_modal`), sin `rounded`/`border_1` y con sombra suave; el acento lo
+  aporta la paleta de cada modal. `min_w(0)` permite encoger. `modal_animado_con_fondo` da al wrapper `w_full()`
   dentro del margen para que `max_w_full()` resuelva; el contenido interno debe
   ser flexible (envolver o truncar).
 - `boton_cerrar_modal` no envuelve la X en tooltip (conserva `aria_label`);
@@ -1155,7 +1157,7 @@ firma, componente, medida o pitfall va en este archivo.
   envuelve la zona de resultados en un contenedor `flex().flex_col()` con
   `flex_1().min_h(0)` para que el scroll acotado y su barra funcionen; las
   sombras del modal usan `comps::tokens::panel()` (el fondo real de
-  `panel_modal`), no `paleta.panel`.
+  `panel_modal_con_acento`), no `paleta.panel`.
 
 ##### Barra de título, sidebar y ventana
 

@@ -171,8 +171,10 @@ mismo color que el hover.
 **Qué se tiñe fuera del detalle del álbum** (con pista sonando): el cromo
 (sidebar y barra de título) y los controles toman de la pista `panel`,
 `panel_alt`, `acento`, `sobre_acento` y `borde`; `fondo` y los textos siguen en
-el tema. **No se tiñen** el fondo de la página, los textos, el sidebar acrílico,
-el modal de ajustes ni el fondo del aviso de escaneo.
+el tema. **No se tiñen** el fondo de la página, los textos, el sidebar acrílico
+ni el fondo del aviso de escaneo. El modal de ajustes sigue `paleta_modal` en
+acento, hovers y controles como Atajos; solo su caja de créditos (isotipo,
+`RETROLY` y enlaces) conserva el verde del tema.
 
 El detalle del álbum, y el de una lista con portada, tiñen fondo, paneles y
 textos. La página de artista y la lista sin portada conservan la paleta general
@@ -744,7 +746,9 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 ### Ajustes e idioma
 
 - [x] Modal `AJUSTES` (F2/`Esc`, fondo sólido del tema, scroll con degradado y
-  cabecera parallax), tema claro/oscuro/sistema en vivo y Mica Alt solo Windows.
+  cabecera parallax, acento/hovers/controles con `paleta_modal` como Atajos y
+  créditos con el verde del tema), tema claro/oscuro/sistema en vivo y Mica Alt
+  solo Windows.
 - [x] Idioma `AUTO`/`ESPAÑOL`/`ENGLISH`/`中文` persistido; `AUTO` cae a español;
   catálogo `recursos/textos/{es,en,zh}.json`.
 - [x] Pestañas `General`, `Carpetas` y `App`; rutas en borrador (`Aplicar`/`Cancelar`,

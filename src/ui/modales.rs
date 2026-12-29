@@ -993,7 +993,14 @@ impl Raiz {
             );
         }
 
-        let tarjeta_tema = render_tarjeta_tema(tema_actual, focos_tema, debil.clone(), true);
+        let paleta_tema = PaletaAlbum::del_tema();
+        let tarjeta_tema = render_tarjeta_tema(
+            tema_actual,
+            focos_tema,
+            debil.clone(),
+            true,
+            &paleta_tema,
+        );
         let ancho_idioma = ancho_trigger_desplegable(DesplegableAjustes::Idioma, window);
         let abierto_idioma = self.bienvenida_desplegable_abierto;
         let tarjeta_idioma = render_tarjeta_idioma(
@@ -1005,6 +1012,7 @@ impl Raiz {
             debil.clone(),
             true,
             window,
+            &paleta_tema,
         );
 
         let debil_agregar = debil.clone();

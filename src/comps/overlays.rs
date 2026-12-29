@@ -23,7 +23,7 @@ use crate::comps::tokens::{a_diseno, px};
 use crate::comps::controles::{BotonPixelado, BotonRetro, ColoresBoton, TamanoBoton};
 use crate::comps::pintura::silueta_pixelada;
 use crate::comps::tokens::{
-    MS_ANIMACION_MENU, MS_CIERRE_MENU, RECORTE_MODAL, acento, familia_titulo, familia_ui, panel,
+    MS_ANIMACION_MENU, MS_CIERRE_MENU, RECORTE_MODAL, familia_titulo, familia_ui, panel,
     texto, texto_tenue,
 };
 use crate::paleta_album::PaletaAlbum;
@@ -444,14 +444,6 @@ impl TituloParallax {
     }
 }
 
-/// Panel base de un modal: silueta pixelada del tema, resalte de acento y sombra.
-///
-/// El resalte usa el acento del tema; las vistas con paleta propia usan
-/// [`panel_modal_con_acento`].
-pub fn panel_modal() -> Div {
-    panel_modal_con_acento(acento())
-}
-
 /// Panel modal con el resalte teñido con el acento de la vista que lo abre.
 ///
 /// El alto se limita al hueco útil de la ventana (`max_h_full`), así el panel
@@ -668,7 +660,7 @@ pub fn caja_cierre_modal(cierre: impl IntoElement) -> Div {
 ///
 /// Sin tooltip: la X es inequívoca y la etiqueta accesible se
 /// conserva para el lector de pantalla. Sigue la paleta de la vista del modal
-/// (glifo y hover); Ajustes le pasa la paleta del tema por defecto.
+/// (glifo y hover).
 pub fn boton_cerrar_modal(
     id: impl Into<SharedString>,
     etiqueta: impl Into<SharedString>,

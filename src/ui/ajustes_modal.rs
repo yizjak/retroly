@@ -27,8 +27,8 @@ use crate::ui::actualizacion::FaseActualizacion;
 use crate::comps::overlays::{
     CajaDespliegue, EsquinaDespliegue, acciones_modal, alto_modal, boton_cancelar,
     boton_cerrar_modal, boton_primario, cabecera_modal, caja_cierre_modal,
-    espera_animacion_modal, modal_animado, mover_seleccion, panel_desplegable, panel_modal,
-    titulo_modal, TituloParallax,
+    espera_animacion_modal, modal_animado, mover_seleccion, panel_desplegable,
+    panel_modal_con_acento, titulo_modal, TituloParallax,
 };
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, muestreo_scroll, sombras_scroll_dinamicas_inset,
@@ -1520,7 +1520,8 @@ impl Raiz {
         {
             window.focus(&foco_dialogo_cancelar, cx);
         }
-        let acento = color(acento_tema());
+        let paleta = self.paleta_modal(cx);
+        let acento = color(paleta.acento);
         let borde_c = color(borde_tema());
         let panel_c = color(panel_tema());
         let texto_c = color(texto_tema());
@@ -1529,11 +1530,10 @@ impl Raiz {
         let debil = cx.entity().downgrade();
         let debil_cerrar = debil.clone();
         let foco_raiz = self.foco_raiz.clone();
-        let paleta_tema = PaletaAlbum::del_tema();
         let cerrar = boton_cerrar_modal(
             "ajustes_cerrar",
             cadena(Clave::ComunCerrar),
-            &paleta_tema,
+            &paleta,
             Some(foco_cerrar),
             move |_, window, cx| {
                 debil_cerrar
@@ -1548,7 +1548,7 @@ impl Raiz {
         let debil_tab_app = debil.clone();
         // Mismo diseño que las pestañas del lector de letras (punto 5 del pulido):
         // borde inferior de 2 px, relleno 12×4, texto LabelSmall y anillo opaco.
-        let hover_tab = color(PaletaAlbum::del_tema().hover());
+        let hover_tab = color(paleta.hover());
         let pestana_boton = |id: &'static str,
                              etiqueta: SharedString,
                              activa: bool,
@@ -1617,9 +1617,11 @@ impl Raiz {
             ));
 
         let mut cuerpo: AnyElement = match pestana {
-            PestanaAjustes::General => self.render_ajustes_general(&debil, window, cx),
-            PestanaAjustes::Carpetas => self.render_ajustes_carpetas(&debil, cx),
-            PestanaAjustes::App => self.render_ajustes_app(&debil, cx),
+            PestanaAjustes::General => {
+                self.render_ajustes_general(&debil, window, cx, paleta)
+            }
+            PestanaAjustes::Carpetas => self.render_ajustes_carpetas(&debil, cx, paleta),
+            PestanaAjustes::App => self.render_ajustes_app(&debil, cx, paleta),
         };
         let _ = &mut cuerpo;
 
@@ -1662,7 +1664,7 @@ impl Raiz {
             color(panel_tema()),
             crate::tema::RECORTE_MODAL,
         );
-        let panel = panel_modal()
+        let panel = panel_modal_con_acento(acento)
             .w(px(660.0))
             .max_h(alto_modal(window, 680.0))
             .track_focus(&foco_panel)
@@ -1721,7 +1723,7 @@ impl Raiz {
             let cerrar_dialogo = boton_cerrar_modal(
                 "ajustes_dialogo_cerrar",
                 cadena(Clave::ComunCerrar),
-                &paleta_tema,
+                &paleta,
                 Some(foco_dialogo_cerrar),
                 move |_, _, cx| {
                     debil_cerrar_dialogo
@@ -1773,7 +1775,7 @@ impl Raiz {
                 "ajustes_dialogo_confirmar",
                 confirmar_txt,
                 !matches!(dialogo, DialogoAjustes::Respaldo { .. }),
-                &paleta_tema,
+                &paleta,
                 Some(foco_dialogo_confirmar),
                 move |_, _, cx| {
                     debil_aceptar
@@ -1798,7 +1800,7 @@ impl Raiz {
                         .child(extra),
                 );
             }
-            let dialogo_panel = panel_modal()
+            let dialogo_panel = panel_modal_con_acento(acento)
                 .w(px(430.0))
                 .child(cabecera_modal(
                     titulo_modal(
@@ -1830,6 +1832,7 @@ impl Raiz {
                         debil.clone(),
                         window,
                         cx,
+                        &paleta,
                     )
             {
                 overlay = overlay.child(el);
@@ -1993,7 +1996,7 @@ impl Raiz {
                             id_fila,
                             resaltada || seleccionada,
                             enfocada,
-                            color(paleta_tema.hover()),
+                            color(paleta.hover()),
                         ),
                     );
                 }
@@ -2166,11 +2169,12 @@ impl Raiz {
         debil: &gpui::WeakEntity<Raiz>,
         window: &mut Window,
         _cx: &mut Context<Self>,
+        paleta: PaletaAlbum,
     ) -> AnyElement {
         let Some(modal) = self.ajustes_modal.as_ref() else {
             return div().into_any_element();
         };
-        let acento = color(acento_tema());
+        let acento = color(paleta.acento);
         let borde_c = color(borde_tema());
         let panel_c = color(panel_tema());
         let panel_alt_c = color(panel_alt_tema());
@@ -2188,6 +2192,7 @@ impl Raiz {
             modal.focos_tema.clone(),
             debil.clone(),
             false,
+            &paleta,
         ));
 
         let ancho_idioma = ancho_trigger_desplegable(DesplegableAjustes::Idioma, window);
@@ -2204,6 +2209,7 @@ impl Raiz {
             debil.clone(),
             false,
             window,
+            &paleta,
         ));
 
         // Categoría inicial
@@ -2244,6 +2250,7 @@ impl Raiz {
                 window.focus(&foco_trigger, cx);
             },
             window,
+            &paleta,
         );
         tarjetas.push(
             tarjeta_ajuste(
@@ -2285,6 +2292,7 @@ impl Raiz {
             Rc::clone(&modal.bounds_escala),
             debil.clone(),
             window,
+            &paleta,
         ));
 
         // Colores de la interfaz: tres tarjetas con
@@ -2321,7 +2329,7 @@ impl Raiz {
                 Clave::AjustesColoresPersonalizadoAyuda,
             ),
         ];
-        let tinte_modos = color(PaletaAlbum::del_tema().hover());
+        let tinte_modos = color(paleta.hover());
         let mut fila_niveles = div().flex().gap(px(ESPACIO_S)).w_full();
         for (indice, (valor, id, titulo, _ayuda)) in niveles.iter().enumerate() {
             let activo = nivel == *valor;
@@ -2478,6 +2486,7 @@ impl Raiz {
                     )
                     .child(
                         Interruptor::nuevo(*id, activo_actual)
+                            .colores(paleta.acento, borde_tema(), panel_tema())
                             .etiqueta(cadena(*titulo))
                             .enfocable(personalizado)
                             .foco(foco_interruptor)
@@ -2606,6 +2615,7 @@ impl Raiz {
                     )
                     .child(
                         Interruptor::nuevo(id, activo)
+                            .colores(paleta.acento, borde_tema(), panel_tema())
                             .etiqueta(titulo)
                             .foco(foco_interruptor)
                             .on_change(move |valor, window, cx| {
@@ -2728,6 +2738,7 @@ impl Raiz {
                             "toggle_asociar_archivos",
                             self.ajustes.asociar_archivos,
                         )
+                        .colores(paleta.acento, borde_tema(), panel_tema())
                         .etiqueta(cadena(Clave::AjustesAsociar))
                         .foco(foco_asoc_toggle)
                         .on_change(move |valor, _, cx| {
@@ -2864,11 +2875,12 @@ impl Raiz {
         &mut self,
         debil: &gpui::WeakEntity<Raiz>,
         _cx: &mut Context<Self>,
+        paleta: PaletaAlbum,
     ) -> AnyElement {
         let Some(modal) = self.ajustes_modal.as_ref() else {
             return div().into_any_element();
         };
-        let acento = color(acento_tema());
+        let acento_creditos = color(acento_tema());
         let borde_c = color(borde_tema());
         let panel_c = color(panel_tema());
         let panel_alt_c = color(panel_alt_tema());
@@ -2964,7 +2976,7 @@ impl Raiz {
             .icono_derecha(RUTA_ICONO_ENLACE)
             .colores(ColoresBoton {
                 background: Hsla { a: 0.0, ..texto_c },
-                foreground: acento,
+                foreground: acento_creditos,
                 hover_background: panel_alt_c,
                 border: None,
             })
@@ -2983,7 +2995,7 @@ impl Raiz {
         .icono_derecha(RUTA_ICONO_ENLACE)
         .colores(ColoresBoton {
             background: Hsla { a: 0.0, ..texto_c },
-            foreground: acento,
+            foreground: acento_creditos,
             hover_background: panel_alt_c,
             border: None,
         })
@@ -3011,7 +3023,7 @@ impl Raiz {
                         div()
                             .font_family(familia_titulo())
                             .text_size(px(TEXTO_L))
-                            .text_color(acento)
+                            .text_color(acento_creditos)
                             .child(cadena(Clave::SidebarMarca)),
                     )
                     .child(
@@ -3037,7 +3049,7 @@ impl Raiz {
                         svg()
                             .path(RUTA_ICONO_CORA)
                             .size(px(ICONO_S))
-                            .text_color(acento),
+                            .text_color(acento_creditos),
                     )
                     .child(
                         div()
@@ -3113,6 +3125,7 @@ impl Raiz {
                 "toggle_actualizacion_automatica",
                 self.ajustes.actualizacion_automatica,
             )
+            .colores(paleta.acento, borde_tema(), panel_tema())
             .etiqueta(cadena(Clave::AjustesInstalacionInmediata))
             .foco(modal.foco_autoactualizar.clone())
             .on_change(move |valor, _, cx| {
@@ -3202,6 +3215,7 @@ impl Raiz {
                 "toggle_detener_actualizaciones",
                 self.ajustes.actualizaciones_detenidas,
             )
+            .colores(paleta.acento, borde_tema(), panel_tema())
             .etiqueta(cadena(Clave::AjustesDetenerActualizaciones))
             .foco(modal.foco_detener_actualizaciones.clone())
             .on_change(move |valor, _, cx| {
@@ -3247,6 +3261,7 @@ impl Raiz {
         &mut self,
         debil: &gpui::WeakEntity<Raiz>,
         _cx: &mut Context<Self>,
+        paleta: PaletaAlbum,
     ) -> AnyElement {
         let Some(modal) = self.ajustes_modal.as_ref() else {
             return div().into_any_element();
@@ -3256,7 +3271,7 @@ impl Raiz {
         let panel_alt_c = color(panel_alt_tema());
         let texto_c = color(texto_tema());
         let tenue_c = color(texto_tenue_tema());
-        let acento_c = color(acento_tema());
+        let acento_c = color(paleta.acento);
         let carpetas = modal.carpetas_borrador.clone();
         let puede_agregar = carpetas.len() < ajustes::MAX_CARPETAS;
         let eligiendo = self.eligiendo_carpeta;
@@ -3394,7 +3409,7 @@ impl Raiz {
         let aplicar = BotonRetro::nuevo("ajustes_aplicar_carpetas", cadena(Clave::BienvenidaAceptar))
             .tamano(TamanoBoton::Sm)
             .icono(RUTA_ICONO_GUARDAR)
-            .colores(ColoresBoton::primario_paleta(&PaletaAlbum::del_tema()))
+            .colores(ColoresBoton::primario_paleta(&paleta))
             .foco(modal.foco_aplicar.clone())
             .deshabilitado(!hay_cambios || eligiendo)
             .on_click(move |_, _, cx| {
@@ -3477,6 +3492,7 @@ impl Raiz {
         let debil_detectar = debil.clone();
         let debil_detectar_card = debil.clone();
         let detectar = Interruptor::nuevo("toggle_detectar_cambios_carpetas", self.ajustes.detectar_cambios)
+            .colores(paleta.acento, borde_tema(), panel_tema())
             .etiqueta(cadena(Clave::AjustesDeteccion))
             .foco(modal.foco_detectar.clone())
             .on_change(move |valor, _, cx| {
@@ -3608,6 +3624,7 @@ pub(super) fn render_tarjeta_tema(
     focos: [FocusHandle; 3],
     debil: gpui::WeakEntity<Raiz>,
     en_bienvenida: bool,
+    paleta: &PaletaAlbum,
 ) -> AnyElement {
     let borde_c = color(borde_tema());
     let panel_c = color(panel_tema());
@@ -3622,7 +3639,7 @@ pub(super) fn render_tarjeta_tema(
         BotonRetro::nuevo(id, etiqueta)
             .tamano(TamanoBoton::Sm)
             .colores(if activo {
-                ColoresBoton::primario_paleta(&PaletaAlbum::del_tema())
+                ColoresBoton::primario_paleta(paleta)
             } else {
                 ColoresBoton::secundario()
             })
@@ -3705,6 +3722,7 @@ fn render_tarjeta_escala(
     bounds: Rc<Cell<Bounds<Pixels>>>,
     debil: gpui::WeakEntity<Raiz>,
     window: &Window,
+    paleta: &PaletaAlbum,
 ) -> AnyElement {
     let borde_c = color(borde_tema());
     let panel_c = color(panel_tema());
@@ -3736,6 +3754,7 @@ fn render_tarjeta_escala(
             window.focus(&foco_trigger, cx);
         },
         window,
+        paleta,
     );
     tarjeta_ajuste(
         div()
@@ -3771,11 +3790,12 @@ fn trigger_desplegable(
     bounds: Rc<Cell<Bounds<Pixels>>>,
     al_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     window: &Window,
+    paleta: &PaletaAlbum,
 ) -> Stateful<Div> {
-    let acento = color(acento_tema());
+    let acento = color(paleta.acento);
     let borde_c = color(borde_tema());
     let panel_alt_c = color(panel_alt_tema());
-    let hover_desplegable = color(PaletaAlbum::del_tema().hover());
+    let hover_desplegable = color(paleta.hover());
     let texto_c = color(texto_tema());
     let tenue_c = color(texto_tenue_tema());
     let enfocado = crate::comps::foco::anillo_visible(Some(&foco), window);
@@ -3845,6 +3865,7 @@ pub(super) fn render_tarjeta_idioma(
     debil: gpui::WeakEntity<Raiz>,
     en_bienvenida: bool,
     window: &Window,
+    paleta: &PaletaAlbum,
 ) -> AnyElement {
     let borde_c = color(borde_tema());
     let panel_c = color(panel_tema());
@@ -3868,6 +3889,7 @@ pub(super) fn render_tarjeta_idioma(
             window.focus(&foco_trigger, cx);
         },
         window,
+        paleta,
     );
 
     tarjeta_ajuste(
@@ -4025,6 +4047,7 @@ impl Raiz {
         debil: gpui::WeakEntity<Raiz>,
         window: &mut Window,
         cx: &mut App,
+        paleta: &PaletaAlbum,
     ) -> Option<AnyElement> {
         let (resaltado, cerrando, generacion, bounds, trigger, focos_opcion) = if en_bienvenida {
             if !self.bienvenida_desplegable_abierto {
@@ -4052,7 +4075,7 @@ impl Raiz {
                 modal.focos_idioma_opcion.to_vec(),
             )
         };
-        let acento = color(acento_tema());
+        let acento = color(paleta.acento);
         let borde_c = color(borde_tema());
         let panel_c = color(panel_tema());
         let texto_c = color(texto_tema());
@@ -4177,7 +4200,7 @@ impl Raiz {
                 id_fila,
                 resaltada || seleccionada,
                 enfocada,
-                color(PaletaAlbum::del_tema().hover()),
+                color(paleta.hover()),
             ));
         }
         let panel = div()
