@@ -770,6 +770,7 @@ impl Raiz {
         let pistas_filas = pistas.clone();
         let actual = self.cola.actual().map(|p| p.ruta.clone());
         let reproduciendo = self.reproduciendo;
+        let fila_hover = self.fila_hover;
         let favoritas: Arc<Vec<bool>> = Arc::new(
             pistas.iter().map(|p| self.es_favorito(&p.ruta)).collect(),
         );
@@ -824,8 +825,11 @@ impl Raiz {
                                 && cursor.as_ref().is_some_and(|c| {
                                 c.zona == ZonaLista::Canciones && c.indice == indice
                             });
+                            let es_hover =
+                                fila_hover == Some((ZonaLista::Canciones, indice));
                             let debil = debil_filas.clone();
                             let debil_menu = debil_filas.clone();
+                            let debil_hover = debil_filas.clone();
                             let ruta_click = ruta.clone();
                             let ruta_menu = ruta.clone();
                             let titulo_menu = titulo.clone();
@@ -880,8 +884,13 @@ impl Raiz {
                                         .text_color(color_tenue)
                                         .child(artista),
                                 )
-                                .child(duracion_fila(dur, color_tenue))
-                                .child(indicador_o_reproducir(es_actual, reproduciendo, acento));
+                                .children(indicador_o_reproducir(
+                                    es_actual,
+                                    reproduciendo,
+                                    es_cursor || es_hover,
+                                    acento,
+                                ))
+                                .child(duracion_fila(dur, color_tenue));
                             if es_cursor {
                                 fila = fila.child(marca_cursor_fila(
                                     celda_cursor_fila,
@@ -936,6 +945,18 @@ impl Raiz {
                                         })
                                         .ok();
                                     cx.stop_propagation();
+                                })
+                                .on_hover(move |dentro, _window, cx| {
+                                    debil_hover
+                                        .update(cx, |this, cx| {
+                                            this.fijar_hover_fila(
+                                                ZonaLista::Canciones,
+                                                indice,
+                                                *dentro,
+                                                cx,
+                                            )
+                                        })
+                                        .ok();
                                 });
                             div()
                                 .flex()
@@ -1059,6 +1080,7 @@ impl Raiz {
         let pistas_filas = pistas.clone();
         let actual = self.cola.actual().map(|p| p.ruta.clone());
         let reproduciendo = self.reproduciendo;
+        let fila_hover = self.fila_hover;
         let ambito = Ambito::Favoritos;
         let modo_seleccion = self.hay_seleccion(&ambito);
         let seleccionadas: Arc<Vec<bool>> = Arc::new(
@@ -1100,8 +1122,11 @@ impl Raiz {
                                 && cursor.as_ref().is_some_and(|c| {
                             c.zona == ZonaLista::Favoritos && c.indice == indice
                         });
+                        let es_hover =
+                            fila_hover == Some((ZonaLista::Favoritos, indice));
                         let debil = debil_filas.clone();
                         let debil_menu = debil_filas.clone();
+                        let debil_hover = debil_filas.clone();
                         let ruta_click = ruta.clone();
                         let ruta_menu = ruta.clone();
                         let titulo_menu = titulo.clone();
@@ -1159,8 +1184,13 @@ impl Raiz {
                                             .child(subtitulo),
                                     ),
                             )
-                            .child(duracion_fila(dur, color_tenue))
-                            .child(indicador_o_reproducir(es_actual, reproduciendo, acento));
+                            .children(indicador_o_reproducir(
+                                es_actual,
+                                reproduciendo,
+                                es_cursor || es_hover,
+                                acento,
+                            ))
+                            .child(duracion_fila(dur, color_tenue));
                         if es_cursor {
                             fila = fila.child(marca_cursor_fila(
                                 celda_cursor_fila,
@@ -1215,6 +1245,18 @@ impl Raiz {
                                     })
                                     .ok();
                                 cx.stop_propagation();
+                            })
+                            .on_hover(move |dentro, _window, cx| {
+                                debil_hover
+                                    .update(cx, |this, cx| {
+                                        this.fijar_hover_fila(
+                                            ZonaLista::Favoritos,
+                                            indice,
+                                            *dentro,
+                                            cx,
+                                        )
+                                    })
+                                    .ok();
                             });
                         div()
                             .flex()
@@ -1803,6 +1845,7 @@ impl Raiz {
 
         let actual = self.cola.actual().map(|p| p.ruta.clone());
         let reproduciendo = self.reproduciendo;
+        let fila_hover = self.fila_hover;
         let ambito = Ambito::Lista(id);
         let modo_seleccion = self.hay_seleccion(&ambito);
         let cursor = self.cursor_lista.clone();
@@ -1837,12 +1880,14 @@ impl Raiz {
                 && cursor
                     .as_ref()
                     .is_some_and(|c| c.zona == ZonaLista::Lista && c.indice == indice);
+            let es_hover = fila_hover == Some((ZonaLista::Lista, indice));
             let arrastrando = activo_arrastre
                 && self.arrastre_fila.as_ref().is_some_and(|a| {
                     a.tipo == TipoArrastreFila::Lista && a.indice == indice
                 });
             let debil_click = debil.clone();
             let debil_menu = debil.clone();
+            let debil_hover = debil.clone();
             let ruta_click = ruta.clone();
             let ruta_menu = ruta.clone();
             let titulo_menu = titulo.clone();
@@ -1972,8 +2017,13 @@ impl Raiz {
                                 .child(subtitulo),
                         ),
                 )
-                .child(duracion_fila(dur, color_tenue))
-                .child(indicador_o_reproducir(es_actual, reproduciendo, acento));
+                .children(indicador_o_reproducir(
+                    es_actual,
+                    reproduciendo,
+                    es_cursor || es_hover,
+                    acento,
+                ))
+                .child(duracion_fila(dur, color_tenue));
             if es_cursor {
                 fila = fila.child(marca_cursor_fila(
                     celda_cursor_fila,
@@ -2032,6 +2082,18 @@ impl Raiz {
                         })
                         .ok();
                     cx.stop_propagation();
+                })
+                .on_hover(move |dentro, _window, cx| {
+                    debil_hover
+                        .update(cx, |this, cx| {
+                            this.fijar_hover_fila(
+                                ZonaLista::Lista,
+                                indice,
+                                *dentro,
+                                cx,
+                            )
+                        })
+                        .ok();
                 });
             filas.push(fila.into_any_element());
         }
@@ -2155,6 +2217,7 @@ impl Raiz {
         }
         let pistas: Arc<Vec<Pista>> = Arc::new(self.cola.pistas().to_vec());
         let reproduciendo = self.reproduciendo;
+        let fila_hover = self.fila_hover;
         let debil = cx.entity().downgrade();
         let acento = color(paleta.acento);
         let sobre_acento = color(paleta.sobre_acento);
@@ -2217,6 +2280,7 @@ impl Raiz {
                                 && cursor.as_ref().is_some_and(|c| {
                             c.zona == ZonaLista::Cola && c.indice == indice
                         });
+                        let es_hover = fila_hover == Some((ZonaLista::Cola, indice));
                         let arrastrando = activo_arrastre
                             && cx.has_active_drag()
                             && arrastre_actual.as_ref().is_some_and(|a| {
@@ -2224,6 +2288,7 @@ impl Raiz {
                             });
                         let debil_click = debil_filas.clone();
                         let debil_menu = debil_filas.clone();
+                        let debil_hover = debil_filas.clone();
                         let ruta_menu = ruta.clone();
                         let titulo_menu = titulo.clone();
                         let orden_click = orden_rutas.clone();
@@ -2354,8 +2419,13 @@ impl Raiz {
                                             .child(subtitulo),
                                     ),
                             )
-                            .child(duracion_fila(dur, color_tenue))
-                            .child(indicador_o_reproducir(es_actual, reproduciendo, acento));
+                            .children(indicador_o_reproducir(
+                                es_actual,
+                                reproduciendo,
+                                es_cursor || es_hover,
+                                acento,
+                            ))
+                            .child(duracion_fila(dur, color_tenue));
                         if es_cursor {
                             fila = fila.child(marca_cursor_fila(
                                 celda_cursor_fila,
@@ -2414,6 +2484,18 @@ impl Raiz {
                                     })
                                     .ok();
                                 cx.stop_propagation();
+                            })
+                            .on_hover(move |dentro, _window, cx| {
+                                debil_hover
+                                    .update(cx, |this, cx| {
+                                        this.fijar_hover_fila(
+                                            ZonaLista::Cola,
+                                            indice,
+                                            *dentro,
+                                            cx,
+                                        )
+                                    })
+                                    .ok();
                             });
                         div()
                             .flex()
@@ -3193,12 +3275,13 @@ impl Render for FantasmaFila {
                             .child(self.subtitulo.clone()),
                     ),
             )
-            .child(duracion_fila(self.duracion.clone(), color(texto_tenue())))
-            .child(indicador_o_reproducir(
+            .children(indicador_o_reproducir(
                 self.es_actual,
                 self.reproduciendo,
+                true,
                 self.acento,
-            ));
+            ))
+            .child(duracion_fila(self.duracion.clone(), color(texto_tenue())));
         div()
             .relative()
             .w(px(self.ancho))

@@ -250,7 +250,14 @@ firma, componente, medida o pitfall va en este archivo.
   van en una fila `flex_wrap` centrada (Aleatorio solo con más de 2 pistas,
   Reproducir/Pausa con ancho reservado y Opciones con captura de bounds); las
   filas muestran número real, estrella si procede, casilla en selección, título
-  resaltado ceñido al texto, duración e indicador de tres puntos. Un
+  resaltado ceñido al texto, el indicador animado de tres puntos si es la pista
+  actual o el glifo de reproducir (que solo se ve con la fila en hover o con el
+  cursor de teclado, `indicador_o_reproducir`, que devuelve `None` sin montar
+  nada cuando está oculto para no reservar hueco y al aparecer trunca el título
+  si hace falta; el hover de fila se guarda en `Raiz::fila_hover` con
+  `on_hover` y `fijar_hover_fila`, no con `group_hover`, porque cambiar el
+  layout desde `group_hover` rompe el prepaint de GPUI) y la duración al
+  final. Un
   `observador_scroll_detalle` engancha `on_next_frame` mientras la rueda mueve el
   offset para re-renderizar cabecera/sombras; la barra de scroll es
   `BarraScroll` con arrastre y sombras dinámicas.
@@ -276,7 +283,8 @@ firma, componente, medida o pitfall va en este archivo.
 - **Canciones**: cabecera fija con acciones compactas (Reproducir/Pausa
   con ancho reservado y Aleatorio) o «Quitar búsqueda» con consulta; filas con
   posición visible, estrella, título con resaltado ceñido, artista a la derecha
-  (`ANCHO_ARTISTA_CANCION = 200`), duración e indicador de tres puntos. La
+  (`ANCHO_ARTISTA_CANCION = 200`), el indicador/glifo de reproducción y la
+  duración al final (glifo solo en hover o cursor). La
   selección múltiple pinta el fondo de fila con `paleta.hover_fila()` (mismo
   color que el hover) y el cursor de teclado usa `marca_cursor_fila`. El estado
   vacío distingue escaneo, colección vacía y sin resultados con «Quitar
@@ -291,7 +299,8 @@ firma, componente, medida o pitfall va en este archivo.
   soportado), fusiona sin duplicar y avisa con `AvisoImportadoFavoritos`,
   `AvisoImportadoSinCambios` o `AvisoImportarError`. Los selectores nativos
   reciben `Raiz::dueno_dialogos(cx)`. Las filas llevan
-  estrella fija, subtítulo `artista · álbum`, duración, indicador, selección y
+  estrella fija, subtítulo `artista · álbum`, indicador/glifo de reproducción
+  (glifo solo en hover o cursor), duración, selección y
   menú de origen Favoritos (sin eliminar ni editar).
 
 #### Selección, menús y arrastre

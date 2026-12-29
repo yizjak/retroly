@@ -1065,10 +1065,23 @@ impl Render for Mini {
             .pb(px(MARGEN_MINI))
             .child(
                 div()
+                    .relative()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .justify_center()
+                    .child(
+                        // Zona de arrastre por debajo de la topbar (botones) y
+                        // por encima de la fila de duración.
+                        //NoRevisadoLinux: en Linux el arrastre lo lleva el gestor.
+                        div()
+                            .absolute()
+                            .top(px(ALTO_BARRA_TITULO - ESPACIO_L))
+                            .left(px(-ESPACIO_M))
+                            .right(px(-ESPACIO_M))
+                            .bottom_0()
+                            .window_control_area(WindowControlArea::Drag),
+                    )
                     .child(zona_texto),
             )
             .child(seek_row);

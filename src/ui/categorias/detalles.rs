@@ -462,6 +462,7 @@ impl Raiz {
         let debil_filas = debil.clone();
         let actual = self.cola.actual().map(|pista| pista.ruta.clone());
         let reproduciendo = self.reproduciendo;
+        let fila_hover = self.fila_hover;
         let ambito = Ambito::de_album(&album);
         let modo_seleccion = self.hay_seleccion(&ambito);
         let orden_visibles: Vec<PathBuf> = indices
@@ -483,6 +484,7 @@ impl Raiz {
                 let seleccionada = modo_seleccion && self.esta_seleccionada(&ambito, &ruta);
                 let es_cursor = self.es_cursor(ZonaLista::PistasAlbum, posicion);
                 let es_cursor_copia = es_cursor;
+                let es_hover = fila_hover == Some((ZonaLista::PistasAlbum, posicion));
                 let celda_cursor = self.bounds_fila_cursor.clone();
 
                 let ruta_click = ruta.clone();
@@ -493,6 +495,7 @@ impl Raiz {
                 let titulo_menu = titulo_pista.clone();
                 let ambito_menu = ambito.clone();
                 let debil_menu = debil_filas.clone();
+                let debil_hover = debil_filas.clone();
 
                 let id_fila =
                     SharedString::from(format!("album-pista-{indice_pista}"));
@@ -533,8 +536,13 @@ impl Raiz {
                                 sobre_acento,
                             )),
                     )
-                    .child(duracion_fila(dur, color_tenue))
-                    .child(indicador_o_reproducir(es_actual, reproduciendo, acento));
+                    .children(indicador_o_reproducir(
+                        es_actual,
+                        reproduciendo,
+                        es_cursor_copia || es_hover,
+                        acento,
+                    ))
+                    .child(duracion_fila(dur, color_tenue));
                 if es_cursor_copia {
                     fila = fila.child(marca_cursor_fila(
                         celda_cursor,
@@ -593,6 +601,18 @@ impl Raiz {
                             })
                             .ok();
                         cx.stop_propagation();
+                    })
+                    .on_hover(move |dentro, _window, cx| {
+                        debil_hover
+                            .update(cx, |this, cx| {
+                                this.fijar_hover_fila(
+                                    ZonaLista::PistasAlbum,
+                                    posicion,
+                                    *dentro,
+                                    cx,
+                                )
+                            })
+                            .ok();
                     });
                 filas.push(fila.into_any_element());
             }
@@ -887,6 +907,7 @@ impl Raiz {
         let modo_seleccion = self.hay_seleccion(&ambito);
         let actual = self.cola.actual().map(|pista| pista.ruta.clone());
         let reproduciendo = self.reproduciendo;
+        let fila_hover = self.fila_hover;
         let pistas_arc = Arc::new(pistas);
         let orden_visibles: Vec<PathBuf> = pistas_arc
             .iter()
@@ -907,6 +928,7 @@ impl Raiz {
             let es_favorito = self.es_favorito(&ruta);
             let seleccionada = modo_seleccion && self.esta_seleccionada(&ambito, &ruta);
             let es_cursor = self.es_cursor(ZonaLista::ArtistaCanciones, indice);
+            let es_hover = fila_hover == Some((ZonaLista::ArtistaCanciones, indice));
             let celda_cursor = self.bounds_fila_cursor.clone();
 
             let ruta_click = ruta.clone();
@@ -918,6 +940,7 @@ impl Raiz {
             let titulo_menu = titulo_pista.clone();
             let ambito_menu = ambito.clone();
             let debil_menu = debil_filas.clone();
+            let debil_hover = debil_filas.clone();
 
             let id_fila = SharedString::from(format!("artista-pista-{indice}"));
             let mut fila = div()
@@ -965,8 +988,13 @@ impl Raiz {
                         .text_color(color_tenue)
                         .child(album_nombre),
                 )
-                .child(duracion_fila(dur, color_tenue))
-                .child(indicador_o_reproducir(es_actual, reproduciendo, acento));
+                .children(indicador_o_reproducir(
+                    es_actual,
+                    reproduciendo,
+                    es_cursor || es_hover,
+                    acento,
+                ))
+                .child(duracion_fila(dur, color_tenue));
             if es_cursor {
                 fila = fila.child(marca_cursor_fila(
                     celda_cursor,
@@ -1023,6 +1051,18 @@ impl Raiz {
                         })
                         .ok();
                     cx.stop_propagation();
+                })
+                .on_hover(move |dentro, _window, cx| {
+                    debil_hover
+                        .update(cx, |this, cx| {
+                            this.fijar_hover_fila(
+                                ZonaLista::ArtistaCanciones,
+                                indice,
+                                *dentro,
+                                cx,
+                            )
+                        })
+                        .ok();
                 });
             filas.push(fila.into_any_element());
         }

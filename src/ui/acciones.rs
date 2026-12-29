@@ -711,6 +711,7 @@ impl Raiz {
             if matches!(&self.vista, crate::ui::raiz::Vista::Lista(actual) if *actual == id)
             {
                 self.vista = crate::ui::raiz::Vista::Principal;
+                self.fila_hover = None;
                 self.salida_atras = false;
             }
             if guardado {
@@ -922,6 +923,7 @@ impl Raiz {
                 .any(|pista| rutas_destino.contains(&pista.ruta))
         }) {
             self.vista = crate::ui::raiz::Vista::Album(indice);
+            self.fila_hover = None;
             self.salida_atras = false;
             self.transicion_caratula = None;
             self.seleccion_lista = None;

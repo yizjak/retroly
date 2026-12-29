@@ -627,8 +627,11 @@ Reglas:
   por palabras, cabecera que cambia el rótulo por el nombre al taparse y acciones
   centradas con `flex_wrap`.
 - [x] Filas de pista con número real teñido con la paleta del contexto
-  (`PaletaAlbum::texto_numero()`), estrella, check, duración, indicador de
-  tres puntos, resaltado de título activo (píldora de acento), hover/selección
+  (`PaletaAlbum::texto_numero()`), estrella, check, indicador de tres puntos
+  de la pista actual (siempre visible) o glifo de reproducir solo con la fila en
+  hover o con el cursor de teclado (oculto no reserva hueco; al aparecer
+  trunca el título si hace falta), duración al final, resaltado de título
+  activo (píldora de acento), hover/selección
   opacos en barra inset y redondeada (`resalte_fila`, para no tocar la esquina
   redondeada con Mica), cursor de teclado y `flex_shrink_0`.
 - [x] Selección múltiple en los listados de pistas (Shift+clic, check, `Esc`,
@@ -688,7 +691,7 @@ Reglas:
   globales (`Ctrl+F`, `Ctrl+O`, `Ctrl+Tab`, F1/F2, etc.); los atajos del listado
   de detrás (`Shift+Enter`/menú contextual, `Enter` sobre `/−` de favorito,
   `Ctrl+F`/`Ctrl+O`) no actúan con la inmersiva abierta. Ver documentado §1.
-- [x] Mini horizontal 360×160 fija: marco propio, carátula al 25 % con
+- [x] Mini horizontal 360×160 fija: arrastrable también desde la zona del cover/título (panel derecho salvo la topbar con sus botones y la fila de duración y sus tiempos); marco propio, carátula al 25 % con
   `backdrop_blur` de 3 px sobre el fondo del panel derecho, isotipo
   en topbar arrastrable, chincheta, minimizar solo si no hay barra nativa, X con
   tooltip «Volver a la app» e icono `maxi` al hover, carril izquierdo con

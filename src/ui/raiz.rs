@@ -688,6 +688,9 @@ pub struct Raiz {
     pub(super) transicion_caratula: Option<TransicionCaratula>,
     pub(super) generacion_transicion_caratula: u64,
     pub(super) album_tarjeta_hover: Option<usize>,
+    /// Fila de pista bajo el ratón; su botón de reproducir solo ocupa hueco
+    /// mientras está visible.
+    pub(super) fila_hover: Option<(ZonaLista, usize)>,
     /// Álbum y botón de su tarjeta enfocados desde el cursor de teclado.
     pub(super) album_foco_accion: Option<(usize, BotonTarjetaAlbum)>,
     pub(super) arrastre_album: Option<ArrastreAlbumEstado>,
@@ -1192,6 +1195,7 @@ impl Raiz {
             transicion_caratula: None,
             generacion_transicion_caratula: 0,
             album_tarjeta_hover: None,
+            fila_hover: None,
             album_foco_accion: None,
             arrastre_album: None,
             bounds_lista_albumes: Rc::new(Cell::new(Bounds::default())),
@@ -1810,6 +1814,7 @@ impl Raiz {
                 });
                 if let Some(indice) = nueva {
                     self.vista = Vista::Album(indice);
+                    self.fila_hover = None;
                 } else {
                     self.volver_principal_tras_reindexar(cx);
                 }
@@ -1836,6 +1841,7 @@ impl Raiz {
 
     fn volver_principal_tras_reindexar(&mut self, cx: &mut Context<Self>) {
         self.vista = Vista::Principal;
+        self.fila_hover = None;
         self.salida_atras = false;
         self.seleccion_lista = None;
         self.transicion_caratula = None;
@@ -3398,6 +3404,7 @@ impl Raiz {
     fn aplicar_categoria(&mut self, categoria: CategoriaColeccion, cx: &mut Context<Self>) {
         self.categoria = categoria;
         self.vista = Vista::Principal;
+        self.fila_hover = None;
         self.ocultar_buscador_si_vacio(cx);
         self.salida_atras = false;
         self.seleccion_lista = None;
@@ -3440,6 +3447,7 @@ impl Raiz {
         self.ocultar_buscador_si_vacio(cx);
         self.salida_atras = false;
         self.album_tarjeta_hover = None;
+        self.fila_hover = None;
         self.seleccion_lista = None;
         self.cerrar_ordenar_sin_foco(cx);
         self.cerrar_menu_cancion_sin_animacion(cx);
@@ -3499,6 +3507,7 @@ impl Raiz {
 
     pub(super) fn abrir_artista(&mut self, artista: String, cx: &mut Context<Self>) {
         self.vista = Vista::Artista(artista);
+        self.fila_hover = None;
         self.ocultar_buscador_si_vacio(cx);
         self.salida_atras = false;
         self.seleccion_lista = None;
@@ -3565,6 +3574,7 @@ impl Raiz {
             .iter()
             .any(|foco| foco.is_focused(window));
         self.vista = Vista::Principal;
+        self.fila_hover = None;
         self.salida_atras = true;
         self.generacion_salida_atras = self.generacion_salida_atras.wrapping_add(1);
         let generacion = self.generacion_salida_atras;
@@ -3640,6 +3650,7 @@ impl Raiz {
             return;
         }
         self.vista = Vista::Principal;
+        self.fila_hover = None;
         self.salida_atras = true;
         self.generacion_salida_atras = self.generacion_salida_atras.wrapping_add(1);
         let generacion = self.generacion_salida_atras;
@@ -4178,6 +4189,26 @@ impl Raiz {
 
     pub(super) fn sonando_desde(&self, origen: OrigenCola) -> bool {
         self.reproduciendo && self.origen_cola == origen
+    }
+
+    pub(super) fn fijar_hover_fila(
+        &mut self,
+        zona: ZonaLista,
+        indice: usize,
+        dentro: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let nuevo = if dentro {
+            Some((zona, indice))
+        } else if self.fila_hover == Some((zona, indice)) {
+            None
+        } else {
+            self.fila_hover
+        };
+        if self.fila_hover != nuevo {
+            self.fila_hover = nuevo;
+            cx.notify();
+        }
     }
 
     /// `true` si la cola actual sigue viniendo de `origen`, aunque esté en
@@ -5369,7 +5400,7 @@ impl Raiz {
             }
         }
 
-        if clave == "f2" && sin_mods {
+        if clave == "f2" && sin_mods && self.estado_pantalla == EstadoPantalla::Cerrada {
             self.abrir_ajustes(cx);
             cx.stop_propagation();
             return;
@@ -5753,6 +5784,7 @@ impl Raiz {
                     return false;
                 };
                 self.vista = Vista::Lista(id);
+                self.fila_hover = None;
                 self.ocultar_buscador_si_vacio(cx);
                 self.salida_atras = false;
                 self.seleccion_lista = None;

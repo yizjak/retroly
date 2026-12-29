@@ -937,6 +937,7 @@ impl Raiz {
         }
         self.categoria = categoria;
         self.vista = crate::ui::raiz::Vista::Principal;
+        self.fila_hover = None;
         self.barra_lateral_contraida = self.ajustes.barra_lateral_contraida;
         self.ancho_lateral = if self.barra_lateral_contraida {
             crate::tema::ANCHO_LATERAL_CONTRAIDO
