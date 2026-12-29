@@ -576,6 +576,10 @@ pub struct Ajustes {
     /// Volumen maestro de la sesión anterior (`0.0` a `1.0`).
     #[serde(default = "volumen_por_defecto")]
     pub volumen: f32,
+    /// Identificador estable (`cpal::DeviceId`) del dispositivo de salida
+    /// preferido por el usuario. Si no está disponible se usa otro.
+    #[serde(default)]
+    pub salida_audio: Option<String>,
     /// Tamaño dejado por el usuario para la ventana principal (ancho y alto en
     /// píxeles lógicos). `None` usa el tamaño por defecto.
     #[serde(default)]
@@ -722,6 +726,7 @@ impl Default for Ajustes {
             pestana_letras: PestanaLetras::default(),
             letras_visibles: false,
             volumen: volumen_por_defecto(),
+            salida_audio: None,
             tamano_ventana: None,
             ventana_posicion: None,
             ventana_pantalla: None,

@@ -219,6 +219,28 @@ pub fn leer_pista_con_agregado(ruta: &Path, agregado: u64) -> (Pista, bool) {
     (pista, true)
 }
 
+/// Propiedades técnicas que solo se leen al abrir la información de la pista.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PropiedadesAudio {
+    pub profundidad_bits: Option<u8>,
+    pub canales: Option<u8>,
+    pub tamano_bytes: Option<u64>,
+}
+
+/// Lee las propiedades técnicas del archivo bajo demanda (cabecera y tamaño).
+pub fn leer_propiedades_audio(ruta: &Path) -> PropiedadesAudio {
+    let mut propiedades = PropiedadesAudio {
+        tamano_bytes: std::fs::metadata(ruta).ok().map(|metadatos| metadatos.len()),
+        ..PropiedadesAudio::default()
+    };
+    if let Ok(archivo) = lofty::read_from_path(ruta) {
+        let datos = archivo.properties();
+        propiedades.profundidad_bits = datos.bit_depth().filter(|bits| *bits > 0);
+        propiedades.canales = datos.channels().filter(|canales| *canales > 0);
+    }
+    propiedades
+}
+
 /// Fecha de creación del archivo en segundos Unix a partir de sus metadatos.
 ///
 /// Se prefiere la fecha de creación (es lo más parecido a «cuándo se añadió»)
@@ -846,6 +868,28 @@ mod pruebas {
         let valido = carpeta.join("valido.flac");
         escribir_flac_minimo(&valido);
         assert!(leer_pista_con_estado(&valido).1);
+
+        let _ = std::fs::remove_dir_all(&carpeta);
+    }
+
+    #[test]
+    fn lee_las_propiedades_tecnicas_bajo_demanda() {
+        let carpeta = carpeta_temporal();
+        std::fs::create_dir_all(&carpeta).unwrap();
+        let ruta = carpeta.join("tema.flac");
+        escribir_flac_minimo(&ruta);
+
+        let propiedades = leer_propiedades_audio(&ruta);
+        assert_eq!(propiedades.profundidad_bits, Some(8));
+        assert_eq!(propiedades.canales, Some(1));
+        assert_eq!(
+            propiedades.tamano_bytes,
+            std::fs::metadata(&ruta).ok().map(|metadatos| metadatos.len())
+        );
+
+        // Sin archivo legible no inventa propiedades.
+        let ausente = leer_propiedades_audio(&carpeta.join("no-existe.flac"));
+        assert_eq!(ausente, PropiedadesAudio::default());
 
         let _ = std::fs::remove_dir_all(&carpeta);
     }

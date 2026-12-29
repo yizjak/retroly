@@ -18,18 +18,36 @@ pub fn duracion(d: Duration) -> String {
     }
 }
 
-/// Formatea una frecuencia de muestreo (Hz) como `44.1K`, `48K` o `22.05K`.
-pub fn frecuencia(hz: u32) -> String {
+/// Formatea una frecuencia de muestreo (Hz) como `44.1 kHz`, `48 kHz` o `22.05 kHz`.
+pub fn frecuencia_khz(hz: u32) -> String {
     let miles = hz / 1000;
     let resto = hz % 1000;
 
     if resto == 0 {
-        format!("{}K", miles)
+        format!("{miles} kHz")
     } else {
         let decimales = format!("{:03}", resto);
         let decimales = decimales.trim_end_matches('0');
+        format!("{miles}.{decimales} kHz")
+    }
+}
 
-        format!("{}.{}K", miles, decimales)
+/// Formatea un tamaño en bytes como `512 B`, `4,2 MB` o `1,1 GB`.
+pub fn tamano_archivo(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    const UNIDADES: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    let mut valor = bytes as f64 / 1024.0;
+    let mut unidad = 0;
+    while valor >= 1024.0 && unidad + 1 < UNIDADES.len() {
+        valor /= 1024.0;
+        unidad += 1;
+    }
+    if valor >= 100.0 {
+        format!("{valor:.0} {}", UNIDADES[unidad])
+    } else {
+        format!("{:.1} {}", valor, UNIDADES[unidad]).replace('.', ",")
     }
 }
 
@@ -125,7 +143,7 @@ pub fn plural_en(
 
 #[cfg(test)]
 mod pruebas {
-    use super::{duracion_escaneo, frecuencia, plural_en, recuento};
+    use super::{duracion_escaneo, frecuencia_khz, plural_en, recuento, tamano_archivo};
     use crate::idioma::{Clave, Idioma};
     use std::time::Duration;
 
@@ -150,11 +168,14 @@ mod pruebas {
     }
 
     #[test]
-    fn formatea_frecuencias_de_muestreo() {
-        assert_eq!(frecuencia(48_000), "48K");
-        assert_eq!(frecuencia(44_100), "44.1K");
-        assert_eq!(frecuencia(22_050), "22.05K");
-        assert_eq!(frecuencia(96_000), "96K");
+    fn formatea_frecuencias_y_tamanos_de_archivo() {
+        assert_eq!(frecuencia_khz(44_100), "44.1 kHz");
+        assert_eq!(frecuencia_khz(22_050), "22.05 kHz");
+        assert_eq!(frecuencia_khz(48_000), "48 kHz");
+        assert_eq!(tamano_archivo(512), "512 B");
+        assert_eq!(tamano_archivo(1024), "1,0 KB");
+        assert_eq!(tamano_archivo(1024 * 1024 * 42 / 10), "4,2 MB");
+        assert_eq!(tamano_archivo(1024 * 1024 * 150), "150 MB");
     }
 
     #[test]

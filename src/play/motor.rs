@@ -2,7 +2,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -84,6 +84,77 @@ impl HistorialOnda {
     }
 }
 
+/// Dispositivo de salida disponible para elegir en el menú.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DispositivoSalida {
+    pub id: String,
+    pub nombre: String,
+}
+
+/// Salida abierta por el motor: dispositivo y formato del sink.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SalidaAudio {
+    pub id: String,
+    pub dispositivo: String,
+    pub frecuencia: u32,
+    pub canales: u16,
+}
+
+fn id_dispositivo(dispositivo: &rodio::Device) -> Option<String> {
+    use rodio::cpal::traits::DeviceTrait;
+
+    dispositivo
+        .id()
+        .ok()
+        .map(|id| id.to_string())
+        .filter(|id| !id.is_empty())
+}
+
+fn nombre_dispositivo(dispositivo: &rodio::Device) -> String {
+    use rodio::cpal::traits::DeviceTrait;
+
+    dispositivo
+        .description()
+        .ok()
+        .map(|descripcion| descripcion.name().to_string())
+        .filter(|nombre| !nombre.trim().is_empty())
+        .unwrap_or_else(|| dispositivo.to_string())
+}
+
+/// Dispositivos de salida disponibles ahora mismo, sin duplicados ni el
+/// controlador nulo.
+pub fn dispositivos_salida() -> Vec<DispositivoSalida> {
+    use rodio::cpal::traits::{DeviceTrait, HostTrait};
+
+    //NoRevisadoLinux
+    let Ok(dispositivos) = rodio::cpal::default_host().output_devices() else {
+        return Vec::new();
+    };
+    let mut lista: Vec<DispositivoSalida> = Vec::new();
+    for dispositivo in dispositivos {
+        let Some(id) = id_dispositivo(&dispositivo) else {
+            continue;
+        };
+        if lista.iter().any(|existente| existente.id == id) {
+            continue;
+        }
+        let descripcion = dispositivo.description().ok();
+        if descripcion
+            .as_ref()
+            .and_then(|descripcion| descripcion.driver())
+            .is_some_and(|driver| driver == "null")
+        {
+            continue;
+        }
+        let nombre = descripcion
+            .map(|descripcion| descripcion.name().to_string())
+            .filter(|nombre| !nombre.trim().is_empty())
+            .unwrap_or_else(|| dispositivo.to_string());
+        lista.push(DispositivoSalida { id, nombre });
+    }
+    lista
+}
+
 /// Mantiene vivo el dispositivo de audio y expone controles de reproducción.
 pub struct MotorAudio {
     _dispositivo: rodio::MixerDeviceSink,
@@ -92,6 +163,9 @@ pub struct MotorAudio {
     nivel: Arc<AtomicU32>,
     /// Picos recientes por bloque para el monitor de forma de onda.
     onda: Arc<HistorialOnda>,
+    /// Lo marca el callback de audio cuando cambia el dispositivo de salida.
+    cambio_salida: Arc<AtomicBool>,
+    salida: SalidaAudio,
 }
 
 /// Silencia temporalmente `stderr` mientras se abre el dispositivo.
@@ -143,50 +217,136 @@ mod silencio_stderr {
     }
 }
 
-/// Filtra los avisos de ALSA que WSLg repite en cada cambio de pista sin que el
-/// audio falle. El resto de errores del stream se siguen mostrando.
-#[cfg(target_os = "linux")]
-fn aviso_audio_wslg(error: rodio::CpalError) {
+/// Atiende los errores del hilo de audio: los cambios de salida se marcan para
+/// reabrir el sink en la UI y, en WSLg, se silencian los avisos de ALSA.
+fn aviso_audio(error: rodio::CpalError, cambio_salida: &AtomicBool, silenciar_wslg: bool) {
     use rodio::CpalErrorKind;
 
-    if matches!(
-        error.kind(),
-        CpalErrorKind::Xrun | CpalErrorKind::BackendError
-    ) {
-        return;
+    match error.kind() {
+        // cpal avisa del cambio de dispositivo o de su desconexión; la UI lo
+        // reabre en la siguiente lectura del reloj.
+        CpalErrorKind::StreamInvalidated
+        | CpalErrorKind::DeviceChanged
+        | CpalErrorKind::DeviceNotAvailable => {
+            cambio_salida.store(true, Ordering::Release);
+        }
+        CpalErrorKind::Xrun | CpalErrorKind::BackendError if silenciar_wslg => {}
+        _ => eprintln!("audio stream error: {error}"),
     }
-
-    eprintln!("audio stream error: {error}");
 }
 
-/// Abre el sink en WSLg con el callback de errores filtrado.
-#[cfg(target_os = "linux")]
-fn abrir_sink_wslg() -> Result<rodio::MixerDeviceSink, rodio::DeviceSinkError> {
-    rodio::DeviceSinkBuilder::from_default_device()
-        .map(|constructor| constructor.with_error_callback(aviso_audio_wslg))
+fn abrir_dispositivo(
+    dispositivo: rodio::Device,
+    cambio_salida: Arc<AtomicBool>,
+    silenciar_wslg: bool,
+) -> Result<rodio::MixerDeviceSink, rodio::DeviceSinkError> {
+    let manejar = move |error: rodio::CpalError| {
+        aviso_audio(error, &cambio_salida, silenciar_wslg);
+    };
+    rodio::DeviceSinkBuilder::from_device(dispositivo)
+        .map(|constructor| constructor.with_error_callback(manejar))
         .and_then(|constructor| constructor.open_sink_or_fallback())
-        // Si el dispositivo por defecto o sus configuraciones fallan, se
-        // conserva la vía de `open_default_sink` (enumera otros dispositivos).
-        .or_else(|_| rodio::DeviceSinkBuilder::open_default_sink())
+}
+
+/// Abre el dispositivo preferido; si no está disponible o falla, cae al
+/// dispositivo por defecto y luego a cualquier otro de salida.
+fn abrir_sink(
+    preferido: Option<&str>,
+    cambio_salida: Arc<AtomicBool>,
+    silenciar_wslg: bool,
+) -> Result<(rodio::MixerDeviceSink, SalidaAudio), rodio::DeviceSinkError> {
+    use rodio::cpal::traits::{DeviceTrait, HostTrait};
+
+    let mut ultimo_error = None;
+    let mut probar = |dispositivo: rodio::Device| -> Option<(rodio::MixerDeviceSink, SalidaAudio)> {
+        let id = id_dispositivo(&dispositivo).unwrap_or_default();
+        let nombre = nombre_dispositivo(&dispositivo);
+        match abrir_dispositivo(dispositivo, cambio_salida.clone(), silenciar_wslg) {
+            Ok(sink) => {
+                let config = *sink.config();
+                Some((
+                    sink,
+                    SalidaAudio {
+                        id,
+                        dispositivo: nombre,
+                        frecuencia: config.sample_rate().get(),
+                        canales: config.channel_count().get(),
+                    },
+                ))
+            }
+            Err(error) => {
+                ultimo_error = Some(error);
+                None
+            }
+        }
+    };
+
+    let host = rodio::cpal::default_host();
+    let mut probados: Vec<String> = Vec::new();
+    let mut abierto = None;
+
+    if let Some(id_texto) = preferido
+        && let Ok(id) = id_texto.parse::<rodio::cpal::DeviceId>()
+        && let Some(dispositivo) = host.device_by_id(&id)
+    {
+        probados.push(id.to_string());
+        abierto = probar(dispositivo);
+    }
+    if abierto.is_none()
+        && let Some(dispositivo) = host.default_output_device()
+    {
+        let id = id_dispositivo(&dispositivo).unwrap_or_default();
+        if id.is_empty() || !probados.contains(&id) {
+            if !id.is_empty() {
+                probados.push(id);
+            }
+            abierto = probar(dispositivo);
+        }
+    }
+    if abierto.is_none()
+        && let Ok(dispositivos) = host.output_devices()
+    {
+        for dispositivo in dispositivos {
+            let id = id_dispositivo(&dispositivo).unwrap_or_default();
+            if !id.is_empty() && probados.contains(&id) {
+                continue;
+            }
+            if dispositivo
+                .description()
+                .ok()
+                .is_some_and(|descripcion| {
+                    descripcion.driver().is_some_and(|driver| driver == "null")
+                })
+            {
+                continue;
+            }
+            if let Some(encontrado) = probar(dispositivo) {
+                abierto = Some(encontrado);
+                break;
+            }
+        }
+    }
+
+    abierto.ok_or_else(|| ultimo_error.unwrap_or(rodio::DeviceSinkError::NoDevice))
 }
 
 impl MotorAudio {
-    /// Abre el dispositivo de audio por defecto.
-    pub fn nuevo() -> Result<Self> {
+    /// Abre el dispositivo de salida preferido o, si no está disponible, el
+    /// dispositivo por defecto o cualquier otro disponible.
+    pub fn nuevo(preferido: Option<&str>) -> Result<Self> {
         #[cfg(target_os = "linux")]
-        let _silencio = crate::utils::ventana::en_wslg()
+        let en_wslg = crate::utils::ventana::en_wslg();
+        #[cfg(not(target_os = "linux"))]
+        let en_wslg = false;
+
+        #[cfg(target_os = "linux")]
+        let _silencio = en_wslg
             .then(silencio_stderr::SilencioStderr::nuevo)
             .flatten();
 
-        #[cfg(target_os = "linux")]
-        let mut dispositivo = if crate::utils::ventana::en_wslg() {
-            abrir_sink_wslg()?
-        } else {
-            rodio::DeviceSinkBuilder::open_default_sink()?
-        };
-
-        #[cfg(not(target_os = "linux"))]
-        let mut dispositivo = rodio::DeviceSinkBuilder::open_default_sink()?;
+        let cambio_salida = Arc::new(AtomicBool::new(false));
+        let (mut dispositivo, salida) =
+            abrir_sink(preferido, cambio_salida.clone(), en_wslg)?;
 
         // Silencia el aviso de rodio al soltar el sink (`Dropping DeviceSink…`).
         dispositivo.log_on_drop(false);
@@ -197,7 +357,19 @@ impl MotorAudio {
             reproductor,
             nivel: Arc::new(AtomicU32::new(0.0f32.to_bits())),
             onda: Arc::new(HistorialOnda::nuevo()),
+            cambio_salida,
+            salida,
         })
+    }
+
+    /// Consume el aviso de cambio de dispositivo de salida.
+    pub fn tomar_cambio_salida(&self) -> bool {
+        self.cambio_salida.swap(false, Ordering::AcqRel)
+    }
+
+    /// Dispositivo y configuración con los que se reproduce actualmente.
+    pub fn salida(&self) -> SalidaAudio {
+        self.salida.clone()
     }
 
     /// Reproduce un archivo de audio desde el principio.

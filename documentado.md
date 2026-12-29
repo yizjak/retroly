@@ -469,8 +469,11 @@ firma, componente, medida o pitfall va en este archivo.
   de la pestaña App usa `PaletaAlbum::del_tema()`. `Restablecer` conserva las carpetas configuradas. Los
   diálogos internos usan `DialogoAjustes`.
 - **Atajos, info, edición y fusión**: `render_atajos` con las tres
-  secciones y scroll suave; `render_info_pista` con las filas de información y
-  el botón de información en la barra del reproductor. `ui/edicion.rs` monta los
+  secciones y scroll suave; `render_info_pista` con tarjetas por sección
+  (Origen, Etiquetas, Audio, Señal y Salida), scroll suave y el botón de
+  información en la barra del reproductor; las propiedades técnicas se leen bajo
+  demanda con `metadata::leer_propiedades_audio` (se cachean en el modal y se
+  releen si cambia la pista) y la salida sale de `MotorAudio::salida()`. `ui/edicion.rs` monta los
   editores de pista/álbum (`InputState`
   por campo, `Tab` entre campos/botones, Guardar deshabilitado sin cambios,
   escritura en `background_spawn` y reconstrucción de colección), la carátula
@@ -1280,7 +1283,9 @@ reproductor.play();
 - `Decoder` también tiene `new`, `new_looped`, `new_wav`, `new_flac`, `new_mp3`, etc.
 - Sin `default-features` en Retroly, con features `playback`, `flac`, `mp3`, `wav` y `mp4`. `mp4` habilita `symphonia-isomp4` + `symphonia-aac`, es decir, AAC dentro de MP4/M4A y también AAC crudo (ADTS), porque la feature `aac` registra `AacDecoder` y `AdtsReader`.
 - **Ruido ALSA/JACK en WSLg:** sin tarjeta de sonido, ALSA prueba `card0`, JACK y OSS antes de caer a Pulse y escribe los avisos en `stderr`; el audio sí reproduce. `MotorAudio::nuevo` silencia `stderr` con `dup2("/dev/null")` durante `open_default_sink()` solo si `utils::ventana::en_wslg()`, y restaura el descriptor en `Drop`. El error real de apertura se sigue propagando como `Result`. Fuera de WSLg no se toca.
-- **Errores de stream en WSLg:** al cambiar de pista ALSA repite `snd_pcm_avail_delay` (I/O error) y `buffer underrun`. En WSLg el sink se abre con `DeviceSinkBuilder::with_error_callback(aviso_audio_wslg)`, que ignora `CpalErrorKind::Xrun` y `BackendError` y deja pasar el resto; el audio sigue. En un Linux normal se conserva el callback por defecto de rodio.
+- **Errores de stream:** el sink se abre siempre con `DeviceSinkBuilder::with_error_callback(aviso_audio)`. En Windows cpal 0.18 emite `CpalErrorKind::StreamInvalidated` al cambiar el dispositivo por defecto aunque el stream viejo siga sonando; el callback marca un `Arc<AtomicBool>` (`MotorAudio::tomar_cambio_salida()`) en lugar de imprimir `audio stream error`, y el reloj de `Raiz` llama a `reabrir_salida`, que crea otro `MotorAudio` y recarga la pista en su posición, volumen y estado de pausa. Esto también refresca `MotorAudio::salida()`. Los cambios de ruta (`DeviceChanged`) se tratan igual. En WSLg se siguen silenciando `Xrun` y `BackendError` (ALSA repite `snd_pcm_avail_delay` y `buffer underrun` al cambiar de pista); ambos filtros se deciden con el `en_wslg` capturado al abrir. Si `abrir_sink` no puede con el dispositivo por defecto repite la búsqueda de `open_default_sink` (resto de dispositivos con `open_sink_or_fallback`) para conservar el callback.
+- **Salida para la info de la pista:** `MixerDeviceSink::config()` expone `sample_rate()` y `channel_count()`; el sink no guarda el nombre del dispositivo, así que `MotorAudio` lo toma del `Device` abierto con `DeviceTrait::description().name()` y su `DeviceTrait::id()` (`//NoRevisadoLinux`) y lo publica en `MotorAudio::salida() -> SalidaAudio`.
+- **Elegir salida:** `dispositivos_salida()` enumera `cpal::default_host().output_devices()` sin el driver `null` y deduplicando por `DeviceId::to_string()`. `MotorAudio::nuevo(preferido)` prueba primero ese `DeviceId` (`HostTrait::device_by_id`), luego el dispositivo por defecto y por último el resto de dispositivos, siempre con `DeviceSinkBuilder::from_device(device).with_error_callback(..).open_sink_or_fallback()`. La prioridad se guarda en `Ajustes::salida_audio` (string opcional); el menú «Salida» del reproductor refresca `Raiz::dispositivos_salida` al abrirse y marca el dispositivo activo según `MotorAudio::salida().id`. Si el preferido desaparece, la reapertura elige otro y refresca la lista.
 
 ### 2.1 Medir el nivel de la fuente (vúmetro)
 
@@ -1323,7 +1328,7 @@ if let Some(tag) = archivo.primary_tag() {
 
 - `lofty::read_from_path` devuelve `Result<TaggedFile, FileParseError>`.
 - `primary_tag()` requiere el trait `TaggedFileExt`; `properties()` requiere `AudioFile`.
-- `FileProperties`: `duration()` (`Duration`), `audio_bitrate()` y `overall_bitrate()` (`Option<u32>` en kbps), `sample_rate()` (`Option<u32>` en Hz), `bit_depth()` (`Option<u8>`) y `channels()` (`Option<u8>`).
+- `FileProperties`: `duration()` (`Duration`), `audio_bitrate()` y `overall_bitrate()` (`Option<u32>` en kbps), `sample_rate()` (`Option<u32>` en Hz), `bit_depth()` (`Option<u8>`) y `channels()` (`Option<u8>`). La profundidad de bits y los canales se leen bajo demanda en `metadata::leer_propiedades_audio` al abrir la info de la pista, sin añadirlos al índice persistido.
 - `ItemKey` útil: `TrackTitle`, `TrackArtist`, `AlbumTitle`, `AlbumArtist`, `TrackNumber`, `DiscNumber`.
 - Letras: según el formato viven en claves distintas. Vorbis (`LYRICS`) y MP4 (`©lyr`) usan `ItemKey::Lyrics`; ID3v2 (`USLT`) y APE (`UNSYNCEDLYRICS`) usan `ItemKey::UnsyncLyrics`. Para detectarlas hay que probar ambas, como hace `metadata::letra_en_tag`. Son textos largos: el índice solo guarda el booleano `Pista::tiene_letra` y el texto se lee bajo demanda con `metadata::leer_letra`.
 - Géneros: `ItemKey::Genre` (`GENRE`/`TCON`). Pueden venir en varias entradas (Vorbis, ID3v2.4) o separados por `;` o por el nulo de ID3 en una sola: `metadata::generos_en_tag` usa `tag.get_strings(ItemKey::Genre)` y parte por `;`/`\0` sin repetir (no por `/`: `R&B/Soul` es un género). Se guardan en `Pista::generos` (los muestra la info técnica) y `Album::generos` (unión de sus pistas, para la cabecera del álbum).

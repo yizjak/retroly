@@ -29,13 +29,14 @@ use crate::comps::scroll::{
 use crate::comps::tokens::{familia_titulo, familia_ui};
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
+use crate::coleccion::metadata::{leer_propiedades_audio, PropiedadesAudio};
 use crate::paleta_album::PaletaAlbum;
-use crate::idioma::{Clave, artista_visible, texto as cadena};
+use crate::idioma::{Clave, artista_visible, texto as cadena, texto_con};
 use crate::recursos::{RUTA_ICONO_CARPETA, RUTA_ICONO_GUARDAR, RUTA_ICONO_MAS, RUTA_ICONO_QUITAR};
 use crate::tema::{
     acento as acento_tema, borde, panel, panel_alt, texto as texto_color, texto_tenue,
 };
-use crate::utils::formatear::{duracion, frecuencia};
+use crate::utils::formatear::{duracion, frecuencia_khz, tamano_archivo};
 
 pub(super) struct ModalSimple {
     pub foco_panel: FocusHandle,
@@ -46,6 +47,8 @@ pub(super) struct ModalSimple {
     pub titulo: TituloParallax,
     pub foco_inicial_pendiente: bool,
     pub foco_previo: Option<FocusHandle>,
+    pub ruta_info: Option<std::path::PathBuf>,
+    pub propiedades_info: PropiedadesAudio,
 }
 
 impl ModalSimple {
@@ -59,6 +62,8 @@ impl ModalSimple {
             titulo: TituloParallax::default(),
             foco_inicial_pendiente: true,
             foco_previo: None,
+            ruta_info: None,
+            propiedades_info: PropiedadesAudio::default(),
         }
     }
 }
@@ -292,7 +297,11 @@ impl Raiz {
         if self.info_pista_modal.is_some() || self.cola.actual().is_none() {
             return;
         }
-        let modal = ModalSimple::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
+        let mut modal = ModalSimple::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
+        if let Some(pista) = self.cola.actual() {
+            modal.propiedades_info = leer_propiedades_audio(&pista.ruta);
+            modal.ruta_info = Some(pista.ruta.clone());
+        }
         self.info_pista_modal = Some(modal);
         self.atajos_modal = None;
         self.cerrar_menu_cancion_sin_animacion(cx);
@@ -356,6 +365,14 @@ impl Raiz {
             self.info_pista_modal = None;
             return None;
         };
+        let propiedades = {
+            let modal = self.info_pista_modal.as_mut()?;
+            if modal.ruta_info.as_deref() != Some(pista.ruta.as_path()) {
+                modal.propiedades_info = leer_propiedades_audio(&pista.ruta);
+                modal.ruta_info = Some(pista.ruta.clone());
+            }
+            modal.propiedades_info
+        };
         let paleta = if self.estado_pantalla
             == crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada
         {
@@ -366,6 +383,7 @@ impl Raiz {
         let acento = color(paleta.acento);
         let texto_c = color(texto_color());
         let tenue_c = color(texto_tenue());
+        let borde_c = color(borde());
         let archivo = pista
             .ruta
             .file_name()
@@ -377,6 +395,10 @@ impl Raiz {
             .map(|r| r.display().to_string())
             .filter(|r| !r.is_empty())
             .unwrap_or_else(|| "—".to_string());
+        let tamano = propiedades
+            .tamano_bytes
+            .map(tamano_archivo)
+            .unwrap_or_else(|| "—".to_string());
         let tasa = pista
             .tasa
             .filter(|k| *k > 0)
@@ -385,15 +407,61 @@ impl Raiz {
         let muestreo = pista
             .frecuencia
             .filter(|hz| *hz > 0)
-            .map(frecuencia)
+            .map(frecuencia_khz)
             .unwrap_or_else(|| "—".to_string());
-        let filas = vec![
+        let sin_perdida = matches!(pista.formato.as_str(), "FLAC" | "WAV");
+        let calidad = cadena(if sin_perdida {
+            Clave::InfoCalidadSinPerdida
+        } else {
+            Clave::InfoCalidadConPerdida
+        })
+        .to_string();
+        let codec = codec_de(&pista.formato).to_string();
+        let profundidad = propiedades
+            .profundidad_bits
+            .map(|bits| format!("{bits}-bit"))
+            .unwrap_or_else(|| "—".to_string());
+        let canales = propiedades
+            .canales
+            .map(|canales| canales.to_string())
+            .unwrap_or_else(|| "—".to_string());
+        let rango_frecuencias = pista
+            .frecuencia
+            .filter(|hz| *hz > 0)
+            .map(|hz| {
+                texto_con(
+                    Clave::InfoHastaNyquist,
+                    &[("{frecuencia}", &frecuencia_khz(hz / 2))],
+                )
+            })
+            .unwrap_or_else(|| "—".to_string());
+        let rango_dinamico = propiedades
+            .profundidad_bits
+            .map(|bits| {
+                let db = (f32::from(bits) * 6.02).round() as u32;
+                texto_con(Clave::InfoRangoDinamico, &[("{valor}", &db.to_string())])
+            })
+            .unwrap_or_else(|| "—".to_string());
+        let salida = self.motor.as_ref().map(|motor| motor.salida());
+        let dispositivo = salida
+            .as_ref()
+            .map(|salida| salida.dispositivo.trim().to_string())
+            .filter(|nombre| !nombre.is_empty())
+            .unwrap_or_else(|| "—".to_string());
+        let frecuencia_salida = salida
+            .as_ref()
+            .map(|salida| frecuencia_khz(salida.frecuencia))
+            .unwrap_or_else(|| "—".to_string());
+        let canales_salida = salida
+            .as_ref()
+            .map(|salida| salida.canales.to_string())
+            .unwrap_or_else(|| "—".to_string());
+        let filas_origen = vec![
             (cadena(Clave::EtiquetaArchivo), archivo),
             (cadena(Clave::EtiquetaCarpeta), carpeta),
-            (cadena(Clave::EtiquetaFormato), pista.formato.clone()),
-            (cadena(Clave::EtiquetaBitrate), tasa),
-            (cadena(Clave::EtiquetaFrecuencia), muestreo),
-            (cadena(Clave::EtiquetaDuracion), duracion(pista.duracion)),
+            (cadena(Clave::EtiquetaTamano), tamano),
+        ];
+        let filas_etiquetas = vec![
             (cadena(Clave::EtiquetaTitulo), pista.titulo.clone()),
             (
                 cadena(Clave::EtiquetaArtista),
@@ -432,33 +500,71 @@ impl Raiz {
                 },
             ),
         ];
-        let mut cuerpo = div().flex().flex_col().gap(px(ESPACIO_S)).w_full().pb(px(ESPACIO_L));
-        for (etiqueta, valor) in filas {
-            cuerpo = cuerpo.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(ESPACIO_M))
-                    .w_full()
-                    .child(
-                        div()
-                            .w(px(150.0))
-                            .flex_shrink_0()
-                            .text_size(px(TEXTO_S))
-                            .text_color(tenue_c)
-                            .child(etiqueta),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .truncate()
-                            .text_size(px(TEXTO_M))
-                            .text_color(texto_c)
-                            .child(valor),
-                    ),
-            );
-        }
+        let filas_audio = vec![
+            (cadena(Clave::EtiquetaCalidad), calidad),
+            (cadena(Clave::EtiquetaFormato), pista.formato.clone()),
+            (cadena(Clave::EtiquetaCodec), codec),
+            (cadena(Clave::EtiquetaFrecuencia), muestreo),
+            (cadena(Clave::EtiquetaProfundidadBits), profundidad),
+            (cadena(Clave::EtiquetaCanales), canales),
+            (cadena(Clave::EtiquetaBitrate), tasa),
+            (cadena(Clave::EtiquetaDuracion), duracion(pista.duracion)),
+        ];
+        let filas_senal = vec![
+            (cadena(Clave::EtiquetaRangoFrecuencias), rango_frecuencias),
+            (cadena(Clave::EtiquetaRangoDinamico), rango_dinamico),
+        ];
+        let filas_salida = vec![
+            (cadena(Clave::EtiquetaDispositivo), dispositivo),
+            (cadena(Clave::EtiquetaFrecuenciaSalida), frecuencia_salida),
+            (cadena(Clave::EtiquetaCanalesSalida), canales_salida),
+        ];
+        let cuerpo = div()
+            .flex()
+            .flex_col()
+            .gap(px(ESPACIO_M))
+            .w_full()
+            .pb(px(ESPACIO_L))
+            .child(seccion_info(
+                cadena(Clave::InfoOrigen),
+                &filas_origen,
+                acento,
+                texto_c,
+                tenue_c,
+                borde_c,
+            ))
+            .child(seccion_info(
+                cadena(Clave::InfoEtiquetas),
+                &filas_etiquetas,
+                acento,
+                texto_c,
+                tenue_c,
+                borde_c,
+            ))
+            .child(seccion_info(
+                cadena(Clave::InfoAudio),
+                &filas_audio,
+                acento,
+                texto_c,
+                tenue_c,
+                borde_c,
+            ))
+            .child(seccion_info(
+                cadena(Clave::InfoSenal),
+                &filas_senal,
+                acento,
+                texto_c,
+                tenue_c,
+                borde_c,
+            ))
+            .child(seccion_info(
+                cadena(Clave::InfoSalida),
+                &filas_salida,
+                acento,
+                texto_c,
+                tenue_c,
+                borde_c,
+            ));
         let debil = cx.entity().downgrade();
         let debil_cerrar = debil.clone();
         let foco_raiz = self.foco_raiz.clone();
@@ -488,7 +594,7 @@ impl Raiz {
             .py(px(ESPACIO_M))
             .child(cuerpo);
         let panel = panel_modal_con_acento(acento)
-            .w(px(560.0))
+            .w(px(600.0))
             .max_h(alto_modal(window, 680.0))
             .track_focus(&foco_panel)
             .child(cabecera_modal(
@@ -1206,6 +1312,78 @@ impl Raiz {
         }
         raiz.into_any_element()
     }
+}
+
+fn codec_de(formato: &str) -> &str {
+    match formato {
+        "WAV" => "PCM",
+        "M4A" | "AAC" => "AAC",
+        otro => otro,
+    }
+}
+
+fn seccion_info(
+    titulo: &'static str,
+    filas: &[(&'static str, String)],
+    acento: Hsla,
+    texto: Hsla,
+    tenue: Hsla,
+    borde: Hsla,
+) -> AnyElement {
+    let mut tarjeta = div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(borde)
+        .overflow_hidden();
+    for (indice, (etiqueta, valor)) in filas.iter().enumerate() {
+        let mut fila = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(ESPACIO_M))
+            .w_full()
+            .px(px(ESPACIO_M))
+            .py(px(ESPACIO_S))
+            .child(
+                div()
+                    .w(px(190.0))
+                    .flex_shrink_0()
+                    .text_size(px(TEXTO_S))
+                    .text_color(tenue)
+                    .child(*etiqueta),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .truncate()
+                    .text_align(gpui::TextAlign::Right)
+                    .text_size(px(TEXTO_M))
+                    .text_color(texto)
+                    .child(valor.clone()),
+            );
+        if indice + 1 < filas.len() {
+            fila = fila.border_b_1().border_color(borde);
+        }
+        tarjeta = tarjeta.child(fila);
+    }
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(px(ESPACIO_S))
+        .child(
+            div()
+                .w_full()
+                .text_size(px(TEXTO_S))
+                .text_color(acento)
+                .child(titulo),
+        )
+        .child(tarjeta)
+        .into_any_element()
 }
 
 fn seccion_atajos(

@@ -418,6 +418,15 @@ Reglas:
   reserva su caja); ambos monitores son enfocables en modo teclado (anillo de
   foco en la caja) y `Enter` cicla la animación igual que el clic; el título de
   la inmersiva (`CASETE`/`LETRAS`) va solo, sin puntos.
+- [x] Salida de audio elegible: el menú de opciones de la barra y de la vista
+  inmersiva tiene «Salida» con submenú de dispositivos disponibles (marcado el
+  activo); la elección se guarda como prioridad en `Ajustes::salida_audio`. Si
+  el dispositivo preferido no está disponible se usa el del sistema y, si
+  tampoco, cualquier otro de salida. Los cambios del sistema
+  (`StreamInvalidated` / `DeviceChanged` / `DeviceNotAvailable`) no imprimen
+  aviso y el reloj reabre el sink conservando pista, posición, volumen y
+  pausa; `MotorAudio::salida()` actualiza dispositivo, frecuencia y canales en
+  la info de la pista.
 - [x] Persistencia de cola, pista en curso, volumen y tamaño/maximizado; reloj
   de reproducción ~30 fps solo con audio y ventana visible o mini abierta; X de
   barra/inmersiva con cola temporal.
@@ -655,6 +664,13 @@ Reglas:
   último tab stop, «Esc» junto a la X, Cancelar con icono y confirmar destructivo
   en rojo con icono de eliminar; cabeceras a 2 líneas y pies fijos; cuerpo con
   scroll a sangre, `RuedaSuave` y sombras dinámicas.
+- [x] Modal de información de la pista scroleable (como Atajos) con tarjetas por
+  sección: Origen (archivo, carpeta, tamaño), Etiquetas; Audio (calidad, formato,
+  códec, frecuencia de muestreo, profundidad de bits, canales, tasa de bits y
+  duración), Señal (rango de frecuencias/Nyquist y rango dinámico teórico) y
+  Salida (dispositivo, frecuencia y canales). Las propiedades técnicas se leen
+  bajo demanda al abrir y al cambiar de pista (`metadata::leer_propiedades_audio`,
+  `MotorAudio::salida`), sin tocar el índice persistido.
 - [x] Ajustes con pestañas General/Carpetas/App dentro del scroll, títulos parallax
   de Ajustes/Atajos, desplegables animados de idioma y categoría inicial (ancho
   medido por el texto más largo, alineados a la derecha del disparador y con

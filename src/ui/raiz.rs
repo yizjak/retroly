@@ -48,7 +48,7 @@ use crate::idioma::{Clave, texto, texto_con};
 use crate::utils::formatear::{duracion_escaneo, plural};
 use crate::paleta_album::{PaletaAlbum, PaletasCaratula};
 use crate::play::cola::Cola;
-use crate::play::motor::{OndaBarra, MotorAudio};
+use crate::play::motor::{DispositivoSalida, MotorAudio, OndaBarra};
 use crate::recursos::{RUTA_ICONO_PAUSA, RUTA_ICONO_PLAY};
 use crate::sesion::{OrigenCola, Sesion};
 use crate::tema::{
@@ -654,6 +654,8 @@ pub struct Raiz {
     guardado_programado: bool,
 
     pub(super) motor: Option<MotorAudio>,
+    /// Dispositivos de salida disponibles, refrescados al abrir el menú.
+    pub(super) dispositivos_salida: Vec<DispositivoSalida>,
     pub(super) cola: Cola,
     pub(super) origen_cola: OrigenCola,
     pub(super) bucle: bool,
@@ -1220,6 +1222,7 @@ impl Raiz {
             generacion_menu_cancion: 0,
             generacion_menu_album: 0,
             generacion_submenu_menu: 0,
+            dispositivos_salida: Vec::new(),
             scroll_menu: gpui::ScrollHandle::new(),
             scroll_submenu_listas: gpui::ScrollHandle::new(),
             scroll_submenu_cola: gpui::ScrollHandle::new(),
@@ -2086,6 +2089,66 @@ impl Raiz {
         cx.quit();
     }
 
+    /// Reabre el dispositivo de salida tras un cambio del sistema o al elegir
+    /// otro en el menú, conservando pista, posición, volumen y pausa.
+    fn reabrir_salida(&mut self, cx: &mut Context<Self>) {
+        let Some(anterior) = self.motor.as_ref() else {
+            return;
+        };
+        let vacia = anterior.esta_vacia();
+        let pausada = anterior.esta_pausado();
+        let posicion = anterior.posicion();
+        let ruta = self.cola.actual().map(|pista| pista.ruta.clone());
+        self.dispositivos_salida = crate::play::motor::dispositivos_salida();
+        let motor = match MotorAudio::nuevo(self.ajustes.salida_audio.as_deref()) {
+            Ok(motor) => motor,
+            Err(_) => {
+                cx.notify();
+                return;
+            }
+        };
+        motor.fijar_volumen(self.volumen);
+        if !vacia && let Some(ruta) = ruta {
+            let resultado = if pausada {
+                motor.cargar_en_pausa(&ruta)
+            } else {
+                motor.reproducir(&ruta)
+            };
+            if resultado.is_err() {
+                self.motor = Some(motor);
+                self.aviso = Some(texto(Clave::AvisoAudioError).into());
+                self.reproduciendo = false;
+                self.posicion = Duration::ZERO;
+                self.instante_posicion = Instant::now();
+                self.pendiente_reanudar = None;
+                self.sincronizar_sistemas();
+                cx.notify();
+                return;
+            }
+            if !posicion.is_zero() {
+                let _ = motor.buscar(posicion);
+            }
+            self.posicion = posicion;
+            self.instante_posicion = Instant::now();
+        }
+        self.motor = Some(motor);
+        cx.notify();
+    }
+
+    /// Fija el dispositivo preferido y reabre la salida si hace falta.
+    pub(super) fn elegir_salida_audio(&mut self, id: String, cx: &mut Context<Self>) {
+        let ya_activa = self
+            .motor
+            .as_ref()
+            .is_some_and(|motor| motor.salida().id == id);
+        self.ajustes.salida_audio = Some(id);
+        self.persistir_ajustes(cx);
+        if !ya_activa {
+            self.reabrir_salida(cx);
+        }
+        cx.notify();
+    }
+
     fn iniciar_reloj(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
@@ -2107,6 +2170,13 @@ impl Raiz {
 
                 let vivo = this
                     .update(cx, |this, cx| {
+                        if this
+                            .motor
+                            .as_ref()
+                            .is_some_and(MotorAudio::tomar_cambio_salida)
+                        {
+                            this.reabrir_salida(cx);
+                        }
                         let visible = this.ventana_visible || this.mini_handle.is_some();
                         if !this.reproduciendo || !visible {
                             return;
@@ -2248,7 +2318,7 @@ impl Raiz {
         self.restauracion_pendiente = None;
 
         if self.motor.is_none() {
-            match MotorAudio::nuevo() {
+            match MotorAudio::nuevo(self.ajustes.salida_audio.as_deref()) {
                 Ok(motor) => self.motor = Some(motor),
                 Err(_) => {
                     self.aviso = Some(texto(Clave::AvisoAudioError).into());
