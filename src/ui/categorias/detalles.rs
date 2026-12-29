@@ -17,11 +17,9 @@ use gpui::{
     SharedString, Styled, TextRun, Window, canvas, div, ease_out_quint, };
 use crate::comps::tokens::px;
 use crate::comps::controles::{BotonRetro, TamanoBoton};
-use crate::comps::scroll::{
-    BarraScroll, RuedaSuave, sombra_inferior, sombra_superior_bajo_barra,
-};
+use crate::comps::scroll::{BarraScroll, RuedaSuave, sombra_superior_bajo_barra};
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, TOLERANCIA_FIN_SCROLL, a_diseno, familia_titulo, sombra_resplandor_album,
+    ALTO_BARRA_TITULO, a_diseno, familia_titulo, sombra_resplandor_album,
 };
 use crate::tema::panel_alt;
 use crate::ui::caratulas::{RADIO_PORTADA, portada_con_marco};
@@ -30,7 +28,7 @@ use crate::ui::indicador::{
     titulo_fila,
 };
 use crate::ui::raiz::{Raiz};
-use crate::ui::reproductor::barra_play::alto_reserva_barra;
+use crate::ui::reproductor::barra_play::espacio_barra_play;
 use crate::ui::seleccion::{Ambito, ZonaLista};
 use crate::ui::tema::color;
 use crate::ui::categorias::vistas::{barra_quitar_busqueda_compacta, colores_primario, colores_secundario};
@@ -636,13 +634,11 @@ impl Raiz {
                 color_tenue,
             ));
         }
-        scroll = scroll.child(div().h(px(alto_reserva_barra())).flex_shrink_0());
+        let alto_barra = espacio_barra_play(self.factor_seek.get());
+        scroll = scroll.child(div().h(px(alto_barra)).flex_shrink_0());
 
         let offset = handle.offset();
-        let maximo = handle.max_offset();
         let sombra_sup = offset.y < gpui::px(-0.5);
-        let sombra_inf = f32::from(maximo.y) > 0.5
-            && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
         let entidad = cx.entity().downgrade();
         let handle_obs = handle.clone();
         let handle_rueda = handle.clone();
@@ -677,12 +673,12 @@ impl Raiz {
             .child(scroll)
             .child(observador_scroll_detalle(entidad, handle_obs))
             .child(sombra_superior_bajo_barra("detalle-album-sup", fondo_pagina, sombra_sup))
-            .child(sombra_inferior("detalle-album-inf", fondo_pagina, sombra_inf))
             .child(RuedaSuave::nueva("rueda_detalle_album", handle_rueda).respetar_bloqueo())
             .child(
                 BarraScroll::vertical_con_acento("barra_detalle_album", handle_barra, acento)
                     .respetar_bloqueo()
-                    .con_inset_superior(ALTO_BARRA_TITULO),
+                    .con_inset_superior(ALTO_BARRA_TITULO)
+                    .con_inset_inferior(alto_barra),
             );
 
         // Vuelo de la carátula desde la tarjeta de la rejilla.
@@ -1079,13 +1075,11 @@ impl Raiz {
                     .child(lista_pistas),
             );
         }
-        scroll = scroll.child(div().h(px(alto_reserva_barra())).flex_shrink_0());
+        let alto_barra = espacio_barra_play(self.factor_seek.get());
+        scroll = scroll.child(div().h(px(alto_barra)).flex_shrink_0());
 
         let offset = handle.offset();
-        let maximo = handle.max_offset();
         let sombra_sup = offset.y < gpui::px(-0.5);
-        let sombra_inf = f32::from(maximo.y) > 0.5
-            && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
         let entidad = cx.entity().downgrade();
         let handle_obs = handle.clone();
         let handle_rueda = handle.clone();
@@ -1112,16 +1106,12 @@ impl Raiz {
                 fondo_pagina,
                 sombra_sup,
             ))
-            .child(sombra_inferior(
-                "detalle-artista-inf",
-                fondo_pagina,
-                sombra_inf,
-            ))
             .child(RuedaSuave::nueva("rueda_detalle_artista", handle_rueda).respetar_bloqueo())
             .child(
                 BarraScroll::vertical_con_acento("barra_detalle_artista", handle_barra, acento)
                     .respetar_bloqueo()
-                    .con_inset_superior(ALTO_BARRA_TITULO),
+                    .con_inset_superior(ALTO_BARRA_TITULO)
+                    .con_inset_inferior(alto_barra),
             )
             .into_any_element()
     }

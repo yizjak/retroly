@@ -23,11 +23,11 @@ use crate::comps::controles::{BotonRetro, ColoresBoton, TamanoBoton};
 use crate::comps::interaccion::Marquesina;
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, lista_virtual, lista_virtual_con_tope, muestreo_scroll,
-    sombra_inferior, sombra_superior_bajo_barra,
+    sombra_superior_bajo_barra,
 };
 use crate::comps::tokens::{
     ALTO_BARRA_TITULO, ALTO_INSIGNIA, ICONO_M, ICONO_S, INTERLINEADO_INSIGNIA,
-    LADO_BOTON_ICONO_PEQUENO, LADO_PORTADA_LISTA, TOLERANCIA_FIN_SCROLL, a_diseno, alto_linea,
+    LADO_BOTON_ICONO_PEQUENO, LADO_PORTADA_LISTA, a_diseno, alto_linea,
     familia_ui, sombra_resplandor_album,
 };
 use crate::tema::{ANCHO_MAX_LISTA_PISTAS, borde, panel_alt, texto_tenue};
@@ -40,7 +40,7 @@ use crate::ui::menus::OrigenCancion;
 use crate::ui::raiz::{
     ArrastreAlbum, ArrastreFila, BotonTarjetaAlbum, EstadoCarga, Raiz, TipoArrastreFila, Vista,
 };
-use crate::ui::reproductor::barra_play::alto_reserva_barra;
+use crate::ui::reproductor::barra_play::espacio_barra_play;
 use crate::ui::seleccion::{Ambito, CursorLista, ZonaLista};
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
@@ -508,20 +508,18 @@ impl Raiz {
 
         self.cache_caratulas
             .update(cx, |cache, _| cache.marcar_visibles(&caratulas_visibles));
+        let alto_barra = espacio_barra_play(self.factor_seek.get());
         let contenido = div()
             .relative()
             .flex_shrink_0()
             .w_full()
-            .h(px(disposicion.alto_total + alto_reserva_barra()))
+            .h(px(disposicion.alto_total + alto_barra))
             .opacity(opacidad_rejilla)
             .children(bloques)
             .into_any_element();
 
         let offset = self.handle_albumes.offset();
-        let maximo = self.handle_albumes.max_offset();
         let sombra_sup = offset.y < px(-0.5);
-        let sombra_inf = f32::from(maximo.y) > 0.5
-            && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
         let handle_scroll = self.handle_albumes.clone();
         let handle_rueda = self.handle_albumes.clone();
         let handle_barra = self.handle_albumes.clone();
@@ -565,12 +563,12 @@ impl Raiz {
                 fondo_pagina,
                 sombra_sup,
             ))
-            .child(sombra_inferior("albumes-inf", fondo_pagina, sombra_inf))
             .child(RuedaSuave::nueva("rueda_albumes", handle_rueda).respetar_bloqueo())
             .child(
                 BarraScroll::vertical_con_acento("barra_albumes", handle_barra, acento)
                     .respetar_bloqueo()
-                    .con_inset_superior(ALTO_BARRA_TITULO),
+                    .con_inset_superior(ALTO_BARRA_TITULO)
+                    .con_inset_inferior(alto_barra),
             )
             .into_any_element()
     }
@@ -633,7 +631,7 @@ impl Raiz {
             filas,
             &self.handle_artistas,
             ALTO_BARRA_TITULO,
-            alto_reserva_barra(),
+            espacio_barra_play(self.factor_seek.get()),
             acento,
             fondo_pagina,
             move |rango, _, _| {
@@ -807,7 +805,7 @@ impl Raiz {
                 "lista-canciones",
                 total,
                 &self.handle_canciones,
-                alto_reserva_barra(),
+                espacio_barra_play(self.factor_seek.get()),
                 acento,
                 fondo_lista,
                 move |rango, _, _| {
@@ -1080,7 +1078,7 @@ impl Raiz {
             "lista-favoritos",
             total,
             &self.handle_favoritos,
-            alto_reserva_barra(),
+            espacio_barra_play(self.factor_seek.get()),
             acento,
             fondo_pagina,
             move |rango, _, _| {
@@ -1485,7 +1483,7 @@ impl Raiz {
             "lista-listas",
             filas,
             &self.handle_artistas,
-            alto_reserva_barra(),
+            espacio_barra_play(self.factor_seek.get()),
             acento,
             fondo_c,
             move |rango, _, _| {
@@ -2105,12 +2103,10 @@ impl Raiz {
                     .child(cadena(Clave::ListaSinCancionesDetalle)),
             );
         }
-        scroll = scroll.child(div().h(px(alto_reserva_barra())).flex_shrink_0());
+        let alto_barra = espacio_barra_play(self.factor_seek.get());
+        scroll = scroll.child(div().h(px(alto_barra)).flex_shrink_0());
         let offset = handle.offset();
-        let maximo = handle.max_offset();
         let sombra_sup = offset.y < gpui::px(-0.5);
-        let sombra_inf = f32::from(maximo.y) > 0.5
-            && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
         let entidad = cx.entity().downgrade();
         let handle_obs = handle.clone();
         let handle_rueda = handle.clone();
@@ -2136,12 +2132,12 @@ impl Raiz {
                 handle_obs,
             ))
             .child(sombra_superior_bajo_barra("detalle-lista-sup", fondo_pagina, sombra_sup))
-            .child(sombra_inferior("detalle-lista-inf", fondo_pagina, sombra_inf))
             .child(RuedaSuave::nueva("rueda_detalle_lista", handle_rueda).respetar_bloqueo())
             .child(
                 BarraScroll::vertical_con_acento("barra_detalle_lista", handle_barra, acento)
                     .respetar_bloqueo()
-                    .con_inset_superior(ALTO_BARRA_TITULO),
+                    .con_inset_superior(ALTO_BARRA_TITULO)
+                    .con_inset_inferior(alto_barra),
             )
             .into_any_element()
     }
@@ -2198,7 +2194,7 @@ impl Raiz {
             total,
             &self.handle_cola,
             ALTO_BARRA_TITULO,
-            alto_reserva_barra(),
+            espacio_barra_play(self.factor_seek.get()),
             acento,
             fondo_pagina,
             move |rango, _, cx| {

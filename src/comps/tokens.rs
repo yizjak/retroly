@@ -144,6 +144,18 @@ pub fn sombra_menu() -> Vec<BoxShadow> {
     }]
 }
 
+/// Sombra de la barra flotante: negra y corta, más marcada en tema oscuro y
+/// muy tenue en tema claro.
+pub fn sombra_barra_reproductor(oscuro: bool) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: con_alfa(0x000000, if oscuro { 0x99 } else { 0x2e }),
+        offset: Point::new(px(0.0), px(0.0)),
+        blur_radius: px(8.0),
+        spread_radius: px(0.0),
+        inset: false,
+    }]
+}
+
 /// Resplandor de la portada del álbum en curso (rejilla y detalle). Mantiene
 /// el mismo alcance que antes pero concentra más intensidad junto al borde.
 pub fn sombra_resplandor_album(acento: Hsla, intensidad: f32) -> Vec<BoxShadow> {

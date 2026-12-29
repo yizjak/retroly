@@ -603,7 +603,8 @@ firma, componente, medida o pitfall va en este archivo.
   `[mm:ss]` y también `<mm:ss.xx>` inline (LRC mejorado: la primera marca inline
   sitúa la línea si no trae `[mm:ss]` y todas se quitan del texto visible sin
   tocar el archivo; `cache::leer` limpia las líneas cacheadas con
-  `lrc::limpiar_marcas`). `lineas_de_texto` decide con `lrc::tiene_tiempos` si
+  `lrc::limpiar_marcas`, que también quita la etiqueta de voz `v1:`/`v2:`/`v1000:`
+  (LRC mejorado de Apple Music/Musixmatch) del inicio de cada línea). `lineas_de_texto` decide con `lrc::tiene_tiempos` si
   una letra incrustada es sincronizada; `resultado_archivo` la normaliza como
   `ResultadoBusqueda` con `ID_LETRA_ARCHIVO` (`u64::MAX`) y `con_letra_archivo`
   la inserta siempre primera en los resultados (memoria, disco, red o caída
@@ -688,11 +689,17 @@ firma, componente, medida o pitfall va en este archivo.
 
 - `comps/scroll.rs::lista_virtual_con_tope` aplica el relleno superior de
   `ALTO_BARRA_TITULO` dentro del `uniform_list` (GPUI descuenta el padding del
-  `max_offset`) y la reserva inferior `alto_reserva_barra()` con
-  `UniformList::with_bottom_inset` (suma altura al contenido y al `max_offset`
-  sin encoger el viewport, así el contenido pasa bajo la barra y al final deja
-  la última fila encima); los detalles (álbum, artista y lista) usan un
-  espaciador como primer hijo de su scroll unificado. `sombra_superior_bajo_barra`
+  `max_offset`) y la reserva inferior con `UniformList::with_bottom_inset`
+  (suma altura al contenido y al `max_offset` sin encoger el viewport, así el
+  contenido pasa bajo la barra y al final deja la última fila justo encima);
+  los detalles (álbum, artista y lista) y la rejilla de álbumes usan un
+  espaciador/altura con la misma reserva. El valor sale de
+  `ui/reproductor/barra_play.rs::espacio_barra_play(factor_seek)`: distancia
+  exacta del borde inferior de la ventana al borde superior de la barra flotante
+  (incluye el margen inferior y la fila de seek según su animación), sin aire
+  extra; se usa a la vez como reserva del contenido e inset inferior de
+  `BarraScroll`. Las vistas ya no pintan degradado inferior: la barra flotante
+  lleva su propia sombra (`sombra_barra_reproductor`). `sombra_superior_bajo_barra`
   arranca con `color_sombra_bajo_barra` (el mismo `fondo` al `ALFA_BARRA_TITULO`)
   y funde a transparente. Las cabeceras fijas (Canciones, Favoritos, Listas)
   llevan sombra superior sobre su lista.
@@ -700,7 +707,10 @@ firma, componente, medida o pitfall va en este archivo.
   `respetar_bloqueo()`: dos hitboxes (contenido y franja de 16 px), cursor
   flecha, grosor animado 2→6 px (140 ms), fundido 180 ms y arrastre con
   `offset_para_posicion`/`offset_para_arrastre` (con pruebas puras).
-  `con_inset_superior(ALTO_BARRA_TITULO)` reserva la topbar.
+  `con_inset_superior(ALTO_BARRA_TITULO)` reserva la topbar y
+  `con_inset_inferior(espacio_barra_play(..))` hace terminar el carril, el
+  rodillo y su zona de arrastre justo encima de la barra flotante; ambos son 0
+  por defecto (modales, menús y desplegables no cambian).
 - `RuedaSuave` tiene hitbox propio y solo atiende si `should_handle_scroll` lo da
   por visible (las capas `.occlude()` de detrás no roban la rueda); los deltas
   `Pixels` y fraccionarios de trackpad se aplican al instante y cancelan la
@@ -710,8 +720,8 @@ firma, componente, medida o pitfall va en este archivo.
   `ALTO_DEGRADADO_SCROLL` con opacidad `restante / ALTO_DEGRADADO_SCROLL`; va
   después del contenido y antes de la barra. Los modales pasan
   `crate::tema::RECORTE_MODAL` para no pintar sobre la silueta pixelada. En
-  listas virtuales, detalles, cola, editores y fusión las sombras van entre el
-  contenido y `RuedaSuave`/`BarraScroll`.
+  listas virtuales y detalles la sombra superior va entre el contenido y
+  `RuedaSuave`/`BarraScroll`; la inferior vive en la sombra de la barra.
 - `fijar_bloqueo_rueda(true)` lo activa la raíz con modal/menú/orden/bienvenida;
   `fijar_rueda_excluida(Some(bounds))` (thread-local) hace que `RuedaSuave`
   ignore la rueda dentro del popup o rail de volumen mientras está abierto;
@@ -903,14 +913,27 @@ firma, componente, medida o pitfall va en este archivo.
 - La barra del reproductor es absoluta dentro de la columna derecha: ancho
   máximo `ANCHO_MAX_BARRA_FLOTANTE` (4 carátulas + huecos), centrada, limitada al
   ancho de la columna con `ESPACIO_S` en laterales y abajo, radio
-  `RADIO_TARJETA`, borde de 1 px, sin sombra, fondo
-  `panel_traslucido(ALFA_BARRA_FLOTANTE)` (80 % opaco) y
-  `backdrop_blur(DESENFOQUE_BARRA_FLOTANTE)` (16 px). `occlude()` evita que la
-  rueda/clic atraviesen; sin `overflow_hidden` el popup de volumen y los menús
-  salen por encima. El sidebar queda a todo el alto; los scrolls no virtuales y
-  la rejilla de álbumes suman `alto_reserva_barra()` al final y las listas
-  virtuales lo reciben como `reserva_inferior` (`UniformList::with_bottom_inset`),
-  conservando su viewport completo.
+  `RADIO_TARJETA`, borde de 1 px, fondo
+  `panel_traslucido(ALFA_BARRA_FLOTANTE)` (80 % opaco),
+  `backdrop_blur(DESENFOQUE_BARRA_FLOTANTE)` (16 px) y
+  `sombra_barra_reproductor(oscuro)` (`BoxShadow` negro, corto, blur 8 sin
+  spread; alfa 0x99 en tema oscuro y 0x2e en claro, sin depender del fondo de
+  la página). La sombra **no** va en el `.shadow()` de la barra: GPUI pinta los
+  `BoxShadow` antes del `backdrop_blur`, y el relleno de la sombra tapaba el
+  contenido que este debía desenfocar. Se pinta en un `canvas` hermano
+  posterior con `Window::paint_drop_shadows` recortado por cuatro bandas
+  alrededor de `bounds_barra_reproductor` más bandas finas en las cuatro
+  esquinas (`bandas_esquina`) que cubren el hueco exterior al arco redondeado sin
+  pisar el interior de la barra, y multiplicando su alfa por `opacidad_barra`
+  durante el morph. `occlude()` evita que la rueda/clic atraviesen; sin
+  `overflow_hidden` el popup de volumen y los menús salen por encima. El
+  sidebar queda a todo el alto; los scrolls no virtuales y la rejilla de
+  álbumes suman `espacio_barra_play(factor_seek)` al final y las listas
+  virtuales lo reciben como `reserva_inferior`
+  (`UniformList::with_bottom_inset`), conservando su viewport completo. La
+  misma medida es el inset inferior de `BarraScroll`, así el contenido se ve
+  bajo el cristal de la barra mientras está desplazado pero el tope y la barra
+  de scroll quedan justo en su borde superior.
 - La fila de seek va antes del transporte, siempre visible con pista y oculta sin
   pista; el padding vertical vive en la fila de transporte, de alto fijo
   (`ALTO_FILA_TRANSPORTE` = portada 40 + 2×6, más 2×6 de relleno), y el relleno
@@ -1188,8 +1211,9 @@ firma, componente, medida o pitfall va en este archivo.
   `.bg(fondo_pagina)` propio (el fondo lo pone la raíz con `.rounded_tl`/`.rounded_bl`);
   las filas pintan hover/selección con `ui::indicador::resalte_fila` (capa
   absoluta inset 4 px y radio 8 px con `group_hover`) para no tocar la cuña; las
-  raíces de vista, detalle y barra de título conservan `.rounded_tl`/`.rounded_bl`
-  y `sombra_inferior` lleva `.rounded_bl(RADIO_TARJETA)`.
+  raíces de vista, detalle y barra de título conservan `.rounded_tl`/`.rounded_bl`;
+  la barra flotante pinta su `BoxShadow` con el fondo de la página visible y las
+  vistas ya no llevan degradado inferior.
 - Mica Alt: `utils::ventana::aplicar_fondo_ventana` aplica en Windows
   `DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE=38, 4)` +
   `DwmExtendFrameIntoClientArea(-1)` + `set_background_appearance(MicaAltBackdrop)`

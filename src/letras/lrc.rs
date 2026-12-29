@@ -3,7 +3,9 @@
 //! Admite marcas `[mm:ss]`, `[mm:ss.xx]` y varias marcas por línea, además del
 //! metadato `[offset:±ms]`. También acepta marcas inline `<mm:ss.xx>` (LRC
 //! mejorado): se usan para situar la línea si no trae marca propia y se quitan
-//! del texto visible sin alterar el archivo. Las líneas con texto vacío se
+//! del texto visible sin alterar el archivo. También se quita la etiqueta de voz
+//! `v1:`, `v2:`… que algunas letras mejoradas anteponen a cada línea. Las líneas
+//! con texto vacío se
 //! tratan como instrumentales, los huecos largos reciben una línea `♪` y la
 //! introducción tardía también se marca con `♪` desde el segundo 0.
 
@@ -41,7 +43,8 @@ pub fn analizar(texto: &str) -> Vec<LineaLetra> {
             tiempos.push(inicio_ms);
         }
 
-        let texto = texto_linea.trim();
+        let texto = quitar_etiqueta_voz(&texto_linea);
+        let texto = texto.trim();
         let instrumental = texto.is_empty();
         let texto = if instrumental {
             "♪".to_string()
@@ -67,7 +70,29 @@ pub fn analizar(texto: &str) -> Vec<LineaLetra> {
 
 /// Quita las marcas inline `<mm:ss.xx>` de un texto ya extraído.
 pub fn limpiar_marcas(texto: &str) -> String {
-    quitar_marcas_angulo(texto).0.trim().to_string()
+    quitar_etiqueta_voz(&quitar_marcas_angulo(texto).0)
+        .trim()
+        .to_string()
+}
+
+/// Quita la etiqueta de voz `v1:`, `v2:`… del inicio (LRC mejorado de Apple
+/// Music/Musixmatch: `v1:`, `v1000:` para voces de fondo).
+fn quitar_etiqueta_voz(texto: &str) -> &str {
+    let texto = texto.trim_start();
+    let Some(resto) = texto
+        .strip_prefix('v')
+        .or_else(|| texto.strip_prefix('V'))
+    else {
+        return texto;
+    };
+    let digitos = resto.bytes().take_while(u8::is_ascii_digit).count();
+    if digitos == 0 {
+        return texto;
+    }
+    match resto[digitos..].strip_prefix(':') {
+        Some(despues) => despues.trim_start(),
+        None => texto,
+    }
 }
 
 /// Convierte una letra plana en líneas sin tiempo.
@@ -75,7 +100,7 @@ pub fn analizar_plana(texto: &str) -> Vec<LineaLetra> {
     texto
         .lines()
         .filter_map(|linea| {
-            let linea = linea.trim();
+            let linea = quitar_etiqueta_voz(linea).trim();
             (!linea.is_empty()).then(|| LineaLetra {
                 inicio_ms: 0,
                 texto: linea.to_string(),
@@ -385,6 +410,16 @@ mod pruebas {
         assert!(lineas[0].instrumental);
         assert_eq!(lineas[1].inicio_ms, 15_050);
         assert_eq!(lineas[1].texto, "Hanging round these");
+    }
+
+    #[test]
+    fn quita_etiquetas_de_voz_al_inicio_de_la_linea() {
+        let lineas = analizar(
+            "[00:01.05]<00:01.054>v1:Don't <00:01.726>wanna\n[00:06.00]v2: Me\n[00:08.00]v1000:\n[00:10.00]V3: Fin",
+        );
+
+        assert_eq!(textos(&lineas), vec!["Don't wanna", "Me", "♪", "Fin"]);
+        assert!(lineas.iter().any(|linea| linea.instrumental && linea.inicio_ms == 8_000));
     }
 
     #[test]

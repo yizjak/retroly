@@ -8,10 +8,13 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AnimationExt as _, AnyElement, ClickEvent, Context, Entity, FocusHandle, Hsla, IntoElement,
-    ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div,
+    AnimationExt as _, AnyElement, BoxShadow, ClickEvent, ContentMask, Context, Corners, Entity,
+    FocusHandle, Hsla, IntoElement, ParentElement, ScrollEvent, SharedString, Styled, Window,
+    canvas, div, point, size,
 };
-use crate::comps::tokens::{MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, a_diseno, px};
+use crate::comps::tokens::{
+    MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, a_diseno, px, sombra_barra_reproductor,
+};
 use crate::comps::overlays::{CajaDespliegueVertical, panel_desplegable_vertical};
 use gpui_base::input::{Input, InputBase, InputEvent, InputState};
 
@@ -78,14 +81,34 @@ pub(crate) fn ancho_textos_barra(ancho_zona: f32) -> f32 {
         .max(0.0)
 }
 
-/// Alto que el contenido desplazable debe reservar al final para que la última
-/// fila pueda quedar por encima de la barra flotante.
-pub(crate) fn alto_reserva_barra() -> f32 {
-    ALTO_FILA_TRANSPORTE
-        + RELLENO_BARRA * 2.0
-        + ALTO_SEEK
-        + ESPACIO_SOBRE_SEEK
-        + ESPACIO_S * 2.0
+/// Distancia desde el borde inferior de la ventana hasta el borde superior de
+/// la barra flotante, según el avance de la fila de seek (`0..=1`). Es la
+/// reserva exacta para el contenido y el inset inferior de la barra de scroll:
+/// el último elemento queda justo encima de la barra.
+pub(crate) fn espacio_barra_play(factor_seek: f32) -> f32 {
+    let seek = (ALTO_SEEK + ESPACIO_SOBRE_SEEK) * factor_seek.clamp(0.0, 1.0);
+    ESPACIO_S + ALTO_FILA_TRANSPORTE + RELLENO_BARRA * 2.0 + seek
+}
+
+/// Bandas `(desde arriba, alto, ancho del hueco)` que aproximan la esquina
+/// exterior de un rectángulo redondeado: sirven para recortar la sombra de la
+/// barra en las esquinas sin pisar su interior.
+fn bandas_esquina(radio: f32, paso: f32) -> Vec<(f32, f32, f32)> {
+    let mut bandas = Vec::new();
+    if radio <= 0.5 || paso <= 0.0 {
+        return bandas;
+    }
+    let mut d = 0.0_f32;
+    while d < radio {
+        let sig = (d + paso).min(radio);
+        let desde = radio - sig;
+        let ancho = radio - (radio * radio - desde * desde).max(0.0).sqrt();
+        if ancho > 0.05 {
+            bandas.push((d, sig - d, ancho));
+        }
+        d = sig;
+    }
+    bandas
 }
 
 /// Edición manual del porcentaje de volumen (doble clic).
@@ -1314,6 +1337,81 @@ impl Raiz {
             _ => 1.0,
         };
         let bounds_barra = Rc::clone(&self.bounds_barra_reproductor);
+        // La sombra se pinta aparte y recortada fuera de la caja de la barra:
+        // el `shadow` propio se dibuja antes del `backdrop_blur` y tapaba el
+        // contenido que este tenía que desenfocar.
+        let sombra_barra = {
+            let bounds = Rc::clone(&self.bounds_barra_reproductor);
+            let sombras_base = sombra_barra_reproductor(crate::tema::oscuro_activo());
+            canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    let bar = bounds.get();
+                    if f32::from(bar.size.width) <= 0.5
+                        || f32::from(bar.size.height) <= 0.5
+                        || opacidad_barra <= 0.001
+                    {
+                        return;
+                    }
+                    let mut sombras: Vec<BoxShadow> = sombras_base.clone();
+                    for sombra in &mut sombras {
+                        sombra.color.a *= opacidad_barra;
+                    }
+                    let radio = px(RADIO_TARJETA);
+                    let corners = Corners {
+                        top_left: radio,
+                        top_right: radio,
+                        bottom_right: radio,
+                        bottom_left: radio,
+                    };
+                    let halo = px(8.0) * 3.0;
+                    let region = bar.dilate(halo);
+                    let x0 = f32::from(region.origin.x);
+                    let y0 = f32::from(region.origin.y);
+                    let x1 = x0 + f32::from(region.size.width);
+                    let y1 = y0 + f32::from(region.size.height);
+                    let bx0 = f32::from(bar.origin.x);
+                    let by0 = f32::from(bar.origin.y);
+                    let bx1 = bx0 + f32::from(bar.size.width);
+                    let by1 = by0 + f32::from(bar.size.height);
+                    let mut bandas: Vec<[f32; 4]> = vec![
+                        [x0, y0, x1 - x0, by0 - y0],
+                        [x0, by1, x1 - x0, y1 - by1],
+                        [x0, by0, bx0 - x0, by1 - by0],
+                        [bx1, by0, x1 - bx1, by1 - by0],
+                    ];
+                    // Esquinas redondeadas: bandas finas que cubren solo el hueco
+                    // exterior al arco de la barra (sin entrar en su interior).
+                    let radio = f32::from(px(RADIO_TARJETA))
+                        .min((bx1 - bx0) / 2.0)
+                        .min((by1 - by0) / 2.0);
+                    for (d, alto, ancho) in bandas_esquina(radio, 1.0) {
+                        bandas.push([bx0, by0 + d, ancho, alto]);
+                        bandas.push([bx1 - ancho, by0 + d, ancho, alto]);
+                        bandas.push([bx0, by1 - d - alto, ancho, alto]);
+                        bandas.push([bx1 - ancho, by1 - d - alto, ancho, alto]);
+                    }
+                    for [x, y, w, h] in bandas {
+                        if w <= 0.0 || h <= 0.0 {
+                            continue;
+                        }
+                        let clip = ContentMask {
+                            bounds: gpui::Bounds::new(
+                                point(gpui::px(x), gpui::px(y)),
+                                size(gpui::px(w), gpui::px(h)),
+                            ),
+                        };
+                        window.with_content_mask(Some(clip), |window| {
+                            window.paint_drop_shadows(bar, corners, &sombras);
+                        });
+                    }
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
         div()
             .absolute()
             .bottom(px(ESPACIO_S))
@@ -1373,6 +1471,7 @@ impl Raiz {
                             .child(zona_derecha),
                     ),
             )
+            .child(sombra_barra)
             .into_any_element()
     }
 
@@ -1567,7 +1666,8 @@ fn delta_volumen_rueda(acumulador: &mut f32, lineas: f32, discreta: bool) -> f32
 #[cfg(test)]
 mod pruebas {
     use super::{
-        ancho_textos_barra, ancho_tiempo, delta_volumen_rueda, porcentaje_desde_texto,
+        ancho_textos_barra, ancho_tiempo, bandas_esquina, delta_volumen_rueda,
+        porcentaje_desde_texto,
     };
 
     #[test]
@@ -1652,13 +1752,36 @@ mod pruebas {
     }
 
     #[test]
-    fn la_reserva_inferior_cubre_la_barra_flotante() {
-        let alto_barra = super::ALTO_FILA_TRANSPORTE
-            + super::RELLENO_BARRA * 2.0
-            + crate::tema::ALTO_SEEK
-            + super::ESPACIO_SOBRE_SEEK
-            + crate::tema::ESPACIO_S;
-        assert!(super::alto_reserva_barra() > alto_barra);
+    fn las_bandas_de_esquina_cubren_el_arco_sin_pasarse() {
+        let radio = 12.0;
+        let bandas = bandas_esquina(radio, 1.0);
+        assert!(!bandas.is_empty());
+        let mut alto_total = 0.0;
+        let mut anterior = f32::INFINITY;
+        for (desde, alto, ancho) in bandas {
+            assert!(alto > 0.0);
+            assert!(ancho > 0.0 && ancho <= radio);
+            assert!(ancho <= anterior);
+            anterior = ancho;
+            alto_total += alto;
+            assert!(desde + alto <= radio + 1e-3);
+        }
+        assert!(alto_total > radio - 2.5);
+        assert!(bandas_esquina(0.0, 1.0).is_empty());
+        assert!(bandas_esquina(radio, 0.0).is_empty());
+    }
+
+    #[test]
+    fn la_reserva_inferior_termina_en_el_borde_superior_de_la_barra() {
+        let cuerpo = super::ALTO_FILA_TRANSPORTE + super::RELLENO_BARRA * 2.0;
+        let seek = crate::tema::ALTO_SEEK + super::ESPACIO_SOBRE_SEEK;
+        let margen = crate::tema::ESPACIO_S;
+        assert!((super::espacio_barra_play(0.0) - (cuerpo + margen)).abs() < 1e-3);
+        assert!((super::espacio_barra_play(1.0) - (cuerpo + seek + margen)).abs() < 1e-3);
+        assert!(
+            (super::espacio_barra_play(0.5) - (cuerpo + seek * 0.5 + margen)).abs() < 1e-3
+        );
+        assert!((super::espacio_barra_play(2.0) - super::espacio_barra_play(1.0)).abs() < 1e-3);
     }
 
     #[test]

@@ -470,8 +470,9 @@ Reglas:
 - [x] Pestañas `SINCRONIZADAS` → `DEL ARCHIVO` (abre en `SINCRONIZADAS`),
   búsqueda automática en LRCLib al abrir, cambiar de pestaña o de pista, y
   búsqueda en cascada (artista+título+álbum → sin álbum → nombre de archivo).
-  Si la letra incrustada viene sincronizada (LRC `[mm:ss]` o marcas inline
-  `<mm:ss.xx>`, que se ocultan sin tocar el archivo), se coloca primera en
+  Si la letra incrustada viene sincronizada (LRC `[mm:ss]`, marcas inline
+  `<mm:ss.xx>` o etiquetas de voz `v1:`/`v2:`/`v1000:`, que se ocultan sin
+  tocar el archivo), se coloca primera en
   `SINCRONIZADAS` y en los resultados como `DEL ARCHIVO`, se
   selecciona por defecto (salvo pin del usuario), usa la misma dinámica de
   karaoke que LRCLib y en el pie de `SINCRONIZADAS` solo muestra `DEL ARCHIVO`,
@@ -590,7 +591,10 @@ Reglas:
   está vacía) y estados vacíos/sin resultados con «Quitar búsqueda».
 - [x] Barras de scroll con acento por vista, visibilidad por modo (`AlPasar`/
   `AlAcercarse`), grosor 2→6 px animado, fundido, arrastre del rodillo, clic en
-  carril y `con_inset_superior` bajo la barra; sombras dinámicas de scroll en
+  carril, `con_inset_superior` bajo la barra y `con_inset_inferior` sobre la barra
+  flotante (el contenido pasa bajo su cristal, pero el tope queda justo encima
+  con `espacio_barra_play` y la barra lleva sombra difusa del fondo de la
+  página); sombras dinámicas de scroll en
   listas, detalles y modales; rueda suave en todo scroll y bloqueo de rueda de
   fondo con modales/menús/orden/bienvenida.
 - [x] Álbumes favoritos: secciones «FAVORITOS» (misma cadena que la categoría,
@@ -829,8 +833,8 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   placeholder; «Ir al álbum» desde la inmersiva la cierra y en modo teclado
   enfoca la primera acción del detalle; sin tooltip en el botón del sidebar;
   esquinas de la tarjeta con máscara opaca solo sin Mica (con Mica, cabeceras
-  sin fondo opaco propio) y `sombra_inferior`
-  redondeada; mini multomonitor con monitor actual/guardado, `display_id` en
+  sin fondo opaco propio) y sombra de la barra flotante tomada del fondo de la
+  página; mini multomonitor con monitor actual/guardado, `display_id` en
   Windows y `resize` tras abrir (no gigante en monitores secundarios), con
   prueba de validación de posición.
 - [x] Quinta pasada de pulido: mini con carril izquierdo y tarjeta a la derecha

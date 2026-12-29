@@ -635,6 +635,7 @@ pub struct BarraScroll {
     acento: Option<Hsla>,
     respetar_bloqueo: bool,
     inset_superior: f32,
+    inset_inferior: f32,
 }
 
 impl BarraScroll {
@@ -650,6 +651,7 @@ impl BarraScroll {
             acento: Some(acento),
             respetar_bloqueo: false,
             inset_superior: 0.0,
+            inset_inferior: 0.0,
         }
     }
 
@@ -668,6 +670,13 @@ impl BarraScroll {
     /// ella y no se pintan por detrás ni chocan con su borde.
     pub fn con_inset_superior(mut self, inset: f32) -> Self {
         self.inset_superior = inset;
+        self
+    }
+
+    /// Reserva el alto de la barra flotante del reproductor: el carril y el
+    /// rodillo terminan justo encima de ella y no se pintan por detrás.
+    pub fn con_inset_inferior(mut self, inset: f32) -> Self {
+        self.inset_inferior = inset;
         self
     }
 }
@@ -783,7 +792,7 @@ impl RenderOnce for BarraScroll {
             .top(px(self.inset_superior))
             .left_0()
             .right_0()
-            .bottom_0()
+            .bottom(px(self.inset_inferior))
             .child(lienzo);
         let capa = capa.with_animation(
             SharedString::from(format!("barra:{}:alfa:{}", self.id, generacion_alfa)),
@@ -1054,23 +1063,6 @@ pub fn sombra_superior_bajo_barra(
     animar_sombra(capa, format!("{id}:sup:{visible}"), visible)
 }
 
-/// Sombra inferior del scroll: del transparente al color de fondo.
-pub fn sombra_inferior(id: &'static str, fondo: gpui::Hsla, visible: bool) -> AnyElement {
-    let capa = div()
-        .absolute()
-        .bottom_0()
-        .left_0()
-        .w_full()
-        .rounded_bl(px(crate::tema::RADIO_TARJETA))
-        .h(px(ALTO_DEGRADADO_SCROLL))
-        .bg(linear_gradient(
-            180.0,
-            linear_color_stop(fondo.opacity(0.0), 0.0),
-            linear_color_stop(fondo, 1.0),
-        ));
-    animar_sombra(capa, format!("{id}:inf:{visible}"), visible)
-}
-
 fn animar_sombra(capa: Div, id: String, visible: bool) -> AnyElement {
     let inicial = if visible { 0.0 } else { 1.0 };
     let final_opacidad = if visible { 1.0 } else { 0.0 };
@@ -1085,9 +1077,9 @@ fn animar_sombra(capa: Div, id: String, visible: bool) -> AnyElement {
 
 /// Lista virtualizada envuelta con sombras, rueda suave y barra de scroll.
 ///
-/// Las sombras van entre el contenido y la barra: delante del contenido y
-/// detrás del rodillo. `reserva_inferior` añade un relleno inferior
-/// desplazable para que la última fila no quede bajo la barra flotante.
+/// La sombra superior va delante del contenido y detrás del rodillo.
+/// `reserva_inferior` añade un relleno inferior desplazable y recorta el final
+/// de la barra para que la última fila quede encima de la barra flotante.
 pub fn lista_virtual<R>(
     id: &'static str,
     total: usize,
@@ -1121,10 +1113,7 @@ where
 {
     let base = handle.0.borrow().base_handle.clone();
     let offset = base.offset();
-    let maximo = base.max_offset();
     let sombra_sup = offset.y < gpui::px(-0.5);
-    let sombra_inf = f32::from(maximo.y) > 0.5
-        && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
     let bajo_barra = tope_superior >= ALTO_BARRA_TITULO - 0.5;
     let mut lista = uniform_list(id, total, filas)
         .track_scroll(handle)
@@ -1144,7 +1133,8 @@ where
     };
     let barra = BarraScroll::vertical_con_acento(format!("barra:{id}"), base.clone(), acento)
         .respetar_bloqueo()
-        .con_inset_superior(if bajo_barra { ALTO_BARRA_TITULO } else { 0.0 });
+        .con_inset_superior(if bajo_barra { ALTO_BARRA_TITULO } else { 0.0 })
+        .con_inset_inferior(reserva_inferior);
     div()
         .relative()
         .flex()
@@ -1154,7 +1144,6 @@ where
         .w_full()
         .child(lista)
         .child(sombra_sup_el)
-        .child(sombra_inferior(id, fondo, sombra_inf))
         .child(RuedaSuave::nueva(format!("rueda:{id}"), base).respetar_bloqueo())
         .child(barra)
 }
