@@ -58,10 +58,14 @@
       <ComponentRef Id="Ejecutable" />
       <ComponentRef Id="Documentos" />
     </Feature>
-    <Feature Id="FeatureInicio" Title="!(loc.RetrolyFeatureInicio)" Level="1">
+    <!-- Level 2 (> INSTALLLEVEL 1): ausentes por defecto (instalación
+         silenciosa aquí no crea iconos); el diálogo de primera instalación los
+         activa con AddLocal, y MigrateFeatureStates conserva el estado en las
+         actualizaciones. Level 0 las deshabilitaría e ignoraría AddLocal. -->
+    <Feature Id="FeatureInicio" Title="!(loc.RetrolyFeatureInicio)" Level="2">
       <ComponentRef Id="CompInicio" />
     </Feature>
-    <Feature Id="FeatureEscritorio" Title="!(loc.RetrolyFeatureEscritorio)" Level="0">
+    <Feature Id="FeatureEscritorio" Title="!(loc.RetrolyFeatureEscritorio)" Level="2">
       <ComponentRef Id="CompEscritorio" />
     </Feature>
 
@@ -188,7 +192,7 @@
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
 
       <InstallUISequence>
-        <Show Dialog="RetrolyBienvenidaDlg" Before="ProgressDlg" Condition="NOT Installed" />
+        <Show Dialog="RetrolyBienvenidaDlg" Before="ProgressDlg" Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED" />
       </InstallUISequence>
     </UI>
 

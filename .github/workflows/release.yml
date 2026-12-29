@@ -20,7 +20,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Comprobar tag y versión
         shell: bash
@@ -63,7 +63,7 @@ jobs:
           Get-ChildItem $dir | Select-Object Name, Length
 
       - name: Subir artefactos Windows
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: windows
           path: |
@@ -74,7 +74,7 @@ jobs:
     # Ubuntu 22.04 = glibc 2.35: el AppImage corre en Ubuntu 22.04/24.04, Debian 12…
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Comprobar tag y versión
         run: |
@@ -90,7 +90,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config patchelf file \
+            build-essential pkg-config patchelf file appstream \
             libfontconfig1-dev libfreetype-dev libasound2-dev \
             libxkbcommon-dev libxkbcommon-x11-dev
 
@@ -111,7 +111,7 @@ jobs:
           ls -l target/release/entrega
 
       - name: Subir artefacto Linux
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: linux
           path: target/release/entrega/*.appimage
@@ -121,9 +121,9 @@ jobs:
     needs: [windows, linux]
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           path: assets
           merge-multiple: true
