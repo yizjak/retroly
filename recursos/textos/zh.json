@@ -66,14 +66,11 @@
   "plural.cancion.singular": "首歌曲",
   "plural.cancion.plural": "首歌曲",
 
-  "albumes.sin_resultados": "没有符合搜索条件的专辑",
   "albumes.todos": "全部",
   "albumes.vacios": "暂无专辑",
   "albumes.vacios_detalle": "曲库为空",
   "albumes.sin_musica": "未在曲库中找到音乐",
   "artistas.vacios": "暂无艺术家",
-  "artistas.sin_resultados": "没有符合搜索条件的艺术家。",
-  "canciones.sin_resultados": "没有符合搜索条件的歌曲",
   "canciones.vacias": "曲库为空",
   "artista.sin_canciones": "该艺术家暂无歌曲",
   "cola.vacia": "队列为空",
@@ -84,7 +81,6 @@
   "listas.no_encontrada": "未找到歌单",
   "listas.sin_canciones": "可通过任意歌单的右键菜单添加歌曲",
   "album.no_encontrado": "未找到专辑",
-  "pistas.sin_resultados": "没有符合搜索条件的曲目",
 
   "buscar.aqui": "你在找什么？",
 

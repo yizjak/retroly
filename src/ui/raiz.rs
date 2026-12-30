@@ -36,7 +36,7 @@ use crate::ui::acciones::DialogoEliminar;
 use crate::ui::caratulas::{CacheCaratulas, rotar_grande};
 use crate::ui::reproductor::casete::{CachePlacasCasete, ClavePlacasCasete};
 use crate::ui::reproductor::pantalla_completa::{EstadoPantalla, TransicionFondo};
-use crate::ui::reproductor::letras::{ElegirLetra, EstadoLetras};
+use crate::ui::reproductor::letras::{ElegirLetra, EstadoLetras, VistaLetras};
 use crate::ui::reproductor::barra_play::EdicionVolumen;
 use crate::letras::cache::Pines;
 use crate::letras::modelo::ResultadoBusqueda;
@@ -63,7 +63,7 @@ pub(crate) enum BotonTarjetaAlbum {
     Reproducir,
 }
 
-/// Transición de vuelo de la carátula de la rejilla al detalle del álbum (4.8).
+/// Transición de vuelo de la carátula de la rejilla al detalle del álbum.
 #[derive(Debug, Clone)]
 pub(super) struct TransicionCaratula {
     pub album: usize,
@@ -80,8 +80,8 @@ pub(super) enum FaseFundidoRejillaAlbumes {
     Entrando,
 }
 
-/// Estado del fundido de la rejilla de álbumes (opción C): apaga el contenido,
-/// cambia las columnas en invisible y lo enciende con el layout nuevo.
+/// Apaga la rejilla, cambia las columnas en invisible y la enciende con el
+/// layout nuevo.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct FundidoRejillaAlbumes {
     fase: FaseFundidoRejillaAlbumes,
@@ -322,12 +322,7 @@ pub(super) const CATEGORIAS_SIDEBAR: [CategoriaColeccion; 5] = [
     CategoriaColeccion::Listas,
 ];
 
-/// Transición entre categorías: la página actual se oscurece hacia el fondo
-/// del tema (130 ms) y la nueva emerge (165 ms). El contenido no usa opacidad
-/// por elemento: un velo sólido encima lo funde como un todo, sin que las
-/// capas internas (tarjetas, sombras, carátulas) se transparenten entre sí.
-/// La paleta de la interfaz (barra de título, sidebar y controles) se mezcla
-/// de la anterior a la nueva durante la entrada.
+/// Tiempos y desplazamiento de la transición animada entre categorías.
 const MS_SALIDA_CATEGORIA: u64 = 130;
 const MS_ENTRADA_CATEGORIA: u64 = 165;
 const MS_FRAME_CATEGORIA: u64 = 16;
@@ -518,23 +513,11 @@ fn direccion_categoria(actual: CategoriaColeccion, destino: CategoriaColeccion) 
     }
 }
 
-/// Si el álbum coincide con la consulta ya normalizada (minúsculas, recortada).
-fn album_coincide_consulta(album: &Album, consulta: &str) -> bool {
-    consulta.is_empty()
-        || album.titulo.to_lowercase().contains(consulta)
-        || album.artista.to_lowercase().contains(consulta)
-        || album
-            .pistas
-            .iter()
-            .any(|pista| pista.titulo.to_lowercase().contains(consulta))
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ClaveVisibles {
     coleccion: u64,
     favoritos: u64,
     favoritos_albumes: u64,
-    busqueda: String,
     orden: u8,
     invertir: bool,
     carpeta: Option<PathBuf>,
@@ -572,7 +555,6 @@ pub struct Raiz {
     /// primer cambio; después queda en fase de entrada estable).
     pub(super) transicion_categoria: Option<TransicionCategoria>,
     pub(super) vista: Vista,
-    pub(super) busqueda: String,
     /// Texto actual del campo de búsqueda (se conserva al cerrar).
     pub(super) consulta_busqueda: String,
     /// Alcance heredado de la vista actual; `None` = búsqueda global.
@@ -656,6 +638,7 @@ pub struct Raiz {
     pub(super) ultima_paleta_interfaz: Option<PaletaAlbum>,
     cache_visibles: RefCell<CacheVisibles>,
     pub(super) revision_coleccion: u64,
+    pista_en_coleccion_cache: Option<(u64, PathBuf, bool)>,
     ajustes_sucios: bool,
     guardado_programado: bool,
 
@@ -915,6 +898,7 @@ pub struct Raiz {
     pub(super) letras_memoria: HashMap<String, Vec<ResultadoBusqueda>>,
     pub(super) pines_letras: Pines,
     pub(super) letra_archivo_cache: Option<(PathBuf, Option<SharedString>)>,
+    pub(super) letras_vista: Option<VistaLetras>,
     pub(super) scroll_letra_archivo: gpui::ScrollHandle,
     pub(super) scroll_letra_sinc: gpui::ScrollHandle,
     pub(super) letras_pausa_seguir: bool,
@@ -1110,7 +1094,6 @@ impl Raiz {
             categoria,
             transicion_categoria: None,
             vista: Vista::Principal,
-            busqueda: String::new(),
             consulta_busqueda: String::new(),
             alcance_busqueda: None,
             cache_resultados: RefCell::new(None),
@@ -1179,6 +1162,7 @@ impl Raiz {
             ultima_paleta_interfaz: None,
             cache_visibles: RefCell::new(CacheVisibles::default()),
             revision_coleccion: 0,
+            pista_en_coleccion_cache: None,
             ajustes_sucios: false,
             guardado_programado: false,
             motor: None,
@@ -1394,6 +1378,7 @@ impl Raiz {
             letras_memoria: HashMap::new(),
             pines_letras,
             letra_archivo_cache: None,
+            letras_vista: None,
             scroll_letra_archivo: gpui::ScrollHandle::new(),
             scroll_letra_sinc: gpui::ScrollHandle::new(),
             letras_pausa_seguir: false,
@@ -1856,6 +1841,7 @@ impl Raiz {
                 }
             }
         }
+        self.sincronizar_busqueda_con_vista(cx);
         self.restaurar_cola(cx);
         self.retener_seleccion_valida();
     }
@@ -2582,10 +2568,6 @@ impl Raiz {
     // Datos visibles según búsqueda y orden
     // -----------------------------------------------------------------
 
-    pub(super) fn busqueda_activa(&self) -> bool {
-        !self.busqueda.trim().is_empty()
-    }
-
     pub(super) fn pagina_con_paleta_adaptada(&self) -> bool {
         if !self.ajustes.usa_colores_album() {
             return false;
@@ -2712,12 +2694,11 @@ impl Raiz {
         .detach();
     }
 
-    fn clave_visibles(&self, orden: u8, invertir: bool, consulta: String) -> ClaveVisibles {
+    fn clave_visibles(&self, orden: u8, invertir: bool) -> ClaveVisibles {
         ClaveVisibles {
             coleccion: self.revision_coleccion,
             favoritos: self.favoritos.version(),
             favoritos_albumes: self.favoritos_albumes.version(),
-            busqueda: consulta,
             orden,
             invertir,
             carpeta: self.carpeta_filtro.clone(),
@@ -2732,7 +2713,7 @@ impl Raiz {
     }
 
     pub(super) fn puede_reordenar_favoritos(&self) -> bool {
-        !self.busqueda_activa() && self.carpeta_filtro.is_none()
+        self.carpeta_filtro.is_none()
     }
 
     fn album_en_carpeta_filtro(&self, album: &Album) -> bool {
@@ -2759,7 +2740,6 @@ impl Raiz {
             OrdenAlbumes::Anio => 2,
             OrdenAlbumes::Agregado => 3,
         };
-        let consulta = self.busqueda.trim().to_lowercase();
         let fijados = self.albumes_fijados();
         if self.estado == EstadoCarga::Escaneando {
             return Rc::new(
@@ -2768,15 +2748,13 @@ impl Raiz {
                     .iter()
                     .enumerate()
                     .filter(|(i, album)| {
-                        !fijados.contains(i)
-                            && self.album_en_carpeta_filtro(album)
-                            && album_coincide_consulta(album, &consulta)
+                        !fijados.contains(i) && self.album_en_carpeta_filtro(album)
                     })
                     .map(|(i, _)| i)
                     .collect(),
             );
         }
-        let clave = self.clave_visibles(orden, self.ajustes.invertir_albumes, consulta.clone());
+        let clave = self.clave_visibles(orden, self.ajustes.invertir_albumes);
         if let Some(valor) = self
             .cache_visibles
             .borrow()
@@ -2794,9 +2772,7 @@ impl Raiz {
             .iter()
             .enumerate()
             .filter(|(i, album)| {
-                !fijados.contains(i)
-                    && self.album_en_carpeta_filtro(album)
-                    && album_coincide_consulta(album, &consulta)
+                !fijados.contains(i) && self.album_en_carpeta_filtro(album)
             })
             .map(|(i, _)| i)
             .collect();
@@ -2876,8 +2852,7 @@ impl Raiz {
     /// en el orden manual del usuario. La búsqueda y la carpeta filtran, pero
     /// el orden de la grilla no los toca.
     pub(super) fn albumes_favoritos_visibles(&self) -> Rc<Vec<(usize, usize)>> {
-        let consulta = self.busqueda.trim().to_lowercase();
-        let clave = self.clave_visibles(0, false, consulta.clone());
+        let clave = self.clave_visibles(0, false);
         if let Some(valor) = self
             .cache_visibles
             .borrow()
@@ -2901,7 +2876,7 @@ impl Raiz {
                 continue;
             }
             let album = &self.coleccion.albums[indice];
-            if self.album_en_carpeta_filtro(album) && album_coincide_consulta(album, &consulta) {
+            if self.album_en_carpeta_filtro(album) {
                 visibles.push((posicion, indice));
             }
         }
@@ -2920,8 +2895,7 @@ impl Raiz {
             OrdenArtistas::Albumes => 2,
             OrdenArtistas::Agregado => 3,
         };
-        let consulta = self.busqueda.trim().to_lowercase();
-        let clave = self.clave_visibles(orden, self.ajustes.invertir_artistas, consulta.clone());
+        let clave = self.clave_visibles(orden, self.ajustes.invertir_artistas);
         if let Some(valor) = self
             .cache_visibles
             .borrow()
@@ -2960,8 +2934,7 @@ impl Raiz {
             .artistas
             .iter()
             .filter(|(nombre, _)| {
-                (consulta.is_empty() || nombre.to_lowercase().contains(&consulta))
-                    && (!filtrando_carpeta || por_artista.contains_key(nombre.as_str()))
+                !filtrando_carpeta || por_artista.contains_key(nombre.as_str())
             })
             .map(|(nombre, albumes)| {
                 let (albumes_carpeta, pistas, agregado) = por_artista
@@ -3024,6 +2997,24 @@ impl Raiz {
             .find(|pista| pista.ruta == ruta)
     }
 
+    /// Si la pista en curso existe en la colección. Se guarda por revisión y
+    /// ruta para no recorrer todos los álbumes en cada repintado de la inmersiva.
+    pub(super) fn pista_actual_en_coleccion(&mut self) -> bool {
+        let Some(ruta) = self.cola.actual().map(|pista| pista.ruta.clone()) else {
+            return false;
+        };
+        let revision = self.revision_coleccion;
+        if let Some((rev, cache_ruta, valor)) = &self.pista_en_coleccion_cache
+            && *rev == revision
+            && cache_ruta == &ruta
+        {
+            return *valor;
+        }
+        let valor = self.pista_por_ruta_ref(&ruta).is_some();
+        self.pista_en_coleccion_cache = Some((revision, ruta, valor));
+        valor
+    }
+
     pub(super) fn es_favorito(&self, ruta: &Path) -> bool {
         self.favoritos.contiene(ruta)
     }
@@ -3041,12 +3032,7 @@ impl Raiz {
             OrdenFavoritos::Artista => 2,
             OrdenFavoritos::Album => 3,
         };
-        let consulta = if aplicar_busqueda {
-            self.busqueda.trim().to_lowercase()
-        } else {
-            String::new()
-        };
-        let clave = self.clave_visibles(orden, self.ajustes.invertir_favoritos, consulta.clone());
+        let clave = self.clave_visibles(orden, self.ajustes.invertir_favoritos);
         let cacheado = {
             let cache = self.cache_visibles.borrow();
             let entrada = if aplicar_busqueda {
@@ -3079,11 +3065,7 @@ impl Raiz {
                     .map(|pista| (indice, *pista))
             })
             .filter(|(_, pista)| {
-                (!aplicar_busqueda || self.en_carpeta_filtro(&pista.ruta))
-                    && (consulta.is_empty()
-                        || pista.titulo.to_lowercase().contains(&consulta)
-                        || pista.artista.to_lowercase().contains(&consulta)
-                        || pista.album.to_lowercase().contains(&consulta))
+                !aplicar_busqueda || self.en_carpeta_filtro(&pista.ruta)
             })
             .collect();
 
@@ -3149,9 +3131,8 @@ impl Raiz {
                 OrdenCanciones::Agregado => 4,
             }
         };
-        let consulta = self.busqueda.trim().to_lowercase();
         let invertir = !escaneando && self.ajustes.invertir_canciones;
-        let clave = self.clave_visibles(orden, invertir, consulta.clone());
+        let clave = self.clave_visibles(orden, invertir);
         if let Some(valor) = self
             .cache_visibles
             .borrow()
@@ -3172,13 +3153,7 @@ impl Raiz {
                 .flat_map(|album| album.pistas.iter())
                 .collect()
         };
-        pistas.retain(|pista| {
-            self.en_carpeta_filtro(&pista.ruta)
-                && (consulta.is_empty()
-                    || pista.titulo.to_lowercase().contains(&consulta)
-                    || pista.artista.to_lowercase().contains(&consulta)
-                    || pista.album.to_lowercase().contains(&consulta))
-        });
+        pistas.retain(|pista| self.en_carpeta_filtro(&pista.ruta));
 
         if escaneando {
             let resultado = Rc::new(pistas.into_iter().cloned().collect::<Vec<_>>());
@@ -3238,7 +3213,6 @@ impl Raiz {
     }
 
     pub(super) fn canciones_de_artista(&self, artista: &str) -> Vec<Pista> {
-        let consulta = self.busqueda.trim().to_lowercase();
         let mut pistas: Vec<&Pista> = self
             .coleccion
             .albums
@@ -3246,12 +3220,6 @@ impl Raiz {
             .filter(|album| album.artista == artista)
             .flat_map(|album| album.pistas.iter())
             .filter(|pista| self.en_carpeta_filtro(&pista.ruta))
-            .filter(|pista| {
-                consulta.is_empty()
-                    || pista.titulo.to_lowercase().contains(&consulta)
-                    || pista.artista.to_lowercase().contains(&consulta)
-                    || pista.album.to_lowercase().contains(&consulta)
-            })
             .collect();
         pistas.sort_by(|a, b| {
             a.album
@@ -3265,21 +3233,7 @@ impl Raiz {
     }
 
     pub(super) fn indices_pistas_album(&self, album: &Album) -> Vec<usize> {
-        let consulta = self.busqueda.trim().to_lowercase();
-        let mut indices: Vec<usize> = if consulta.is_empty()
-            || album.titulo.to_lowercase().contains(&consulta)
-            || album.artista.to_lowercase().contains(&consulta)
-        {
-            (0..album.pistas.len()).collect()
-        } else {
-            album
-                .pistas
-                .iter()
-                .enumerate()
-                .filter(|(_, pista)| pista.titulo.to_lowercase().contains(&consulta))
-                .map(|(indice, _)| indice)
-                .collect()
-        };
+        let mut indices: Vec<usize> = (0..album.pistas.len()).collect();
         if self.carpeta_filtro.is_some() {
             indices.retain(|&indice| {
                 album
@@ -3337,12 +3291,6 @@ impl Raiz {
                 },
             ),
         })
-    }
-
-    pub(super) fn permite_busqueda(&self) -> bool {
-        // La búsqueda está siempre disponible en las vistas; las que no tienen
-        // un alcance propio (Listas, Cola, etc.) abren el chip en «Todo».
-        true
     }
 
     pub(super) fn permite_ordenar(&self) -> bool {
@@ -3615,6 +3563,33 @@ impl Raiz {
         cx.notify();
     }
 
+    pub(super) fn abrir_lista(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.vista = Vista::Lista(id);
+        self.fila_hover = None;
+        self.cerrar_buscador_sin_foco(cx);
+        self.salida_atras = false;
+        self.seleccion_lista = None;
+        self.transicion_caratula = None;
+        self.cerrar_ordenar_sin_foco(cx);
+        self.cerrar_menu_cancion_sin_animacion(cx);
+        self.cerrar_menu_album_sin_animacion(cx);
+        self.cerrar_menu_lista_sin_animacion(cx);
+        self.arrastre_fila = None;
+        self.fantasma_fila.borrow_mut().take();
+        self.scroll_unificado
+            .set_offset(gpui::point(gpui::px(0.0), gpui::px(0.0)));
+        self.preparar_entrada_acciones();
+        if self.modo_teclado && self.foco_accion_contenido_pendiente.is_none() {
+            self.cursor_lista = Some(CursorLista {
+                zona: ZonaLista::Lista,
+                indice: 0,
+            });
+        } else if !self.modo_teclado {
+            self.cursor_lista = None;
+        }
+        cx.notify();
+    }
+
     pub(super) fn retroceder_vista(
         &mut self,
         window: &mut Window,
@@ -3660,14 +3635,18 @@ impl Raiz {
         self.cursor_lista = None;
         self.foco_accion_contenido_pendiente = None;
         self.ultima_accion_contenido = 0;
-        if self.modo_teclado || en_accion {
-            let foco = self.foco_area_contenido.clone();
-            window.focus(&foco, cx);
-        }
-        if self.modo_teclado
-            && let (Some(zona), Some(indice)) = (zona_vuelta, indice_vuelta)
-        {
-            self.cursor_lista = Some(CursorLista { zona, indice });
+        if self.buscador_abierto {
+            self.enfocar_input_busqueda(window, cx);
+        } else {
+            if self.modo_teclado || en_accion {
+                let foco = self.foco_area_contenido.clone();
+                window.focus(&foco, cx);
+            }
+            if self.modo_teclado
+                && let (Some(zona), Some(indice)) = (zona_vuelta, indice_vuelta)
+            {
+                self.cursor_lista = Some(CursorLista { zona, indice });
+            }
         }
         self.arrastre_fila = None;
         self.arrastre_album = None;
@@ -3695,7 +3674,7 @@ impl Raiz {
 
     /// Botón «atrás» del ratón: cierra la capa de letras/inmersiva o vuelve de
     /// un detalle, sin robar el foco al teclado.
-    pub(super) fn retroceder_con_raton(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn retroceder_con_raton(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.bienvenida_abierta
             || self.dialogo_eliminar.is_some()
             || self.actualizacion.modal_actualizado.is_some()
@@ -3717,7 +3696,7 @@ impl Raiz {
 
         if self.estado_pantalla != EstadoPantalla::Cerrada {
             if self.letras_visibles {
-                self.alternar_letras(cx);
+                self.alternar_letras(window, cx);
             } else {
                 self.cerrar_pantalla(cx);
             }
@@ -3762,7 +3741,7 @@ impl Raiz {
     }
 
     /// Registra el rectángulo destino de la carátula del detalle para animar
-    /// el vuelo desde la rejilla (4.8).
+    /// el vuelo desde la rejilla.
     pub(super) fn registrar_destino_caratula(
         &mut self,
         album: usize,
@@ -3917,9 +3896,6 @@ impl Raiz {
             cx.notify();
             return;
         }
-        if !self.permite_busqueda() {
-            return;
-        }
         crate::comps::controles::ocultar_tooltips(window, cx);
         // Abrir el buscador recoge de inmediato el cuadro de orden si estaba
         // abierto: las dos capas no pueden quedar montadas a la vez.
@@ -4008,6 +3984,7 @@ impl Raiz {
                 if this.generacion_buscador == generacion && this.buscador_cerrando {
                     this.buscador_cerrando = false;
                     this.alcance_busqueda = None;
+                    this.cache_resultados.borrow_mut().take();
                     cx.notify();
                 }
             })
@@ -4123,11 +4100,7 @@ impl Raiz {
         if pistas.is_empty() {
             return;
         }
-        self.origen_cola = if self.busqueda_activa() {
-            OrigenCola::Busqueda
-        } else {
-            OrigenCola::Canciones
-        };
+        self.origen_cola = OrigenCola::Canciones;
         self.cola = Cola::nueva((*pistas).clone());
         self.reproducir_cola_actual(cx);
     }
@@ -4138,11 +4111,7 @@ impl Raiz {
         if pistas.is_empty() {
             return;
         }
-        self.origen_cola = if self.busqueda_activa() {
-            OrigenCola::Busqueda
-        } else {
-            OrigenCola::Canciones
-        };
+        self.origen_cola = OrigenCola::Canciones;
         self.cola = Cola::aleatoria((*pistas).clone());
         self.reproducir_cola_actual(cx);
     }
@@ -4157,11 +4126,7 @@ impl Raiz {
         if indice >= pistas.len() {
             return;
         }
-        self.origen_cola = if self.busqueda_activa() {
-            OrigenCola::Busqueda
-        } else {
-            OrigenCola::Canciones
-        };
+        self.origen_cola = OrigenCola::Canciones;
         self.cola = Cola::nueva((*pistas).clone());
         self.cola.ir_a(indice);
         self.reproducir_cola_actual(cx);
@@ -4173,11 +4138,7 @@ impl Raiz {
         if pistas.is_empty() {
             return;
         }
-        self.origen_cola = if self.busqueda_activa() {
-            OrigenCola::Busqueda
-        } else {
-            OrigenCola::Favoritos
-        };
+        self.origen_cola = OrigenCola::Favoritos;
         self.cola = Cola::nueva((*pistas).clone());
         self.reproducir_cola_actual(cx);
     }
@@ -4188,11 +4149,7 @@ impl Raiz {
         if pistas.is_empty() {
             return;
         }
-        self.origen_cola = if self.busqueda_activa() {
-            OrigenCola::Busqueda
-        } else {
-            OrigenCola::Favoritos
-        };
+        self.origen_cola = OrigenCola::Favoritos;
         self.cola = Cola::aleatoria((*pistas).clone());
         self.reproducir_cola_actual(cx);
     }
@@ -4203,11 +4160,7 @@ impl Raiz {
         if indice >= pistas.len() {
             return;
         }
-        self.origen_cola = if self.busqueda_activa() {
-            OrigenCola::Busqueda
-        } else {
-            OrigenCola::Favoritos
-        };
+        self.origen_cola = OrigenCola::Favoritos;
         self.cola = Cola::nueva((*pistas).clone());
         self.cola.ir_a(indice);
         self.reproducir_cola_actual(cx);
@@ -4283,11 +4236,7 @@ impl Raiz {
         if pistas.is_empty() {
             return;
         }
-        self.origen_cola = if self.busqueda_activa() {
-            OrigenCola::Busqueda
-        } else {
-            OrigenCola::Artista(artista.to_string())
-        };
+        self.origen_cola = OrigenCola::Artista(artista.to_string());
         self.cola = Cola::nueva(pistas);
         self.reproducir_cola_actual(cx);
     }
@@ -4302,11 +4251,7 @@ impl Raiz {
         if pistas.is_empty() {
             return;
         }
-        self.origen_cola = if self.busqueda_activa() {
-            OrigenCola::Busqueda
-        } else {
-            OrigenCola::Artista(artista.to_string())
-        };
+        self.origen_cola = OrigenCola::Artista(artista.to_string());
         self.cola = Cola::aleatoria(pistas);
         self.reproducir_cola_actual(cx);
     }
@@ -4322,11 +4267,7 @@ impl Raiz {
         if indice >= pistas.len() {
             return;
         }
-        self.origen_cola = if self.busqueda_activa() {
-            OrigenCola::Busqueda
-        } else {
-            OrigenCola::Artista(artista.to_string())
-        };
+        self.origen_cola = OrigenCola::Artista(artista.to_string());
         self.cola = Cola::nueva(pistas);
         self.cola.ir_a(indice);
         self.reproducir_cola_actual(cx);
@@ -4449,17 +4390,15 @@ impl Raiz {
                 if !matches!(self.vista, Vista::Principal) || self.salida_atras {
                     handles.push(self.foco_boton_atras.clone());
                 }
-                if self.permite_busqueda() {
-                    if self.buscador_abierto && !self.buscador_cerrando {
-                        handles.push(self.foco_chip_busqueda.clone());
-                        handles.push(self.input_busqueda.read(cx).focus_handle(cx));
-                        if !self.consulta_busqueda.is_empty() {
-                            handles.push(self.foco_limpiar_busqueda.clone());
-                        }
-                        handles.push(self.foco_cerrar_busqueda.clone());
-                    } else {
-                        handles.push(self.foco_boton_buscar.clone());
+                if self.buscador_abierto && !self.buscador_cerrando {
+                    handles.push(self.foco_chip_busqueda.clone());
+                    handles.push(self.input_busqueda.read(cx).focus_handle(cx));
+                    if !self.consulta_busqueda.is_empty() {
+                        handles.push(self.foco_limpiar_busqueda.clone());
                     }
+                    handles.push(self.foco_cerrar_busqueda.clone());
+                } else {
+                    handles.push(self.foco_boton_buscar.clone());
                 }
                 if self.permite_ordenar() {
                     handles.push(self.foco_boton_ordenar.clone());
@@ -4535,18 +4474,10 @@ impl Raiz {
                 let Some(album) = self.coleccion.albums.get(*indice) else {
                     return 0;
                 };
-                if self.busqueda_activa() {
-                    1
-                } else if album.pistas.len() > 2 {
-                    3
-                } else {
-                    2
-                }
+                if album.pistas.len() > 2 { 3 } else { 2 }
             }
             Vista::Artista(artista) => {
-                if self.busqueda_activa() {
-                    1
-                } else if self.canciones_de_artista(artista).is_empty() {
+                if self.canciones_de_artista(artista).is_empty() {
                     0
                 } else {
                     2
@@ -4556,9 +4487,7 @@ impl Raiz {
                 let Some(lista) = self.listas.obtener(*id) else {
                     return 0;
                 };
-                if self.busqueda_activa() {
-                    1
-                } else if !lista
+                if !lista
                     .pistas
                     .iter()
                     .any(|ruta| self.pista_por_ruta_ref(ruta).is_some())
@@ -4570,18 +4499,14 @@ impl Raiz {
             }
             Vista::Principal => match self.categoria {
                 CategoriaColeccion::Canciones => {
-                    if self.busqueda_activa() {
-                        1
-                    } else if self.canciones_visibles().is_empty() {
+                    if self.canciones_visibles().is_empty() {
                         0
                     } else {
                         2
                     }
                 }
                 CategoriaColeccion::Favoritos => {
-                    if self.busqueda_activa() {
-                        1
-                    } else if self.favoritos_visibles().is_empty() {
+                    if self.favoritos_visibles().is_empty() {
                         if self.favoritos.esta_vacio() { 1 } else { 0 }
                     } else {
                         4
@@ -5434,11 +5359,7 @@ impl Raiz {
                 return;
             }
             if clave == "escape" {
-                if self.selector_busqueda_abierto {
-                    self.cerrar_selector_busqueda(cx);
-                } else {
-                    self.cerrar_buscador(window, cx);
-                }
+                self.cerrar_buscador(window, cx);
                 cx.stop_propagation();
             } else if matches!(clave, "up" | "down") && sin_mods && self.modo_teclado {
                 if clave == "down"
@@ -5542,28 +5463,6 @@ impl Raiz {
                     cx.notify();
                 }
             }
-            cx.stop_propagation();
-            return;
-        }
-        if clave == "f"
-            && mods.control
-            && !mods.shift
-            && !mods.alt
-            && !mods.platform
-            && self.estado_pantalla == EstadoPantalla::Cerrada
-        {
-            self.alternar_buscador(window, cx);
-            cx.stop_propagation();
-            return;
-        }
-        if clave == "o"
-            && mods.control
-            && !mods.shift
-            && !mods.alt
-            && !mods.platform
-            && self.estado_pantalla == EstadoPantalla::Cerrada
-        {
-            self.alternar_ordenar(window, cx);
             cx.stop_propagation();
             return;
         }
@@ -6153,23 +6052,7 @@ impl Raiz {
                 let Some(id) = self.listas.listas.get(cursor.indice).map(|l| l.id) else {
                     return false;
                 };
-                self.vista = Vista::Lista(id);
-                self.fila_hover = None;
-                self.cerrar_buscador_sin_foco(cx);
-                self.salida_atras = false;
-                self.seleccion_lista = None;
-                self.scroll_unificado
-                    .set_offset(Point::new(px(0.0), px(0.0)));
-                self.preparar_entrada_acciones();
-                if self.modo_teclado && self.foco_accion_contenido_pendiente.is_none() {
-                    self.cursor_lista = Some(CursorLista {
-                        zona: ZonaLista::Lista,
-                        indice: 0,
-                    });
-                } else if !self.modo_teclado {
-                    self.cursor_lista = None;
-                }
-                cx.notify();
+                self.abrir_lista(id, cx);
                 true
             }
             ZonaLista::PistasAlbum => {
@@ -6255,7 +6138,7 @@ impl Raiz {
                     crate::ui::busqueda::FilaResultado::Cabecera { categoria, cantidad } => {
                         let varias_categorias =
                             crate::ui::busqueda::hay_varias_categorias_resultados(
-                                &self.filas_resultados_visibles(),
+                                self.filas_resultados_visibles().as_slice(),
                             );
                         if varias_categorias && cantidad > 6 {
                             self.alternar_categoria_resultados(categoria, cx);
@@ -6309,7 +6192,7 @@ impl Raiz {
             .map(|(_, _, origen)| origen)
             .unwrap_or_else(|| self.bounds_cursor_lista.get().origin);
         if let Some(ambito) = self.ambito_seleccion_actual() {
-            if self.hay_seleccion(&ambito) && !self.busqueda_activa() {
+            if self.hay_seleccion(&ambito) {
                 self.abrir_menu_seleccion(posicion, cx);
                 return true;
             }
@@ -6595,12 +6478,7 @@ impl Raiz {
             TipoArrastreFila::Cola => crate::comps::tokens::a_diseno(f32::from(
                 self.handle_cola.0.borrow().base_handle.offset().y,
             )),
-            TipoArrastreFila::Lista => {
-                if self.busqueda_activa() {
-                    return;
-                }
-                0.0
-            }
+            TipoArrastreFila::Lista => 0.0,
         };
         let y = crate::comps::tokens::a_diseno(f32::from(posicion.y - bounds.top()));
         let destino = crate::ui::seleccion::indice_destino_arrastre(
@@ -6662,11 +6540,7 @@ impl Raiz {
         if indice >= pistas.len() {
             return;
         }
-        self.origen_cola = if self.busqueda_activa() {
-            OrigenCola::Busqueda
-        } else {
-            OrigenCola::Lista(id)
-        };
+        self.origen_cola = OrigenCola::Lista(id);
         self.cola = Cola::nueva(pistas);
         self.cola.ir_a(indice);
         self.reproducir_cola_actual(cx);
@@ -7026,7 +6900,7 @@ impl Raiz {
                 crate::comps::foco::marcar_raton();
                 crate::comps::controles::ocultar_tooltips(window, cx);
                 debil_atras
-                    .update(cx, |this, cx| this.retroceder_con_raton(cx))
+                    .update(cx, |this, cx| this.retroceder_con_raton(window, cx))
                     .ok();
                 cx.stop_propagation();
             },

@@ -66,14 +66,11 @@
   "plural.cancion.singular": "canción",
   "plural.cancion.plural": "canciones",
 
-  "albumes.sin_resultados": "Ningún álbum coincide con la búsqueda",
   "albumes.todos": "TODOS",
   "albumes.vacios": "Sin álbumes",
   "albumes.vacios_detalle": "La colección está vacía",
   "albumes.sin_musica": "No se encontró música en la colección",
   "artistas.vacios": "Sin artistas",
-  "artistas.sin_resultados": "Ningún artista coincide con la búsqueda.",
-  "canciones.sin_resultados": "Ninguna canción coincide con la búsqueda",
   "canciones.vacias": "La colección está vacía",
   "artista.sin_canciones": "Este artista no tiene canciones",
   "cola.vacia": "La cola está vacía",
@@ -84,7 +81,6 @@
   "listas.no_encontrada": "Lista no encontrada",
   "listas.sin_canciones": "Añade canciones desde el menú contextual de cualquier lista",
   "album.no_encontrado": "Álbum no encontrado",
-  "pistas.sin_resultados": "Ninguna pista coincide con la búsqueda",
 
   "buscar.aqui": "¿Qué buscas?",
 

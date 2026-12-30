@@ -299,7 +299,13 @@ fn escribir_atomico(ruta: &Path, contenido: &[u8]) -> bool {
         return false;
     }
 
-    let temporal = ruta.with_extension("tmp");
+    static SECUENCIA_TEMPORAL: AtomicU64 = AtomicU64::new(0);
+    let secuencia = SECUENCIA_TEMPORAL.fetch_add(1, Ordering::Relaxed);
+    let temporal = ruta.with_extension(format!(
+        "{}.{}.tmp",
+        std::process::id(),
+        secuencia
+    ));
 
     if let Err(error) = std::fs::write(&temporal, contenido) {
         let _ = std::fs::remove_file(&temporal);

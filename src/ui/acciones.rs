@@ -225,6 +225,8 @@ impl Raiz {
     }
 
     pub(super) fn guardar_listas(&mut self, cx: &mut Context<Self>) -> bool {
+        // La búsqueda cachea las listas; cualquier cambio invalida el resultado.
+        self.cache_resultados.borrow_mut().take();
         match self.listas.guardar() {
             Ok(()) => true,
             Err(error) => {
@@ -713,6 +715,7 @@ impl Raiz {
                 self.vista = crate::ui::raiz::Vista::Principal;
                 self.fila_hover = None;
                 self.salida_atras = false;
+                self.sincronizar_busqueda_con_vista(cx);
             }
             if guardado {
                 self.mostrar_aviso(texto(Clave::AvisoListaBorrada), false, cx);
@@ -1491,6 +1494,7 @@ impl Raiz {
                 self.letras_estado = Default::default();
                 self.letras_pista = None;
                 self.letra_archivo_cache = None;
+                self.letras_vista = None;
             }
         }
         if pines_cambiaron {
@@ -1516,6 +1520,7 @@ impl Raiz {
             .is_some_and(|(ruta, _)| eliminadas.iter().any(|pista| &pista.ruta == ruta))
         {
             self.letra_archivo_cache = None;
+            self.letras_vista = None;
         }
 
         self.reconstruir_coleccion(pistas, cx);

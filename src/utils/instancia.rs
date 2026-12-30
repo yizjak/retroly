@@ -135,6 +135,21 @@ pub fn ceder_a_instancia_existente(rutas: &[PathBuf]) -> bool {
     }
 }
 
+/// ¿Hay una instancia de la app abierta en esta sesión? (mismo mutex que usa
+/// la instancia única; lo consultan el instalador y el desinstalador).
+#[cfg(windows)]
+pub fn en_ejecucion() -> bool {
+    unsafe {
+        let mutex = CreateMutexW(std::ptr::null(), 0, ancha(NOMBRE_MUTEX).as_ptr());
+        if mutex.is_null() {
+            return false;
+        }
+        let existe = GetLastError() == ERROR_ALREADY_EXISTS;
+        let _ = CloseHandle(mutex as isize);
+        existe
+    }
+}
+
 /// En Linux la instancia viva se detecta conectando al socket Unix. Si
 /// responde, se avisa (con las rutas, si las hay) y esta apertura termina; la
 /// ventana correcta la activa después la propia `App`.

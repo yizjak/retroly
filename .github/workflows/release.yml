@@ -3,13 +3,12 @@ name: Release
 # Publica un release al empujar un tag vX.Y.Z (debe coincidir con Cargo.toml):
 #   retroly_<versión>.exe      instalador Windows (GPUI propio, por usuario, sin firmar)
 #   retroly.exe                copia genérica del mismo instalador
-#   retroly_<versión>.appimage Linux x86_64 (linuxdeploy + appimagetool)
+#   retroly_<versión>.appimage Linux x86_64 versionado (linuxdeploy + appimagetool)
+#   retroly.appimage           copia genérica del AppImage
 #   SHA256SUMS.txt             hashes SHA-256 de los assets publicados
-# Solo se publican los nombres versionados (más retroly.exe). El actualizador
-# conserva los nombres genéricos como respaldo para releases anteriores. El
-# instalador es el propio Retroly.exe versionado: al ejecutarse con otro nombre
-# abre el asistente GPUI propio (sin MSI) y al instalarse queda como Retroly.exe.
-# El actualizador de la app lee el release "latest" y verifica con SHA256SUMS.txt.
+# Detalles de assets y actualizador en release.md. El instalador es el propio
+# Retroly.exe versionado: al ejecutarse con otro nombre abre el asistente GPUI
+# propio (sin MSI) y al instalarse queda como Retroly.exe.
 
 on:
   push:
@@ -100,6 +99,7 @@ jobs:
           set -euo pipefail
           mkdir -p target/release/entrega
           cp target/release/retroly.appimage "target/release/entrega/retroly_${VERSION}.appimage"
+          cp target/release/retroly.appimage "target/release/entrega/retroly.appimage"
           ls -l target/release/entrega
 
       - name: Subir artefacto Linux

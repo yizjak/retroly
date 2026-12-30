@@ -154,15 +154,21 @@ pub(crate) fn progreso_pantalla(
     }
 }
 
+fn alto_casete_pantalla(alto_ventana: f32) -> f32 {
+    (alto_ventana * 0.45).clamp(120.0, 400.0) * ESCALA_CASETE
+}
+
+fn ancho_casete_pantalla(alto_casete: f32, ancho_ventana: f32) -> f32 {
+    let relleno_h = relleno_horizontal_casetera(alto_casete);
+    (alto_casete * (890.0 / 564.0)).min((ancho_ventana - 40.0 - 2.0 * relleno_h).max(1.0))
+}
+
 /// Altura visible (en unidades de diseño) de la casetera o del casete suelto,
 /// la misma que usan `render_casete`/`render_panel_casetera`.
 fn altura_casete_pantalla(alto_ventana: f32, ancho_ventana: f32, casete_suelto: bool) -> f32 {
-    let alto_casete = (alto_ventana * 0.45).clamp(120.0, 400.0) * ESCALA_CASETE;
+    let alto_casete = alto_casete_pantalla(alto_ventana);
     if casete_suelto {
-        let relleno_h = relleno_horizontal_casetera(alto_casete);
-        let ancho = (alto_casete * (890.0 / 564.0))
-            .min((ancho_ventana - 40.0 - 2.0 * relleno_h).max(1.0));
-        ancho * (564.0 / 890.0)
+        ancho_casete_pantalla(alto_casete, ancho_ventana) * (564.0 / 890.0)
     } else {
         alto_casete + 2.0 * relleno_casetera(alto_casete)
     }
@@ -287,10 +293,8 @@ impl Raiz {
             EstadoPantalla::Abriendo
         };
         self.progreso_pantalla = if reduce { 1.0 } else { 0.0 };
-        // El arranque se toma en el primer frame real de la animación: si se
-        // mide desde el clic, el primer repintado (sobre todo al arrancar la
-        // app) puede llegar tarde y la curva `ease_out_quint` salta casi al
-        // final, por lo que la primera apertura parecía no animarse.
+        // Arranca en el primer frame real: medir desde el clic salta la curva
+        // si el primer repintado llega tarde.
         self.inicio_pantalla = None;
         self.pantalla_inicio_diferido = false;
         self.pantalla_frame_activo = false;
@@ -336,11 +340,6 @@ impl Raiz {
                     };
                     if this.inicio_pantalla.is_none() {
                         if !this.pantalla_inicio_diferido {
-                            // El primer frame (sobre todo al arrancar la app)
-                            // puede tardar más que la animación por la carga de
-                            // imágenes/texturas. Se deja pintar ese frame con
-                            // progreso 0 y el reloj arranca en el callback
-                            // siguiente: así la primera apertura también sube.
                             this.pantalla_inicio_diferido = true;
                             this.encolar_frame_pantalla(window, cx);
                             cx.notify();
@@ -448,6 +447,11 @@ impl Raiz {
         }
         self.hover_portada_casetera = dentro;
         self.generacion_velo_casetera = self.generacion_velo_casetera.wrapping_add(1);
+        if cx.reduce_motion() {
+            self.opacidad_velo_casetera = if dentro { 1.0 } else { 0.0 };
+            cx.notify();
+            return;
+        }
         let generacion = self.generacion_velo_casetera;
         let desde = self.opacidad_velo_casetera;
         let hasta = if dentro { 1.0 } else { 0.0 };
@@ -703,7 +707,7 @@ impl Raiz {
     // Teclado y foco de la vista inmersiva
     // -----------------------------------------------------------------
 
-    pub(crate) fn focos_pantalla(&self) -> Vec<FocusHandle> {
+    pub(crate) fn focos_pantalla(&mut self) -> Vec<FocusHandle> {
         let mut focos = Vec::new();
         // Orden visual de arriba abajo: topbar, contenido, seek, transporte y
         // volumen; dentro de cada fila, de izquierda a derecha.
@@ -711,11 +715,8 @@ impl Raiz {
         focos.push(self.foco_info_pantalla.clone());
         focos.push(self.foco_letras_pantalla.clone());
         focos.push(self.foco_cola_pantalla.clone());
-        let en_coleccion = self
-            .cola
-            .actual()
-            .is_some_and(|pista| self.pista_por_ruta_ref(&pista.ruta).is_some());
-        if en_coleccion {
+        let hay_pista = self.cola.actual().is_some();
+        if hay_pista && self.pista_actual_en_coleccion() {
             focos.push(self.foco_menu_pantalla.clone());
         }
         if !cfg!(target_os = "linux") {
@@ -724,11 +725,21 @@ impl Raiz {
         }
         focos.push(self.foco_bajar_pantalla.clone());
         if self.letras_visibles {
+            let vista = self.letras_visibles_actuales();
+            let sincronizada = vista.sincronizada;
+            let muestra_scroll = !vista.lineas.is_empty()
+                && !(self.pestana_letras == PestanaLetras::DelArchivo && sincronizada);
+            let muestra_recentrar = self.pestana_letras == PestanaLetras::Sincronizadas
+                && self
+                    .direccion_recentrar_letras(&vista.lineas, sincronizada)
+                    .is_some();
             focos.push(self.foco_tab_sinc.clone());
             focos.push(self.foco_tab_archivo.clone());
             focos.push(self.foco_buscar_letras.clone());
-            focos.push(self.foco_letras_scroll.clone());
-            if self.letras_pausa_seguir {
+            if muestra_scroll {
+                focos.push(self.foco_letras_scroll.clone());
+            }
+            if muestra_recentrar {
                 focos.push(self.foco_subir_letras.clone());
             }
         } else if self.vista_casete_suelto {
@@ -771,6 +782,7 @@ impl Raiz {
             && sin_mods
         {
             self.reanudar_letras(cx);
+            window.focus(&self.foco_letras_scroll, cx);
             return true;
         }
         if self.foco_letras_scroll.is_focused(window)
@@ -784,12 +796,10 @@ impl Raiz {
         }
         match clave {
             "escape" => {
-                if self.volumen_editando.is_some() {
-                    self.cancelar_edicion_volumen(cx);
-                } else if self.modal_elegir_letra.is_some() {
+                if self.modal_elegir_letra.is_some() {
                     self.cerrar_modal_letras(cx);
                 } else if self.letras_visibles {
-                    self.alternar_letras(cx);
+                    self.alternar_letras(window, cx);
                 } else {
                     self.cerrar_pantalla(cx);
                 }
@@ -1002,9 +1012,7 @@ impl Raiz {
         let ancho_tiempo = ancho_tiempo(&tiempo_actual, &tiempo_total);
         let puede_anterior = self.puede_anterior();
         let puede_siguiente = self.puede_siguiente();
-        let en_coleccion = pista
-            .as_ref()
-            .is_some_and(|pista| self.pista_por_ruta_ref(&pista.ruta).is_some());
+        let en_coleccion = pista.is_some() && self.pista_actual_en_coleccion();
 
         // --- Cabecera ---
         let debil_cerrar = debil.clone();
@@ -1042,9 +1050,9 @@ impl Raiz {
             "pantalla_letras",
             RUTA_ICONO_LETRAS,
             self.letras_visibles,
-            move |_, _, cx| {
+            move |_, window, cx| {
                 debil_letras
-                    .update(cx, |this, cx| this.alternar_letras(cx))
+                    .update(cx, |this, cx| this.alternar_letras(window, cx))
                     .ok();
             },
         )
@@ -1291,14 +1299,10 @@ impl Raiz {
             );
 
         // --- Contenido central ---
-        let mut paleta_casetera = paleta;
-        if !self.ajustes.usa_fondos_color() {
-            paleta_casetera.fondo = fondo();
-        }
         let contenido: AnyElement = if self.letras_visibles {
             self.render_lector_letras(paleta, window, cx)
         } else {
-            self.render_casete(paleta_casetera, window, cx)
+            self.render_casete(paleta, pista.as_ref(), window, cx)
         };
         if self.sacudida_inicio.is_some() && !self.letras_visibles {
             self.asegurar_frame_sacudida(window, cx);
@@ -1836,13 +1840,12 @@ impl Raiz {
     fn render_casete(
         &mut self,
         paleta: PaletaAlbum,
+        pista: Option<&crate::coleccion::models::Pista>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let pista = self.cola.actual().cloned();
         let acento = color(paleta.acento);
         let sobre_acento = color(paleta.sobre_acento);
-        let texto_c = color(paleta.texto);
         let tenue_c = color(paleta.texto_tenue);
         let borde_c = color(paleta.borde);
         let panel_alt_c = color(paleta.panel_alt);
@@ -1850,7 +1853,7 @@ impl Raiz {
         let ancho_ventana = a_diseno(f32::from(window.viewport_size().width));
         let alto_ventana = a_diseno(f32::from(window.viewport_size().height));
         let reproduciendo = self.reproduciendo;
-        let total = pista.as_ref().map(|p| p.duracion).unwrap_or_default();
+        let total = pista.map(|p| p.duracion).unwrap_or_default();
         let avance = self.posicion.as_secs_f32()
             + if reproduciendo {
                 self.desfase_reloj()
@@ -1901,11 +1904,10 @@ impl Raiz {
         let lado_portada = lado_portada_base * 0.9;
         let separacion_carretes = (lado_portada_base * 0.06).clamp(5.0, 20.0);
         let carrete_deseado = (lado_portada_base * 0.48).clamp(52.0, 192.0) * 0.95;
-        let alto_casete = (alto_ventana * 0.45).clamp(120.0, 400.0) * ESCALA_CASETE;
+        let alto_casete = alto_casete_pantalla(alto_ventana);
         let relleno = relleno_casetera(alto_casete);
         let relleno_h = relleno_horizontal_casetera(alto_casete);
-        let ancho_casete = (alto_casete * (890.0 / 564.0))
-            .min((ancho_ventana - 40.0 - 2.0 * relleno_h).max(1.0));
+        let ancho_casete = ancho_casete_pantalla(alto_casete, ancho_ventana);
         let clave_placas = ClavePlacasCasete::nueva(
             paleta.acento,
             ancho_casete,
@@ -1921,9 +1923,8 @@ impl Raiz {
             // --- Casete suelto (responde al puntero) ---
             let ancho = ancho_casete;
             let caratula = pista
-                .as_ref()
                 .and_then(|p| p.caratula.as_ref().or(p.caratula_grande.as_ref()));
-            let etiqueta = pista.as_ref().map(|pista| EtiquetaCasete {
+            let etiqueta = pista.map(|pista| EtiquetaCasete {
                 caratula,
                 artista: artista_visible(&pista.artista).to_string(),
                 titulo: pista.titulo.clone(),
@@ -1940,10 +1941,8 @@ impl Raiz {
                 inclinacion,
                 inclinacion,
                 acento,
-                texto_c,
                 etiqueta,
                 enfocada,
-                0.0,
                 true,
                 placas_casete,
             );
@@ -2016,7 +2015,6 @@ impl Raiz {
 
         // --- Casetera: panel con el casete detrás del vidrio ---
         let caratula = pista
-            .as_ref()
             .and_then(|p| p.caratula_grande.as_ref().or(p.caratula.as_ref()));
         let pulso = if cx.reduce_motion() {
             0.0
@@ -2039,10 +2037,8 @@ impl Raiz {
             inclinacion_fondo,
             Inclinacion::default(),
             acento,
-            texto_c,
             None,
             false,
-            0.0,
             false,
             placas_casete,
         );
@@ -2185,7 +2181,7 @@ impl Raiz {
         );
         let ancho_textos =
             (ancho_casetera - 2.0 * crate::tema::ESPACIO_L - crate::tema::ESPACIO_S).max(80.0);
-        let textos = match &pista {
+        let textos = match pista {
             Some(pista) => div()
                 .flex()
                 .flex_col()

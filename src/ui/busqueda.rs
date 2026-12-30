@@ -1,8 +1,9 @@
 //! Búsqueda global con alcance de la vista, caja morfada en el topbar y
 //! página de resultados superpuesta sobre el contenedor derecho.
 
-use std::collections::HashSet;
-use std::path::PathBuf;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,7 +17,7 @@ use gpui::{
 use gpui_base::input::{Input, InputBase};
 
 use crate::ajustes::{OrdenAlbumes, OrdenArtistas, OrdenCanciones, OrdenFavoritos};
-use crate::coleccion::models::Pista;
+use crate::coleccion::models::{Album, Pista};
 use crate::comps::controles::BotonPixelado;
 use crate::comps::overlays::{
     CajaDespliegue, CajaDespliegueVertical, EsquinaDespliegue, panel_desplegable,
@@ -143,7 +144,7 @@ struct ClaveResultados {
     coleccion: u64,
     favoritos: u64,
     favoritos_albumes: u64,
-    listas: Vec<(u64, String, Option<String>, usize)>,
+    idioma: crate::idioma::Idioma,
     carpeta: Option<PathBuf>,
     orden_albumes: OrdenAlbumes,
     invertir_albumes: bool,
@@ -158,6 +159,9 @@ struct ClaveResultados {
 pub(super) struct CacheResultados {
     clave: ClaveResultados,
     filas: Rc<Vec<FilaResultado>>,
+    visibles: RefCell<Option<([bool; 4], Rc<Vec<FilaResultado>>)>>,
+    orden_rutas: Rc<Vec<PathBuf>>,
+    favoritas: Rc<HashSet<PathBuf>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -212,6 +216,7 @@ impl Raiz {
                 crate::ajustes::CategoriaColeccion::Albumes => Some(AlcanceBusqueda::Albumes),
                 crate::ajustes::CategoriaColeccion::Canciones => Some(AlcanceBusqueda::Canciones),
                 crate::ajustes::CategoriaColeccion::Artistas => Some(AlcanceBusqueda::Artistas),
+                crate::ajustes::CategoriaColeccion::Listas => Some(AlcanceBusqueda::Listas),
                 crate::ajustes::CategoriaColeccion::Favoritos => Some(AlcanceBusqueda::Favoritos),
                 _ => None,
             },
@@ -378,30 +383,23 @@ impl Raiz {
         cx.notify();
     }
 
-    fn filtrar_filas_resultados(&self, filas: &[FilaResultado]) -> Vec<FilaResultado> {
-        let varias_categorias = hay_varias_categorias_resultados(filas);
-        let mut visibles = Vec::with_capacity(filas.len());
-        let mut ocultar = false;
-        for fila in filas {
-            match fila {
-                FilaResultado::Cabecera { categoria, cantidad } => {
-                    ocultar = varias_categorias
-                        && *cantidad > 6
-                        && !self.resultados_expandidos[categoria.indice()];
-                    visibles.push(fila.clone());
-                }
-                _ => {
-                    if !ocultar {
-                        visibles.push(fila.clone());
-                    }
-                }
-            }
+    pub(super) fn filas_resultados_visibles(&self) -> Rc<Vec<FilaResultado>> {
+        let filas = self.resultados_busqueda();
+        let expandidas = self.resultados_expandidos;
+        if let Some(entrada) = self.cache_resultados.borrow().as_ref()
+            && Rc::ptr_eq(&entrada.filas, &filas)
+            && let Some((guardadas, visibles)) = entrada.visibles.borrow().as_ref()
+            && *guardadas == expandidas
+        {
+            return Rc::clone(visibles);
+        }
+        let visibles = Rc::new(filtrar_filas_resultados(&filas, &expandidas));
+        if let Some(entrada) = self.cache_resultados.borrow().as_ref()
+            && Rc::ptr_eq(&entrada.filas, &filas)
+        {
+            *entrada.visibles.borrow_mut() = Some((expandidas, Rc::clone(&visibles)));
         }
         visibles
-    }
-
-    pub(super) fn filas_resultados_visibles(&self) -> Vec<FilaResultado> {
-        self.filtrar_filas_resultados(&self.resultados_busqueda())
     }
 
     /// Aplica un cambio del campo de búsqueda. Vaciar el campo nunca cierra
@@ -483,6 +481,18 @@ impl Raiz {
                     | AlcanceBusqueda::Listas
             )
         );
+        let necesita_rutas = matches!(alcance, Some(AlcanceBusqueda::Lista(_)))
+            || (mostrar_listas && !self.listas.listas.is_empty());
+        let por_ruta: HashMap<&Path, &Pista> = if necesita_rutas {
+            self.coleccion
+                .albums
+                .iter()
+                .flat_map(|album| album.pistas.iter())
+                .map(|pista| (pista.ruta.as_path(), pista))
+                .collect()
+        } else {
+            HashMap::new()
+        };
         let mut siguiente_indice_cancion = 0usize;
 
         let mut filas = Vec::new();
@@ -493,7 +503,7 @@ impl Raiz {
             for (_, indice) in self.albumes_favoritos_visibles().iter() {
                 if vistos.insert(*indice)
                     && let Some(album) = self.coleccion.albums.get(*indice)
-                    && album_coincide(album, consulta)
+                    && album_coincide(album, consulta, |ruta| self.en_carpeta_filtro(ruta))
                 {
                     indices.push(*indice);
                 }
@@ -501,7 +511,7 @@ impl Raiz {
             for indice in self.indices_visibles().iter() {
                 if vistos.insert(*indice)
                     && let Some(album) = self.coleccion.albums.get(*indice)
-                    && album_coincide(album, consulta)
+                    && album_coincide(album, consulta, |ruta| self.en_carpeta_filtro(ruta))
                 {
                     indices.push(*indice);
                 }
@@ -526,7 +536,7 @@ impl Raiz {
                         };
                         // Solo canciones cuyo propio título coincide: buscar el
                         // nombre del álbum no despliega todas sus pistas.
-                        if !pista.titulo.to_lowercase().contains(consulta) {
+                        if !coincide_texto(&pista.titulo, consulta) {
                             continue;
                         }
                         let indice_cancion = siguiente_indice_cancion;
@@ -549,44 +559,77 @@ impl Raiz {
         }
 
         if mostrar_canciones {
-            let base: Vec<Pista> = match alcance {
-                Some(AlcanceBusqueda::Favoritos) => (*self.favoritos_visibles()).clone(),
-                Some(AlcanceBusqueda::Album(indice)) => self
-                    .coleccion
-                    .albums
-                    .get(*indice)
-                    .map(|album| {
-                        let indices = self.indices_pistas_album(album);
-                        indices
-                            .into_iter()
-                            .filter_map(|i| album.pistas.get(i).cloned())
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                Some(AlcanceBusqueda::Artista(nombre)) => {
-                    self.canciones_de_artista(nombre)
-                }
-                Some(AlcanceBusqueda::Lista(id)) => self.pistas_lista_visibles(*id),
-                _ => (*self.canciones_visibles()).clone(),
+            let mut items: Vec<FilaResultado> = Vec::new();
+            let mut agregar = |pista: &Pista| {
+                let indice_cancion = siguiente_indice_cancion;
+                siguiente_indice_cancion += 1;
+                items.push(FilaResultado::Cancion {
+                    pista: pista.clone(),
+                    indice_cancion,
+                    subresultado: false,
+                });
             };
-            let pistas: Vec<Pista> = base
-                .into_iter()
-                .filter(|pista| {
-                    self.en_carpeta_filtro(&pista.ruta) && pista_coincide(pista, consulta)
-                })
-                .collect();
-            let items: Vec<FilaResultado> = pistas
-                .into_iter()
-                .map(|pista| {
-                    let indice_cancion = siguiente_indice_cancion;
-                    siguiente_indice_cancion += 1;
-                    FilaResultado::Cancion {
-                        pista,
-                        indice_cancion,
-                        subresultado: false,
+            match alcance {
+                Some(AlcanceBusqueda::Favoritos) => {
+                    let base = self.favoritos_visibles();
+                    for pista in base.iter() {
+                        if self.en_carpeta_filtro(&pista.ruta)
+                            && pista_coincide(pista, consulta)
+                        {
+                            agregar(pista);
+                        }
                     }
-                })
-                .collect();
+                }
+                Some(AlcanceBusqueda::Album(indice)) => {
+                    if let Some(album) = self.coleccion.albums.get(*indice) {
+                        for indice_pista in self.indices_pistas_album(album) {
+                            let Some(pista) = album.pistas.get(indice_pista) else {
+                                continue;
+                            };
+                            if self.en_carpeta_filtro(&pista.ruta)
+                                && pista_coincide(pista, consulta)
+                            {
+                                agregar(pista);
+                            }
+                        }
+                    }
+                }
+                Some(AlcanceBusqueda::Artista(nombre)) => {
+                    let base = self.canciones_de_artista(nombre);
+                    for pista in &base {
+                        if self.en_carpeta_filtro(&pista.ruta)
+                            && pista_coincide(pista, consulta)
+                        {
+                            agregar(pista);
+                        }
+                    }
+                }
+                Some(AlcanceBusqueda::Lista(id)) => {
+                    if let Some(lista) = self.listas.obtener(*id) {
+                        for ruta in &lista.pistas {
+                            let Some(pista) = por_ruta.get(ruta.as_path()).copied() else {
+                                continue;
+                            };
+                            if self.en_carpeta_filtro(&pista.ruta)
+                                && pista_coincide(pista, consulta)
+                            {
+                                agregar(pista);
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    let base = self.canciones_visibles();
+                    for pista in base.iter() {
+                        if self.en_carpeta_filtro(&pista.ruta)
+                            && pista_coincide(pista, consulta)
+                        {
+                            agregar(pista);
+                        }
+                    }
+                }
+            }
+            drop(agregar);
             if !items.is_empty() {
                 filas.push(FilaResultado::Cabecera {
                     categoria: CategoriaResultado::Canciones,
@@ -600,7 +643,7 @@ impl Raiz {
             let artistas: Vec<(String, usize)> = self
                 .artistas_visibles()
                 .iter()
-                .filter(|(nombre, _)| nombre.to_lowercase().contains(consulta))
+                .filter(|(nombre, _)| artista_coincide(nombre, consulta))
                 .cloned()
                 .collect();
             let mut items = Vec::new();
@@ -614,7 +657,7 @@ impl Raiz {
                 if subresultados {
                     for pista in self.canciones_de_artista(&nombre) {
                         if !self.en_carpeta_filtro(&pista.ruta)
-                            || !pista.titulo.to_lowercase().contains(consulta)
+                            || !coincide_texto(&pista.titulo, consulta)
                         {
                             continue;
                         }
@@ -649,14 +692,14 @@ impl Raiz {
                 {
                     continue;
                 }
-                if !lista.nombre.to_lowercase().contains(consulta) {
+                if !coincide_texto(&lista.nombre, consulta) {
                     continue;
                 }
                 let cantidad = lista
                     .pistas
                     .iter()
                     .filter(|ruta| {
-                        self.pista_por_ruta_ref(ruta).is_some()
+                        por_ruta.contains_key(ruta.as_path())
                             && self.en_carpeta_filtro(ruta)
                     })
                     .count();
@@ -669,7 +712,7 @@ impl Raiz {
                 cantidad_padres += 1;
                 if subresultados {
                     for ruta in &lista.pistas {
-                        let Some(pista) = self.pista_por_ruta_ref(ruta) else {
+                        let Some(pista) = por_ruta.get(ruta.as_path()).copied() else {
                             continue;
                         };
                         if !self.en_carpeta_filtro(&pista.ruta)
@@ -707,19 +750,7 @@ impl Raiz {
             coleccion: self.revision_coleccion,
             favoritos: self.favoritos.version(),
             favoritos_albumes: self.favoritos_albumes.version(),
-            listas: self
-                .listas
-                .listas
-                .iter()
-                .map(|lista| {
-                    (
-                        lista.id,
-                        lista.nombre.clone(),
-                        lista.caratula.clone(),
-                        lista.pistas.len(),
-                    )
-                })
-                .collect(),
+            idioma: crate::idioma::actual(),
             carpeta: self.carpeta_filtro.clone(),
             orden_albumes: self.ajustes.orden_albumes,
             invertir_albumes: self.ajustes.invertir_albumes,
@@ -736,11 +767,36 @@ impl Raiz {
             return Rc::clone(&entrada.filas);
         }
         let filas = Rc::new(self.calcular_resultados(&consulta, self.alcance_busqueda.as_ref()));
+        let orden_rutas = Rc::new(
+            filas
+                .iter()
+                .filter_map(|fila| match fila {
+                    FilaResultado::Cancion { pista, .. } => Some(pista.ruta.clone()),
+                    _ => None,
+                })
+                .collect(),
+        );
+        let favoritas = Rc::new(self.favoritos.rutas().iter().cloned().collect());
         *self.cache_resultados.borrow_mut() = Some(CacheResultados {
             clave,
             filas: Rc::clone(&filas),
+            visibles: RefCell::new(None),
+            orden_rutas,
+            favoritas,
         });
         filas
+    }
+
+    pub(super) fn datos_cache_resultados(
+        &self,
+    ) -> (Rc<Vec<PathBuf>>, Rc<HashSet<PathBuf>>) {
+        let _ = self.resultados_busqueda();
+        let cache = self.cache_resultados.borrow();
+        if let Some(entrada) = cache.as_ref() {
+            (Rc::clone(&entrada.orden_rutas), Rc::clone(&entrada.favoritas))
+        } else {
+            (Rc::new(Vec::new()), Rc::new(HashSet::new()))
+        }
     }
 
     pub(super) fn activar_resultado_album(
@@ -769,20 +825,7 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.vista = Vista::Lista(id);
-        self.fila_hover = None;
-        self.cerrar_buscador_sin_foco(cx);
-        self.salida_atras = false;
-        self.seleccion_lista = None;
-        self.cursor_lista = None;
-        self.foco_accion_contenido_pendiente = None;
-        self.ultima_accion_contenido = 0;
-        self.arrastre_fila = None;
-        self.fantasma_fila.borrow_mut().take();
-        self.cerrar_ordenar_sin_foco(cx);
-        self.scroll_unificado
-            .set_offset(gpui::point(gpui::px(0.0), gpui::px(0.0)));
-        cx.notify();
+        self.abrir_lista(id, cx);
         self.cerrar_buscador(window, cx);
     }
 
@@ -1334,11 +1377,11 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let filas_completas = self.resultados_busqueda();
-        let filas_visibles = self.filtrar_filas_resultados(&filas_completas);
+        let filas_visibles = self.filas_resultados_visibles();
         let expandidas = self.resultados_expandidos;
         let total = filas_visibles.len();
-        let filas: Arc<Vec<FilaResultado>> = Arc::new(filas_visibles);
+        let filas: Rc<Vec<FilaResultado>> = filas_visibles;
+        let (orden_rutas, favoritas) = self.datos_cache_resultados();
         let modo_seleccion = self.hay_seleccion(&Ambito::Resultados);
         let seleccionadas: Arc<HashSet<PathBuf>> = Arc::new(
             self.seleccion_lista
@@ -1347,19 +1390,8 @@ impl Raiz {
                 .map(|seleccion| seleccion.rutas.iter().cloned().collect())
                 .unwrap_or_default(),
         );
-        let favoritas: Arc<HashSet<PathBuf>> =
-            Arc::new(self.favoritos.rutas().iter().cloned().collect());
         let actual = self.cola.actual().map(|pista| pista.ruta.clone());
         let reproduciendo = self.reproduciendo;
-        let orden_rutas: Arc<Vec<PathBuf>> = Arc::new(
-            filas_completas
-                .iter()
-                .filter_map(|fila| match fila {
-                    FilaResultado::Cancion { pista, .. } => Some(pista.ruta.clone()),
-                    _ => None,
-                })
-                .collect(),
-        );
         let acento = color(paleta.acento);
         let sobre_acento = color(paleta.sobre_acento);
         let color_texto = color(paleta.texto);
@@ -1370,7 +1402,7 @@ impl Raiz {
         let base_scroll = self.handle_resultados.0.borrow().base_handle.clone();
         let cursor_filas = self.cursor_lista.clone();
         let celda_cursor = Rc::clone(&self.bounds_fila_cursor);
-        let varias_categorias = hay_varias_categorias_resultados(&filas);
+        let varias_categorias = hay_varias_categorias_resultados(filas.as_slice());
         let fondo_panel = panel_traslucido(ALFA_BARRA_FLOTANTE);
 
         let contenido: AnyElement = if total == 0 {
@@ -1387,10 +1419,10 @@ impl Raiz {
                 .into_any_element()
         } else {
             let debil_filas = debil.clone();
-            let filas_filas = Arc::clone(&filas);
+            let filas_filas = Rc::clone(&filas);
             let seleccionadas_filas = Arc::clone(&seleccionadas);
-            let favoritas_filas = Arc::clone(&favoritas);
-            let orden_filas = Arc::clone(&orden_rutas);
+            let favoritas_filas = Rc::clone(&favoritas);
+            let orden_filas = Rc::clone(&orden_rutas);
             let lista = uniform_list(
                 "resultados-busqueda",
                 total,
@@ -1721,7 +1753,7 @@ impl Raiz {
                                     let debil_click = debil_filas.clone();
                                     let debil_menu = debil_filas.clone();
                                     let ruta_click = pista.ruta.clone();
-                                    let orden_click = Arc::clone(&orden_filas);
+                                    let orden_click = Rc::clone(&orden_filas);
                                     let ruta_menu = pista.ruta.clone();
                                     let titulo_menu = pista.titulo.clone();
                                     let indice_play = *indice_cancion;
@@ -2094,28 +2126,76 @@ fn etiqueta_para_alcance(alcance: Option<&AlcanceBusqueda>) -> &'static str {
     }
 }
 
-fn album_coincide(album: &crate::coleccion::models::Album, consulta: &str) -> bool {
-    album.titulo.to_lowercase().contains(consulta)
-        || album.artista.to_lowercase().contains(consulta)
+fn filtrar_filas_resultados(
+    filas: &[FilaResultado],
+    expandidas: &[bool; 4],
+) -> Vec<FilaResultado> {
+    let varias_categorias = hay_varias_categorias_resultados(filas);
+    let mut visibles = Vec::with_capacity(filas.len());
+    let mut ocultar = false;
+    for fila in filas {
+        match fila {
+            FilaResultado::Cabecera { categoria, cantidad } => {
+                ocultar = varias_categorias
+                    && *cantidad > 6
+                    && !expandidas[categoria.indice()];
+                visibles.push(fila.clone());
+            }
+            _ => {
+                if !ocultar {
+                    visibles.push(fila.clone());
+                }
+            }
+        }
+    }
+    visibles
+}
+
+fn coincide_texto(texto: &str, consulta: &str) -> bool {
+    texto.to_lowercase().contains(consulta)
+}
+
+fn artista_coincide_con(artista: &str, visible: &str, consulta: &str) -> bool {
+    coincide_texto(artista, consulta)
+        || (visible != artista && coincide_texto(visible, consulta))
+}
+
+fn artista_coincide(artista: &str, consulta: &str) -> bool {
+    artista_coincide_con(artista, artista_visible(artista), consulta)
+}
+
+fn album_coincide(
+    album: &Album,
+    consulta: &str,
+    en_carpeta: impl Fn(&Path) -> bool,
+) -> bool {
+    coincide_texto(&album.titulo, consulta)
+        || artista_coincide(&album.artista, consulta)
         || album
             .pistas
             .iter()
-            .any(|pista| pista.titulo.to_lowercase().contains(consulta))
+            .filter(|pista| en_carpeta(&pista.ruta))
+            .any(|pista| coincide_texto(&pista.titulo, consulta))
 }
 
 fn pista_coincide(pista: &Pista, consulta: &str) -> bool {
-    pista.titulo.to_lowercase().contains(consulta)
-        || pista.artista.to_lowercase().contains(consulta)
-        || pista.album.to_lowercase().contains(consulta)
+    coincide_texto(&pista.titulo, consulta)
+        || artista_coincide(&pista.artista, consulta)
+        || coincide_texto(&pista.album, consulta)
 }
 
 #[cfg(test)]
 mod pruebas {
     use super::{
-        CategoriaResultado, FilaResultado, RectBusqueda, en_bounds,
-        hay_varias_categorias_resultados, morph_busqueda,
+        CategoriaResultado, FilaResultado, RectBusqueda, album_coincide,
+        artista_coincide_con, en_bounds, filtrar_filas_resultados,
+        hay_varias_categorias_resultados, morph_busqueda, pista_coincide,
     };
+    use crate::coleccion::escaner::ARTISTA_DESCONOCIDO;
+    use crate::coleccion::models::{Album, Pista};
     use gpui::{Bounds, point, px, size};
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
 
     fn rect(x: f32, y: f32, ancho: f32, alto: f32) -> RectBusqueda {
         RectBusqueda {
@@ -2180,5 +2260,113 @@ mod pruebas {
         assert!(en_bounds(caja, point(px(50.0), px(35.0))));
         assert!(!en_bounds(caja, point(px(111.0), px(35.0))));
         assert!(!en_bounds(caja, point(px(50.0), px(51.0))));
+    }
+
+    fn pista(ruta: &str, titulo: &str, artista: &str, album: &str) -> Pista {
+        Pista {
+            ruta: PathBuf::from(ruta),
+            titulo: titulo.to_string(),
+            artista: artista.to_string(),
+            album: album.to_string(),
+            album_artista: artista.to_string(),
+            album_artista_tag: String::new(),
+            numero: 1,
+            duracion: Duration::from_secs(1),
+            agregado: 0,
+            anio: None,
+            generos: Vec::new(),
+            formato: "FLAC".to_string(),
+            tasa: None,
+            frecuencia: None,
+            caratula: None,
+            caratula_grande: None,
+            tiene_letra: false,
+        }
+    }
+
+    fn album(titulo: &str, pistas: Vec<Pista>) -> Album {
+        Album {
+            titulo: titulo.to_string(),
+            artista: "Artista".to_string(),
+            caratula: None,
+            agregado: 0,
+            anio: None,
+            generos: Vec::new(),
+            pistas,
+        }
+    }
+
+    #[test]
+    fn el_album_solo_coincide_con_pistas_de_la_carpeta_visible() {
+        let album = album(
+            "Recopilatorio",
+            vec![
+                pista("/a/uno.flac", "Uno", "Artista", "Recopilatorio"),
+                pista("/b/aguja.flac", "Aguja", "Artista", "Recopilatorio"),
+            ],
+        );
+        let en_a = |ruta: &Path| ruta.starts_with("/a");
+        assert!(!album_coincide(&album, "aguja", en_a));
+        assert!(album_coincide(&album, "recopilatorio", en_a));
+        assert!(album_coincide(&album, "uno", en_a));
+        assert!(album_coincide(&album, "aguja", |_| true));
+    }
+
+    #[test]
+    fn la_pista_coincide_por_titulo_artista_o_album() {
+        let pista = pista("/a/uno.flac", "Aguja", "Artista", "Recopilatorio");
+        assert!(pista_coincide(&pista, "aguja"));
+        assert!(pista_coincide(&pista, "artista"));
+        assert!(pista_coincide(&pista, "recopilatorio"));
+        assert!(!pista_coincide(&pista, "otra"));
+    }
+
+    #[test]
+    fn el_artista_desconocido_se_busca_por_su_etiqueta_visible() {
+        assert!(artista_coincide_con(
+            ARTISTA_DESCONOCIDO,
+            "Unknown",
+            "unknown"
+        ));
+        assert!(artista_coincide_con(
+            ARTISTA_DESCONOCIDO,
+            "未知艺术家",
+            "未知"
+        ));
+        assert!(!artista_coincide_con("Daft Punk", "Daft Punk", "unknown"));
+    }
+
+    #[test]
+    fn el_acordeon_oculta_y_muestra_las_filas_de_una_categoria() {
+        let cabecera = |categoria, cantidad| FilaResultado::Cabecera {
+            categoria,
+            cantidad,
+        };
+        let filas = vec![
+            cabecera(CategoriaResultado::Canciones, 9),
+            FilaResultado::Cancion {
+                pista: pista("/a/uno.flac", "Uno", "Artista", "Album"),
+                indice_cancion: 0,
+                subresultado: false,
+            },
+            cabecera(CategoriaResultado::Albumes, 1),
+            FilaResultado::Album {
+                indice: 0,
+                titulo: "Album".to_string(),
+                artista: "Artista".to_string(),
+                caratula: None,
+            },
+        ];
+        let plegado = filtrar_filas_resultados(&filas, &[false; 4]);
+        assert_eq!(plegado.len(), 3);
+        assert!(matches!(
+            plegado[1],
+            FilaResultado::Cabecera {
+                categoria: CategoriaResultado::Albumes,
+                ..
+            }
+        ));
+        let desplegado = filtrar_filas_resultados(&filas, &[false, true, false, false]);
+        assert_eq!(desplegado.len(), 4);
     }
 }

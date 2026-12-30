@@ -18,6 +18,8 @@ pub mod instancia;
 pub mod mpris;
 pub mod observador;
 pub mod persistencia;
+#[cfg(windows)]
+pub mod registro;
 pub mod seleccionar;
 pub mod ventana;
 pub mod ventana_comun;

@@ -943,9 +943,7 @@ impl Raiz {
 
         let compacto = menu.origen == OrigenCancion::Reproductor;
         let favorito = self.es_favorito(&menu.ruta);
-        let con_seleccionar = !compacto
-            && self.ambito_seleccion_actual().is_some()
-            && !self.busqueda_activa();
+        let con_seleccionar = !compacto && self.ambito_seleccion_actual().is_some();
         if con_seleccionar {
             items.push(ItemMenu {
                 accion: AccionMenu::Seleccionar,

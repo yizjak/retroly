@@ -209,7 +209,7 @@ impl Raiz {
                 .background_spawn(async {
                     // La marca se guarda también si falla: un fallo cuenta
                     // como intento y no se reintenta en bucle.
-                    let _ = crate::actualizacion::marcar_chequeo();
+                    crate::actualizacion::marcar_chequeo();
                     crate::actualizacion::comprobar()
                 })
                 .await;

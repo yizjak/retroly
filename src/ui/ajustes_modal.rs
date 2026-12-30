@@ -977,6 +977,7 @@ impl Raiz {
         self.guardar_sesion_actual();
         self.letras_memoria.clear();
         self.letra_archivo_cache = None;
+        self.letras_vista = None;
         self.letras_estado = Default::default();
         self.letras_pista = None;
         self.letras_generacion = self.letras_generacion.wrapping_add(1);
@@ -1548,8 +1549,6 @@ impl Raiz {
         let debil_tab_general = debil.clone();
         let debil_tab_carpetas = debil.clone();
         let debil_tab_app = debil.clone();
-        // Mismo diseño que las pestañas del lector de letras (punto 5 del pulido):
-        // borde inferior de 2 px, relleno 12×4, texto LabelSmall y anillo opaco.
         let hover_tab = color(paleta.hover());
         let pestana_boton = |id: &'static str,
                              etiqueta: SharedString,

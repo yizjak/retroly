@@ -227,13 +227,8 @@ fn parallax(profundidad: f32, inclinacion: Inclinacion) -> (f32, f32) {
     )
 }
 
-/// Transformación afín de la caja completa del casete:
-/// traslación, escala con origen 0.5/0.65, sesgo y giro.
-///
-/// GPUI 0.3 no aplica transformaciones a `div`/imágenes, así que se usa para
-/// recolocar y escalar cada capa (su centro sigue la matriz exacta). El sesgo y
-/// el giro no deforman el mapa de bits; se aproximan moviendo el centro de cada
-/// capa y sumando el giro a las piezas vectoriales.
+/// Transformación afín de la caja del casete (traslación, escala, sesgo y giro)
+/// para recolocar y escalar cada capa sin transformar el bitmap.
 #[derive(Debug, Clone, Copy)]
 struct Caja {
     origen_x: f32,
@@ -296,7 +291,7 @@ fn placa(
     s: f32,
     inclinacion: Inclinacion,
     caja: Caja,
-    atras: f32,
+    opacidad: f32,
 ) -> AnyElement {
     let (ruta, ancho, alto, off_x, off_y, profundidad) = *capa;
     let (dx, dy) = parallax(profundidad, inclinacion);
@@ -312,7 +307,7 @@ fn placa(
         .top(px(top))
         .w(px(ancho))
         .h(px(alto))
-        .opacity(1.0 - atras)
+        .opacity(opacidad)
         .into_any_element()
 }
 
@@ -468,7 +463,7 @@ fn placa_respaldo(
     caja: Caja,
     opacidad: f32,
 ) -> AnyElement {
-    placa(capa, s, inclinacion, caja, 1.0 - opacidad)
+    placa(capa, s, inclinacion, caja, opacidad)
 }
 
 /// Geometría de un anillo de cinta en píxeles de pantalla.
@@ -529,10 +524,8 @@ pub(crate) fn render_casete(
     inclinacion: Inclinacion,
     inclinacion_caja: Inclinacion,
     acento: Hsla,
-    _texto_color: Hsla,
     etiqueta: Option<EtiquetaCasete<'_>>,
     etiqueta_enfocada: bool,
-    sin_etiqueta_opacidad: f32,
     cruz: bool,
     placas: Option<(Arc<RenderImage>, Arc<RenderImage>, Arc<RenderImage>)>,
 ) -> AnyElement {
@@ -545,13 +538,7 @@ pub(crate) fn render_casete(
     let medio2 = placas.as_ref().map(|(_, m2, _)| m2.clone());
     let cinta_imagen = placas.map(|(_, _, cinta)| cinta);
     contenedor = contenedor
-        .child(placa(
-            &CAPAS[0],
-            s,
-            inclinacion,
-            caja,
-            sin_etiqueta_opacidad,
-        ))
+        .child(placa(&CAPAS[0], s, inclinacion, caja, 1.0))
         .child(match medio1 {
             Some(imagen) => placa_imagen(&CAPAS[1], s, inclinacion, caja, imagen),
             None => placa_respaldo(&CAPAS[1], s, inclinacion, caja, 0.32),
@@ -648,7 +635,7 @@ pub(crate) fn render_casete(
         .inset_0();
         contenedor = contenedor.child(luz);
     }
-    contenedor = contenedor.child(placa(&CAPAS[3], s, inclinacion, caja, 0.0));
+    contenedor = contenedor.child(placa(&CAPAS[3], s, inclinacion, caja, 1.0));
 
     if let Some(datos) = etiqueta {
         // La etiqueta se mide en píxeles fijos (no por `s`),

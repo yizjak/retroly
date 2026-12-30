@@ -115,12 +115,11 @@ pub fn toca_comprobar_ahora() -> bool {
 }
 
 /// Guarda que se ha intentado comprobar ahora.
-pub fn marcar_chequeo() -> Option<u64> {
+pub fn marcar_chequeo() {
     let ahora = ahora_secs();
     let mut estado = leer_estado();
     estado.ultimo_chequeo = Some(ahora);
     guardar_estado(&estado);
-    Some(ahora)
 }
 
 /// Marca pendiente del modal «Actualizado» (se guarda antes de instalar).

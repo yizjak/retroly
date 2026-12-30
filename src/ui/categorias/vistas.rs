@@ -45,9 +45,8 @@ use crate::ui::seleccion::{Ambito, CursorLista, ZonaLista};
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
-use crate::play::cola::Cola;
 use crate::recursos::{
-    RUTA_ICONO_ARRASTRAR, RUTA_ICONO_BORRAR_LETRAS, RUTA_ICONO_EDITAR,
+    RUTA_ICONO_ARRASTRAR, RUTA_ICONO_EDITAR,
     RUTA_ICONO_EXPORTAR, RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS,
     RUTA_ICONO_IMPORTAR, RUTA_ICONO_LISTA_REP, RUTA_ICONO_MAS, RUTA_ICONO_MEZCLAR,
     RUTA_ICONO_PAUSA, RUTA_ICONO_PLAY,
@@ -167,36 +166,14 @@ impl Raiz {
         }
     }
 
-    /// Reproduce una pista del detalle de álbum respetando la búsqueda activa.
+    /// Reproduce una pista del detalle de álbum.
     pub(crate) fn reproducir_pista_album(
         &mut self,
         album_indice: usize,
         pista_indice: usize,
         cx: &mut Context<Self>,
     ) {
-        let Some(album) = self.coleccion.albums.get(album_indice).cloned() else {
-            return;
-        };
-        if !self.busqueda_activa() {
-            self.reproducir_pista(album_indice, pista_indice, cx);
-            return;
-        }
-        let indices = self.indices_pistas_album(&album);
-        let Some(posicion) = indices.iter().position(|i| *i == pista_indice) else {
-            return;
-        };
-        let pistas: Vec<Pista> = indices
-            .iter()
-            .filter_map(|i| album.pistas.get(*i).cloned())
-            .collect();
-        if pistas.is_empty() {
-            return;
-        }
-        self.salir_cola_temporal();
-        self.origen_cola = OrigenCola::Busqueda;
-        self.cola = Cola::nueva(pistas);
-        self.cola.ir_a(posicion);
-        self.reproducir_cola_actual(cx);
+        self.reproducir_pista(album_indice, pista_indice, cx);
     }
 
     // -----------------------------------------------------------------
@@ -238,18 +215,10 @@ impl Raiz {
             if self.estado == EstadoCarga::Escaneando {
                 return estado_vacio(self.texto_escaneo(), None);
             }
-            let (mensaje, ayuda) = if self.busqueda_activa() {
-                (
-                    cadena(Clave::ComunSinResultados),
-                    Some(cadena(Clave::AlbumesSinResultadosDetalle)),
-                )
-            } else {
-                (
-                    cadena(Clave::AlbumesVacios),
-                    Some(cadena(Clave::AlbumesVaciosDetalle)),
-                )
-            };
-            return estado_vacio(mensaje, ayuda);
+            return estado_vacio(
+                cadena(Clave::AlbumesVacios),
+                Some(cadena(Clave::AlbumesVaciosDetalle)),
+            );
         }
 
         self.sincronizar_resplandor(cx);
@@ -595,12 +564,7 @@ impl Raiz {
         }
         let artistas = self.artistas_visibles();
         if artistas.is_empty() {
-            let (mensaje, ayuda) = if self.busqueda_activa() {
-                (cadena(Clave::ArtistasSinResultadosDetalle), None)
-            } else {
-                (cadena(Clave::ArtistasVacios), None)
-            };
-            return estado_vacio(mensaje, ayuda);
+            return estado_vacio(cadena(Clave::ArtistasVacios), None);
         }
         let acento = color(paleta.acento);
         let total = artistas.len();
@@ -725,22 +689,10 @@ impl Raiz {
         let pistas = self.canciones_visibles();
         let total = pistas.len();
         let fondo_pagina = color(paleta.fondo);
-        let paleta_para_botones = paleta;
         if self.estado == EstadoCarga::Escaneando && total == 0 {
             return estado_vacio(self.texto_escaneo(), None);
         }
         if total == 0 {
-            if self.busqueda_activa() {
-                let foco_quitar = Some(self.focos_accion_contenido[0].clone());
-                return estado_con_quitar_busqueda(
-                    cadena(Clave::ComunSinResultados),
-                    Some(cadena(Clave::CancionesSinResultadosDetalle)),
-                    true,
-                    paleta_para_botones,
-                    foco_quitar,
-                    cx,
-                );
-            }
             if self.estado == EstadoCarga::Vacio || self.coleccion.total_pistas == 0 {
                 return estado_vacio(cadena(Clave::AlbumesSinMusica), None);
             }
@@ -792,17 +744,7 @@ impl Raiz {
 
         let lista = {
             let mut vista = div().flex().flex_col().flex_1().min_h(px(0.0)).w_full();
-            if self.busqueda_activa() {
-                vista = vista.child(barra_quitar_busqueda(
-                    "canciones_quitar",
-                    paleta,
-                    debil.clone(),
-                    cx,
-                    Some(focos_accion[0].clone()),
-                ));
-            } else {
-                vista = vista.child(acciones);
-            }
+            vista = vista.child(acciones);
             let lista = lista_virtual(
                 "lista-canciones",
                 total,
@@ -927,9 +869,7 @@ impl Raiz {
                                 .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
                                     debil_menu
                                         .update(cx, |this, cx| {
-                                            if this.hay_seleccion(&Ambito::Canciones)
-                                                && !this.busqueda_activa()
-                                            {
+                                            if this.hay_seleccion(&Ambito::Canciones) {
                                                 this.abrir_menu_seleccion(evento.position, cx);
                                             } else {
                                                 this.abrir_menu_cancion(
@@ -1028,7 +968,7 @@ impl Raiz {
                         .child(ayuda),
                 );
             }
-            if !self.busqueda_activa() && self.favoritos.esta_vacio() {
+            if self.favoritos.esta_vacio() {
                 contenedor = contenedor.child(
                     div().pt(px(ESPACIO_M)).child(
                         BotonRetro::nuevo("importar_favoritos_vacio", cadena(Clave::ComunImportar))
@@ -1045,17 +985,6 @@ impl Raiz {
                                 }
                             }),
                     ),
-                );
-            }
-            if self.busqueda_activa() {
-                contenedor = contenedor.child(
-                    div().pt(px(ESPACIO_M)).child(barra_quitar_busqueda_compacta(
-                        "favoritos_quitar_vacio",
-                        paleta,
-                        debil.clone(),
-                        cx,
-                        Some(self.focos_accion_contenido[0].clone()),
-                    )),
                 );
             }
             return contenedor.into_any_element();
@@ -1095,7 +1024,6 @@ impl Raiz {
         let celda_cursor = self.bounds_fila_cursor.clone();
         let orden_rutas: Arc<Vec<PathBuf>> =
             Arc::new(pistas.iter().map(|p| p.ruta.clone()).collect());
-        let con_busqueda = self.busqueda_activa();
 
         let lista = lista_virtual(
             "lista-favoritos",
@@ -1227,9 +1155,7 @@ impl Raiz {
                             .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
                                 debil_menu
                                     .update(cx, |this, cx| {
-                                        if this.hay_seleccion(&Ambito::Favoritos)
-                                            && !this.busqueda_activa()
-                                        {
+                                        if this.hay_seleccion(&Ambito::Favoritos) {
                                             this.abrir_menu_seleccion(evento.position, cx);
                                         } else {
                                             this.abrir_menu_cancion(
@@ -1272,17 +1198,7 @@ impl Raiz {
             },
         );
         let mut vista = div().flex().flex_col().flex_1().min_h(px(0.0)).w_full();
-        if con_busqueda {
-            vista = vista.child(barra_quitar_busqueda(
-                "favoritos_quitar_busqueda",
-                paleta,
-                debil.clone(),
-                cx,
-                Some(focos_accion[0].clone()),
-            ));
-        } else {
-            vista = vista.child(acciones);
-        }
+        vista = vista.child(acciones);
         vista.child(lista).into_any_element()
     }
 
@@ -1681,7 +1597,6 @@ impl Raiz {
         let pistas: Vec<Pista> = entradas.iter().map(|(_, pista)| pista.clone()).collect();
         let visibles = pistas.len();
         let sin_canciones = total_lista == 0;
-        let sin_resultados = !sin_canciones && self.busqueda_activa() && visibles == 0;
         let duracion_total: std::time::Duration =
             pistas_todas.iter().map(|p| p.duracion).sum();
 
@@ -1745,7 +1660,7 @@ impl Raiz {
                     .ok();
             });
         let bounds_opciones = self.bounds_opciones_lista.clone();
-        let foco_opciones = if self.busqueda_activa() || sin_canciones {
+        let foco_opciones = if sin_canciones {
             focos_accion[0].clone()
         } else {
             focos_accion[2].clone()
@@ -1779,15 +1694,7 @@ impl Raiz {
             .justify_center()
             .w_full()
             .gap(px(ESPACIO_S));
-        if self.busqueda_activa() {
-            acciones = acciones.child(barra_quitar_busqueda_compacta(
-                "lista_quitar_busqueda",
-                paleta,
-                debil.clone(),
-                cx,
-                Some(focos_accion[0].clone()),
-            ));
-        } else if sin_canciones {
+        if sin_canciones {
             acciones = acciones.child(boton_opciones);
         } else {
             acciones = acciones
@@ -1856,7 +1763,7 @@ impl Raiz {
             Arc::new(pistas.iter().map(|p| p.ruta.clone()).collect());
         let indice_fantasma = self.indice_fantasma_arrastre.clone();
         let celda_fantasma = self.fantasma_fila.clone();
-        let activo_arrastre = visibles > 1 && !self.busqueda_activa();
+        let activo_arrastre = visibles > 1;
         let ancho_fantasma = {
             let ancho = a_diseno(f32::from(self.bounds_detalle.get().size.width));
             let ancho = if ancho > 0.0 { ancho } else { 480.0 };
@@ -2064,9 +1971,7 @@ impl Raiz {
                 .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
                     debil_menu
                         .update(cx, |this, cx| {
-                            if this.hay_seleccion(&Ambito::Lista(id))
-                                && !this.busqueda_activa()
-                            {
+                            if this.hay_seleccion(&Ambito::Lista(id)) {
                                 this.abrir_menu_seleccion(evento.position, cx);
                             } else {
                                 this.abrir_menu_cancion(
@@ -2131,29 +2036,6 @@ impl Raiz {
                     .flex_shrink_0()
                     .child(contenedor_filas),
             );
-        if sin_resultados {
-            scroll = scroll.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(ESPACIO_M))
-                    .py(px(ESPACIO_L))
-                    .child(
-                        div()
-                            .text_size(px(TEXTO_M))
-                            .text_color(color_tenue)
-                            .child(cadena(Clave::ComunSinResultados)),
-                    )
-                    .child(barra_quitar_busqueda_compacta(
-                        "lista_quitar_busqueda_vacio",
-                        paleta,
-                        debil.clone(),
-                        cx,
-                        None,
-                    )),
-            );
-        }
         if sin_canciones {
             scroll = scroll.child(
                 div()
@@ -3396,99 +3278,6 @@ pub(crate) fn estado_vacio(
                     .child(ayuda),
             )
         })
-        .into_any_element()
-}
-
-pub(crate) fn estado_con_quitar_busqueda(
-    mensaje: &'static str,
-    ayuda: Option<&'static str>,
-    con_busqueda: bool,
-    paleta: PaletaAlbum,
-    foco_quitar: Option<FocusHandle>,
-    cx: &mut Context<Raiz>,
-) -> AnyElement {
-    let debil = cx.entity().downgrade();
-    let mut textos = div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(ESPACIO_S))
-        .child(
-            div()
-                .text_size(px(TEXTO_M))
-                .text_color(color(texto_tenue()))
-                .child(mensaje),
-        );
-    if let Some(ayuda) = ayuda {
-        textos = textos.child(
-            div()
-                .text_size(px(TEXTO_S))
-                .text_color(color(texto_tenue()))
-                .child(ayuda),
-        );
-    }
-    let mut contenedor = div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h(px(0.0))
-        .w_full()
-        .items_center()
-        .justify_center()
-        .gap(px(ESPACIO_M))
-        .child(textos);
-    if con_busqueda {
-        contenedor = contenedor.child(barra_quitar_busqueda_compacta(
-            "quitar_busqueda_vacio",
-            paleta,
-            debil,
-            cx,
-            foco_quitar,
-        ));
-    }
-    contenedor.into_any_element()
-}
-
-pub(crate) fn barra_quitar_busqueda_compacta(
-    id: &'static str,
-    paleta: PaletaAlbum,
-    debil: gpui::WeakEntity<Raiz>,
-    cx: &mut Context<Raiz>,
-    foco: Option<FocusHandle>,
-) -> BotonRetro {
-    let _ = cx;
-    let boton = BotonRetro::nuevo(id, cadena(Clave::ComunQuitarBusqueda))
-        .tamano(TamanoBoton::Sm)
-        .icono(RUTA_ICONO_BORRAR_LETRAS)
-        .colores(colores_secundario(&paleta))
-        .on_click(move |_, window, cx| {
-            debil
-                .update(cx, |this, cx| this.cerrar_buscador(window, cx))
-                .ok();
-        });
-    match foco {
-        Some(foco) => boton.foco(foco),
-        None => boton,
-    }
-}
-
-fn barra_quitar_busqueda(
-    id: &'static str,
-    paleta: PaletaAlbum,
-    debil: gpui::WeakEntity<Raiz>,
-    cx: &mut Context<Raiz>,
-    foco: Option<FocusHandle>,
-) -> AnyElement {
-    div()
-        .flex()
-        .items_center()
-        .justify_center()
-        .w_full()
-        .px(px(ESPACIO_L))
-        .pt(px(ESPACIO_M))
-        .pb(px(ESPACIO_S))
-        .bg(color(paleta.fondo))
-        .child(barra_quitar_busqueda_compacta(id, paleta, debil, cx, foco))
         .into_any_element()
 }
 

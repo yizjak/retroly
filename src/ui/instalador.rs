@@ -51,6 +51,7 @@ pub struct Instalador {
     crear_escritorio: bool,
     quitar_datos: bool,
     instalado_previo: bool,
+    desinstalando: bool,
     progreso: f32,
     objetivo: f32,
     receptor: Option<Receiver<EventoInstalacion>>,
@@ -68,13 +69,26 @@ impl Instalador {
     pub fn nuevo(window: &mut Window, cx: &mut Context<Self>, modo: ModoInstalador) -> Self {
         let foco_instalar = cx.focus_handle();
         window.focus(&foco_instalar, cx);
+        let instalado_previo = modo == ModoInstalador::Instalar && instalador::ya_instalado();
+        let opciones = if instalado_previo {
+            instalador::opciones_guardadas().unwrap_or(OpcionesInstalacion {
+                crear_inicio: false,
+                crear_escritorio: false,
+            })
+        } else {
+            OpcionesInstalacion {
+                crear_inicio: false,
+                crear_escritorio: false,
+            }
+        };
         Self {
             modo,
             paso: Paso::Bienvenida,
-            crear_inicio: false,
-            crear_escritorio: false,
+            crear_inicio: opciones.crear_inicio,
+            crear_escritorio: opciones.crear_escritorio,
             quitar_datos: false,
-            instalado_previo: modo == ModoInstalador::Instalar && instalador::ya_instalado(),
+            instalado_previo,
+            desinstalando: modo == ModoInstalador::Desinstalar,
             progreso: 0.0,
             objetivo: 0.0,
             receptor: None,
@@ -101,6 +115,7 @@ impl Instalador {
         if self.paso == Paso::Instalando {
             return;
         }
+        self.desinstalando = false;
         let (emisor, receptor) = std::sync::mpsc::channel();
         self.receptor = Some(receptor);
         self.resultado = None;
@@ -124,6 +139,7 @@ impl Instalador {
         if self.paso == Paso::Instalando {
             return;
         }
+        self.desinstalando = true;
         let (emisor, receptor) = std::sync::mpsc::channel();
         self.receptor = Some(receptor);
         self.resultado = None;
@@ -182,7 +198,7 @@ impl Instalador {
             let resultado = self.resultado.take().unwrap_or(Ok(()));
             self.receptor = None;
             match resultado {
-                Ok(()) if self.modo == ModoInstalador::Desinstalar => {
+                Ok(()) if self.desinstalando => {
                     cx.quit();
                     return false;
                 }
@@ -205,7 +221,19 @@ impl Instalador {
     }
 
     fn reintentar(&mut self, cx: &mut Context<Self>) {
-        if self.modo == ModoInstalador::Desinstalar {
+        if self.desinstalando && self.modo != ModoInstalador::Desinstalar {
+            match instalador::abrir_desinstalador_instalado() {
+                Ok(()) => cx.quit(),
+                Err(error) => {
+                    self.mensaje_error = Some(error);
+                    self.paso = Paso::Error;
+                    self.generacion += 1;
+                    cx.notify();
+                }
+            }
+            return;
+        }
+        if self.desinstalando {
             self.empezar_desinstalacion(cx);
         } else {
             self.empezar_instalacion(cx);
@@ -478,6 +506,7 @@ impl Instalador {
                     Err(error) => {
                         debil
                             .update(cx, |this, cx| {
+                                this.desinstalando = true;
                                 this.mensaje_error = Some(error);
                                 this.paso = Paso::Error;
                                 this.generacion += 1;
@@ -522,9 +551,8 @@ impl Instalador {
 
     fn pagina_instalando(&self, paleta: &PaletaAlbum) -> Div {
         let acento = color(paleta.acento);
-        let tenue = color(paleta.texto_tenue);
         let relleno = (ANCHO_BARRA_PROGRESO - 4.0) * self.progreso.clamp(0.0, 1.0);
-        let titulo = if self.modo == ModoInstalador::Desinstalar {
+        let titulo = if self.desinstalando {
             cadena(Clave::InstaladorDesinstalando)
         } else {
             cadena(Clave::InstaladorInstalando)
@@ -543,7 +571,6 @@ impl Instalador {
                     .bg(acento),
             )
             .child(marco_pixelado(acento, 2.0, 2.0));
-        let _ = tenue;
         div()
             .absolute()
             .top_0()
@@ -566,15 +593,28 @@ impl Instalador {
 
     fn pagina_listo(&self, paleta: &PaletaAlbum, debil: gpui::WeakEntity<Self>) -> Div {
         let acento = color(paleta.acento);
+        let tenue = color(paleta.texto_tenue);
         let boton_abrir = BotonRetro::nuevo("instalador_abrir", cadena(Clave::InstaladorAbrir))
             .colores(ColoresBoton::primario_paleta(paleta))
             .tamano(TamanoBoton::Md)
             .foco(self.foco_abrir.clone())
-            .on_click(move |_, _, cx| {
-                let _ = instalador::abrir_app_instalada();
-                debil.update(cx, |_, cx| cx.quit()).ok();
+            .on_click({
+                let debil = debil.clone();
+                move |_, _, cx| match instalador::abrir_app_instalada() {
+                    Ok(()) => {
+                        debil.update(cx, |_, cx| cx.quit()).ok();
+                    }
+                    Err(error) => {
+                        debil
+                            .update(cx, |this, cx| {
+                                this.mensaje_error = Some(error);
+                                cx.notify();
+                            })
+                            .ok();
+                    }
+                }
             });
-        div()
+        let mut pagina = div()
             .absolute()
             .top_0()
             .left_0()
@@ -592,13 +632,25 @@ impl Instalador {
                     .text_center()
                     .child(cadena(Clave::InstaladorListo)),
             )
-            .child(boton_abrir)
+            .child(boton_abrir);
+        if let Some(error) = self.mensaje_error.as_ref() {
+            pagina = pagina.child(
+                div()
+                    .max_w(px(400.0))
+                    .font_family(familia_ui())
+                    .text_size(px(TEXTO_M))
+                    .text_color(tenue)
+                    .text_center()
+                    .child(error.clone()),
+            );
+        }
+        pagina
     }
 
     fn pagina_error(&self, paleta: &PaletaAlbum, debil: gpui::WeakEntity<Self>) -> Div {
         let acento = color(paleta.acento);
         let tenue = color(paleta.texto_tenue);
-        let titulo_error = if self.modo == ModoInstalador::Desinstalar {
+        let titulo_error = if self.desinstalando {
             cadena(Clave::InstaladorErrorDesinstalar)
         } else {
             cadena(Clave::InstaladorErrorTitulo)

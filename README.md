@@ -49,9 +49,6 @@ Indexing 1,007 FLAC songs (23 GB of files, including 369 album covers) on the sa
 
 ## Features
 
-<!-- TODO: UI comparison image (Windows Media Player vs Retroly) -->
-<!-- <p align="center"><img src="docs/comparativa.png" alt="UI comparison" width="900" /></p> -->
-
 <p align="center">
   <img src="recursos/gifs/1_intro.gif" alt="Retroly intro" width="360" />
 </p>
@@ -132,19 +129,7 @@ cargo run --release  # release
 
 ### Linux and WSL
 
-In WSL 2 + Ubuntu, keep the repo on the ext4 filesystem and sync from PowerShell with `.\scripts\win.ps1 -Modo wsl` (`-ModoWsl check` only compiles, `-ModoWsl ninguno` only syncs). `bash scripts/linux.sh` detects the environment (`WSL` or `Linux`) and asks what to do (`Preparar`, `Compilar release`, `Run release`); non-interactively it takes `[wsl|linux]` plus `preparar|check|compilar|test|run`. On WSL, `preparar` also installs WSLg audio (`libasound2-plugins`, `libpulse0`), `run` exports `PULSE_SERVER` if missing, and WSLg needs X11 clients (`xeyes` works as a test). Full environment notes are in [documentado.md](documentado.md) §7.
-
-**Verification status:** Windows is the active development and testing platform. Linux is a first-class platform and its UI and features are being verified on WSL 2 + Ubuntu + WSLg (release build, startup, welcome screen, `zenity` folder picker and fonts done; shell, audio, MPRIS and file associations still in progress). New code that may differ between platforms is marked with `//NoRevisadoLinux` only at that spot.
-
-## Versioning and packaging
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1
-```
-
-`scripts\win.ps1` asks whether to bump the version, build a local release, package a signed/unsigned MSIX into `target\release\`, sync with WSL or remove the `nul` file. Bumping updates `Cargo.toml`, `Cargo.lock` and the MSIX manifest. Building the MSIX requires [winapp](https://github.com/microsoft/winappcli).
-
-**GitHub releases** (`.github/workflows/release.yml`): pushing a `vX.Y.Z` tag matching `Cargo.toml` builds Windows and Linux and publishes `retroly_<version>.exe` and `retroly.exe` (the app binary itself as the per-user installer with its own GPUI assistant, `src/utils/instalador.rs`, unsigned), `retroly.appimage` and `SHA256SUMS.txt`. The AppImage is built on Ubuntu 22.04 (glibc 2.35) with `scripts/linux.sh linux appimage` and `scripts/appimage.sh` (linuxdeploy + appimagetool).
+WSL 2 + Ubuntu setup, synchronization and the verification status live in [documentado.md](documentado.md) §7. Release publishing, installer and packaging live in [release.md](release.md).
 
 ## License
 

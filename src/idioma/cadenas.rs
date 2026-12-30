@@ -112,15 +112,12 @@ claves! {
     CancionSingular => "plural.cancion.singular",
     CancionPlural => "plural.cancion.plural",
 
-    // Estados vacíos y búsqueda sin resultados.
-    AlbumesSinResultadosDetalle => "albumes.sin_resultados",
+    // Estados vacíos.
     AlbumesTodos => "albumes.todos",
     AlbumesVacios => "albumes.vacios",
     AlbumesVaciosDetalle => "albumes.vacios_detalle",
     AlbumesSinMusica => "albumes.sin_musica",
     ArtistasVacios => "artistas.vacios",
-    ArtistasSinResultadosDetalle => "artistas.sin_resultados",
-    CancionesSinResultadosDetalle => "canciones.sin_resultados",
     CancionesVaciasDetalle => "canciones.vacias",
     ArtistaSinCancionesDetalle => "artista.sin_canciones",
     ColaVacia => "cola.vacia",
@@ -131,7 +128,6 @@ claves! {
     ListaNoEncontrada => "listas.no_encontrada",
     ListaSinCancionesDetalle => "listas.sin_canciones",
     AlbumNoEncontrado => "album.no_encontrado",
-    PistasSinResultadosDetalle => "pistas.sin_resultados",
 
     // Búsqueda de la barra de título.
     BuscarAqui => "buscar.aqui",

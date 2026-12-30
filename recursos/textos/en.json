@@ -66,14 +66,11 @@
   "plural.cancion.singular": "song",
   "plural.cancion.plural": "songs",
 
-  "albumes.sin_resultados": "No album matches your search",
   "albumes.todos": "ALL",
   "albumes.vacios": "No albums",
   "albumes.vacios_detalle": "Your collection is empty",
   "albumes.sin_musica": "No music found in the collection",
   "artistas.vacios": "No artists",
-  "artistas.sin_resultados": "No artist matches your search.",
-  "canciones.sin_resultados": "No song matches your search",
   "canciones.vacias": "You don't have songs",
   "artista.sin_canciones": "This artist has no songs",
   "cola.vacia": "The queue is empty",
@@ -84,7 +81,6 @@
   "listas.no_encontrada": "Playlist not found",
   "listas.sin_canciones": "Add songs from any playlist's context menu",
   "album.no_encontrado": "Album not found",
-  "pistas.sin_resultados": "No track matches your search",
 
   "buscar.aqui": "What are you looking for?",
 

@@ -1,20 +1,5 @@
-//! Persistencia en la carpeta del usuario.
-//!
-//! Punto único para localizar la carpeta de datos, escribir de forma atómica y
-//! leer la copia vigente.
-//!
-//! - **Windows**: los archivos viven en `%APPDATA%\Retroly`; si esa carpeta no
-//!   se puede escribir (política de empresa, token restringido, antivirus), se
-//!   usa `%LOCALAPPDATA%\Retroly` y el fallo queda en `Retroly.log` (ver
-//!   [`crate::utils::diagnostico`]), nunca en silencio: en release no hay
-//!   consola donde verlo. La caché (índice de la colección y carátulas) es
-//!   prescindible y vive aparte, en `%LOCALAPPDATA%\Retroly`.
-//! - **Linux**: todo (ajustes, sesión, listas, favoritos, índice, carátulas,
-//!   letras y log) vive en **una sola carpeta** accesible para el usuario,
-//!   `$XDG_DATA_HOME/Retroly` (`~/.local/share/Retroly` por defecto). Se puede
-//!   cambiar con `RETROLY_DATOS` o usando una carpeta `datos/` junto al
-//!   ejecutable (modo portable). Las instalaciones anteriores con las carpetas
-//!   XDG separadas se migran una sola vez al arrancar.
+//! Persistencia: localizar datos/caché, escribir de forma atómica y leer la
+//! copia vigente. Rutas y respaldos por SO en `documentado.md` §5.2.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -257,9 +242,7 @@ pub fn borrar_datos() {
             .into_iter()
             .flatten()
         {
-            for nombre in [NOMBRE_CARPETA, "retroly"] {
-                let _ = std::fs::remove_dir_all(base.join(nombre));
-            }
+            let _ = std::fs::remove_dir_all(base.join(NOMBRE_CARPETA));
         }
     }
 }
@@ -313,9 +296,7 @@ pub fn descartar_datos_coleccion_anterior() {
         .into_iter()
         .flatten()
         {
-            for nombre in [NOMBRE_CARPETA, "retroly"] {
-                descartar_coleccion_en(&base.join(nombre));
-            }
+            descartar_coleccion_en(&base.join(NOMBRE_CARPETA));
         }
     }
 }
@@ -337,9 +318,7 @@ fn limpiar_cache_windows() {
 
     // La caché puede compartir carpeta con los datos (respaldo en
     // `%LOCALAPPDATA%`): solo se borra lo regenerable.
-    for nombre in [NOMBRE_CARPETA, "retroly"] {
-        limpiar_cache_en(&base.join(nombre));
-    }
+    limpiar_cache_en(&base.join(NOMBRE_CARPETA));
 }
 
 /// En la carpeta única solo se borran los elementos prescindibles: el índice,

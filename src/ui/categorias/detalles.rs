@@ -31,7 +31,7 @@ use crate::ui::raiz::{Raiz};
 use crate::ui::reproductor::barra_play::espacio_barra_play;
 use crate::ui::seleccion::{Ambito, ZonaLista};
 use crate::ui::tema::color;
-use crate::ui::categorias::vistas::{barra_quitar_busqueda_compacta, colores_primario, colores_secundario};
+use crate::ui::categorias::vistas::{colores_primario, colores_secundario};
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{RUTA_ICONO_EDITAR, RUTA_ICONO_MEZCLAR};
@@ -207,7 +207,6 @@ impl Raiz {
         let total = album.pistas.len();
         let indices = self.indices_pistas_album(&album);
         let visibles = indices.len();
-        let sin_resultados = self.busqueda_activa() && visibles == 0;
         self.sincronizar_resplandor(cx);
         let resplandor = self.resplandor_album;
         let album_sonando = self
@@ -350,20 +349,10 @@ impl Raiz {
             .justify_center()
             .w_full()
             .gap(px(ESPACIO_S));
-        if self.busqueda_activa() {
-            acciones = acciones.child(barra_quitar_busqueda_compacta(
-                "album_quitar_busqueda",
-                paleta,
-                debil.clone(),
-                cx,
-                Some(focos_accion[0].clone()),
-            ));
-        } else {
-            if total > 2 {
-                acciones = acciones.child(boton_aleatorio);
-            }
-            acciones = acciones.child(boton_reproducir).child(boton_opciones);
+        if total > 2 {
+            acciones = acciones.child(boton_aleatorio);
         }
+        acciones = acciones.child(boton_reproducir).child(boton_opciones);
 
         // Carátula: con transición activa se oculta la cabecera mientras un
         // overlay animado vuela desde el rectángulo original hasta el destino.
@@ -471,8 +460,7 @@ impl Raiz {
             .collect();
         let orden_visibles = Arc::new(orden_visibles);
         let mut filas: Vec<AnyElement> = Vec::with_capacity(visibles);
-        if !sin_resultados {
-            for posicion in 0..visibles {
+        for posicion in 0..visibles {
                 let indice_pista = indices[posicion];
                 let pista = &album.pistas[indice_pista];
                 let ruta = pista.ruta.clone();
@@ -582,9 +570,7 @@ impl Raiz {
                     .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
                         debil_menu
                             .update(cx, |this, cx| {
-                                if this.hay_seleccion(&ambito_menu)
-                                    && !this.busqueda_activa()
-                                {
+                                if this.hay_seleccion(&ambito_menu) {
                                     this.abrir_menu_seleccion(evento.position, cx);
                                 } else {
                                     this.abrir_menu_cancion(
@@ -616,7 +602,6 @@ impl Raiz {
                     });
                 filas.push(fila.into_any_element());
             }
-        }
 
         let mut lista_pistas = div()
             .flex()
@@ -647,13 +632,6 @@ impl Raiz {
                     .flex_shrink_0()
                     .child(lista_pistas),
             );
-        if sin_resultados {
-            scroll = scroll.child(estado_detalle_vacio(
-                cadena(Clave::ComunSinResultados),
-                Some(cadena(Clave::PistasSinResultadosDetalle)),
-                color_tenue,
-            ));
-        }
         let alto_barra = espacio_barra_play(self.factor_seek.get());
         scroll = scroll.child(div().h(px(alto_barra)).flex_shrink_0());
 
@@ -872,15 +850,7 @@ impl Raiz {
             .justify_center()
             .w_full()
             .gap(px(ESPACIO_S));
-        if self.busqueda_activa() {
-            acciones = acciones.child(barra_quitar_busqueda_compacta(
-                "artista_quitar_busqueda",
-                paleta,
-                debil.clone(),
-                cx,
-                Some(focos_accion[0].clone()),
-            ));
-        } else if total > 0 {
+        if total > 0 {
             acciones = acciones.child(boton_play).child(boton_aleatorio);
         }
 
@@ -900,7 +870,7 @@ impl Raiz {
                     .text_color(acento)
                     .child(plural(total, Clave::CancionSingular, Clave::CancionPlural)),
             )
-            .when(total > 0 || self.busqueda_activa(), |el| el.child(acciones));
+            .when(total > 0, |el| el.child(acciones));
 
         let handle = self.scroll_unificado.clone();
         let ambito = Ambito::Artista(artista.to_string());
@@ -1034,7 +1004,7 @@ impl Raiz {
                 .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
                     debil_menu
                         .update(cx, |this, cx| {
-                            if this.hay_seleccion(&ambito_menu) && !this.busqueda_activa() {
+                            if this.hay_seleccion(&ambito_menu) {
                                 this.abrir_menu_seleccion(evento.position, cx);
                             } else {
                                 this.abrir_menu_cancion(
@@ -1067,17 +1037,10 @@ impl Raiz {
             filas.push(fila.into_any_element());
         }
 
-        let mensaje_vacio = if self.busqueda_activa() {
-            (
-                cadena(Clave::ComunSinResultados),
-                Some(cadena(Clave::CancionesSinResultadosDetalle)),
-            )
-        } else {
-            (
-                cadena(Clave::ComunSinCanciones),
-                Some(cadena(Clave::ArtistaSinCancionesDetalle)),
-            )
-        };
+        let mensaje_vacio = (
+            cadena(Clave::ComunSinCanciones),
+            Some(cadena(Clave::ArtistaSinCancionesDetalle)),
+        );
         let mut scroll = div()
             .id("artista-scroll")
             .relative()

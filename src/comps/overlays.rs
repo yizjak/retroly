@@ -125,13 +125,9 @@ enum ModoDespliegue {
     Vertical { desde_abajo: bool },
 }
 
-/// Despliega un panel con una máscara que crece desde `caja.esquina`.
-///
-/// El panel debe llevar su chrome completo (fondo, borde, radio y sombra) y un
-/// único hijo de tamaño natural fijo: la sombra queda en la caja exterior, que
-/// también recorta, y el contenido no se recoloca mientras dura la animación.
-/// El alto real del hijo se mide y se usa como tope de la máscara. Al cerrar,
-/// mantiene el tamaño y se funde en `MS_CIERRE_MENU`.
+/// Despliega un panel con una máscara que crece desde `caja.esquina`. El panel
+/// lleva su chrome completo y un único hijo de tamaño fijo; la caja exterior
+/// recorta, sombrea y usa el alto medido como tope.
 #[allow(clippy::too_many_arguments)]
 pub fn panel_desplegable(
     panel: Div,

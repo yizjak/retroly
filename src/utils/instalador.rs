@@ -61,9 +61,10 @@ fn modo_desde_argumentos(argumentos: &[String], nombre_exe: &str) -> ModoInstala
         return ModoInstalador::Instalar;
     }
     // `cargo run`, `target\release\Retroly.exe` y la app instalada se llaman
-    // Retroly.exe; el asset versionado de cada release llega con otro nombre.
+    // Retroly.exe; el asset versionado y la copia genérica `retroly.exe` de
+    // cada release llegan con otro nombre (se distingue mayúsculas).
     #[cfg(windows)]
-    if !nombre_exe.eq_ignore_ascii_case("Retroly.exe") {
+    if nombre_exe != "Retroly.exe" {
         return ModoInstalador::Instalar;
     }
     let _ = nombre_exe;
@@ -180,11 +181,37 @@ pub fn abrir_desinstalador_instalado() -> Result<(), String> {
     }
 }
 
+/// Carpeta de instalación por usuario (`%LOCALAPPDATA%\Programs\Retroly`).
+pub fn directorio_instalacion() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        win::directorio_instalacion()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Opciones de accesos directos guardadas por la última instalación.
+pub fn opciones_guardadas() -> Option<OpcionesInstalacion> {
+    #[cfg(windows)]
+    {
+        win::opciones_guardadas()
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// Abre la app instalada (botón «Abrir Retroly»).
 pub fn abrir_app_instalada() -> Result<(), String> {
     #[cfg(windows)]
     {
-        let exe = win::directorio_instalacion().join("Retroly.exe");
+        let exe = win::directorio_instalacion()
+            .ok_or_else(|| "no se encontró la carpeta local del usuario".to_string())?
+            .join("Retroly.exe");
         std::process::Command::new(&exe)
             .spawn()
             .map(|_| ())
@@ -199,6 +226,9 @@ pub fn abrir_app_instalada() -> Result<(), String> {
 #[cfg(windows)]
 mod win {
     use super::OpcionesInstalacion;
+    use crate::utils::registro::{
+        borrar_clave, escribir_sz, escribir_u32, leer_sz, leer_u32, subclaves,
+    };
     use std::ffi::OsStr;
     use std::fs::{self, File};
     use std::io::{Read, Write};
@@ -206,24 +236,19 @@ mod win {
     use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::process::Command;
-    use windows::Win32::Foundation::ERROR_SUCCESS;
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
         IPersistFile,
     };
-    use windows::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
-        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegEnumKeyExW, RegOpenKeyExW,
-        RegQueryValueExW, RegSetValueExW,
-    };
-    use windows::Win32::UI::Shell::{
-        IShellLinkW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, ShellLink,
-    };
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
     use windows::core::{HSTRING, Interface as _, PCWSTR};
 
     const CLAVE_UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Retroly";
     const CLAVE_UNINSTALL_RAIZ: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
     const CLAVE_INSTALADOR: &str = r"Software\Retroly\Instalador";
+    const CLAVE_PAQUETES: &str =
+        r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    const PREFIJO_PAQUETE: &str = "yizjak.retroly_";
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     const LICENCIAS: [(&str, &[u8]); 3] = [
@@ -235,12 +260,8 @@ mod win {
         ),
     ];
 
-    pub fn directorio_instalacion() -> PathBuf {
-        std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("Programs")
-            .join("Retroly")
+    pub fn directorio_instalacion() -> Option<PathBuf> {
+        dirs::data_local_dir().map(|base| base.join("Programs").join("Retroly"))
     }
 
     pub fn opciones_guardadas() -> Option<OpcionesInstalacion> {
@@ -252,211 +273,7 @@ mod win {
         })
     }
 
-    // --- Registro -----------------------------------------------------------
-
-    fn crear_clave(ruta: &str) -> Result<HKEY, String> {
-        let mut clave = HKEY::default();
-        let ruta_h = HSTRING::from(ruta);
-        let clase_h = HSTRING::new();
-        let estado = unsafe {
-            RegCreateKeyExW(
-                HKEY_CURRENT_USER,
-                &ruta_h,
-                None,
-                &clase_h,
-                REG_OPTION_NON_VOLATILE,
-                KEY_WRITE,
-                None,
-                &mut clave,
-                None,
-            )
-        };
-        if estado != ERROR_SUCCESS {
-            return Err(format!("registro de Windows: error {}", estado.0));
-        }
-        Ok(clave)
-    }
-
-    fn escribir_bytes(
-        ruta: &str,
-        nombre: &str,
-        tipo: windows::Win32::System::Registry::REG_VALUE_TYPE,
-        datos: &[u8],
-    ) -> Result<(), String> {
-        let clave = crear_clave(ruta)?;
-        let nombre_h = HSTRING::from(nombre);
-        let estado = unsafe { RegSetValueExW(clave, &nombre_h, None, tipo, Some(datos)) };
-        unsafe {
-            let _ = RegCloseKey(clave);
-        }
-        if estado != ERROR_SUCCESS {
-            return Err(format!("registro de Windows: error {}", estado.0));
-        }
-        Ok(())
-    }
-
-    fn escribir_sz(ruta: &str, nombre: &str, valor: &str) -> Result<(), String> {
-        let datos: Vec<u8> = valor
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .flat_map(|u| u.to_le_bytes())
-            .collect();
-        escribir_bytes(ruta, nombre, REG_SZ, &datos)
-    }
-
-    fn escribir_u32(ruta: &str, nombre: &str, valor: u32) -> Result<(), String> {
-        escribir_bytes(ruta, nombre, REG_DWORD, &valor.to_le_bytes())
-    }
-
-    fn leer_datos(
-        ruta: &str,
-        nombre: &str,
-    ) -> Option<(windows::Win32::System::Registry::REG_VALUE_TYPE, Vec<u8>)> {
-        let mut clave = HKEY::default();
-        let ruta_h = HSTRING::from(ruta);
-        let abierto =
-            unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &ruta_h, None, KEY_READ, &mut clave) };
-        if abierto != ERROR_SUCCESS {
-            return None;
-        }
-        let nombre_h = HSTRING::from(nombre);
-        let mut tipo = windows::Win32::System::Registry::REG_VALUE_TYPE::default();
-        let mut longitud = 0u32;
-        let estado = unsafe {
-            RegQueryValueExW(
-                clave,
-                &nombre_h,
-                None,
-                Some(&mut tipo),
-                None,
-                Some(&mut longitud),
-            )
-        };
-        if estado != ERROR_SUCCESS {
-            unsafe {
-                let _ = RegCloseKey(clave);
-            }
-            return None;
-        }
-        let mut datos = vec![0u8; longitud as usize];
-        let estado = unsafe {
-            RegQueryValueExW(
-                clave,
-                &nombre_h,
-                None,
-                Some(&mut tipo),
-                Some(datos.as_mut_ptr()),
-                Some(&mut longitud),
-            )
-        };
-        unsafe {
-            let _ = RegCloseKey(clave);
-        }
-        if estado != ERROR_SUCCESS {
-            return None;
-        }
-        datos.truncate(longitud as usize);
-        Some((tipo, datos))
-    }
-
-    fn leer_sz(ruta: &str, nombre: &str) -> Option<String> {
-        let (tipo, datos) = leer_datos(ruta, nombre)?;
-        if tipo != REG_SZ || datos.len() % 2 != 0 {
-            return None;
-        }
-        let unidades: Vec<u16> = datos
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|p| u16::from_le_bytes(*p))
-            .collect();
-        let fin = unidades.iter().rposition(|&u| u != 0).map_or(0, |i| i + 1);
-        String::from_utf16(&unidades[..fin]).ok()
-    }
-
-    fn leer_u32(ruta: &str, nombre: &str) -> Option<u32> {
-        let (tipo, datos) = leer_datos(ruta, nombre)?;
-        if tipo != REG_DWORD || datos.len() < 4 {
-            return None;
-        }
-        Some(u32::from_le_bytes([datos[0], datos[1], datos[2], datos[3]]))
-    }
-
-    fn borrar_clave(ruta: &str) {
-        let ruta_h = HSTRING::from(ruta);
-        unsafe {
-            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &ruta_h);
-        }
-    }
-
-    // --- Proceso de la app --------------------------------------------------
-
-    /// ¿Hay una instancia de Retroly abierta? (mutex que crea `utils::instancia`).
-    fn app_en_ejecucion() -> bool {
-        const ERROR_ALREADY_EXISTS: u32 = 183;
-        const NOMBRE_MUTEX: &str = "Local\\Retroly-Instancia-Unica";
-        unsafe extern "system" {
-            fn CreateMutexW(
-                atributos: *const core::ffi::c_void,
-                propietario: i32,
-                nombre: *const u16,
-            ) -> *mut core::ffi::c_void;
-            fn GetLastError() -> u32;
-            fn CloseHandle(objeto: isize) -> i32;
-        }
-        let nombre: Vec<u16> = NOMBRE_MUTEX
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, nombre.as_ptr()) };
-        if mutex.is_null() {
-            return false;
-        }
-        let existe = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
-        unsafe {
-            let _ = CloseHandle(mutex as isize);
-        }
-        existe
-    }
-
     // --- MSI anterior -------------------------------------------------------
-
-    fn subclaves(ruta: &str) -> Vec<String> {
-        let mut resultado = Vec::new();
-        let mut clave = HKEY::default();
-        let ruta_h = HSTRING::from(ruta);
-        if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &ruta_h, None, KEY_READ, &mut clave) }
-            != ERROR_SUCCESS
-        {
-            return resultado;
-        }
-        let mut indice = 0u32;
-        loop {
-            let mut buf = [0u16; 256];
-            let mut longitud = buf.len() as u32;
-            let estado = unsafe {
-                RegEnumKeyExW(
-                    clave,
-                    indice,
-                    Some(windows::core::PWSTR(buf.as_mut_ptr())),
-                    &mut longitud,
-                    None,
-                    None,
-                    None,
-                    None,
-                )
-            };
-            if estado != ERROR_SUCCESS {
-                break;
-            }
-            resultado.push(String::from_utf16_lossy(&buf[..longitud as usize]));
-            indice += 1;
-        }
-        unsafe {
-            let _ = RegCloseKey(clave);
-        }
-        resultado
-    }
 
     /// Códigos de producto MSI de instalaciones antiguas de Retroly.
     fn codigos_msi() -> Vec<String> {
@@ -476,14 +293,36 @@ mod win {
         codigos
     }
 
+    /// ¿Está registrado el paquete de Microsoft Store (MSIX) para este usuario?
+    fn hay_tienda() -> bool {
+        subclaves(CLAVE_PAQUETES)
+            .iter()
+            .any(|nombre| nombre.to_ascii_lowercase().starts_with(PREFIJO_PAQUETE))
+    }
+
+    /// Solo cuenta como instalado si está registrado y el `.exe` existe (o hay
+    /// un MSI antiguo o el paquete de Microsoft Store). Un `.exe` suelto que
+    /// quedó tras desinstalar no basta.
+    pub(super) fn esta_instalado(registrado: bool, exe: bool, hay_msi: bool) -> bool {
+        (registrado && exe) || hay_msi
+    }
+
     pub fn ya_instalado() -> bool {
-        leer_sz(CLAVE_UNINSTALL, "UninstallString").is_some()
-            || directorio_instalacion().join("Retroly.exe").is_file()
-            || !codigos_msi().is_empty()
+        let registrado = leer_sz(CLAVE_UNINSTALL, "UninstallString").is_some()
+            || leer_sz(CLAVE_UNINSTALL, "DisplayName").is_some();
+        let exe = directorio_instalacion()
+            .is_some_and(|directorio| directorio.join("Retroly.exe").is_file());
+        esta_instalado(
+            registrado,
+            exe,
+            !codigos_msi().is_empty() || hay_tienda(),
+        )
     }
 
     pub fn abrir_desinstalador_instalado() -> Result<(), String> {
-        let exe = directorio_instalacion().join("Retroly.exe");
+        let exe = directorio_instalacion()
+            .ok_or_else(|| "no se encontró la carpeta local del usuario".to_string())?
+            .join("Retroly.exe");
         if leer_sz(CLAVE_UNINSTALL, "UninstallString").is_some() && exe.is_file() {
             return Command::new(&exe)
                 .arg("--desinstalar")
@@ -494,13 +333,6 @@ mod win {
         if let Some(codigo) = codigos_msi().first() {
             return Command::new("msiexec.exe")
                 .args(["/x", codigo.as_str()])
-                .spawn()
-                .map(|_| ())
-                .map_err(|e| format!("no se pudo abrir el desinstalador: {e}"));
-        }
-        if exe.is_file() {
-            return Command::new(&exe)
-                .arg("--desinstalar")
                 .spawn()
                 .map(|_| ())
                 .map_err(|e| format!("no se pudo abrir el desinstalador: {e}"));
@@ -633,6 +465,49 @@ mod win {
         Ok(())
     }
 
+    /// Sustituye `destino` por `origen`: copia a `.nuevo`, aparta el actual a
+    /// `.viejo` y coloca el nuevo; si el último paso falla, restaura el viejo.
+    pub(super) fn reemplazar_exe(
+        origen: &Path,
+        destino: &Path,
+        progreso: &mut dyn FnMut(f32),
+    ) -> Result<(), String> {
+        let mut nombre_temporal = destino.as_os_str().to_os_string();
+        nombre_temporal.push(".nuevo");
+        let temporal = PathBuf::from(nombre_temporal);
+        let mut nombre_viejo = destino.as_os_str().to_os_string();
+        nombre_viejo.push(".viejo");
+        let viejo = PathBuf::from(nombre_viejo);
+        let _ = fs::remove_file(&temporal);
+        let _ = fs::remove_file(&viejo);
+        copiar_con_progreso(origen, &temporal, progreso, 0.15, 0.78)?;
+        if let Err(error) = apartar_y_colocar(&temporal, destino, &viejo) {
+            let _ = fs::remove_file(&temporal);
+            return Err(error);
+        }
+        let _ = fs::remove_file(&viejo);
+        Ok(())
+    }
+
+    pub(super) fn apartar_y_colocar(
+        temporal: &Path,
+        destino: &Path,
+        viejo: &Path,
+    ) -> Result<(), String> {
+        if destino.exists() {
+            fs::rename(destino, viejo).map_err(|e| {
+                format!("No se pudo reemplazar Retroly.exe (¿está abierto Retroly?): {e}")
+            })?;
+        }
+        if let Err(e) = fs::rename(temporal, destino) {
+            if viejo.exists() {
+                let _ = fs::rename(viejo, destino);
+            }
+            return Err(format!("no se pudo colocar Retroly.exe: {e}"));
+        }
+        Ok(())
+    }
+
     pub fn instalar(
         opciones: OpcionesInstalacion,
         progreso: &mut dyn FnMut(f32),
@@ -640,8 +515,9 @@ mod win {
         let origen =
             std::env::current_exe().map_err(|e| format!("no se pudo leer el ejecutable: {e}"))?;
         let origen = PathBuf::from(origen.to_string_lossy().trim_start_matches(r"\\?\"));
-        let directorio = directorio_instalacion();
-        if app_en_ejecucion() {
+        let directorio = directorio_instalacion()
+            .ok_or_else(|| "no se encontró la carpeta local del usuario".to_string())?;
+        if crate::utils::instancia::en_ejecucion() {
             return Err("Cierra Retroly antes de instalarlo y vuelve a intentarlo.".into());
         }
         progreso(0.03);
@@ -654,24 +530,7 @@ mod win {
         let destino = directorio.join("Retroly.exe");
         let mismo = fs::canonicalize(&origen).ok() == fs::canonicalize(&destino).ok();
         if !mismo {
-            let temporal = directorio.join("Retroly.exe.nuevo");
-            let viejo = directorio.join("Retroly.exe.viejo");
-            let _ = fs::remove_file(&temporal);
-            let _ = fs::remove_file(&viejo);
-            copiar_con_progreso(&origen, &temporal, progreso, 0.15, 0.78)?;
-            if destino.exists() {
-                fs::rename(&destino, &viejo).map_err(|e| {
-                    format!("No se pudo reemplazar Retroly.exe (¿está abierto Retroly?): {e}")
-                })?;
-            }
-            if let Err(e) = fs::rename(&temporal, &destino) {
-                if viejo.exists() {
-                    let _ = fs::rename(&viejo, &destino);
-                }
-                let _ = fs::remove_file(&temporal);
-                return Err(format!("no se pudo colocar Retroly.exe: {e}"));
-            }
-            let _ = fs::remove_file(&viejo);
+            reemplazar_exe(&origen, &destino, progreso)?;
         } else {
             progreso(0.78);
         }
@@ -682,15 +541,19 @@ mod win {
         }
         progreso(0.84);
 
-        if opciones.crear_inicio
-            && let Some(lnk) = acceso_inicio()
-        {
-            crear_acceso_directo(&destino, &lnk, "Retroly")?;
+        if let Some(lnk) = acceso_inicio() {
+            if opciones.crear_inicio {
+                crear_acceso_directo(&destino, &lnk, "Retroly")?;
+            } else {
+                let _ = fs::remove_file(&lnk);
+            }
         }
-        if opciones.crear_escritorio
-            && let Some(lnk) = acceso_escritorio()
-        {
-            crear_acceso_directo(&destino, &lnk, "Retroly")?;
+        if let Some(lnk) = acceso_escritorio() {
+            if opciones.crear_escritorio {
+                crear_acceso_directo(&destino, &lnk, "Retroly")?;
+            } else {
+                let _ = fs::remove_file(&lnk);
+            }
         }
         progreso(0.92);
 
@@ -731,18 +594,17 @@ mod win {
         )?;
         // Las asociaciones las registra la app al arrancar; esto solo refresca
         // «Abrir con» y la caché de iconos del Explorador.
-        unsafe {
-            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
-        }
+        crate::utils::asociaciones::notificar_cambio();
         progreso(1.0);
         Ok(())
     }
 
     pub fn desinstalar(borrar_datos: bool) -> Result<(), String> {
-        if app_en_ejecucion() {
+        if crate::utils::instancia::en_ejecucion() {
             return Err("Cierra Retroly antes de desinstalarlo y vuelve a intentarlo.".into());
         }
-        let directorio = directorio_instalacion();
+        let directorio = directorio_instalacion()
+            .ok_or_else(|| "no se encontró la carpeta local del usuario".to_string())?;
         for ruta in rutas_accesos() {
             let _ = fs::remove_file(ruta);
         }
@@ -783,12 +645,17 @@ mod win {
                 };
             }
         }
+        // El .exe en marcha impide borrar su carpeta hasta que el proceso muera:
+        // se reintenta desde fuera de ella (cwd en %TEMP%) hasta 40 s.
         let dir_s = directorio.to_string_lossy().to_string();
+        let guion = format!(
+            "ping 127.0.0.1 -n 2 >nul & for /L %i in (1,1,40) do @(if exist \"{dir_s}\" (rmdir /s /q \"{dir_s}\" 2>nul & ping 127.0.0.1 -n 1 >nul))"
+        );
         Command::new("cmd.exe")
-            .args([
-                "/C",
-                &format!("ping 127.0.0.1 -n 2 >nul & rmdir /s /q \"{dir_s}\""),
-            ])
+            .current_dir(std::env::temp_dir())
+            // `raw_arg`: el escape automático de Rust rompe las comillas de cmd.
+            .raw_arg("/C")
+            .raw_arg(&guion)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("no se pudo programar la desinstalación: {e}"))?;
@@ -798,10 +665,24 @@ mod win {
 
 #[cfg(all(test, windows))]
 mod pruebas {
-    use super::{ModoInstalador, modo_desde_argumentos};
+    use super::{
+        ModoInstalador, modo_desde_argumentos,
+        win::{apartar_y_colocar, esta_instalado, reemplazar_exe},
+    };
+    use std::path::PathBuf;
 
     fn args(lista: &[&str]) -> Vec<String> {
         lista.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn carpeta_prueba(nombre: &str) -> PathBuf {
+        let base = std::env::temp_dir().join(format!(
+            "retroly-instalador-{}-{nombre}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        base
     }
 
     #[test]
@@ -809,6 +690,10 @@ mod pruebas {
         assert_eq!(
             modo_desde_argumentos(&[], "Retroly.exe"),
             ModoInstalador::App
+        );
+        assert_eq!(
+            modo_desde_argumentos(&[], "retroly.exe"),
+            ModoInstalador::Instalar
         );
         assert_eq!(
             modo_desde_argumentos(&[], "retroly_0.3.10.exe"),
@@ -830,5 +715,44 @@ mod pruebas {
             modo_desde_argumentos(&args(&["--instalar"]), "Retroly.exe"),
             ModoInstalador::Instalar
         );
+    }
+
+    #[test]
+    fn un_exe_suelto_no_cuenta_como_instalado() {
+        assert!(!esta_instalado(false, true, false));
+        assert!(esta_instalado(true, true, false));
+        assert!(!esta_instalado(true, false, false));
+        assert!(esta_instalado(false, false, true));
+    }
+
+    #[test]
+    fn reemplazar_exe_copia_y_limpia_los_temporales() {
+        let base = carpeta_prueba("reemplazo");
+        let origen = base.join("origen.exe");
+        let destino = base.join("Retroly.exe");
+        std::fs::write(&origen, b"nuevo").unwrap();
+        std::fs::write(&destino, b"viejo").unwrap();
+        let mut avance = |_| {};
+
+        reemplazar_exe(&origen, &destino, &mut avance).unwrap();
+
+        assert_eq!(std::fs::read(&destino).unwrap(), b"nuevo");
+        assert!(!base.join("Retroly.exe.nuevo").exists());
+        assert!(!base.join("Retroly.exe.viejo").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn si_no_se_puede_colocar_restaura_el_anterior() {
+        let base = carpeta_prueba("rollback");
+        let destino = base.join("Retroly.exe");
+        let temporal = base.join("Retroly.exe.nuevo");
+        let viejo = base.join("Retroly.exe.viejo");
+        std::fs::write(&destino, b"viejo").unwrap();
+
+        assert!(apartar_y_colocar(&temporal, &destino, &viejo).is_err());
+        assert_eq!(std::fs::read(&destino).unwrap(), b"viejo");
+        assert!(!viejo.exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

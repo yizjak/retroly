@@ -45,8 +45,8 @@ pub(super) const MS_OCULTAR_BOTON_BUSCAR: u64 = 120;
 const ANCHO_ATRAS_BARRA: f32 = LADO_BOTON_ICONO + SEPARACION_BARRA_TITULO;
 const SEPARACION_ISO: f32 = ESPACIO_S;
 const FACTOR_BRILLO: f32 = 0.8;
-const ISO_FONDO_SVG: u32 = 0x46_a359;
-const ISO_CINTA_SVG: u32 = 0x0e_0e0e;
+const ISO_FONDO_SVG: u32 = 0x46_c25f;
+const ISO_CINTA_SVG: u32 = 0x04_3d_14;
 
 /// Texto del título de una categoría: singular con 1 y plural con el resto.
 pub(super) fn texto_categoria(
@@ -177,7 +177,7 @@ impl Raiz {
         // depende de las acciones que quepan a la derecha.
         let con_orden = !bloqueado && self.permite_ordenar();
         let con_carpetas = con_orden && self.ajustes.carpetas().len() > 1;
-        let buscador_en_barra = !bloqueado && self.permite_busqueda();
+        let buscador_en_barra = !bloqueado;
         let mut otros_acciones = 0.0;
         let mut otros_hijos = 0;
         if con_orden {
@@ -411,10 +411,10 @@ impl Raiz {
                 .etiqueta(cadena(Clave::ComunBuscarMayus))
             } else {
                 let debil_buscar = debil.clone();
-                BotonPixelado::nuevo(
+                let mut boton = BotonPixelado::nuevo(
                     "abrir_buscador",
                     RUTA_ICONO_BUSCAR,
-                    buscador_activo,
+                    false,
                     move |_, window, cx| {
                         debil_buscar
                             .update(cx, |this, cx| this.alternar_buscador(window, cx))
@@ -424,7 +424,11 @@ impl Raiz {
                 .paleta(paleta)
                 .glifo(ICONO_M)
                 .foco(self.foco_boton_buscar.clone())
-                .etiqueta(cadena(Clave::ComunBuscarMayus))
+                .etiqueta(cadena(Clave::ComunBuscarMayus));
+                if buscador_activo {
+                    boton = boton.fondo_persistente();
+                }
+                boton
             };
             let boton: AnyElement = if oculto {
                 boton.into_any_element()
@@ -678,7 +682,7 @@ mod pruebas {
 
     #[test]
     fn el_brillo_del_isotipo_oscurece_cada_canal() {
-        assert_eq!(oscurecido(0x46_a359), 0x38_82_47);
+        assert_eq!(oscurecido(0x46_c25f), 0x38_9b_4c);
         assert_eq!(oscurecido(0x00_00_00), 0);
     }
 

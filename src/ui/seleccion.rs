@@ -578,9 +578,8 @@ impl Raiz {
         }
     }
 
-    /// Pistas visibles de una lista con su índice guardado en `listas.json`.
+    /// Pistas de una lista con su índice guardado en `listas.json`.
     pub(super) fn pistas_lista_con_indices(&self, id: u64) -> Vec<(usize, crate::coleccion::models::Pista)> {
-        let consulta = self.busqueda.trim().to_lowercase();
         let Some(lista) = self.listas.obtener(id) else {
             return Vec::new();
         };
@@ -590,11 +589,7 @@ impl Raiz {
             .enumerate()
             .filter_map(|(indice, ruta)| {
                 let pista = self.pista_por_ruta_ref(ruta)?;
-                let visible = consulta.is_empty()
-                    || pista.titulo.to_lowercase().contains(&consulta)
-                    || pista.artista.to_lowercase().contains(&consulta)
-                    || pista.album.to_lowercase().contains(&consulta);
-                visible.then(|| (indice, pista.clone()))
+                Some((indice, pista.clone()))
             })
             .collect()
     }
