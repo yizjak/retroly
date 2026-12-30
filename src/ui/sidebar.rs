@@ -24,7 +24,7 @@ use crate::idioma::Clave;
 use crate::idioma::texto as cadena;
 use crate::recursos::{
     RUTA_ICONO_AJUSTES, RUTA_ICONO_ALBUMES, RUTA_ICONO_ARTISTAS, RUTA_ICONO_CANCIONES,
-    RUTA_ICONO_COLA, RUTA_ICONO_CONTRAER, RUTA_ICONO_FAVORITOS, RUTA_ICONO_LISTA_REP,
+    RUTA_ICONO_CONTRAER, RUTA_ICONO_FAVORITOS, RUTA_ICONO_LISTA_REP,
     RUTA_ICONO_PLAY, RUTA_ICONO_TECLADO,
 };
 use crate::tema::anillo_foco;
@@ -192,7 +192,6 @@ impl Raiz {
         let total_artistas = self.coleccion.artistas.len();
         let total_favoritos = self.favoritos.rutas().len();
         let total_listas = self.listas.listas.len();
-        let total_cola = self.cola.pistas().len();
         // Durante el escaneo en vivo no hay recuento completo que enseñar.
         let ocultar_recuentos = self.estado == crate::ui::raiz::EstadoCarga::Escaneando;
 
@@ -202,7 +201,6 @@ impl Raiz {
             (RUTA_ICONO_ARTISTAS, total_artistas),
             (RUTA_ICONO_FAVORITOS, total_favoritos),
             (RUTA_ICONO_LISTA_REP, total_listas),
-            (RUTA_ICONO_COLA, total_cola),
         ];
 
         let mut cuerpo = div()

@@ -10,7 +10,7 @@ Punto de entrada del proyecto: **qué** se construye, **cómo** está organizado
 | `AGENTS.md` (este) | objetivo, arquitectura, funcionalidad, pulido, reglas y convenciones |
 | `documentado.md` | API y pitfalls de GPUI/`gpui-base`/`rodio`/`lofty`, componentes de `comps/`, notas de implementación y empaquetado |
 | `README.md` | producto, tecnologías usadas, cómo ejecutar y notas de Linux/WSL |
-| `release.md` | publicación en GitHub (MSI, AppImage, SHA256SUMS), actualizador y empaquetado manual |
+| `release.md` | publicación en GitHub (instalador EXE, AppImage, SHA256SUMS), actualizador y empaquetado manual |
 
 **Regla de oro:** toda firma, componente, medida o pitfall vive en `documentado.md`;
 aquí solo se referencia (`ver documentado §X`). No dupliques detalle técnico.
@@ -320,7 +320,7 @@ Reglas:
   emite cada pista leída y `Raiz` agrupa por lotes (~150 ms) con
   `AgrupadorProgresivo`, que actualiza solo los álbumes tocados y conserva el
   orden de aparición. Durante el escaneo
-  solo se ven Álbumes, Canciones, Listas y Cola (Artistas/Favoritos y recuentos
+  solo se ven Álbumes, Canciones y Listas (Artistas/Favoritos y recuentos
   del sidebar ocultos), el contador va en el mensaje de carga y en la píldora de
   escaneo, «Ordenar» queda oculto, los álbumes/canciones se añaden al final sin
   saltos y al terminar se reordena todo y se muestra el aviso «Terminado en Xs»
@@ -364,8 +364,8 @@ Reglas:
 ### Reproducción y cola
 
 - [x] `play::motor` (rodio + vúmetro) y cola circular; `BUCLE` y `REPETIR`
-  persistentes; auto-avance y salto con envoltura. `BUCLE` vive en la barra de
-  título (izquierda de minimizar) en la cola. Siguiente y anterior conservan el
+  persistentes; auto-avance y salto con envoltura. `BUCLE` vive en la cabecera
+  del modal de cola. Siguiente y anterior conservan el
   estado de pausa: si la pista estaba en pausa, la nueva se carga en pausa.
 - [x] Reproducir/aleatorio de álbum, artista, canciones y favoritos. Sin cola,
   el transporte arranca el aleatorio de Canciones. El «Aleatorio» del álbum solo
@@ -374,14 +374,14 @@ Reglas:
   favoritos se convierte en «Pausa» mientras suena la cola creada desde esa
   vista; al pulsarlo pausa o reanuda. Reserva de ancho de etiqueta; el origen de
   la cola se guarda con la sesión.
-- [x] Con búsqueda activa, las acciones de cabecera se sustituyen por «Quitar
-  búsqueda»; el buscador filtra también el detalle de una lista y deshabilita el
-  asa de arrastre. Reproducir una pista filtrada crea una cola de «Búsqueda»;
-  exportar favoritos usa siempre la lista completa.
-- [x] Cola: reordenar arrastrando con hueco y fantasma vivo, menú contextual y
-  quitar; menús «Añadir a la Lista» y «Añadir a la Cola» (Al final, Después de
+- [x] Cola como modal (ya no es categoría del sidebar): botón de cola junto a
+  Opciones en la barra del reproductor y en la cabecera de la vista inmersiva.
+  Cabecera con «[#] En cola», chip `BUCLE` con interruptor a la derecha y cierre
+  a su derecha; lista virtualizada con filas, número, pista actual, selección,
+  arrastre para reordenar y reproducción al pulsar; estado vacío «La cola está
+  vacía». Menús «Añadir a la Lista» y «Añadir a la Cola» (Al final, Después de
   esta canción, Reproducir en nueva cola) sin duplicar y omitiendo la pista que
-  suena; el título de la vista muestra «En cola temporal» con cola temporal.
+  suena.
 - [x] Seek y volumen arrastrables con rueda/trackpad, porcentaje editable, mute,
   info técnica y `ATAJOS`; línea de seek/duración integrada siempre visible sobre
   el transporte, que tiene alto fijo y no se mueve cuando la fila de seek se
@@ -553,8 +553,8 @@ Reglas:
   la nueva emerge (165 ms); el velo funde el contenido como un todo (sin
   opacidad por elemento, sin transparencias internas) y el cambio ocurre solo
   con el velo opaco; la paleta de la interfaz (barra de título, sidebar y
-  controles) se mezcla suavemente de la anterior a la nueva durante la entrada
-  (el borde de la barra también); clics rápidos durante la salida
+  controles) se mezcla suavemente de la anterior a la nueva durante la entrada;
+  clics rápidos durante la salida
   conservan el fundido y solo cambian el destino; el fondo resaltado de la
   categoría se desliza con un muelle crítico hasta la elegida (también en clics
   rápidos, sin esperar la salida de la página); `reduce_motion` cambia al
@@ -595,9 +595,53 @@ Reglas:
   en barra y mini), botón con fondo persistente e icono `carpeta_abierta` si hay
   carpeta activa o mientras el menú está desplegado, y cuadro de orden y de
   carpetas excluyentes; botones de ventana y Snap Layouts, superficies
-  translúcidas y degradado de scroll.
-- [x] Búsqueda coherente en todas las vistas (máx. 40 caracteres, se recoge si
-  está vacía) y estados vacíos/sin resultados con «Quitar búsqueda».
+  translúcidas sin borde inferior y degradado de scroll.
+- [x] Búsqueda global con alcance de la vista actual (`ui/busqueda.rs`, máx. 40
+  caracteres, mínimo 2 para mostrar resultados): el botón de la barra de título se desvanece rápido (120 ms, solo
+  opacidad), sale del layout para liberar el arrastre de la topbar y vuelve con
+  el mismo fundido al cerrar; la caja aparece animada
+  desde el centro del topbar (240 ms), sin elemento de origen, con esquinas y
+  sombra retro, fondo traslúcido sin blur, chip desplegable junto a la lupa y
+  antes del texto con flecha y botones de borrar todo y cerrar X siempre visible
+  al final. Placeholder único «¿Qué buscas?» y lupa con el mismo tono contrastante
+  con opacidad reducida (blanco en tema oscuro, negro en claro). El chip muestra «Todo», la vista actual
+  si está disponible y las demás categorías (Álbumes, Canciones, Artistas,
+  Listas). Al escribir se despliega sobre el contenedor
+  derecho una página de resultados traslúcida con el blur de la barra flotante,
+  alto automático con tope ~100 px por encima de la barra del reproductor y
+  secciones (Álbumes, Canciones, Artistas, Listas; solo las que tengan
+  coincidencias) en el orden de la vista actual, o el de la vista principal si
+  se quitó el alcance. Con alcance dedicado a Álbumes, Artistas o Listas, cada
+  resultado muestra debajo como subresultados las canciones coincidentes dentro
+  de ese álbum, artista o lista (pulsables para reproducir); en álbum/artista
+  solo cuentan las canciones cuyo título coincide (buscar el nombre del álbum o
+  artista no despliega todas sus pistas) y en listas se compara la pista. El
+  botón de buscar está disponible en todas las vistas. Solo cuando hay más de una categoría con resultados, las
+  secciones con más de 6 resultados se pliegan en un acordeón (flecha derecha
+  plegado, abajo desplegado); con una única categoría se muestran todos.
+  El panel y sus cabeceras tienen esquinas redondeadas y fundido dinámico de
+  scroll arriba y abajo (`sombras_scroll_dinamicas_inset`) al desplazarse.
+  Álbumes, artistas y listas abren su vista; las canciones se reproducen creando
+  la cola con los resultados sin rutas repetidas y admiten selección múltiple y
+  menú contextual. Cerrar con `Esc`, botón o `Ctrl+F` conserva el texto; al
+  reabrir se restaura con el alcance de la vista actual. `Ctrl+F` con la búsqueda
+  abierta la limpia y resetea su alcance sin animación ni cierre. Vaciar el texto
+  no cierra ni cambia el alcance; Backspace con el campo vacío resetea el chip a
+  «Todo» (si ya está en «Todo» no hace nada). La X cierra con o sin texto. Clic
+  fuera cierra conservando el texto salvo en topbar (solo Ordenar la cierra),
+  barra del reproductor con sus modales/popup, vista inmersiva, caja,
+  resultados y selector; el clic fuera además sigue hasta la vista de fondo
+  (abre el álbum, activa la fila, etc.) y hover/scroll funcionan sin cerrarla. Cambiar de
+  categoría o usar el sidebar y pasar al mini la cierran. Pulsar Atrás en el
+  topbar con la búsqueda abierta no la cierra: actualiza el chip y los resultados
+  a la nueva vista. En modo teclado `Tab` recorre chip, campo, borrar y X
+  (y el selector con flechas/`Enter`); las flechas recorren resultados como
+  capa con prioridad sobre la vista de fondo (cabeceras, álbumes, artistas,
+  listas y canciones; selección múltiple incluida), `Enter` activa y `Esc` sale
+  devolviendo el foco al botón de búsqueda. Sin modo teclado, `↑`/`↓` también
+  seleccionan las filas de resultado (saltando cabeceras) y `Enter` las activa
+  sin salir del campo. Al cerrar la caja se funde hasta
+  opacidad 0. La vista de fondo no se filtra ni cambia.
 - [x] Barras de scroll con acento por vista, visibilidad por modo (`AlPasar`/
   `AlAcercarse`), grosor 2→6 px animado, fundido, arrastre del rodillo, clic en
   carril, `con_inset_superior` bajo la barra y `con_inset_inferior` sobre la barra
@@ -622,8 +666,8 @@ Reglas:
   mientras los demás favoritos se compactan y desplazan con muelles (solo durante
   el arrastre). Al soltar, la tarjeta llega con un desplazamiento suave de 320 ms
   sin parpadeo de opacidad. El orden es manual e
-  independiente de «Ordenar»; la búsqueda y el filtro de carpeta filtran ambas
-  secciones. Con búsqueda activa o un filtro de carpeta distinto de «Todas» no se
+  independiente de «Ordenar»; el filtro de carpeta filtra ambas
+  secciones. Con un filtro de carpeta distinto de «Todas» no se
   reordena y, al intentar arrastrar un favorito, aparece el aviso general «Debes
   mostrar todo para ordenar tus favoritos». En teclado el cursor recorre favoritos y «TODOS» como filas
   independientes de las mismas columnas (las flechas cruzan de sección en la
@@ -796,9 +840,9 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   pulsarse en cualquier punto (enfocando su interruptor), salvo «Instalación
   inmediata», que solo alterna desde su interruptor; los botones internos
   de una tarjeta no tocan el interruptor y el clic en el propio `Interruptor`
-  corta la propagación para no alternar dos veces. El `BUCLE` de la barra de
-  título comparte un chip con fondo `panel` (hover de la paleta) con su etiqueta
-  y se alterna pulsando el chip o el interruptor.
+  corta la propagación para no alternar dos veces. El `BUCLE` del modal de cola
+  comparte un chip con fondo `panel` (hover de la paleta) con su etiqueta y se
+  alterna pulsando el chip o el interruptor.
 - [x] Cada ajuste en su tarjeta: interruptores con `panel_alt` y borde; filas
   sin interruptor solo con borde; interruptor para asociar archivos (oculto en
   MSIX) y botón de aplicaciones predeterminadas dentro de asociaciones
@@ -843,7 +887,7 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   acotado al viewport como Ajustes; scroll y sombras del modal de «Letras
   encontradas»; franja de arrastre superior en la inmersiva maximizada; sombra
   común en menús, desplegables y opciones; menú de opciones de lista con estilo
-  y animación de menú contextual; buscador oculto en Cola y Listas principal;
+  y animación de menú contextual; buscador disponible en todas las vistas;
   tarjetas de listas y artistas con superficies neutras del tema; avisos con
   fondo sólido `panel_alt` (sin transparencia ni blur).
 - [x] Pulido de medidas: esquinas izquierdas de contenido y mini a 12 px, relleno de la topbar de 6 px simétrico (alto 38 px), listas de pistas de álbum/artista/lista/canciones/favoritos/cola centradas con ancho máximo de 800 px (`ANCHO_MAX_LISTA_PISTAS`, `PADDING_BARRA_TITULO`, `RADIO_TARJETA` en `tema.rs`) y rejillas principales de artistas y listas centradas a 800 px con 2 columnas por debajo de 600 px de contenido; resplandor del álbum en curso aplicado a la portada en la rejilla y a la carátula grande del detalle solo si esa pista suena (doble sombra de 4 px al 65 % + 8 px al 32 %, sin ampliar el alcance; el fondo de la tarjeta no lleva sombra); el lector de letras pinta fundido de scroll en ambas pestañas; la rejilla de álbumes hace un pestañeo de opacidad al cambiar de columnas (110 ms de salida + 180 ms de entrada, intercambio en opacidad 0, espera sin tocar la rejilla mientras se redimensiona hasta que cambian las columnas y respeta `reduce_motion`).
@@ -865,9 +909,9 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 - [x] Sexta pasada de pulido: apariencia de menú contextual (marco de 2 px,
   borde izquierdo de 4 px y compensación de relleno en opciones con submenú);
   abrir el buscador con el ratón cierra de inmediato el cuadro de orden y abrir
-  el orden recoge el buscador vacío; bienvenida con la barra de título adaptada
-  (isotipo, arrastre y botones de ventana en Windows) y contenido centrado sobre
-  el fondo del tema sin tarjeta.
+  el orden cierra el buscador aunque tenga texto (conservando la consulta);
+  bienvenida con la barra de título adaptada (isotipo, arrastre y botones de
+  ventana en Windows) y contenido centrado sobre el fondo del tema sin tarjeta.
 - [x] Séptima pasada de pulido: desplegables de Ajustes medidos por su opción
   más ancha, alineados a la derecha del disparador y con anillo de foco en modo
   teclado; selector de nivel de color enfocable y navegable con flechas/`Enter`
@@ -876,8 +920,7 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   sidebar expandido tiñe texto, recuento y pista con el acento del icono sin
   afectar a la categoría seleccionada; todos los modales salvo Ajustes y Atajos
   limitan su alto con margen de 24 px y scroll interno (incluidos formulario de
-  lista y confirmación); «Quitar búsqueda» centrado justo bajo el mensaje en
-  Canciones sin resultados.
+  lista y confirmación); mensaje de Canciones sin resultados centrado.
 - [x] Iteración de diseño: `scripts/win.ps1 -Modo dev` sondea `src/`,
   `recursos/`, `Cargo.toml` y `build.rs`, recompila el perfil `dev` (app a
   `opt-level = 0` y solo tablas de líneas; dependencias a 3 sin depuración;
@@ -899,11 +942,16 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
 ### Distribución y releases
 
 - [x] Release en GitHub (`.github/workflows/release.yml`, tag `vX.Y.Z` = versión
-  de `Cargo.toml`): `retroly.msi` (WiX v5, `instalador/Retroly.wxs` +
-  `scripts/instalador.ps1`, por usuario sin administrador y sin firmar; asistente
-  en español, inglés y chino según el idioma de Windows (inglés por defecto), con
-  bienvenida, elección de accesos directos en Inicio/Escritorio, confirmación,
-  progreso y fin con «Abrir Retroly»), `retroly.appimage` (linuxdeploy +
+  de `Cargo.toml`): `retroly.exe` (el propio `Retroly.exe` versionado;
+  `src/utils/instalador.rs` + `src/ui/instalador.rs`, por usuario sin
+  administrador y sin firmar; al ejecutarse con otro nombre o `--instalar` abre
+  el asistente GPUI propio de 520×360 sin marco, con las esquinas
+  redondeadas y la sombra/borde nativos de Windows igual que la mini, y fondo
+  degradado verde oscuro→negro, checks de escritorio e Inicio apagados por
+  defecto, progreso con cierre bloqueado, «¡Listo! Es todo tuyo» y «Abrir
+  Retroly»; sin MSI/WiX ni compresión; el desinstalador tiene el check «Quitar
+  mis ajustes y datos»; migra la instalación MSI anterior y atiende `/quiet` y
+  `--desinstalar[-silencioso]`), `retroly.appimage` (linuxdeploy +
   appimagetool en Ubuntu 22.04 con `scripts/linux.sh appimage` +
   `scripts/appimage.sh`) y `SHA256SUMS.txt`; enlaces de descarga en el README.
   Limpieza explícita en `scripts/win.ps1` y `scripts/linux.sh` («Hacer
@@ -917,10 +965,11 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   activa o no `actualizacion_automatica`, botón «Buscar actualización» en
   Ajustes («Buscando…» → «Descargando…» → «Instalar»), aviso «Descargando
   actualización», verificación SHA-256 (`sha2`) contra `SHA256SUMS.txt` y
-  descarga en `cache/actualizaciones` (en Windows `retroly_<versión>.msi` →
-  `retroly_<versión>.exe` → `retroly.msi`; en Linux
-  `retroly_<versión>.appimage` → `retroly.appimage`; 0.3.8 publica ambos
-  nombres y desde 0.3.9 solo los versionados; la descarga usa un agente sin el timeout global de 15 s
+  descarga en `cache/actualizaciones` (en Windows `retroly_<versión>.exe` →
+  `retroly.exe`; en Linux `retroly_<versión>.appimage` → `retroly.appimage`;
+  0.3.8 publica ambos nombres y desde 0.3.9 solo los versionados; el
+  instalador `.exe` propio se publica versionado y como `retroly.exe`; la
+  descarga usa un agente sin el timeout global de 15 s
   de las consultas JSON). `lista.json` guarda el SHA-256 verificado y se
   re-verifica al arrancar y antes de instalar; una instalación fallida no se
   repite sola al arrancar (deja los botones) y se limpian los instaladores
@@ -933,8 +982,9 @@ ejecutar, y `//NoRevisadoLinux` en las piezas nativas sin comprobar. Ventana pri
   inmediata» y «Detener actualizaciones», en rojo) solo alternan desde su
   interruptor. «Detener actualizaciones» (`actualizaciones_detenidas`) oculta
   la tarjeta de actualizaciones y la fila del sidebar, y no busca ni
-  instala nada. Instalar guarda sesión y notas, instala y relanza (MSI
-  con `msiexec /qn /norestart` o `.exe` con `/quiet` en Windows; reemplazo del
+  instala nada. Instalar guarda sesión y notas, instala y relanza (el
+  instalador `.exe` propio con `/quiet`, que se reemplaza y relanza; las
+  versiones anteriores usaban MSI con `msiexec /qn /norestart`; reemplazo del
   AppImage o guardado en Descargas sin sobrescribir en Linux) y al reiniciar
   muestra una vez el
   modal «Actualizado», con las notas

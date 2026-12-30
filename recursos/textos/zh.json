@@ -86,10 +86,7 @@
   "album.no_encontrado": "未找到专辑",
   "pistas.sin_resultados": "没有符合搜索条件的曲目",
 
-  "buscar.album": "在此专辑中搜索…",
-  "buscar.artista": "在此艺术家中搜索…",
-  "buscar.lista": "在此歌单中搜索…",
-  "buscar.aqui": "在此搜索",
+  "buscar.aqui": "你在找什么？",
 
   "orden.pistas": "曲目数",
   "orden.nombre": "名称 (A-Z)",
@@ -404,5 +401,24 @@
   "actualizado.titulo": "已更新",
   "actualizado.version": "Retroly {version}",
   "actualizado.gracias": "感谢使用 Retroly，在这里查看更新内容：",
-  "actualizado.ver_cambios": "在 GitHub 查看更改"
+  "actualizado.ver_cambios": "在 GitHub 查看更改",
+
+  "instalador.titulo": "安装点复古未来主义的东西",
+  "instalador.subtitulo": "Retroly 旨在成为你本地媒体的轻量替代品",
+  "instalador.icono_escritorio": "创建桌面图标",
+  "instalador.icono_inicio": "在开始菜单创建图标",
+  "instalador.instalar": "安装…",
+  "instalador.reinstalar": "重新安装",
+  "instalador.ya_instalado": "你已经安装过了",
+  "instalador.instalando": "正在安装…",
+  "instalador.listo": "搞定！都是你的了",
+  "instalador.abrir": "打开 Retroly",
+  "instalador.error_titulo": "安装失败",
+  "instalador.error_desinstalar": "卸载失败",
+  "instalador.reintentar": "重试",
+  "instalador.desinstalar_titulo": "要告别了吗？",
+  "instalador.desinstalar_texto": "将从这台电脑上移除 Retroly。你的设置、歌单和音乐库不会被删除。",
+  "instalador.desinstalar": "卸载",
+  "instalador.desinstalando": "正在卸载…",
+  "instalador.quitar_datos": "删除我的设置和数据"
 }

@@ -86,10 +86,7 @@
   "album.no_encontrado": "Álbum no encontrado",
   "pistas.sin_resultados": "Ninguna pista coincide con la búsqueda",
 
-  "buscar.album": "Buscar en este álbum…",
-  "buscar.artista": "Buscar en este artista…",
-  "buscar.lista": "Buscar en esta lista…",
-  "buscar.aqui": "Buscar aquí",
+  "buscar.aqui": "¿Qué buscas?",
 
   "orden.pistas": "Nº de pistas",
   "orden.nombre": "Nombre (A-Z)",
@@ -403,5 +400,24 @@
   "actualizado.titulo": "Actualizado",
   "actualizado.version": "Retroly {version}",
   "actualizado.gracias": "Gracias por seguir usando Retroly, revisa los cambios aquí:",
-  "actualizado.ver_cambios": "Ver cambios en GitHub"
+  "actualizado.ver_cambios": "Ver cambios en GitHub",
+
+  "instalador.titulo": "Instalemos algo retro-futurista",
+  "instalador.subtitulo": "Retroly busca ser una alternativa ligera a tu multimedia local",
+  "instalador.icono_escritorio": "Crear icono del escritorio",
+  "instalador.icono_inicio": "Crear icono en el menú Inicio",
+  "instalador.instalar": "Instalar…",
+  "instalador.reinstalar": "Reinstalar",
+  "instalador.ya_instalado": "Ya lo tienes instalado",
+  "instalador.instalando": "Instalando…",
+  "instalador.listo": "¡Listo! Es todo tuyo",
+  "instalador.abrir": "Abrir Retroly",
+  "instalador.error_titulo": "No se pudo instalar",
+  "instalador.error_desinstalar": "No se pudo desinstalar",
+  "instalador.reintentar": "Reintentar",
+  "instalador.desinstalar_titulo": "¿Es un adiós?",
+  "instalador.desinstalar_texto": "Se quitará Retroly de este equipo. Tus ajustes, listas y colección no se tocan.",
+  "instalador.desinstalar": "Desinstalar",
+  "instalador.desinstalando": "Desinstalando…",
+  "instalador.quitar_datos": "Quitar mis ajustes y datos"
 }

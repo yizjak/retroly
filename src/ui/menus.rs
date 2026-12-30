@@ -252,8 +252,16 @@ impl Raiz {
         posicion: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let Some(ambito) = self.ambito_seleccion_actual() else {
-            return;
+        let ambito = if self.buscador_abierto
+            && self.seleccion_lista.as_ref().is_some_and(|seleccion| {
+                seleccion.ambito == crate::ui::seleccion::Ambito::Resultados
+            }) {
+            crate::ui::seleccion::Ambito::Resultados
+        } else {
+            let Some(ambito) = self.ambito_seleccion_actual() else {
+                return;
+            };
+            ambito
         };
         let Some(seleccion) = self
             .seleccion_lista

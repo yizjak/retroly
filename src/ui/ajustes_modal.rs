@@ -412,6 +412,7 @@ impl Raiz {
         self.ajustes_modal = Some(estado);
         self.atajos_modal = None;
         self.info_pista_modal = None;
+        self.cola_modal = None;
         self.cerrar_menu_cancion_sin_animacion(cx);
         self.cerrar_menu_album(cx);
         cx.notify();

@@ -190,6 +190,12 @@ pub const ANCHO_LATERAL: f32 = 210.0;
 pub const ANCHO_LATERAL_CONTRAIDO: f32 = 50.0;
 /// Radio de las esquinas izquierdas de la tarjeta de contenido (topbar + vista).
 pub const RADIO_TARJETA: f32 = 12.0;
+/// Ventana fija del instalador propio.
+pub const INSTALADOR_ANCHO: f32 = 520.0;
+pub const INSTALADOR_ALTO: f32 = 360.0;
+/// Fondo del instalador: degradado vertical de verde muy oscuro a negro.
+pub const INSTALADOR_FONDO_ARRIBA: u32 = 0x0B1F18;
+pub const INSTALADOR_FONDO_ABAJO: u32 = 0x000000;
 /// Ancho máximo centrado de las listas de pistas en los detalles.
 pub const ANCHO_MAX_LISTA_PISTAS: f32 = 800.0;
 /// Duración de la animación de contraer/expandir el sidebar.
@@ -212,6 +218,18 @@ pub const ALFA_BARRA_TITULO: u8 = 0xD2;
 pub const ANCHO_MAX_BARRA_FLOTANTE: f32 = 4.0 * LADO_PORTADA + 3.0 * ESPACIO_L;
 /// Opacidad de la barra del reproductor flotante (deja ver el contenido detrás).
 pub const ALFA_BARRA_FLOTANTE: u8 = 0xCC;
+/// Opacidad de la lupa del buscador (blanco/negro del tema, sin ser opaco).
+pub const ALFA_ICONO_BUSQUEDA: u8 = 0xB8;
+/// Caja de búsqueda centrada en la barra de título.
+pub const ANCHO_CAJA_BUSQUEDA: f32 = 420.0;
+pub const RECORTE_BUSQUEDA: f32 = 4.0;
+/// Desplazamiento de la sombra dura retro de la caja de búsqueda.
+pub const DESPLAZAMIENTO_SOMBRA_BUSQUEDA: f32 = 4.0;
+/// Menú desplegable del alcance de búsqueda.
+pub const ANCHO_SELECTOR_BUSQUEDA: f32 = 190.0;
+pub const ALTO_OPCION_SELECTOR_BUSQUEDA: f32 = 34.0;
+/// Altura libre que se deja entre los resultados y la barra flotante.
+pub const MARGEN_RESULTADOS_SOBRE_BARRA: f32 = 100.0;
 /// Radio de desenfoque del fondo de la barra flotante.
 pub const DESENFOQUE_BARRA_FLOTANTE: f32 = 16.0;
 /// Radio de desenfoque del fondo del panel derecho de la mini.
@@ -243,7 +261,7 @@ pub const PALETA_OSCURA: Paleta = Paleta {
     panel_alt: 0x232323,
     texto: 0xe6e6e6,
     texto_tenue: 0x8a8a8a,
-    acento: 0x94da19,
+    acento: 0x46a359,
     borde: 0x2e2e2e,
     peligro: 0xff6b6b,
     sobre_acento: 0x0e0e0e,
@@ -255,7 +273,7 @@ pub const PALETA_CLARA: Paleta = Paleta {
     panel_alt: 0xd8d8d8,
     texto: 0x1a1a1a,
     texto_tenue: 0x5c5c5c,
-    acento: 0x246200,
+    acento: 0x1d8139,
     borde: 0xc3c3c3,
     peligro: 0xb3261e,
     sobre_acento: 0xffffff,

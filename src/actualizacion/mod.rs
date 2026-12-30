@@ -2,8 +2,8 @@
 //!
 //! - [`comprobar`] consulta `releases/latest` y devuelve la release solo si es
 //!   más nueva que `CARGO_PKG_VERSION`.
-//! - [`descargar`] baja el asset del SO (`retroly_<versión>.exe`, o
-//!   `retroly.msi` si falta, / `retroly.appimage`), verifica su SHA-256 contra
+//! - [`descargar`] baja el asset del SO (`retroly_<versión>.exe` o
+//!   `retroly.exe` / `retroly.appimage`), verifica su SHA-256 contra
 //!   `SHA256SUMS.txt` y lo deja en la caché junto a un `lista.json` para
 //!   restaurar el estado «lista» tras reiniciar.
 //! - [`leer_pendiente`] / [`guardar_pendiente`] / [`borrar_pendiente`] y

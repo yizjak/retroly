@@ -22,8 +22,8 @@ use crate::coleccion::models::Pista;
 use crate::comps::controles::{BotonRetro, ColoresBoton, TamanoBoton};
 use crate::comps::interaccion::Marquesina;
 use crate::comps::scroll::{
-    BarraScroll, RuedaSuave, lista_virtual, lista_virtual_con_tope, muestreo_scroll,
-    sombra_superior_bajo_barra,
+    BarraScroll, RuedaSuave, lista_virtual, lista_virtual_con_tope, lista_virtual_en_modal,
+    muestreo_scroll, sombra_superior_bajo_barra,
 };
 use crate::comps::tokens::{
     ALTO_BARRA_TITULO, ALTO_INSIGNIA, ICONO_M, ICONO_S, INTERLINEADO_INSIGNIA,
@@ -142,7 +142,8 @@ impl Raiz {
                     CategoriaColeccion::Artistas => self.render_artistas(paleta, window, cx),
                     CategoriaColeccion::Favoritos => self.render_favoritos(paleta, window, cx),
                     CategoriaColeccion::Listas => self.render_listas(paleta, window, cx),
-                    CategoriaColeccion::ColaActual => self.render_cola(paleta, window, cx),
+                    // Legado: la cola ya no es una categoría del sidebar.
+                    CategoriaColeccion::ColaActual => self.render_albumes(paleta, window, cx),
                 };
                 let sin_cabecera = self.vista_sin_cabecera();
                 let radio_tarjeta = crate::tema::ajustar_a_dispositivo(
@@ -1599,7 +1600,7 @@ impl Raiz {
                                     debil_click
                                         .update(cx, |this, cx| {
                                             this.vista = Vista::Lista(id);
-                                            this.ocultar_buscador_si_vacio(cx);
+                                            this.cerrar_buscador_sin_foco(cx);
                                             this.salida_atras = false;
                                             this.seleccion_lista = None;
                                             this.cursor_lista = None;
@@ -2204,16 +2205,26 @@ impl Raiz {
             .into_any_element()
     }
 
-    fn render_cola(
+    /// Lista de la cola dentro del modal: alto ajustado a sus filas con tope.
+    pub(crate) fn render_lista_cola_modal(
         &mut self,
         paleta: PaletaAlbum,
-        _window: &mut Window,
+        alto_maximo: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let total = self.cola.pistas().len();
-        let fondo_pagina = color(paleta.fondo);
+        let fondo_pagina = color(crate::tema::panel());
         if total == 0 {
-            return estado_vacio(cadena(Clave::ColaVacia), None);
+            return div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .w_full()
+                .h(px(ALTO_FILA_LISTA * 2.0))
+                .text_size(px(TEXTO_M))
+                .text_color(color(texto_tenue()))
+                .child(cadena(Clave::ColaVacia))
+                .into_any_element();
         }
         let pistas: Arc<Vec<Pista>> = Arc::new(self.cola.pistas().to_vec());
         let reproduciendo = self.reproduciendo;
@@ -2252,12 +2263,10 @@ impl Raiz {
             ancho.min(ANCHO_MAX_LISTA_PISTAS)
         };
 
-        let lista = lista_virtual_con_tope(
+        let lista = lista_virtual_en_modal(
             "lista-cola",
             total,
             &self.handle_cola,
-            ALTO_BARRA_TITULO,
-            espacio_barra_play(self.factor_seek.get()),
             acento,
             fondo_pagina,
             move |rango, _, cx| {
@@ -2287,10 +2296,7 @@ impl Raiz {
                                 a.tipo == TipoArrastreFila::Cola && a.indice == indice
                             });
                         let debil_click = debil_filas.clone();
-                        let debil_menu = debil_filas.clone();
                         let debil_hover = debil_filas.clone();
-                        let ruta_menu = ruta.clone();
-                        let titulo_menu = titulo.clone();
                         let orden_click = orden_rutas.clone();
                         let indice_fantasma_asa = indice_fantasma.clone();
                         let celda_fantasma_asa = celda_fantasma.clone();
@@ -2462,29 +2468,6 @@ impl Raiz {
                                     })
                                     .ok();
                             })
-                            .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
-                                debil_menu
-                                    .update(cx, |this, cx| {
-                                        if this.hay_seleccion(&Ambito::Cola)
-                                            && !this.busqueda_activa()
-                                        {
-                                            this.abrir_menu_seleccion(evento.position, cx);
-                                        } else {
-                                            this.abrir_menu_cancion(
-                                                ruta_menu.clone(),
-                                                titulo_menu.clone(),
-                                                OrigenCancion::Cola,
-                                                Some(indice),
-                                                None,
-                                                None,
-                                                evento.position,
-                                                cx,
-                                            );
-                                        }
-                                    })
-                                    .ok();
-                                cx.stop_propagation();
-                            })
                             .on_hover(move |dentro, _window, cx| {
                                 debil_hover
                                     .update(cx, |this, cx| {
@@ -2510,24 +2493,15 @@ impl Raiz {
             },
         );
         let bounds_arrastre = self.bounds_lista_arrastre.clone();
+        let alto = (total as f32 * ALTO_FILA_LISTA).min(alto_maximo);
         div()
             .relative()
             .flex()
             .flex_col()
-            .flex_1()
-            .min_h(px(0.0))
             .w_full()
-            .child(
-                div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .w_full()
-                    .child(lista)
-                    .child(captura_bounds_lista(bounds_arrastre)),
-            )
+            .h(px(alto))
+            .child(lista)
+            .child(captura_bounds_lista(bounds_arrastre))
             .into_any_element()
     }
 }

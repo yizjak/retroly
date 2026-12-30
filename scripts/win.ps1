@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Punto único para versionar, preparar una entrega de Retroly, crear el
-    instalador MSI, sincronizar con WSL y quitar archivos nulos:
+    instalador EXE, sincronizar con WSL y quitar archivos nulos:
 
       * Subir versión: actualiza `Cargo.toml`, `Cargo.lock` y el manifiesto
         MSIX (`A.B.C.D`). Sin valor pregunta a qué versión pasar; Enter
@@ -26,10 +26,11 @@
         `target\release\`. El paquete sin firmar es el que se sube al Partner
         Center (Microsoft lo firma al publicar); el firmado usa
         `privado\devcert.pfx` y sirve para probarlo en local.
-      * Instalador MSI: compila con `cargo build --release`, ejecuta
-        `scripts\instalador.ps1` (WiX v5) para generar
-        `target\release\retroly.msi` y, si se elige, lo firma con el mismo
-        certificado autofirmado.
+      * Instalador .exe: compila con `cargo build --release`, ejecuta
+        `scripts\instalador.ps1` para copiar `target\release\Retroly.exe` como
+        `target\release\retroly_<versión>.exe` (el propio binario en modo
+        instalador, sin MSI) y, si se elige, lo firma con el mismo certificado
+        autofirmado.
       * Sincronizar con WSL: copia el árbol de trabajo al sistema de archivos
         de WSL (ext4), excluye `target/`, `datos/`, `cache/` y `privado/` y ejecuta
         `scripts/linux.sh` dentro de WSL con la acción pedida.
@@ -44,17 +45,17 @@
         o en ambos.
 
     Sin parámetros pregunta qué hacer (subir versión, release local, MSIX,
-    crear instalador MSI, sincronizar con WSL, quitar archivos nulos, hacer
-    limpieza o modo dev) y, en local/msix/msi, si se firma.
+    crear instalador EXE, sincronizar con WSL, quitar archivos nulos, hacer
+    limpieza o modo dev) y, en local/msix/instalador, si se firma.
 
 .PARAMETER Modo
-    `local` para el ejecutable, `msix` para el paquete de la Store, `msi` para
-    el instalador, `version` para subir la versión, `wsl` para sincronizar con
-    WSL, `nul` para quitar archivos nulos, `limpiar` para hacer limpieza de
-    `target\` o `dev` para recompilar y relanzar al guardar.
+    `local` para el ejecutable, `msix` para el paquete de la Store,
+    `instalador` para el instalador, `version` para subir la versión, `wsl`
+    para sincronizar con WSL, `nul` para quitar archivos nulos, `limpiar` para
+    hacer limpieza de `target\` o `dev` para recompilar y relanzar al guardar.
 
 .PARAMETER Firma
-    `firmar` o `sinfirmar`. Si se omite, se pregunta (local/msix/msi).
+    `firmar` o `sinfirmar`. Si se omite, se pregunta (local/msix/instalador).
 
 .PARAMETER Limpieza
     En `limpiar`: `rutina` (debug, temporales, restos sueltos y PDB; conserva
@@ -107,7 +108,7 @@
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo wsl -ModoWsl check
 
 .EXAMPLE
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo msi
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo instalador
 
 .EXAMPLE
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1 -Modo nul
@@ -120,8 +121,8 @@
 
 .NOTES
     Para el MSIX hace falta `winget install Microsoft.WinAppCli`.
-    Para el instalador MSI hace falta WiX v5 con las extensiones UI y Util
-    (ver `scripts\instalador.ps1`).
+    El instalador .exe no necesita herramientas extra: es el propio
+    `Retroly.exe` compilado (`scripts\instalador.ps1`).
 
     Para sincronizar con WSL hace falta WSL 2 con Ubuntu y `rsync` instalado:
       wsl -d Ubuntu -- sudo apt install -y rsync
@@ -131,7 +132,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('local', 'msix', 'version', 'wsl', 'msi', 'nul', 'limpiar', 'dev')][string]$Modo,
+    [ValidateSet('local', 'msix', 'version', 'wsl', 'instalador', 'nul', 'limpiar', 'dev')][string]$Modo,
     [ValidateSet('firmar', 'sinfirmar')][string]$Firma,
     [ValidateSet('rutina', 'maxima')][string]$Limpieza,
     [ValidateSet('windows', 'wsl', 'ambos')][string]$Donde,
@@ -862,7 +863,7 @@ function Obtener-CertificadoLocal {
         Select-Object -First 1
 }
 
-# Firma Authenticode del .exe o .msi: crea (o reutiliza) un certificado
+# Firma Authenticode del .exe: crea (o reutiliza) un certificado
 # autofirmado, lo marca como de confianza en ESTE equipo y firma el archivo. No
 # acredita la aplicación ante SmartScreen en otros equipos.
 function Firmar-Archivo {
@@ -1116,12 +1117,12 @@ if (-not $Modo) {
         'MSIX para la Microsoft Store',
         'Subir versión',
         'Sincronizar con WSL',
-        'Crear instalador .msi',
+        'Crear instalador .exe',
         'Quitar archivos nulos',
         'Hacer limpieza',
         'Modo dev (recompilar y relanzar al guardar)'
     )
-    $Modo = @('local', 'msix', 'version', 'wsl', 'msi', 'nul', 'limpiar', 'dev')[$indice]
+    $Modo = @('local', 'msix', 'version', 'wsl', 'instalador', 'nul', 'limpiar', 'dev')[$indice]
 }
 
 if ($Modo -eq 'version') {
@@ -1199,19 +1200,25 @@ switch ($Modo) {
     'msix' {
         Empaquetar-Msix
     }
-    'msi' {
+    'instalador' {
         & $instalador
-        $msi = Join-Path $release 'retroly.msi'
-        if (-not (Test-Path -LiteralPath $msi)) {
-            throw "No se generó '$msi'."
+        $textoCargo = [System.IO.File]::ReadAllText((Join-Path $raiz 'Cargo.toml'))
+        $coincidencia = [regex]::Match($textoCargo, '(?m)^version\s*=\s*"(\d+)\.(\d+)\.(\d+)"')
+        if (-not $coincidencia.Success) {
+            throw 'No se pudo leer la versión de Cargo.toml.'
+        }
+        $versionInstalador = '{0}.{1}.{2}' -f $coincidencia.Groups[1].Value, $coincidencia.Groups[2].Value, $coincidencia.Groups[3].Value
+        $instaladorExe = Join-Path $release "retroly_$versionInstalador.exe"
+        if (-not (Test-Path -LiteralPath $instaladorExe)) {
+            throw "No se generó '$instaladorExe'."
         }
         if ($Firma -eq 'firmar') {
-            Firmar-Archivo -Ruta $msi
+            Firmar-Archivo -Ruta $instaladorExe
             Write-Host ''
-            Write-Host "Instalador MSI firmado: $msi" -ForegroundColor Green
+            Write-Host "Instalador .exe firmado: $instaladorExe" -ForegroundColor Green
         } else {
             Write-Host ''
-            Write-Host "Instalador MSI sin firmar: $msi" -ForegroundColor Green
+            Write-Host "Instalador .exe sin firmar: $instaladorExe" -ForegroundColor Green
         }
     }
 }

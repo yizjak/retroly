@@ -38,9 +38,10 @@ use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{
-    RUTA_ICONO_ANTERIOR, RUTA_ICONO_FLECHA_ABAJO, RUTA_ICONO_INFO, RUTA_ICONO_MENU,
-    RUTA_ICONO_MEZCLAR, RUTA_ICONO_MINI, RUTA_ICONO_MUTE, RUTA_ICONO_PAUSA, RUTA_ICONO_PLAY,
-    RUTA_ICONO_QUITAR, RUTA_ICONO_REPETIR, RUTA_ICONO_SIGUIENTE, RUTA_ICONO_VOLUMEN,
+    RUTA_ICONO_ANTERIOR, RUTA_ICONO_COLA, RUTA_ICONO_FLECHA_ABAJO, RUTA_ICONO_INFO,
+    RUTA_ICONO_MENU, RUTA_ICONO_MEZCLAR, RUTA_ICONO_MINI, RUTA_ICONO_MUTE, RUTA_ICONO_PAUSA,
+    RUTA_ICONO_PLAY, RUTA_ICONO_QUITAR, RUTA_ICONO_REPETIR, RUTA_ICONO_SIGUIENTE,
+    RUTA_ICONO_VOLUMEN,
 };
 use crate::tema::{
     ALFA_BARRA_FLOTANTE, ALTO_CAMPO_COMPACTO, ALTO_SEEK, ANCHO_CAMPO_PORCENTAJE,
@@ -545,6 +546,7 @@ impl Raiz {
         self.instante_posicion = std::time::Instant::now();
         self.pendiente_reanudar = None;
         self.info_pista_modal = None;
+        self.cola_modal = None;
         self.modal_elegir_letra = None;
         self.letras_estado = Default::default();
         self.restauracion_pendiente = None;
@@ -803,6 +805,27 @@ impl Raiz {
                 .h(px(LADO_BOTON_ICONO))
                 .into_any_element()
         };
+
+        let debil_cola = debil.clone();
+        let boton_cola = BotonPixelado::nuevo(
+            "cola-barra",
+            RUTA_ICONO_COLA,
+            false,
+            move |_, _, cx| {
+                debil_cola
+                    .update(cx, |this, cx| this.abrir_cola_modal(cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::TituloColaSingular))
+        .foco(self.foco_cola_barra.clone());
+        let boton_cola = con_tooltip(
+            SharedString::from("tip-cola-barra"),
+            cadena(Clave::TituloColaSingular),
+            boton_cola,
+        )
+        .into_any_element();
 
         let boton_menu = if hay_pista && en_coleccion {
             let pista = actual.clone().unwrap_or_else(|| unreachable!());
@@ -1123,6 +1146,7 @@ impl Raiz {
                 .justify_end()
                 .gap(px(ESPACIO_S))
                 .child(pulso)
+                .child(boton_cola)
                 .child(boton_menu)
                 .child(bloque_volumen)
                 .child(boton_mini)

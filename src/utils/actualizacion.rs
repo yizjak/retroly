@@ -2,9 +2,8 @@
 //! versión de Microsoft Store y cómo instalar/relanzar en cada SO.
 //!
 //! - Windows no-MSIX: lanza en oculto un PowerShell que espera al PID actual,
-//!   ejecuta en silencio el instalador (`msiexec /i <msi> /qn /norestart`, o el
-//!   `.exe` con `/quiet` si esa release lo trae) y, si termina bien, abre
-//!   `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`.
+//!   ejecuta en silencio el instalador `.exe` con `/quiet` y, si termina bien,
+//!   abre `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`.
 //! - Linux: si corre como AppImage (`$APPIMAGE`) y la carpeta es escribible,
 //!   copia el nuevo AppImage al lado, conserva el bit ejecutable, lo renombra
 //!   sobre el actual y relanza; si no, lo guarda en `~/Descargas`.
@@ -60,22 +59,9 @@ fn comando_instalador_windows(archivo: &Path, exe: &Path, pid: u32) -> String {
     // Comillas simples de PowerShell: una comilla interna se duplica.
     let archivo_ps = archivo.display().to_string().replace('\'', "''");
     let exe_ps = exe.display().to_string().replace('\'', "''");
-    let es_ejecutable = archivo
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
-    let paso = if es_ejecutable {
-        format!(
-            "$p = Start-Process '{archivo_ps}' -ArgumentList '/quiet' -Wait -PassThru;"
-        )
-    } else {
-        format!(
-            "$p = Start-Process msiexec -ArgumentList '/i','\"{archivo_ps}\"','/qn','/norestart' -Wait -PassThru;"
-        )
-    };
     format!(
         "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
-         {paso} \
+         $p = Start-Process '{archivo_ps}' -ArgumentList '/quiet' -Wait -PassThru; \
          if ($p.ExitCode -in 0,3010 -and (Test-Path '{exe_ps}')) {{ Start-Process '{exe_ps}' }}"
     )
 }
@@ -127,9 +113,7 @@ fn instalar_linux(archivo: &Path) -> Result<Instalacion, String> {
                     let ruta_ps = destino.display().to_string();
                     std::process::Command::new("sh")
                         .arg("-c")
-                        .arg(
-                            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec \"$2\"",
-                        )
+                        .arg("while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec \"$2\"")
                         .arg("sh")
                         .arg(pid.to_string())
                         .arg(&ruta_ps)
@@ -195,10 +179,8 @@ mod pruebas {
     #[cfg(target_os = "linux")]
     #[test]
     fn no_sobrescribe_una_descarga_existente() {
-        let carpeta = std::env::temp_dir().join(format!(
-            "retroly-prueba-descargas-{}",
-            std::process::id()
-        ));
+        let carpeta =
+            std::env::temp_dir().join(format!("retroly-prueba-descargas-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&carpeta);
         std::fs::create_dir_all(&carpeta).unwrap();
         let nombre = Path::new("retroly.appimage");
@@ -224,12 +206,12 @@ mod pruebas {
     #[cfg(windows)]
     #[test]
     fn comando_windows_escapa_comillas_y_espacios() {
-        let archivo = Path::new(r"C:\Users\O'Brien\App Data\retroly.msi");
+        let archivo = Path::new(r"C:\Users\O'Brien\App Data\retroly_0.3.9.exe");
         let exe = Path::new(r"C:\Users\O'Brien\App Data\Retroly.exe");
         let comando = comando_instalador_windows(archivo, exe, 4321);
         assert!(comando.contains("Wait-Process -Id 4321"));
         assert!(comando.contains(
-            r#"'/i','"C:\Users\O''Brien\App Data\retroly.msi"','/qn','/norestart'"#
+            r"Start-Process 'C:\Users\O''Brien\App Data\retroly_0.3.9.exe' -ArgumentList '/quiet' -Wait -PassThru"
         ));
         assert!(comando.contains(r"Test-Path 'C:\Users\O''Brien\App Data\Retroly.exe'"));
     }

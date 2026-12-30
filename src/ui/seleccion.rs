@@ -22,6 +22,7 @@ pub(super) enum ZonaLista {
     Lista,
     Listas,
     Cola,
+    Resultados,
 }
 
 /// Posición del cursor de teclado dentro de una zona.
@@ -43,6 +44,7 @@ pub(super) enum Ambito {
     Canciones,
     Lista(u64),
     Cola,
+    Resultados,
 }
 
 impl Ambito {
@@ -357,7 +359,7 @@ impl Raiz {
         shift: bool,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.busqueda_activa() || !(self.hay_seleccion(ambito) || shift) {
+        if !(self.hay_seleccion(ambito) || shift) {
             return false;
         }
         if !self.hay_seleccion(ambito) {
@@ -409,6 +411,9 @@ impl Raiz {
 
     /// Ámbito del listado visible (detalle o categoría principal).
     pub(super) fn ambito_seleccion_actual(&self) -> Option<Ambito> {
+        if self.buscador_abierto {
+            return Some(Ambito::Resultados);
+        }
         match &self.vista {
             Vista::Album(indice) => self
                 .coleccion
@@ -420,7 +425,6 @@ impl Raiz {
             Vista::Principal => match self.categoria {
                 CategoriaColeccion::Favoritos => Some(Ambito::Favoritos),
                 CategoriaColeccion::Canciones => Some(Ambito::Canciones),
-                CategoriaColeccion::ColaActual => Some(Ambito::Cola),
                 _ => None,
             },
         }
@@ -451,6 +455,18 @@ impl Raiz {
         let Some(cursor) = self.cursor_lista.clone() else {
             return;
         };
+        if self.buscador_abierto && cursor.zona == ZonaLista::Resultados {
+            let total = self.filas_resultados_visibles().len();
+            if total == 0 {
+                self.cursor_lista = None;
+            } else if cursor.indice >= total {
+                self.cursor_lista = Some(CursorLista {
+                    zona: ZonaLista::Resultados,
+                    indice: 0,
+                });
+            }
+            return;
+        }
         let total = match (&self.vista, cursor.zona) {
             (Vista::Principal, ZonaLista::Albumes)
                 if self.categoria == CategoriaColeccion::Albumes =>
@@ -471,11 +487,6 @@ impl Raiz {
                 if self.categoria == CategoriaColeccion::Favoritos =>
             {
                 Some(self.favoritos_visibles().len())
-            }
-            (Vista::Principal, ZonaLista::Cola)
-                if self.categoria == CategoriaColeccion::ColaActual =>
-            {
-                Some(self.cola.pistas().len())
             }
             (Vista::Principal, ZonaLista::Listas)
                 if self.categoria == CategoriaColeccion::Listas =>
@@ -510,6 +521,13 @@ impl Raiz {
 
     /// Zona, total y columnas de la lista visible para el teclado.
     pub(super) fn contexto_cursor(&self, window: &Window) -> Option<(ZonaLista, usize, usize)> {
+        if self.buscador_abierto {
+            return Some((
+                ZonaLista::Resultados,
+                self.filas_resultados_visibles().len(),
+                1,
+            ));
+        }
         let ancho_contenido =
             (a_diseno(f32::from(window.viewport_size().width)) - self.ancho_lateral).max(1.0);
         match &self.vista {
@@ -531,9 +549,7 @@ impl Raiz {
                 CategoriaColeccion::Favoritos => {
                     Some((ZonaLista::Favoritos, self.favoritos_visibles().len(), 1))
                 }
-                CategoriaColeccion::ColaActual => {
-                    Some((ZonaLista::Cola, self.cola.pistas().len(), 1))
-                }
+                CategoriaColeccion::ColaActual => None,
                 CategoriaColeccion::Listas => {
                     let total = self.listas.listas.len();
                     let ancho = (ancho_contenido - 32.0).max(200.0);

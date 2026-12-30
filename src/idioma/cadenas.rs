@@ -134,9 +134,6 @@ claves! {
     PistasSinResultadosDetalle => "pistas.sin_resultados",
 
     // Búsqueda de la barra de título.
-    BuscarAlbum => "buscar.album",
-    BuscarArtista => "buscar.artista",
-    BuscarLista => "buscar.lista",
     BuscarAqui => "buscar.aqui",
 
     // Panel de orden.
@@ -468,6 +465,26 @@ claves! {
     BienvenidaUsarPorDefecto => "bienvenida.usar_por_defecto",
     BienvenidaAceptar => "bienvenida.aceptar",
     BienvenidaSalir => "bienvenida.salir",
+
+    // Instalador y desinstalador propios de Windows.
+    InstaladorTitulo => "instalador.titulo",
+    InstaladorSubtitulo => "instalador.subtitulo",
+    InstaladorIconoEscritorio => "instalador.icono_escritorio",
+    InstaladorIconoInicio => "instalador.icono_inicio",
+    InstaladorInstalar => "instalador.instalar",
+    InstaladorReinstalar => "instalador.reinstalar",
+    InstaladorYaInstalado => "instalador.ya_instalado",
+    InstaladorInstalando => "instalador.instalando",
+    InstaladorListo => "instalador.listo",
+    InstaladorAbrir => "instalador.abrir",
+    InstaladorErrorTitulo => "instalador.error_titulo",
+    InstaladorErrorDesinstalar => "instalador.error_desinstalar",
+    InstaladorReintentar => "instalador.reintentar",
+    InstaladorDesinstalarTitulo => "instalador.desinstalar_titulo",
+    InstaladorDesinstalarTexto => "instalador.desinstalar_texto",
+    InstaladorDesinstalar => "instalador.desinstalar",
+    InstaladorDesinstalando => "instalador.desinstalando",
+    InstaladorQuitarDatos => "instalador.quitar_datos",
 }
 
 /// Cadena con marcas sustituidas, p. ej. `{nombre}`.

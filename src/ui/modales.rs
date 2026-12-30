@@ -13,7 +13,7 @@ use gpui::{
 use crate::comps::tokens::px;
 
 use crate::ajustes::{self, IdiomaPreferido, MAX_CARPETAS, TemaAplicacion};
-use crate::comps::controles::{BotonRetro, ColoresBoton, TamanoBoton};
+use crate::comps::controles::{BotonRetro, ColoresBoton, Interruptor, TamanoBoton};
 use crate::comps::overlays::{
     alto_modal, boton_cerrar_modal, cabecera_modal,
     espera_animacion_modal, modal_animado, mover_seleccion, panel_modal_con_acento, titulo_modal,
@@ -26,7 +26,7 @@ use crate::ui::ajustes_modal::{
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, muestreo_scroll, sombras_scroll_dinamicas_inset,
 };
-use crate::comps::tokens::{familia_titulo, familia_ui};
+use crate::comps::tokens::{ALTO_BOTON_TEXTO_COMPACTO, a_diseno, familia_titulo, familia_ui};
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
 use crate::coleccion::metadata::{leer_propiedades_audio, PropiedadesAudio};
@@ -124,6 +124,7 @@ impl Raiz {
         let modal = ModalSimple::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
         self.atajos_modal = Some(modal);
         self.info_pista_modal = None;
+        self.cola_modal = None;
         self.cerrar_menu_cancion_sin_animacion(cx);
         self.cerrar_menu_album(cx);
         cx.notify();
@@ -304,6 +305,7 @@ impl Raiz {
         }
         self.info_pista_modal = Some(modal);
         self.atajos_modal = None;
+        self.cola_modal = None;
         self.cerrar_menu_cancion_sin_animacion(cx);
         cx.notify();
     }
@@ -653,6 +655,189 @@ impl Raiz {
     }
 
     // -----------------------------------------------------------------
+    // Cola
+    // -----------------------------------------------------------------
+
+    pub(super) fn abrir_cola_modal(&mut self, cx: &mut Context<Self>) {
+        if self.cola_modal.is_some() {
+            return;
+        }
+        let modal = ModalSimple::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
+        self.cola_modal = Some(modal);
+        self.atajos_modal = None;
+        self.info_pista_modal = None;
+        self.cerrar_menu_cancion_sin_animacion(cx);
+        cx.notify();
+    }
+
+    pub(super) fn cerrar_cola_modal(&mut self, cx: &mut Context<Self>) {
+        let Some(modal) = &mut self.cola_modal else {
+            return;
+        };
+        if modal.cerrando {
+            return;
+        }
+        modal.cerrando = true;
+        modal.generacion = modal.generacion.wrapping_add(1);
+        let generacion = modal.generacion;
+        let espera = espera_animacion_modal(cx.reduce_motion());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(espera).await;
+            this.update(cx, |this, cx| {
+                if this
+                    .cola_modal
+                    .as_ref()
+                    .is_some_and(|m| m.cerrando && m.generacion == generacion)
+                {
+                    this.cola_modal = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn render_cola_modal(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if let Some(modal) = self.cola_modal.as_mut() {
+            if modal.foco_inicial_pendiente {
+                modal.foco_previo = window.focused(cx);
+                modal.foco_inicial_pendiente = false;
+                let foco = modal.foco_panel.clone();
+                window.focus(&foco, cx);
+            }
+        }
+        let (foco_panel, foco_cerrar, cerrando, generacion, foco_previo) = {
+            let modal = self.cola_modal.as_ref()?;
+            (
+                modal.foco_panel.clone(),
+                modal.foco_cerrar.clone(),
+                modal.cerrando,
+                modal.generacion,
+                modal.foco_previo.clone(),
+            )
+        };
+        let paleta = if self.estado_pantalla
+            == crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada
+        {
+            self.paleta_reproduccion(cx)
+        } else {
+            self.paleta_modal(cx)
+        };
+        let acento = color(paleta.acento);
+        let debil = cx.entity().downgrade();
+        let debil_cerrar = debil.clone();
+        let foco_raiz = self.foco_raiz.clone();
+        let foco_bucle = self.foco_bucle_modal.clone();
+        let foco_chip = self.foco_bucle_modal.clone();
+        let debil_bucle = debil.clone();
+        let debil_chip = debil.clone();
+        let etiqueta_bucle = cadena(Clave::ComunBucle);
+        let interruptor = Interruptor::nuevo("cola_modal_bucle", self.bucle)
+            .etiqueta(etiqueta_bucle)
+            .colores(paleta.acento, borde(), panel())
+            .foco(foco_bucle)
+            .on_change(move |_valor, _window, cx| {
+                debil_bucle
+                    .update(cx, |this, cx| this.alternar_bucle(cx))
+                    .ok();
+            });
+        let color_bucle = color(paleta.acento);
+        let desfase_bucle = crate::comps::controles::desfase_vertical_optico_texto(
+            window,
+            TEXTO_S,
+            etiqueta_bucle.as_ref(),
+            color_bucle,
+        );
+        let chip_bucle = div()
+            .id("cola_modal_bucle_chip")
+            .flex()
+            .items_center()
+            .gap(px(ESPACIO_S))
+            .h(px(ALTO_BOTON_TEXTO_COMPACTO))
+            .px(px(ESPACIO_S))
+            .rounded(px(6.0))
+            .bg(color(panel()))
+            .hover(move |estilo| estilo.bg(color(paleta.hover())))
+            .flex_shrink_0()
+            .child(
+                div()
+                    .relative()
+                    .top(px(desfase_bucle))
+                    .flex()
+                    .items_center()
+                    .text_size(px(TEXTO_S))
+                    .text_color(color_bucle)
+                    .child(etiqueta_bucle),
+            )
+            .child(interruptor)
+            .on_click(move |_, window, cx| {
+                foco_chip.focus(window, cx);
+                debil_chip
+                    .update(cx, |this, cx| this.alternar_bucle(cx))
+                    .ok();
+            });
+        let cerrar = boton_cerrar_modal(
+            "cola_cerrar",
+            cadena(Clave::ComunCerrar),
+            &paleta,
+            Some(foco_cerrar),
+            move |_, window, cx| {
+                debil_cerrar
+                    .update(cx, |this, cx| this.cerrar_cola_modal(cx))
+                    .ok();
+                let destino = foco_previo.as_ref().unwrap_or(&foco_raiz);
+                window.focus(destino, cx);
+            },
+        );
+        let total = self.cola.pistas().len();
+        let titulo = SharedString::from(format!("{} {}", total, cadena(Clave::TituloColaPlural)));
+        let disponible = (a_diseno(f32::from(window.viewport_size().height)) - 220.0).max(104.0);
+        let alto_maximo = disponible.min(420.0);
+        let lista = self.render_lista_cola_modal(paleta, alto_maximo, cx);
+        let panel = panel_modal_con_acento(acento)
+            .w(px(600.0))
+            .max_h(alto_modal(window, 680.0))
+            .track_focus(&foco_panel)
+            .child(cabecera_modal(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(ESPACIO_M))
+                    .w_full()
+                    .min_w(px(0.0))
+                    .child(titulo_modal(titulo, acento))
+                    .child(chip_bucle),
+                cerrar,
+            ))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .w_full()
+                    .px(px(ESPACIO_M))
+                    .pb(px(ESPACIO_M))
+                    .pt(px(ESPACIO_M))
+                    .child(lista),
+            );
+        let overlay = modal_animado(
+            SharedString::from(format!("cola_modal_{generacion}")),
+            cerrando,
+            panel,
+            window,
+            cx,
+        );
+        Some(overlay.into_any_element())
+    }
+
+    // -----------------------------------------------------------------
     // Bienvenida
     // -----------------------------------------------------------------
 
@@ -665,6 +850,7 @@ impl Raiz {
         }
         self.atajos_modal = None;
         self.info_pista_modal = None;
+        self.cola_modal = None;
         self.dialogo_eliminar = None;
         self.detener_audio_conservando_cola(cx);
         self.salir_cola_temporal();

@@ -1111,6 +1111,50 @@ pub fn lista_virtual_con_tope<R>(
 where
     R: IntoElement + 'static,
 {
+    lista_virtual_con_tope_y_bloqueo(
+        id,
+        total,
+        handle,
+        tope_superior,
+        reserva_inferior,
+        acento,
+        fondo,
+        true,
+        filas,
+    )
+}
+
+/// Lista virtualizada para un modal: sin insets y con la rueda activa aunque
+/// el bloqueo global esté puesto por el propio modal.
+pub fn lista_virtual_en_modal<R>(
+    id: &'static str,
+    total: usize,
+    handle: &UniformListScrollHandle,
+    acento: Hsla,
+    fondo: Hsla,
+    filas: impl Fn(std::ops::Range<usize>, &mut Window, &mut App) -> Vec<R> + 'static,
+) -> Div
+where
+    R: IntoElement + 'static,
+{
+    lista_virtual_con_tope_y_bloqueo(id, total, handle, 0.0, 0.0, acento, fondo, false, filas)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lista_virtual_con_tope_y_bloqueo<R>(
+    id: &'static str,
+    total: usize,
+    handle: &UniformListScrollHandle,
+    tope_superior: f32,
+    reserva_inferior: f32,
+    acento: Hsla,
+    fondo: Hsla,
+    respetar_bloqueo: bool,
+    filas: impl Fn(std::ops::Range<usize>, &mut Window, &mut App) -> Vec<R> + 'static,
+) -> Div
+where
+    R: IntoElement + 'static,
+{
     let base = handle.0.borrow().base_handle.clone();
     let offset = base.offset();
     let sombra_sup = offset.y < gpui::px(-0.5);
@@ -1131,10 +1175,14 @@ where
     } else {
         sombra_superior(id, fondo, sombra_sup)
     };
-    let barra = BarraScroll::vertical_con_acento(format!("barra:{id}"), base.clone(), acento)
-        .respetar_bloqueo()
+    let mut barra = BarraScroll::vertical_con_acento(format!("barra:{id}"), base.clone(), acento)
         .con_inset_superior(if bajo_barra { ALTO_BARRA_TITULO } else { 0.0 })
         .con_inset_inferior(reserva_inferior);
+    let mut rueda = RuedaSuave::nueva(format!("rueda:{id}"), base);
+    if respetar_bloqueo {
+        barra = barra.respetar_bloqueo();
+        rueda = rueda.respetar_bloqueo();
+    }
     div()
         .relative()
         .flex()
@@ -1144,7 +1192,7 @@ where
         .w_full()
         .child(lista)
         .child(sombra_sup_el)
-        .child(RuedaSuave::nueva(format!("rueda:{id}"), base).respetar_bloqueo())
+        .child(rueda)
         .child(barra)
 }
 

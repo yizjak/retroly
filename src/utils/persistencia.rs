@@ -239,7 +239,7 @@ pub fn aplicar_reseteo() -> bool {
 /// En Linux elimina la carpeta única y, por si quedaron de una versión anterior,
 /// las carpetas XDG separadas. Solo se toca la grafía `Retroly`: la minúscula
 /// no es de Retroly y no se debe borrar.
-fn borrar_datos() {
+pub fn borrar_datos() {
     #[cfg(target_os = "linux")]
     {
         if let Some(base) = carpeta_unica() {

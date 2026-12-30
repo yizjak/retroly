@@ -14,9 +14,10 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, FocusHandle,
-    Focusable, Hsla, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, Pixels, Point, Render,
-    ScrollHandle, SharedString, Styled, Subscription, UniformListScrollHandle, Window, div, point, };
+    AnyElement, App, Bounds, Context, DispatchPhase, Entity, FocusHandle,
+    Focusable, Hsla, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, Pixels,
+    Point, Render, ScrollHandle, SharedString, Styled, Subscription, UniformListScrollHandle,
+    Window, canvas, div, point, };
 use crate::comps::tokens::px;
 use gpui_base::input::{InputEvent, InputState};
 
@@ -313,13 +314,12 @@ pub(super) enum EventoEscaneo {
 }
 
 /// Categorías del sidebar en su orden visual.
-pub(super) const CATEGORIAS_SIDEBAR: [CategoriaColeccion; 6] = [
+pub(super) const CATEGORIAS_SIDEBAR: [CategoriaColeccion; 5] = [
     CategoriaColeccion::Albumes,
     CategoriaColeccion::Canciones,
     CategoriaColeccion::Artistas,
     CategoriaColeccion::Favoritos,
     CategoriaColeccion::Listas,
-    CategoriaColeccion::ColaActual,
 ];
 
 /// Transición entre categorías: la página actual se oscurece hacia el fondo
@@ -357,9 +357,6 @@ pub(super) struct TransicionCategoria {
     /// Paleta efectiva al arrancar la transición; la nueva se alcanza con
     /// `mezcla_paleta` durante la entrada.
     paleta_desde: Option<PaletaAlbum>,
-    /// La vista de origen tenía paleta adaptada: el borde de la barra salía
-    /// de `paleta_desde.borde` en vez del borde del tema.
-    adaptada_desde: bool,
     mezcla_paleta: f32,
 }
 
@@ -382,7 +379,6 @@ impl TransicionCategoria {
             velo: 0.0,
             offset: 0.0,
             paleta_desde: None,
-            adaptada_desde: false,
             mezcla_paleta: 1.0,
         }
     }
@@ -403,7 +399,6 @@ impl TransicionCategoria {
         direccion: f32,
         ahora: Instant,
         paleta_desde: PaletaAlbum,
-        adaptada_desde: bool,
     ) -> Self {
         Self {
             direccion,
@@ -415,15 +410,8 @@ impl TransicionCategoria {
             velo: self.velo,
             offset: self.offset,
             paleta_desde: Some(paleta_desde),
-            adaptada_desde,
             mezcla_paleta: 0.0,
         }
-    }
-
-    /// Paleta de origen de la barra y cuánto se ha mezclado con la actual.
-    pub(super) fn mezcla_barra(&self) -> Option<(PaletaAlbum, f32, bool)> {
-        self.paleta_desde
-            .map(|desde| (desde, self.mezcla_paleta, self.adaptada_desde))
     }
 
     /// Cambia el destino durante una salida sin reiniciar el fundido, salvo
@@ -509,7 +497,6 @@ impl TransicionCategoria {
         self.velo = 0.0;
         self.offset = 0.0;
         self.paleta_desde = None;
-        self.adaptada_desde = false;
         self.mezcla_paleta = 1.0;
     }
 }
@@ -586,11 +573,30 @@ pub struct Raiz {
     pub(super) transicion_categoria: Option<TransicionCategoria>,
     pub(super) vista: Vista,
     pub(super) busqueda: String,
-    pub(super) placeholder_busqueda: &'static str,
+    /// Texto actual del campo de búsqueda (se conserva al cerrar).
+    pub(super) consulta_busqueda: String,
+    /// Alcance heredado de la vista actual; `None` = búsqueda global.
+    pub(super) alcance_busqueda: Option<crate::ui::busqueda::AlcanceBusqueda>,
+    pub(super) cache_resultados:
+        RefCell<Option<crate::ui::busqueda::CacheResultados>>,
+    pub(super) bounds_contenedor_derecha: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_chip_busqueda: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_caja_busqueda: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_panel_busqueda: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_selector_busqueda: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) selector_busqueda_abierto: bool,
+    pub(super) generacion_selector_busqueda: u64,
+    pub(super) indice_selector_busqueda: usize,
+    pub(super) resultados_expandidos: [bool; 4],
     pub(super) buscador_abierto: bool,
     pub(super) buscador_cerrando: bool,
+    /// Tras el fundido de salida el botón de buscar sale del layout para que
+    /// la zona de arrastre de la topbar ocupe su hueco.
+    pub(super) boton_buscar_retirado: bool,
     pub(super) generacion_buscador: u64,
-    pub(super) clic_en_buscador: bool,
+    pub(super) foco_chip_busqueda: FocusHandle,
+    pub(super) foco_limpiar_busqueda: FocusHandle,
+    pub(super) foco_cerrar_busqueda: FocusHandle,
     pub(super) foco_raiz: FocusHandle,
     /// Contenedor de cada sección para la navegación por áreas (`Tab`).
     pub(super) foco_area_sidebar: FocusHandle,
@@ -628,7 +634,7 @@ pub struct Raiz {
     pub(super) foco_boton_buscar: FocusHandle,
     pub(super) foco_boton_ordenar: FocusHandle,
     pub(super) foco_boton_carpetas: FocusHandle,
-    pub(super) foco_bucle_barra: FocusHandle,
+    pub(super) foco_bucle_modal: FocusHandle,
     //NoRevisadoLinux: botones propios de ventana solo en Windows; en Linux
     //quedan fuera de la lista de foco de la barra.
     pub(super) foco_minimizar_barra: FocusHandle,
@@ -638,7 +644,7 @@ pub struct Raiz {
     pub(super) foco_sidebar_actualizar: FocusHandle,
     pub(super) foco_sidebar_atajos: FocusHandle,
     pub(super) foco_sidebar_ajustes: FocusHandle,
-    pub(super) focos_categoria: [FocusHandle; 6],
+    pub(super) focos_categoria: [FocusHandle; 5],
     pub(super) paletas_album: HashMap<PathBuf, Option<PaletasCaratula>>,
     pub(super) paletas_pendientes: HashSet<PathBuf>,
     pub(super) cache_caratulas: Entity<CacheCaratulas>,
@@ -649,7 +655,7 @@ pub struct Raiz {
     caratula_grande_anterior: Option<PathBuf>,
     pub(super) ultima_paleta_interfaz: Option<PaletaAlbum>,
     cache_visibles: RefCell<CacheVisibles>,
-    revision_coleccion: u64,
+    pub(super) revision_coleccion: u64,
     ajustes_sucios: bool,
     guardado_programado: bool,
 
@@ -680,6 +686,7 @@ pub struct Raiz {
     pub(super) handle_artistas: UniformListScrollHandle,
     pub(super) handle_detalle: UniformListScrollHandle,
     pub(super) handle_cola: UniformListScrollHandle,
+    pub(super) handle_resultados: UniformListScrollHandle,
     pub(super) aviso: Option<SharedString>,
     pub(super) aviso_error: bool,
     pub(super) aviso_generacion: u64,
@@ -748,6 +755,7 @@ pub struct Raiz {
     pub(super) fusion_guardando: bool,
     pub(super) atajos_modal: Option<crate::ui::modales::ModalSimple>,
     pub(super) info_pista_modal: Option<crate::ui::modales::ModalSimple>,
+    pub(super) cola_modal: Option<crate::ui::modales::ModalSimple>,
     pub(super) ajustes_modal: Option<crate::ui::ajustes_modal::EstadoAjustes>,
     pub(super) actualizacion: crate::ui::actualizacion::EstadoActualizacion,
     pub(super) bienvenida_abierta: bool,
@@ -811,6 +819,7 @@ pub struct Raiz {
     pub(super) foco_seek_barra: FocusHandle,
     pub(super) foco_repetir_barra: FocusHandle,
     pub(super) foco_abrir_inmersiva: FocusHandle,
+    pub(super) foco_cola_barra: FocusHandle,
     pub(super) foco_menu_pista_barra: FocusHandle,
     pub(super) foco_monitor_barra: FocusHandle,
     pub(super) foco_bocina_barra: FocusHandle,
@@ -856,6 +865,7 @@ pub struct Raiz {
     pub(super) foco_cerrar_pantalla: FocusHandle,
     pub(super) foco_info_pantalla: FocusHandle,
     pub(super) foco_letras_pantalla: FocusHandle,
+    pub(super) foco_cola_pantalla: FocusHandle,
     pub(super) foco_menu_pantalla: FocusHandle,
     pub(super) foco_minimizar_pantalla: FocusHandle,
     pub(super) foco_bajar_pantalla: FocusHandle,
@@ -1006,7 +1016,7 @@ impl Raiz {
         let foco_boton_buscar = foco_tab();
         let foco_boton_ordenar = foco_tab();
         let foco_boton_carpetas = foco_tab();
-        let foco_bucle_barra = foco_tab();
+        let foco_bucle_modal = foco_tab();
         //NoRevisadoLinux: los botones de ventana son de Windows.
         let foco_minimizar_barra = foco_tab();
         let foco_maximizar_barra = foco_tab();
@@ -1022,6 +1032,7 @@ impl Raiz {
         let foco_seek_barra = foco_tab();
         let foco_repetir_barra = foco_tab();
         let foco_abrir_inmersiva = foco_tab();
+        let foco_cola_barra = foco_tab();
         let foco_menu_pista_barra = foco_tab();
         let foco_monitor_barra = foco_tab();
         let foco_bocina_barra = foco_tab();
@@ -1035,6 +1046,7 @@ impl Raiz {
         let foco_cerrar_pantalla = foco_tab();
         let foco_info_pantalla = foco_tab();
         let foco_letras_pantalla = foco_tab();
+        let foco_cola_pantalla = foco_tab();
         let foco_menu_pantalla = foco_tab();
         let foco_minimizar_pantalla = foco_tab();
         let foco_bajar_pantalla = foco_tab();
@@ -1055,6 +1067,9 @@ impl Raiz {
         let foco_buscar_letras = foco_tab();
         let foco_subir_letras = foco_tab();
         let foco_letras_scroll = foco_tab();
+        let foco_chip_busqueda = foco_tab();
+        let foco_limpiar_busqueda = foco_tab();
+        let foco_cerrar_busqueda = foco_tab();
         let foco_bienvenida_panel = cx.focus_handle();
         let focos_bienvenida_tema = std::array::from_fn(|_| foco_tab());
         let foco_bienvenida_idioma = foco_tab();
@@ -1069,29 +1084,15 @@ impl Raiz {
         let (emisor_barra, receptor_barra) = std::sync::mpsc::channel();
         let (emisor_media, receptor_media) = std::sync::mpsc::channel();
         let input_busqueda = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder(texto(Clave::BuscarAqui))
-                .validate(|valor, _| valor.chars().count() <= 40)
+            InputState::new(window, cx).validate(|valor, _| valor.chars().count() <= 40)
         });
         let suscripcion_busqueda = cx.subscribe(
             &input_busqueda,
-            |this, input, evento: &InputEvent, cx| match evento {
-                InputEvent::Change => {
+            |this, input, evento: &InputEvent, cx| {
+                if matches!(evento, InputEvent::Change) {
                     let valor = input.read(cx).value().to_string();
-                    if this.busqueda != valor {
-                        this.busqueda = valor;
-                        if !this.busqueda.trim().is_empty() {
-                            this.seleccion_lista = None;
-                        }
-                        cx.notify();
-                    }
+                    this.aplicar_cambio_busqueda(valor, cx);
                 }
-                InputEvent::Blur => {
-                    if this.busqueda.trim().is_empty() && this.buscador_abierto {
-                        this.iniciar_cierre_buscador(cx);
-                    }
-                }
-                _ => {}
             },
         );
 
@@ -1110,11 +1111,25 @@ impl Raiz {
             transicion_categoria: None,
             vista: Vista::Principal,
             busqueda: String::new(),
+            consulta_busqueda: String::new(),
+            alcance_busqueda: None,
+            cache_resultados: RefCell::new(None),
+            bounds_contenedor_derecha: Rc::new(Cell::new(Bounds::default())),
+            bounds_chip_busqueda: Rc::new(Cell::new(Bounds::default())),
+            bounds_caja_busqueda: Rc::new(Cell::new(Bounds::default())),
+            bounds_panel_busqueda: Rc::new(Cell::new(Bounds::default())),
+            bounds_selector_busqueda: Rc::new(Cell::new(Bounds::default())),
+            selector_busqueda_abierto: false,
+            generacion_selector_busqueda: 0,
+            indice_selector_busqueda: 0,
+            resultados_expandidos: [false; 4],
             buscador_abierto: false,
             buscador_cerrando: false,
+            boton_buscar_retirado: false,
             generacion_buscador: 0,
-            clic_en_buscador: false,
-            placeholder_busqueda: texto(Clave::BuscarAqui),
+            foco_chip_busqueda,
+            foco_limpiar_busqueda,
+            foco_cerrar_busqueda,
             foco_raiz,
             foco_area_sidebar,
             foco_area_contenido,
@@ -1145,7 +1160,7 @@ impl Raiz {
             foco_boton_buscar,
             foco_boton_ordenar,
             foco_boton_carpetas,
-            foco_bucle_barra,
+            foco_bucle_modal,
             //NoRevisadoLinux: botones propios de ventana solo en Windows.
             foco_minimizar_barra,
             foco_maximizar_barra,
@@ -1188,6 +1203,7 @@ impl Raiz {
             handle_artistas: UniformListScrollHandle::new(),
             handle_detalle: UniformListScrollHandle::new(),
             handle_cola: UniformListScrollHandle::new(),
+            handle_resultados: UniformListScrollHandle::new(),
             aviso: None,
             aviso_error: false,
             aviso_generacion: 0,
@@ -1240,6 +1256,7 @@ impl Raiz {
             fusion_guardando: false,
             atajos_modal: None,
             info_pista_modal: None,
+            cola_modal: None,
             ajustes_modal: None,
             actualizacion: crate::ui::actualizacion::EstadoActualizacion::nueva(),
             bienvenida_abierta,
@@ -1294,6 +1311,7 @@ impl Raiz {
             foco_seek_barra,
             foco_repetir_barra,
             foco_abrir_inmersiva,
+            foco_cola_barra,
             foco_menu_pista_barra,
             foco_monitor_barra,
             foco_bocina_barra,
@@ -1335,6 +1353,7 @@ impl Raiz {
             foco_cerrar_pantalla,
             foco_info_pantalla,
             foco_letras_pantalla,
+            foco_cola_pantalla,
             foco_menu_pantalla,
             foco_minimizar_pantalla,
             foco_bajar_pantalla,
@@ -1736,7 +1755,6 @@ impl Raiz {
                 CategoriaColeccion::Albumes
                     | CategoriaColeccion::Canciones
                     | CategoriaColeccion::Listas
-                    | CategoriaColeccion::ColaActual
             )
     }
 
@@ -2707,7 +2725,7 @@ impl Raiz {
     }
 
     /// Si la ruta cae en la carpeta raíz elegida en el menú de carpetas.
-    fn en_carpeta_filtro(&self, ruta: &Path) -> bool {
+    pub(super) fn en_carpeta_filtro(&self, ruta: &Path) -> bool {
         self.carpeta_filtro
             .as_deref()
             .is_none_or(|carpeta| ruta.starts_with(carpeta))
@@ -3322,23 +3340,15 @@ impl Raiz {
     }
 
     pub(super) fn permite_busqueda(&self) -> bool {
-        // Igual que `main`: solo las categorías que filtran (vía
-        // `permite_ordenar`) y los detalles de álbum, artista y lista. La cola
-        // y la vista principal de Listas no muestran buscador.
-        self.permite_ordenar()
-            || matches!(
-                self.vista,
-                Vista::Album(_) | Vista::Artista(_) | Vista::Lista(_)
-            )
+        // La búsqueda está siempre disponible en las vistas; las que no tienen
+        // un alcance propio (Listas, Cola, etc.) abren el chip en «Todo».
+        true
     }
 
     pub(super) fn permite_ordenar(&self) -> bool {
         self.estado != EstadoCarga::Escaneando
             && self.vista == Vista::Principal
-            && !matches!(
-                self.categoria,
-                CategoriaColeccion::Listas | CategoriaColeccion::ColaActual
-            )
+            && !matches!(self.categoria, CategoriaColeccion::Listas)
     }
 
     /// Vistas cuyo contenido viaja por debajo de la barra translúcida.
@@ -3351,9 +3361,7 @@ impl Raiz {
             Vista::Album(_) | Vista::Lista(_) | Vista::Artista(_) => true,
             Vista::Principal => matches!(
                 self.categoria,
-                CategoriaColeccion::Albumes
-                    | CategoriaColeccion::Artistas
-                    | CategoriaColeccion::ColaActual
+                CategoriaColeccion::Albumes | CategoriaColeccion::Artistas
             ),
         }
     }
@@ -3419,7 +3427,6 @@ impl Raiz {
             }
         } else {
             let paleta_desde = self.paleta_interfaz(cx);
-            let adaptada_desde = self.pagina_con_paleta_adaptada();
             let base = self
                 .transicion_categoria
                 .unwrap_or_else(TransicionCategoria::estable);
@@ -3428,7 +3435,6 @@ impl Raiz {
                 direccion,
                 ahora,
                 paleta_desde,
-                adaptada_desde,
             ));
         }
         if !ya_activa {
@@ -3475,7 +3481,7 @@ impl Raiz {
         self.categoria = categoria;
         self.vista = Vista::Principal;
         self.fila_hover = None;
-        self.ocultar_buscador_si_vacio(cx);
+        self.cerrar_buscador_sin_foco(cx);
         self.salida_atras = false;
         self.seleccion_lista = None;
         self.cursor_lista = None;
@@ -3514,7 +3520,7 @@ impl Raiz {
             return;
         }
         self.vista = Vista::Album(indice);
-        self.ocultar_buscador_si_vacio(cx);
+        self.cerrar_buscador_sin_foco(cx);
         self.salida_atras = false;
         self.album_tarjeta_hover = None;
         self.fila_hover = None;
@@ -3578,7 +3584,7 @@ impl Raiz {
     pub(super) fn abrir_artista(&mut self, artista: String, cx: &mut Context<Self>) {
         self.vista = Vista::Artista(artista);
         self.fila_hover = None;
-        self.ocultar_buscador_si_vacio(cx);
+        self.cerrar_buscador_sin_foco(cx);
         self.salida_atras = false;
         self.seleccion_lista = None;
         self.transicion_caratula = None;
@@ -3645,6 +3651,7 @@ impl Raiz {
             .any(|foco| foco.is_focused(window));
         self.vista = Vista::Principal;
         self.fila_hover = None;
+        self.sincronizar_busqueda_con_vista(cx);
         self.salida_atras = true;
         self.generacion_salida_atras = self.generacion_salida_atras.wrapping_add(1);
         let generacion = self.generacion_salida_atras;
@@ -3695,6 +3702,7 @@ impl Raiz {
             || self.modal_elegir_letra.is_some()
             || self.atajos_modal.is_some()
             || self.info_pista_modal.is_some()
+            || self.cola_modal.is_some()
             || self.ajustes_modal.is_some()
             || self.formulario_lista.is_some()
             || self.editor_metadatos.is_some()
@@ -3721,6 +3729,7 @@ impl Raiz {
         }
         self.vista = Vista::Principal;
         self.fila_hover = None;
+        self.sincronizar_busqueda_con_vista(cx);
         self.salida_atras = true;
         self.generacion_salida_atras = self.generacion_salida_atras.wrapping_add(1);
         let generacion = self.generacion_salida_atras;
@@ -3878,12 +3887,37 @@ impl Raiz {
     }
 
     pub(super) fn alternar_buscador(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.permite_busqueda() {
+        if self.buscador_abierto {
+            // `Ctrl+F` con la búsqueda abierta la reinicia sin animación ni
+            // cierre: limpia el texto y vuelve al alcance de la vista actual.
+            self.input_busqueda.update(cx, |estado, cx| {
+                estado.set_value("", window, cx);
+            });
+            self.consulta_busqueda.clear();
+            self.cache_resultados.borrow_mut().take();
+            self.resultados_expandidos = [false; 4];
+            self.alcance_busqueda = self.alcance_de_vista_actual();
+            self.selector_busqueda_abierto = false;
+            self.indice_selector_busqueda = 0;
+            self.generacion_selector_busqueda =
+                self.generacion_selector_busqueda.wrapping_add(1);
+            if self.seleccion_lista.as_ref().is_some_and(|seleccion| {
+                seleccion.ambito == crate::ui::seleccion::Ambito::Resultados
+            }) {
+                self.seleccion_lista = None;
+            }
+            self.cursor_lista = None;
+            self.reiniciar_scroll_resultados();
+            crate::comps::campo::enfocar_al_final(
+                &self.input_busqueda,
+                "",
+                window,
+                cx,
+            );
+            cx.notify();
             return;
         }
-        if self.buscador_abierto {
-            self.iniciar_cierre_buscador(cx);
-            window.focus(&self.foco_boton_buscar, cx);
+        if !self.permite_busqueda() {
             return;
         }
         crate::comps::controles::ocultar_tooltips(window, cx);
@@ -3894,18 +3928,52 @@ impl Raiz {
         self.buscador_abierto = true;
         self.buscador_cerrando = false;
         self.generacion_buscador = self.generacion_buscador.wrapping_add(1);
-        self.clic_en_buscador = false;
+        self.boton_buscar_retirado = cx.reduce_motion();
+        if !self.boton_buscar_retirado {
+            let generacion = self.generacion_buscador;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(
+                        crate::ui::barra_titulo::MS_OCULTAR_BOTON_BUSCAR,
+                    ))
+                    .await;
+                this.update(cx, |this, cx| {
+                    if this.buscador_abierto
+                        && !this.buscador_cerrando
+                        && this.generacion_buscador == generacion
+                    {
+                        this.boton_buscar_retirado = true;
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+        self.selector_busqueda_abierto = false;
+        self.indice_selector_busqueda = 0;
+        self.generacion_selector_busqueda =
+            self.generacion_selector_busqueda.wrapping_add(1);
+        self.alcance_busqueda = self.alcance_de_vista_actual();
+        self.resultados_expandidos = [false; 4];
+        if self.seleccion_lista.as_ref().is_some_and(|seleccion| {
+            seleccion.ambito == crate::ui::seleccion::Ambito::Resultados
+        }) {
+            self.seleccion_lista = None;
+        }
+        self.cursor_lista = None;
+        self.reiniciar_scroll_resultados();
         crate::comps::campo::enfocar_al_final(
             &self.input_busqueda,
-            &self.busqueda,
+            &self.consulta_busqueda,
             window,
             cx,
         );
         cx.notify();
     }
 
-    pub(super) fn ocultar_buscador_si_vacio(&mut self, cx: &mut Context<Self>) {
-        if self.buscador_abierto && self.busqueda.trim().is_empty() {
+    pub(super) fn cerrar_buscador_sin_foco(&mut self, cx: &mut Context<Self>) {
+        if self.buscador_abierto {
             self.iniciar_cierre_buscador(cx);
         }
     }
@@ -3916,19 +3984,30 @@ impl Raiz {
         }
         self.buscador_abierto = false;
         self.buscador_cerrando = true;
-        self.clic_en_buscador = false;
+        self.boton_buscar_retirado = false;
+        self.selector_busqueda_abierto = false;
+        self.indice_selector_busqueda = 0;
+        self.generacion_selector_busqueda =
+            self.generacion_selector_busqueda.wrapping_add(1);
         self.generacion_buscador = self.generacion_buscador.wrapping_add(1);
+        if self.seleccion_lista.as_ref().is_some_and(|seleccion| {
+            seleccion.ambito == crate::ui::seleccion::Ambito::Resultados
+        }) {
+            self.seleccion_lista = None;
+        }
+        self.reiniciar_cursor_resultados();
         let generacion = self.generacion_buscador;
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(
-                    crate::ui::barra_titulo::MS_ABRIR_BUSCADOR + 40,
+                    crate::ui::busqueda::MS_MORPH_BUSQUEDA + 40,
                 ))
                 .await;
             this.update(cx, |this, cx| {
                 if this.generacion_buscador == generacion && this.buscador_cerrando {
                     this.buscador_cerrando = false;
+                    this.alcance_busqueda = None;
                     cx.notify();
                 }
             })
@@ -3942,10 +4021,6 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.busqueda.clear();
-        self.input_busqueda.update(cx, |estado, cx| {
-            estado.set_value("", window, cx);
-        });
         if self.buscador_abierto {
             self.iniciar_cierre_buscador(cx);
         }
@@ -4376,7 +4451,12 @@ impl Raiz {
                 }
                 if self.permite_busqueda() {
                     if self.buscador_abierto && !self.buscador_cerrando {
+                        handles.push(self.foco_chip_busqueda.clone());
                         handles.push(self.input_busqueda.read(cx).focus_handle(cx));
+                        if !self.consulta_busqueda.is_empty() {
+                            handles.push(self.foco_limpiar_busqueda.clone());
+                        }
+                        handles.push(self.foco_cerrar_busqueda.clone());
                     } else {
                         handles.push(self.foco_boton_buscar.clone());
                     }
@@ -4386,11 +4466,6 @@ impl Raiz {
                     if self.ajustes.carpetas().len() > 1 {
                         handles.push(self.foco_boton_carpetas.clone());
                     }
-                }
-                if matches!(self.vista, Vista::Principal)
-                    && self.categoria == CategoriaColeccion::ColaActual
-                {
-                    handles.push(self.foco_bucle_barra.clone());
                 }
                 if !cfg!(target_os = "linux") {
                     //NoRevisadoLinux: en Linux los controles de ventana son del
@@ -4424,6 +4499,9 @@ impl Raiz {
                     if !self.puede_siguiente() {
                         handles.retain(|foco| foco != &self.foco_siguiente_barra);
                     }
+                }
+                if hay_contenido {
+                    handles.push(self.foco_cola_barra.clone());
                 }
                 if hay_pista {
                     handles.push(self.foco_monitor_barra.clone());
@@ -4594,6 +4672,9 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.buscador_abierto {
+            return false;
+        }
         let cantidad = self.cantidad_acciones_contenido();
         if cantidad == 0 {
             return false;
@@ -4948,6 +5029,7 @@ impl Raiz {
             } else if self.estado_pantalla == EstadoPantalla::Cerrada
                 && self.ajustes_modal.is_none()
                 && self.info_pista_modal.is_none()
+                && self.cola_modal.is_none()
                 && self.dialogo_eliminar.is_none()
                 && self.formulario_lista.is_none()
                 && self.editor_metadatos.is_none()
@@ -5022,86 +5104,134 @@ impl Raiz {
         }
 
         // Modales: cada uno consume el teclado mientras está abierto.
-        if self.atajos_modal.is_some() || self.info_pista_modal.is_some() {
+        if self.atajos_modal.is_some()
+            || self.info_pista_modal.is_some()
+            || self.cola_modal.is_some()
+        {
             let es_atajos = self.atajos_modal.is_some();
+            let es_cola = !es_atajos
+                && self.info_pista_modal.is_none()
+                && self.cola_modal.is_some();
+            let datos = if let Some(modal) = self.atajos_modal.as_ref() {
+                Some((
+                    modal.foco_panel.clone(),
+                    modal.foco_cerrar.clone(),
+                    modal.scroll.clone(),
+                    modal.foco_previo.clone(),
+                ))
+            } else if let Some(modal) = self.info_pista_modal.as_ref() {
+                Some((
+                    modal.foco_panel.clone(),
+                    modal.foco_cerrar.clone(),
+                    modal.scroll.clone(),
+                    modal.foco_previo.clone(),
+                ))
+            } else {
+                self.cola_modal.as_ref().map(|modal| {
+                    (
+                        modal.foco_panel.clone(),
+                        modal.foco_cerrar.clone(),
+                        modal.scroll.clone(),
+                        modal.foco_previo.clone(),
+                    )
+                })
+            };
+            let Some((foco_panel, foco_cerrar, scroll, foco_previo)) = datos else {
+                cx.stop_propagation();
+                return;
+            };
             if clave == "escape" && sin_mods {
-                let foco_previo = if es_atajos {
-                    self.atajos_modal.as_ref().and_then(|m| m.foco_previo.clone())
-                } else {
-                    self.info_pista_modal.as_ref().and_then(|m| m.foco_previo.clone())
-                };
                 if es_atajos {
                     self.cerrar_atajos(cx);
+                } else if es_cola {
+                    self.cerrar_cola_modal(cx);
                 } else {
                     self.cerrar_info_pista(cx);
                 }
                 let destino = foco_previo.as_ref().unwrap_or(&self.foco_raiz);
                 window.focus(destino, cx);
             } else {
-                let modal = if es_atajos {
-                    self.atajos_modal.as_mut()
-                } else {
-                    self.info_pista_modal.as_mut()
-                };
                 let mut cerrar_por_tecla = false;
-                if let Some(modal) = modal {
-                    let foco_panel = modal.foco_panel.clone();
-                    let foco_cerrar = modal.foco_cerrar.clone();
-                    if clave == "tab"
-                        && !mods.control
-                        && !mods.alt
-                        && !mods.platform
-                    {
+                if clave == "tab"
+                    && !mods.control
+                    && !mods.alt
+                    && !mods.platform
+                {
+                    if es_cola {
+                        let focos = [
+                            foco_panel.clone(),
+                            self.foco_bucle_modal.clone(),
+                            foco_cerrar.clone(),
+                        ];
+                        let actual = focos.iter().position(|foco| foco.is_focused(window));
+                        let delta = if mods.shift { -1isize } else { 1 };
+                        let siguiente = match actual {
+                            Some(indice) => {
+                                (indice as isize + delta).rem_euclid(focos.len() as isize)
+                                    as usize
+                            }
+                            None => 0,
+                        };
+                        window.focus(&focos[siguiente], cx);
+                    } else {
                         let destino = if foco_panel.is_focused(window) {
-                            foco_cerrar
+                            foco_cerrar.clone()
                         } else {
-                            foco_panel
+                            foco_panel.clone()
                         };
                         window.focus(&destino, cx);
-                    } else if (clave == "enter" || clave == "space")
-                        && sin_mods
-                        && foco_cerrar.is_focused(window)
-                    {
+                    }
+                } else if (clave == "enter" || clave == "space") && sin_mods {
+                    if es_cola && self.foco_bucle_modal.is_focused(window) {
+                        self.alternar_bucle(cx);
+                    } else if foco_cerrar.is_focused(window) {
                         cerrar_por_tecla = true;
-                    } else if matches!(clave, "up" | "down" | "left" | "right") && sin_mods {
-                        // El único control tabulable es la X; desde el panel
-                        // las flechas entran por ella.
-                        if foco_panel.is_focused(window) {
-                            window.focus(&foco_cerrar, cx);
+                    }
+                } else if matches!(clave, "up" | "down" | "left" | "right") && sin_mods {
+                    if es_cola {
+                        let focos = vec![
+                            foco_panel.clone(),
+                            self.foco_bucle_modal.clone(),
+                            foco_cerrar.clone(),
+                        ];
+                        let atras = matches!(clave, "up" | "left");
+                        if let Some(foco) =
+                            crate::comps::foco::foco_circular(&focos, window, atras)
+                        {
+                            window.focus(&foco, cx);
                             cx.notify();
                         }
-                    } else if matches!(
-                        clave,
-                        "pageup" | "pagedown" | "home" | "end"
-                    ) && sin_mods
-                    {
-                        let offset = modal.scroll.offset();
-                        let maximo = f32::from(modal.scroll.max_offset().y).max(0.0);
-                        let actual = f32::from(offset.y);
-                        let nuevo = match clave {
-                            "pageup" => actual + 200.0,
-                            "pagedown" => actual - 200.0,
-                            "home" => 0.0,
-                            "end" => -maximo,
-                            _ => actual,
-                        };
-                        modal.scroll.set_offset(gpui::point(
-                            offset.x,
-                            gpui::px(nuevo.clamp(-maximo, 0.0)),
-                        ));
-                        window.refresh();
+                    } else if foco_panel.is_focused(window) {
+                        // El único control tabulable es la X; desde el panel
+                        // las flechas entran por ella.
+                        window.focus(&foco_cerrar, cx);
+                        cx.notify();
                     }
+                } else if !es_cola
+                    && matches!(clave, "pageup" | "pagedown" | "home" | "end")
+                    && sin_mods
+                {
+                    let offset = scroll.offset();
+                    let maximo = f32::from(scroll.max_offset().y).max(0.0);
+                    let actual = f32::from(offset.y);
+                    let nuevo = match clave {
+                        "pageup" => actual + 200.0,
+                        "pagedown" => actual - 200.0,
+                        "home" => 0.0,
+                        "end" => -maximo,
+                        _ => actual,
+                    };
+                    scroll.set_offset(gpui::point(
+                        offset.x,
+                        gpui::px(nuevo.clamp(-maximo, 0.0)),
+                    ));
+                    window.refresh();
                 }
                 if cerrar_por_tecla {
-                    let foco_previo = if es_atajos {
-                        self.atajos_modal.as_ref().and_then(|m| m.foco_previo.clone())
-                    } else {
-                        self.info_pista_modal
-                            .as_ref()
-                            .and_then(|m| m.foco_previo.clone())
-                    };
                     if es_atajos {
                         self.cerrar_atajos(cx);
+                    } else if es_cola {
+                        self.cerrar_cola_modal(cx);
                     } else {
                         self.cerrar_info_pista(cx);
                     }
@@ -5239,18 +5369,97 @@ impl Raiz {
             return;
         }
 
+        if self.buscador_abierto
+            && !self.buscador_cerrando
+            && self.selector_busqueda_abierto
+        {
+            match clave {
+                "escape" if sin_mods => {
+                    self.cerrar_selector_busqueda(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "up" if sin_mods => {
+                    self.mover_foco_selector_busqueda(-1, cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
+                "down" if sin_mods => {
+                    self.mover_foco_selector_busqueda(1, cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
+                "enter" | "space" if sin_mods => {
+                    self.confirmar_selector_busqueda(window, cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
+                "tab" if !mods.control && !mods.alt && !mods.platform => {
+                    self.cerrar_selector_busqueda(cx);
+                }
+                _ => {}
+            }
+        }
+
+        // La búsqueda es una capa con prioridad propia: `Tab` recorre sus
+        // controles y `Esc` la cierra devolviendo el foco al botón del topbar.
+        if clave == "tab"
+            && !mods.control
+            && !mods.alt
+            && !mods.platform
+            && self.foco_en_controles_busqueda(window, cx)
+        {
+            self.mover_foco_busqueda(mods.shift, window, cx);
+            window.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
+
         if en_buscador {
-            if clave == "escape" {
-                self.cerrar_buscador(window, cx);
-                cx.stop_propagation();
-            } else if clave == "tab" && !mods.control && !mods.alt && !mods.platform {
-                // En el campo de búsqueda `Tab` salta de área sin encender el
-                // modo teclado; al llegar a un botón, el siguiente `Tab` lo
-                // enciende.
-                self.alternar_area(mods.shift, window, cx);
+            if clave == "backspace"
+                && sin_mods
+                && self.consulta_busqueda.trim().is_empty()
+                && self.alcance_busqueda.is_some()
+            {
+                self.alcance_busqueda = None;
+                self.cache_resultados.borrow_mut().take();
+                self.reiniciar_cursor_resultados();
+                self.reiniciar_scroll_resultados();
+                cx.notify();
                 window.prevent_default();
                 cx.stop_propagation();
+                return;
+            }
+            if clave == "escape" {
+                if self.selector_busqueda_abierto {
+                    self.cerrar_selector_busqueda(cx);
+                } else {
+                    self.cerrar_buscador(window, cx);
+                }
+                cx.stop_propagation();
             } else if matches!(clave, "up" | "down") && sin_mods && self.modo_teclado {
+                if clave == "down"
+                    && crate::ui::busqueda::consulta_suficiente_busqueda(
+                        &self.consulta_busqueda,
+                    )
+                {
+                    let total = self.filas_resultados_visibles().len();
+                    if total > 0 {
+                        self.cursor_lista = Some(CursorLista {
+                            zona: ZonaLista::Resultados,
+                            indice: 0,
+                        });
+                        self.desplazar_cursor(ZonaLista::Resultados, 0, 1);
+                        window.focus(&self.foco_raiz, cx);
+                        cx.notify();
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        return;
+                    }
+                }
                 // En un campo de una línea, ↑/↓ salen al control anterior o
                 // siguiente de la barra de título cuando el modo teclado está
                 // activo; ←/→ siguen moviendo el caret.
@@ -5263,6 +5472,24 @@ impl Raiz {
                 }
                 window.prevent_default();
                 cx.stop_propagation();
+            } else if matches!(clave, "up" | "down") && sin_mods && !self.modo_teclado {
+                if self.mover_cursor_resultados_busqueda(clave, window, cx) {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
+            } else if clave == "enter"
+                && sin_mods
+                && !self.modo_teclado
+                && self
+                    .cursor_lista
+                    .as_ref()
+                    .is_some_and(|cursor| cursor.zona == ZonaLista::Resultados)
+            {
+                self.activar_cursor_actual(window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
             }
             return;
         }
@@ -5446,7 +5673,12 @@ impl Raiz {
         }
 
         if clave == "escape" {
-            if self.buscador_abierto {
+            if self.selector_busqueda_abierto {
+                self.cerrar_selector_busqueda(cx);
+                cx.stop_propagation();
+                return;
+            }
+            if self.buscador_abierto || self.buscador_cerrando {
                 self.cerrar_buscador(window, cx);
                 cx.stop_propagation();
                 return;
@@ -5535,6 +5767,19 @@ impl Raiz {
                 return;
             }
             if sin_mods || extremo_total {
+                if clave == "up"
+                    && sin_mods
+                    && self.buscador_abierto
+                    && self.modo_teclado
+                    && self.cursor_lista.as_ref().is_some_and(|cursor| {
+                        cursor.zona == ZonaLista::Resultados && cursor.indice == 0
+                    })
+                {
+                    self.enfocar_input_busqueda(window, cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 match self.seccion_de_foco(window, cx) {
                     Some(SeccionFoco::Contenido) | None => {
                         if self.mover_foco_contenido(
@@ -5582,13 +5827,6 @@ impl Raiz {
             && self.estado_pantalla == EstadoPantalla::Cerrada
             && !en_accion
         {
-            if self.foco_bucle_barra.is_focused(window)
-                && self.categoria == CategoriaColeccion::ColaActual
-            {
-                self.alternar_bucle(cx);
-                cx.stop_propagation();
-                return;
-            }
             match self.seccion_de_foco(window, cx) {
                 Some(SeccionFoco::Contenido) => {
                     self.activar_cursor_actual(window, cx);
@@ -5612,6 +5850,58 @@ impl Raiz {
             cx.stop_propagation();
             return;
         }
+    }
+
+    /// Flechas sobre los resultados de búsqueda sin modo teclado: entra por el
+    /// primer/último resultado y salta las cabeceras de sección.
+    fn mover_cursor_resultados_busqueda(
+        &mut self,
+        clave: &str,
+        _window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !crate::ui::busqueda::consulta_suficiente_busqueda(
+            &self.consulta_busqueda,
+        ) {
+            return false;
+        }
+        let filas = self.filas_resultados_visibles();
+        let total = filas.len();
+        if total == 0 {
+            return false;
+        }
+        let es_resultado = |indice: usize| {
+            !matches!(
+                filas.get(indice),
+                Some(crate::ui::busqueda::FilaResultado::Cabecera { .. })
+            )
+        };
+        let actual = self
+            .cursor_lista
+            .as_ref()
+            .filter(|cursor| cursor.zona == ZonaLista::Resultados)
+            .map(|cursor| cursor.indice);
+        let nuevo = match (clave, actual) {
+            ("down", None) => (0..total).find(|indice| es_resultado(*indice)),
+            ("up", None) => (0..total)
+                .rev()
+                .find(|indice| es_resultado(*indice)),
+            ("down", Some(indice)) => {
+                ((indice + 1)..total).find(|i| es_resultado(*i))
+            }
+            ("up", Some(indice)) => (0..indice).rev().find(|i| es_resultado(*i)),
+            _ => None,
+        };
+        let Some(nuevo) = nuevo else {
+            return actual.is_some();
+        };
+        self.cursor_lista = Some(CursorLista {
+            zona: ZonaLista::Resultados,
+            indice: nuevo,
+        });
+        self.desplazar_cursor(ZonaLista::Resultados, nuevo, 1);
+        cx.notify();
+        true
     }
 
     /// Mueve el cursor de la lista/cuadrícula visible con una flecha o salto.
@@ -5752,11 +6042,21 @@ impl Raiz {
             ZonaLista::PistasAlbum | ZonaLista::ArtistaCanciones => {
                 self.scroll_unificado.scroll_to_item(indice + 1);
             }
+            ZonaLista::Resultados => {
+                self.handle_resultados
+                    .scroll_to_item(indice, ScrollStrategy::Top);
+            }
         }
     }
 
     fn ruta_en_cursor(&self, zona: ZonaLista, indice: usize) -> Option<PathBuf> {
         match zona {
+            ZonaLista::Resultados => match self.filas_resultados_visibles().get(indice)? {
+                crate::ui::busqueda::FilaResultado::Cancion { pista, .. } => {
+                    Some(pista.ruta.clone())
+                }
+                _ => None,
+            },
             ZonaLista::Canciones => self
                 .canciones_visibles()
                 .get(indice)
@@ -5855,7 +6155,7 @@ impl Raiz {
                 };
                 self.vista = Vista::Lista(id);
                 self.fila_hover = None;
-                self.ocultar_buscador_si_vacio(cx);
+                self.cerrar_buscador_sin_foco(cx);
                 self.salida_atras = false;
                 self.seleccion_lista = None;
                 self.scroll_unificado
@@ -5946,6 +6246,42 @@ impl Raiz {
                 });
                 true
             }
+            ZonaLista::Resultados => {
+                let Some(fila) = self.filas_resultados_visibles().get(cursor.indice).cloned()
+                else {
+                    return false;
+                };
+                match fila {
+                    crate::ui::busqueda::FilaResultado::Cabecera { categoria, cantidad } => {
+                        let varias_categorias =
+                            crate::ui::busqueda::hay_varias_categorias_resultados(
+                                &self.filas_resultados_visibles(),
+                            );
+                        if varias_categorias && cantidad > 6 {
+                            self.alternar_categoria_resultados(categoria, cx);
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    crate::ui::busqueda::FilaResultado::Album { indice, .. } => {
+                        self.activar_resultado_album(indice, window, cx);
+                        true
+                    }
+                    crate::ui::busqueda::FilaResultado::Artista { nombre, .. } => {
+                        self.activar_resultado_artista(nombre, window, cx);
+                        true
+                    }
+                    crate::ui::busqueda::FilaResultado::Lista { id, .. } => {
+                        self.activar_resultado_lista(id, window, cx);
+                        true
+                    }
+                    crate::ui::busqueda::FilaResultado::Cancion { indice_cancion, .. } => {
+                        self.activar_resultado_cancion(indice_cancion, window, cx);
+                        true
+                    }
+                }
+            }
         }
     }
 
@@ -5996,7 +6332,10 @@ impl Raiz {
             return false;
         };
         match zona {
-            ZonaLista::PistasAlbum | ZonaLista::ArtistaCanciones | ZonaLista::Canciones => {
+            ZonaLista::PistasAlbum
+            | ZonaLista::ArtistaCanciones
+            | ZonaLista::Canciones
+            | ZonaLista::Resultados => {
                 self.abrir_menu_cancion(
                     pista.ruta,
                     pista.titulo,
@@ -6358,6 +6697,7 @@ impl Raiz {
                 || self.ajustes_modal.is_some()
                 || self.atajos_modal.is_some()
                 || self.info_pista_modal.is_some()
+                || self.cola_modal.is_some()
                 || self.formulario_lista.is_some()
                 || self.editor_metadatos.is_some()
                 || self.fusion.is_some()
@@ -6429,6 +6769,24 @@ impl Raiz {
         pagina.into_any_element()
     }
 
+    /// Modal, menú, diálogo o cuadro de orden que tapa la interacción base.
+    pub(super) fn hay_modal_o_menu_abierto(&self) -> bool {
+        self.dialogo_eliminar.is_some()
+            || self.actualizacion.modal_actualizado.is_some()
+            || self.menu_cancion.is_some()
+            || self.menu_album.is_some()
+            || self.menu_lista.is_some()
+            || self.formulario_lista.is_some()
+            || self.editor_metadatos.is_some()
+            || self.fusion.is_some()
+            || self.modal_elegir_letra.is_some()
+            || self.atajos_modal.is_some()
+            || self.info_pista_modal.is_some()
+            || self.cola_modal.is_some()
+            || self.ajustes_modal.is_some()
+            || self.bienvenida_abierta
+    }
+
     fn vista(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let debil = cx.entity().downgrade();
         let debil_raiz = debil.clone();
@@ -6453,6 +6811,7 @@ impl Raiz {
 
         let sidebar = self.render_sidebar(window, cx);
         let barra = self.render_barra_titulo(paleta, window, cx);
+        let busqueda = self.render_busqueda(paleta, window, cx);
         let reproductor = self.render_barra_reproductor(window, cx);
         let foco_contenido = self.foco_area_contenido.clone();
         let foco_barra = self.foco_area_barra.clone();
@@ -6525,6 +6884,7 @@ impl Raiz {
                             .border_color(color(paleta.acento))
                             .when(!contenido_enfocado, |el| el.opacity(0.0)),
                     )
+                    .child(busqueda)
                     .child(reproductor),
             );
 
@@ -6534,6 +6894,27 @@ impl Raiz {
                 .update(cx, |this, cx| this.apagar_modo_teclado_por_raton(cx))
                 .ok();
         });
+        let debil_clic_busqueda = cx.entity().downgrade();
+        let guarda_clic_busqueda = canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let debil = debil_clic_busqueda.clone();
+                window.on_mouse_event(move |evento: &MouseDownEvent, fase, window, cx| {
+                    if fase == DispatchPhase::Capture && evento.button == MouseButton::Left {
+                        debil
+                            .update(cx, |this, cx| {
+                                this.procesar_clic_busqueda(evento.position, window, cx)
+                            })
+                            .ok();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .w(px(1.0))
+        .h(px(1.0));
         let mut raiz = div()
             .id("raiz")
             .relative()
@@ -6550,6 +6931,7 @@ impl Raiz {
             .text_color(color(texto_color()))
             .font_family(FAMILIA_UI)
             .child(guarda_raiz)
+            .child(guarda_clic_busqueda)
             .child(cuerpo);
 
         raiz = raiz.capture_key_down(move |evento, window, cx| {
@@ -6571,7 +6953,6 @@ impl Raiz {
             let posicion = evento.position;
             debil_clic
                 .update(cx, |this, cx| {
-                    let dentro_buscador = this.clic_en_buscador;
                     let dentro_orden = this.clic_en_orden;
                     let popup = this.bounds_popup_volumen.get();
                     let bocina = this.bounds_bocina_barra.get();
@@ -6582,7 +6963,6 @@ impl Raiz {
                         || (bocina.size.width > px(0.0)
                             && bocina.size.height > px(0.0)
                             && bocina.contains(&posicion));
-                    this.clic_en_buscador = false;
                     this.clic_en_orden = false;
                     this.arrastrando_volumen = dentro_popup;
                     let salir_modo = this.modo_teclado || salia_teclado;
@@ -6603,40 +6983,11 @@ impl Raiz {
                         }
                         cx.notify();
                     }
-                    if this.dialogo_eliminar.is_some()
-                        || this.actualizacion.modal_actualizado.is_some()
-                        || this.menu_cancion.is_some()
-                        || this.menu_album.is_some()
-                        || this.menu_lista.is_some()
-                        || this.formulario_lista.is_some()
-                        || this.editor_metadatos.is_some()
-                        || this.fusion.is_some()
-                        || this.atajos_modal.is_some()
-                        || this.info_pista_modal.is_some()
-                        || this.ajustes_modal.is_some()
-                        || this.bienvenida_abierta
-                    {
+                    if this.hay_modal_o_menu_abierto() {
                         return;
-                    }
-                    let mut cambio = false;
-                    if !dentro_buscador {
-                        let foco_input = this.input_busqueda.read(cx).focus_handle(cx);
-                        if foco_input.is_focused(window) {
-                            window.focus(&this.foco_raiz, cx);
-                        }
                     }
                     if this.orden_abierto && !dentro_orden {
                         this.cerrar_ordenar(cx);
-                        cambio = true;
-                    }
-                    if this.buscador_abierto
-                        && !dentro_buscador
-                        && this.busqueda.trim().is_empty()
-                    {
-                        this.iniciar_cierre_buscador(cx);
-                        cambio = true;
-                    }
-                    if cambio {
                         cx.notify();
                     }
                 })
@@ -6947,6 +7298,9 @@ impl Raiz {
         if let Some(info) = self.render_info_pista(window, cx) {
             raiz = raiz.child(info);
         }
+        if let Some(cola) = self.render_cola_modal(window, cx) {
+            raiz = raiz.child(cola);
+        }
         if let Some(ajustes) = self.render_ajustes(window, cx) {
             raiz = raiz.child(ajustes);
         }
@@ -6986,6 +7340,7 @@ impl Render for Raiz {
             || self.modal_elegir_letra.is_some()
             || self.atajos_modal.is_some()
             || self.info_pista_modal.is_some()
+            || self.cola_modal.is_some()
             || self.ajustes_modal.is_some()
             || self.formulario_lista.is_some()
             || self.editor_metadatos.is_some()
@@ -7230,7 +7585,6 @@ mod pruebas {
             1.0,
             t0,
             tema,
-            false,
         );
         let mitad = t0 + Duration::from_millis(MS_SALIDA_CATEGORIA / 2);
         assert_eq!(t.avanzar(mitad, false), None);
@@ -7268,7 +7622,6 @@ mod pruebas {
             1.0,
             t0,
             tema,
-            false,
         );
         let mitad = t0 + Duration::from_millis(MS_SALIDA_CATEGORIA / 2);
         t.avanzar(mitad, false);
@@ -7279,7 +7632,6 @@ mod pruebas {
             -1.0,
             mitad,
             tema,
-            false,
         );
         assert_eq!(inversa.velo, velo);
         assert_eq!(inversa.offset, offset);

@@ -266,7 +266,9 @@ impl Raiz {
             self.popup_carpetas = carpetas;
             self.clic_en_orden = false;
             self.indice_foco_orden = Some(0);
-            self.ocultar_buscador_si_vacio(cx);
+            if !carpetas {
+                self.cerrar_buscador_sin_foco(cx);
+            }
             window.focus(&foco_boton, cx);
             cx.notify();
             return;
@@ -277,7 +279,9 @@ impl Raiz {
         self.popup_carpetas = carpetas;
         self.clic_en_orden = false;
         self.indice_foco_orden = Some(0);
-        self.ocultar_buscador_si_vacio(cx);
+        if !carpetas {
+            self.cerrar_buscador_sin_foco(cx);
+        }
         window.focus(&foco_boton, cx);
         cx.notify();
     }

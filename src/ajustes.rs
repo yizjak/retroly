@@ -177,27 +177,27 @@ impl CategoriaColeccion {
             Self::Artistas => Clave::CategoriaArtistas,
             Self::Favoritos => Clave::CategoriaFavoritos,
             Self::Listas => Clave::CategoriaListas,
+            // Legado: la cola ya no se muestra como categoría.
             Self::ColaActual => Clave::CategoriaCola,
         })
     }
 
-    /// Categoría siguiente en el ciclo del sidebar (`Ctrl+Tab`): después de la
-    /// cola vuelve a Álbumes.
+    /// Categoría siguiente en el ciclo del sidebar (`Ctrl+Tab`).
     pub fn siguiente(self) -> Self {
         match self {
             Self::Albumes => Self::Canciones,
             Self::Canciones => Self::Artistas,
             Self::Artistas => Self::Favoritos,
             Self::Favoritos => Self::Listas,
-            Self::Listas => Self::ColaActual,
+            Self::Listas => Self::Albumes,
             Self::ColaActual => Self::Albumes,
         }
     }
 
     /// Normaliza el valor que puede persistirse como categoría inicial.
     ///
-    /// La Cola actual es navegación, no un punto de arranque válido en el
-    /// desplegable, así que los configs antiguos vuelven a `Álbumes`.
+    /// La antigua Cola ya no es una categoría, así que los configs antiguos
+    /// vuelven a `Álbumes`.
     pub fn como_inicial(self) -> Self {
         match self {
             Self::ColaActual => Self::Albumes,

@@ -1417,6 +1417,7 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.cerrar_buscador_sin_foco(cx);
         if let Some(manejador) = self.mini_handle {
             if manejador
                 .update(cx, |_, window, _| {

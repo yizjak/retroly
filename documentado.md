@@ -67,17 +67,15 @@ firma, componente, medida o pitfall va en este archivo.
   botones enfocados del sidebar viven en `foco_sidebar_*` y `focos_categoria`;
   los del título en `foco_boton_*`.
 - **Barra de título**: con `bienvenida_abierta` queda bloqueada (solo isotipo y
-  botones de ventana en Windows, sin título/buscador/orden/BUCLE/Atrás, barra
-  transparente a ancho completo). El ancho del buscador y del título sigue estas
-  fórmulas (`ANCHO_BUSCADOR_BARRA = 270`, mínimo 140, reserva por acciones,
-  Atrás, isotipo y número). El título se recorta con `«…»` midiendo con
+  botones de ventana en Windows, sin título/buscador/orden/Atrás, barra
+  transparente a ancho completo). El título se recorta con `«…»` midiendo con
   `window.text_system().layout_line` en Kode Mono 14 px NORMAL (`TEXTO_M`, no con
   el truncado del motor); si no queda recorte y es categoría se deja el recuento,
   si es detalle solo el isotipo. Atrás entra/sale en 220 ms (`ease_out_quint`,
   la salida invierte la curva); el id de animación incluye la generación.
   Superficies: degradado opaco→`ALFA_BARRA_TITULO` en las vistas cuyo contenido
   viaja bajo la barra (`Raiz::vista_sin_cabecera`: álbum/artista/lista y
-  Álbumes/Artistas/Cola); en cabeceras fijas (Canciones, Favoritos, Listas) la
+  Álbumes/Artistas); en cabeceras fijas (Canciones, Favoritos, Listas) la
   barra es transparente y lleva el borde inferior. El borde mide siempre 1 px
   (transparente cuando no toca) para no saltar.
 - **`window_control_area` en GPUI**: solo genera hitbox si el div tiene `.id` y
@@ -85,20 +83,96 @@ firma, componente, medida o pitfall va en este archivo.
   el arrastre y Snap Layouts; minimizar/cerrar son botones cliente (`on_click`)
   sin `Min`/`Close` para no duplicar el tooltip nativo. Todas las zonas de
   arrastre (barra, sidebar, inmersiva, mini) llevan id propio.
-- **Buscador**: apertura/cierre animados 220 ms con ancho redondeado a píxel
-  entero; el cierre se desmonta a los 220+40 ms (`MS_ABRIR_BUSCADOR`). El foco
-  inicial coloca el caret al final con `comps::campo::enfocar_al_final`. `Esc`
-  limpia la consulta, recoge el campo y enfoca `foco_boton_buscar`; el blur
-  fuera del campo solo recoge si la consulta está vacía y no roba el foco al
-  control pulsado. Con consulta activa el botón de lupa queda relleno con el
-  acento aun con el campo cerrado. `Raiz::permite_busqueda` devuelve `true` con
-  `permite_ordenar()` (Álbumes, Canciones, Artistas, Favoritos en la vista
-  principal) o en detalle de álbum/artista/lista; la Cola y la vista principal de
-  Listas no muestran botón ni atienden `Ctrl+F`, y `ocultar_buscador_si_vacio`
-  recoge el campo vacío al cambiar de vista o abrir una lista. Abrir el
-  buscador desde su botón con el ratón también recoge de inmediato el cuadro de
-  orden (`cerrar_ordenar_sin_foco`) y abrir el orden recoge el buscador vacío;
-  así no quedan montados a la vez sin modo teclado.
+- **Buscador (`ui/busqueda.rs`)**: al abrir, el botón de la barra de título se
+  desvanece 120 ms solo en opacidad (`MS_OCULTAR_BOTON_BUSCAR`, sin foco ni clic
+  mientras está oculto) y después sale del layout (`boton_buscar_retirado`), de
+  modo que la zona de arrastre de la topbar ocupa su hueco; al cerrar reaparece
+  con el mismo fundido y recupera `foco_boton_buscar`.
+  `Raiz::render_busqueda` pinta en el contenedor derecho una capa absoluta con
+  `bounds_contenedor_derecha`, y la caja (sin velo: el clic fuera cierra en
+  captura y sigue hasta el elemento de debajo; hover, clic y rueda normales).
+  `morph_busqueda` hace
+  aparecer la caja desde el centro del topbar (empieza centrada al 25 % de ancho
+  y 60 % de alto, sin elemento de origen) y la recoge al cerrar (240 ms,
+  `ease_out_quint`, id por generación; `reduce_motion` la hace instantánea).
+  La opacidad de la caja también sigue el avance (`opacidad_caja`), de modo que
+  al cerrar termina en 0 y la píldora no desaparece de golpe. Las
+  medidas se convierten a unidades de diseño con `a_diseno` antes de aplicar
+  `px()`, para no escalar dos veces con zoom. El chip de alcance va entre la lupa
+  y el input, es un desplegable (`render_selector_alcance`, opciones `Todo` →
+  vista actual → categorías) y el placeholder único es `BuscarAqui`
+  («¿Qué buscas?»), pintado como capa propia con el mismo tono de la lupa
+  (`ALFA_ICONO_BUSQUEDA` sobre `anillo_foco()`) cuando la consulta está vacía
+  (el `InputState` no usa placeholder nativo; `InputBase` conserva `aria_label`).
+  El chip mide sus bounds en `bounds_chip_busqueda` para anclar el menú y es
+  enfocable (`foco_chip_busqueda`); el selector se mueve con flechas,
+  `Enter`/`Espacio` confirma y `Esc` lo cierra (`indice_selector_busqueda`).
+  Clic fuera de chip/selector lo cierra. Los botones de borrar todo (solo con
+  texto, `foco_limpiar_busqueda`) y X de cerrar (`foco_cerrar_busqueda`) van al
+  final. Vaciar el texto no cierra ni cambia el alcance; Backspace con el campo
+  vacío pasa el alcance a `Todo`. Caja con
+  `silueta_pixelada`/`marco_pixelado` (`RECORTE_BUSQUEDA`), sombra dura
+  desplazada (`DESPLAZAMIENTO_SOMBRA_BUSQUEDA`), fondo `con_alfa(paleta.panel,
+  ALFA_BARRA_FLOTANTE)` sin `backdrop_blur`. El cierre se desmonta a los
+  `MS_MORPH_BUSQUEDA + 40` ms; `consulta_suficiente_busqueda` exige al menos 2
+  caracteres (tras `trim`) para calcular y mostrar resultados, y conserva el
+  texto de `input_busqueda` en
+  `consulta_busqueda`; el foco inicial usa `enfocar_al_final`. `Esc`, botón o
+  `Ctrl+F` cierran con texto y enfocan `foco_boton_buscar`; con la
+  búsqueda abierta, `Ctrl+F` no cierra: limpia el texto y vuelve a
+  `alcance_de_vista_actual()` sin cambiar `generacion_buscador` (sin animación).
+  El clic fuera se resuelve en captura desde un lienzo global de `Raiz::vista`
+  (`procesar_clic_busqueda`): una capa modal/menú abierta o la vista inmersiva
+  no lo procesan; la topbar entera, la barra del reproductor (con popup/bocina),
+  la caja, el panel de resultados y el selector están exentos. Solo `Ordenar`
+  cierra la búsqueda al abrir su cuadro (Carpetas ya no); el sidebar y sus
+  acciones cierran al pulsar, `abrir_mini` la cierra y la rueda no la cierra ni
+  se bloquea (`bloqueo_rueda` ya no la incluye; el panel de resultados conserva
+  su `RuedaSuave`). El botón Atrás del topbar y `retroceder_vista` siguen
+  llamando a `sincronizar_busqueda_con_vista` sin cerrarla. El alcance
+  `AlcanceBusqueda` sale de la vista al abrir (`None` = Todo/global) y se muestra
+  como chip desplegable; vaciar el campo o pulsar el botón de borrar todo no
+  cierra la vista ni cambia el alcance. Solo Backspace con el campo vacío pasa el
+  alcance a `Todo`; la X de cerrar cierra con o sin texto. El
+  panel de resultados es un `uniform_list` de filas de 52 px (cabeceras y
+  resultados) envuelto en `panel_desplegable_vertical`, con
+  `panel_traslucido(ALFA_BARRA_FLOTANTE)` del tema (sin tinte de la paleta de la
+  página) y `backdrop_blur` de `DESENFOQUE_BARRA_FLOTANTE`, alto automático `filas * 52 + 2` topado por
+  `espacio_barra_play + MARGEN_RESULTADOS_SOBRE_BARRA` (100 px por encima de la
+  barra flotante), `RuedaSuave` sin `respetar_bloqueo` y
+  `sombras_scroll_dinamicas_inset(base_scroll, fondo_panel, RADIO_TARJETA)` para
+  fundir arriba/abajo con el fondo del panel al desplazarse (como los modales).
+  El panel lleva `overflow_hidden()` y las cabeceras usan `resalte_fila`
+  redondeado para que las esquinas de las secciones/acordeones no se salgan del
+  radio. Solo con más de una categoría con resultados, las categorías con más de
+  6 resultados se pliegan por defecto (`resultados_expandidos: [bool; 4]`) y la
+  cabecera toggla con flecha derecha/abajo; si hay una única categoría se
+  muestran todos los resultados sin acordeón. El acordeón solo oculta filas, la
+  cola de canciones sigue usando `resultados_busqueda()` completo.
+  En modo teclado `Tab`/`Shift+Tab` cicla chip → input → borrar (si hay texto) →
+  X dentro de la capa (`mover_foco_busqueda`); `↓` en el campo con resultados
+  entra al cursor de resultados y `↑` en la primera fila vuelve al campo. La
+  capa de búsqueda tiene prioridad sobre la vista de fondo: `contexto_cursor`,
+  `ajustar_cursor_valido`, `ambito_seleccion_actual`, `ruta_en_cursor`,
+  `desplazar_cursor`, `activar_cursor_actual` y `abrir_menu_en_cursor` atienden
+  `ZonaLista::Resultados`/`Ambito::Resultados` (cabeceras de acordeón, álbumes,
+  artistas, listas, canciones y selección múltiple con su menú). `Esc` cierra y
+  devuelve el foco a `foco_boton_buscar`. Sin modo teclado, `↑`/`↓` en el campo
+  mueven `cursor_lista` sobre `ZonaLista::Resultados` saltando cabeceras
+  (`mover_cursor_resultados_busqueda`) y `Enter` llama a `activar_cursor_actual`;
+  el cursor se pinta aunque `modo_teclado` esté apagado.
+  Con alcance `Albumes`, `Artistas` o `Listas`, debajo de cada resultado se
+  insertan filas `Cancion { subresultado: true }`; en álbum y artista solo las
+  pistas cuyo título contiene el término (para no listar todo el álbum al buscar
+  su nombre) y en listas las pistas que coinciden por título/artista/álbum
+  (mismo índice de canción y cola). Al pulsar un álbum,
+  artista o lista se abre su vista; una canción crea la cola
+  con las canciones de los resultados deduplicadas por ruta y arranca en la
+  pulsada. El cálculo se cachea en `cache_resultados` con consulta,
+  alcance, revisión de colección, versiones de favoritos, firma de listas,
+  carpeta y criterios de orden; la vista de fondo no se filtra. `Raiz::busqueda`
+  queda siempre vacío para que el filtrado anterior por vista no se aplique;
+  el texto activo vive en `consulta_busqueda`.
 - **Sidebar**: las filas usan `silueta_pixelada(..., 4.0)` para selección y hover
   opaco, `group_hover` para teñir icono/etiqueta/recuento en el acento, recorte
   de etiqueta con `.truncate()`, tooltip solo contraído y anillo de foco de 2 px
@@ -143,9 +217,9 @@ firma, componente, medida o pitfall va en este archivo.
   por generación. El foco es propio (`indice_foco_orden`):
   flechas/`Tab` recorren criterios, Invertir y Resetear (este último solo si hay
   cambios), `Enter`/`Espacio` activan y `Esc` cierra devolviendo el foco a
-  `foco_boton_ordenar`. Con búsqueda activa no se abre; al abrirlo recoge el
-  buscador vacío (`ocultar_buscador_si_vacio`) y abrir el buscador recoge el
-  orden sin animación, de modo que nunca conviven ambos. La rueda sobre el panel
+  `foco_boton_ordenar`. Al abrirlo se cierra el buscador aunque tenga texto
+  (`cerrar_buscador_sin_foco`, que conserva la consulta) y abrir el buscador
+  recoge el orden sin animación, de modo que nunca conviven ambos. La rueda sobre el panel
   se detiene con `comps::scroll::bloqueo_rueda` (canvas absoluto que registra
   una captura de `ScrollEvent` en último lugar y hace `stop_propagation` dentro
   de sus bounds).
@@ -400,17 +474,19 @@ firma, componente, medida o pitfall va en este archivo.
   (`MenuLista`) reutiliza el anclaje de `bounds_opciones_lista`, teclado y
   bloqueo de fondo. «Crear lista» del menú de pista abre el formulario con las
   rutas pendientes y avisa al guardar.
-- **Cola**: la página de cola conserva las filas virtualizadas,
-  número de posición, resaltado de pista actual, selección, menú Cola y asa. El
-  control `BUCLE` sale de la barra del reproductor y vive en la barra de título
-  solo en `Vista::Principal` + categoría `ColaActual`: chip con fondo
-  `paleta.panel` (hover `paleta.hover()`) que comparte etiqueta tenue +
-  `Interruptor` teñido con la paleta activa; el clic en el chip o en el
-  interruptor alterna (el `Interruptor` corta la propagación para no duplicar),
-  `foco_bucle_barra`, `Enter`/`Espacio` alternan y `alternar_bucle` persiste la
-  sesión; su ancho se resta del título con `RESERVA_ACCIONES_BUCLE`. Los
-  submenús de cola mantienen las
-  reglas de disponibilidad y los avisos «Hecho».
+- **Cola**: ya no es categoría del sidebar (`CategoriaColeccion::ColaActual`
+  queda solo como legado de `config.json` para normalizar a `Álbumes`). El botón
+  `RUTA_ICONO_COLA` junto a Opciones en la barra y en la vista inmersiva abre
+  `cola_modal` (`ModalSimple`), con paleta de reproducción/modal, cabecera
+  «[#] En cola», chip `BUCLE` con `Interruptor` y cierre, y la lista
+  virtualizada (`render_lista_cola_modal` → `lista_virtual_en_modal`, sin
+  `respetar_bloqueo` porque el modal ya bloquea el fondo y con alto ajustado a
+  sus filas con tope). Conserva número de posición, resaltado de pista actual,
+  selección, arrastre y reproducción al pulsar; sin menú contextual en el modal.
+  El chip alterna con clic o con `Enter`/`Espacio` sobre `foco_bucle_modal`
+  (el `Interruptor` corta la propagación para no duplicar) y `alternar_bucle`
+  persiste la sesión; `Tab`/flechas recorren panel → bucle → cierre. Los
+  submenús de cola mantienen las reglas de disponibilidad y los avisos «Hecho».
 - **Base de modales**: `comps/overlays.rs` y los estados de cada modal
   usan `with_animation` de 160 ms para apertura/cierre por opacidad; el velo
   `.occlude()` bloquea clics del fondo y la raíz intercepta el teclado antes
@@ -448,7 +524,7 @@ firma, componente, medida o pitfall va en este archivo.
   `AvisoCarpetaNoValida`. Al quedarse sin carpetas desde Ajustes se detiene el audio, se vacía
   la sesión y se descarta la caché de la colección anterior. La bienvenida incluye la barra de título en modo bloqueado
   (`render_barra_titulo` con `bienvenida_abierta`): transparente a todo el ancho
-  sobre `tema::fondo`, sin Atrás/buscador/orden/BUCLE/título, con el isotipo en
+  sobre `tema::fondo`, sin Atrás/buscador/orden/título, con el isotipo en
   la zona de arrastre y los botones de ventana en Windows (en Linux no); el
   cuerpo centra la columna de 520 px sin tarjeta ni borde, con el título en
   `texto` y el mismo contenido/botones de la bienvenida. Las filas de carpeta de
@@ -699,7 +775,9 @@ firma, componente, medida o pitfall va en este archivo.
 
 ##### Scroll, barras y sombras
 
-- `comps/scroll.rs::lista_virtual_con_tope` aplica el relleno superior de
+- `comps/scroll.rs::lista_virtual_en_modal` reutiliza el mismo montaje sin
+  insets ni `respetar_bloqueo`, para listas dentro de modales que ya bloquean la
+  rueda del fondo; `lista_virtual_con_tope` aplica el relleno superior de
   `ALTO_BARRA_TITULO` dentro del `uniform_list` (GPUI descuenta el padding del
   `max_offset`) y la reserva inferior con `UniformList::with_bottom_inset`
   (suma altura al contenido y al `max_offset` sin encoger el viewport, así el
@@ -884,8 +962,8 @@ firma, componente, medida o pitfall va en este archivo.
   sin bienvenida/modal/menú/orden. `Ctrl+F` cierra el cuadro de orden sin
   animación si estaba abierto y alterna el buscador; `Ctrl+O` alterna el orden
   (si el buscador está abierto le pasa el foco sin cerrar la consulta); ambos
-  exigen `estado_pantalla == Cerrada` y respetan `permite_busqueda`/
-  `permite_ordenar`.
+  exigen `estado_pantalla == Cerrada`; `permite_busqueda` es siempre true y
+  `permite_ordenar` sigue limitando el orden.
 - `comps::foco::foco_circular(focos, window, atras)` devuelve el siguiente foco
   en ciclo. Ajustes, diálogos, confirmación, bienvenida, formulario, editores,
   fusión, Atajos/Info y Letras encontradas recorren controles con flechas y
@@ -1237,17 +1315,14 @@ firma, componente, medida o pitfall va en este archivo.
   de apariencia de `arranque`; en Linux es no-op (`//NoRevisadoLinux`). Con Mica
   `Raiz::vista` omite el fondo opaco de la raíz y pinta el cuerpo con
   `panel_traslucido(ALFA_VIDRIO)`.
-- Reproductor/UI: `buscar` y `ordenar` son excluyentes (abrir uno recoge el otro);
-  `abrir_buscador` con ratón recoge el orden de inmediato y abrir el orden recoge
-  el buscador vacío; con búsqueda activa no se abre el orden. El título se
+- Reproductor/UI: `buscar` y `ordenar` son excluyentes (abrir uno recoge el otro;
+  `cerrar_buscador_sin_foco` conserva el texto y lo cierra). El título se
   recorta con «…» midiendo con `window.text_system().layout_line` en Kode Mono
-  14 px NORMAL. El buscador anima apertura/cierre 220 ms (`MS_ABRIR_BUSCADOR`),
-  cierre desmontado a 220+40 ms, caret al final con `enfocar_al_final`; `Esc`
-  limpia, recoge y enfoca `foco_boton_buscar`; blur solo recoge si está vacío y
-  no roba foco al control pulsado; con consulta activa la lupa queda rellena.
-  `Raiz::permite_busqueda` es true con `permite_ordenar()` o en detalle de
-  álbum/artista/lista; Cola y Listas principal no muestran botón ni atienden
-  `Ctrl+F`; `ocultar_buscador_si_vacio` recoge al cambiar de vista o abrir lista.
+  14 px NORMAL. El buscador aparece desde el centro con `ui/busqueda.rs`
+  (`MS_MORPH_BUSQUEDA` = 240 ms, cierre desmontado a MS+40 ms), conserva el texto
+  al cerrar y enfoca el input al final; `Raiz::permite_busqueda` es siempre true:
+  el botón de buscar aparece en todas las vistas y las que no tienen alcance
+  propio (Listas principal, Cola, etc.) abren el chip en «Todo».
 - Las tarjetas de Artistas y Listas (vista principal) usan superficies y textos
   del tema (`panel`/`panel_alt`/`texto`/`texto_tenue`), sin paleta de carátula ni
   colores de reproducción; el contador es un badge redondeado de 22 px con
@@ -1958,13 +2033,13 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 
 - **Herramienta**: `winget install Microsoft.WinAppCli` (preview; probado con
   0.8.0). Todo lo orquesta `scripts\win.ps1`: pregunta qué hacer (`local`,
-  `msix`, subir versión, crear instalador MSI, sincronizar con WSL o quitar
-  archivos nulos) y, en `local`/`msix`/`msi`, si se firma (`firmar` o
-  `sinfirmar`); también acepta `-Modo` (`local`, `msix`, `msi`, `version`,
+  `msix`, subir versión, crear instalador EXE, sincronizar con WSL o quitar
+  archivos nulos) y, en `local`/`msix`/`instalador`, si se firma (`firmar` o
+  `sinfirmar`); también acepta `-Modo` (`local`, `msix`, `instalador`, `version`,
   `wsl`, `nul`), `-Firma`, `-Version` y `-Arch`, y para WSL `-ModoWsl`,
-  `-Distro`, `-Destino` y `-SinBorrar`. `msi` compila release, llama a
-  `scripts\instalador.ps1` y, si se elige, firma el `.msi` con el certificado
-  autofirmado local. La subida de versión (`-Modo version`, `-Version`
+  `-Distro`, `-Destino` y `-SinBorrar`. `instalador` compila release, llama a
+  `scripts\instalador.ps1` y, si se elige, firma el `.exe` del instalador con el
+  certificado autofirmado local. La subida de versión (`-Modo version`, `-Version`
   opcional) actualiza `Cargo.toml`/`Cargo.lock` (`A.B.C`) y
   `msix\Package.appxmanifest` (`A.B.C.D`) con confirmación previa; Enter sube
   el tercer componente (0.2.9 → 0.3.0; 0.9.9 → 1.0.0). No hay carpeta
@@ -2056,7 +2131,7 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 ### Release y actualizador
 
 El workflow de publicación (`.github/workflows/release.yml`), los instaladores
-(`retroly.msi` con WiX v5, `retroly.appimage`), `SHA256SUMS.txt`, la limpieza de
+(`retroly.exe` propio, `retroly.appimage`), `SHA256SUMS.txt`, la limpieza de
 `target/` y el flujo del actualizador (comprobación, descarga, verificación
 SHA-256, instalación y modal «Actualizado») están en `release.md`. Aquí quedan
 solo los detalles internos y pitfalls que no se repiten allí:
@@ -2068,18 +2143,18 @@ solo los detalles internos y pitfalls que no se repiten allí:
   porque `timeout_global` de ureq 3 cubre la lectura del cuerpo y cortaría un
   instalador/AppImage grande. `modelo.rs` compara `X.Y.Z` con prefijo `v`
   opcional y elige asset por prioridad: en Windows
-  `retroly_<versión>.msi` → `retroly_<versión>.exe` → `retroly.msi`; en Linux
+  `retroly_<versión>.exe` → `retroly.exe`; en Linux
   `retroly_<versión>.appimage` → `retroly.appimage`; `comprobar()` exige asset
-  para este SO.
+  para este SO (ya no se contemplan `.msi`).
   `descarga.rs` baja en streaming con tope de 512 MB, verifica SHA-256 con
   `sha2` contra `SHA256SUMS.txt`, solo renombra si coincide y devuelve el hash;
   `verificar_archivo()` re-comprueba un archivo cacheado.
 - **Frontera** `utils/actualizacion.rs`: `es_tienda()` =
   `asociaciones::empaquetado()` (MSIX); `soportada()` = Windows no-MSIX o
   Linux; `instalar()` en Windows usa PowerShell oculto (`CREATE_NO_WINDOW`) y
-  espera el PID (`msiexec /i <msi> /qn /norestart -Wait` o `.exe` con
-  `'/quiet' -Wait`) con el comando en `comando_instalador_windows()` (testado
-  con rutas con espacios y comillas simples); en Linux (`//NoRevisadoLinux`)
+  espera el PID, lanza el `.exe` con `'/quiet' -Wait` y lo relanza al salir
+  bien, con el comando en `comando_instalador_windows()` (testado con rutas
+  con espacios y comillas simples); en Linux (`//NoRevisadoLinux`)
   copia el AppImage o guarda en `~/Descargas` con `ruta_descarga_libre()` para
   no sobrescribir (`Instalacion::Guardada`).
 - **Estado y UI**: `actualizacion.json` guarda `ultimo_chequeo` y `pendiente`;
@@ -2093,28 +2168,45 @@ solo los detalles internos y pitfalls que no se repiten allí:
   re-verifica el hash y solo se guarda `pendiente` cuando el instalador ya se
   lanzó (`Instalacion::Reiniciar`). Un `pendiente` de otra versión indica un
   intento fallido: el arranque no repite la instalación automática de esa misma
-  descarga (evita el bucle de cierres si el MSI falla). Al auto-instalar una
+  descarga (evita el bucle de cierres si el instalador falla). Al auto-instalar una
   descarga pendiente restaurada al arrancar se difiere con `cx.spawn` para no
   cerrar la app durante la construcción de `Raiz`; el auto-instalado solo aplica
   a la comprobación de arranque (nunca a la búsqueda manual ni a activar el
   interruptor) y se omite con `Ajustes::actualizaciones_detenidas`. Las reglas
   viven en `instalar_tras_descarga()` / `instalar_pendiente_al_arrancar()` con
   pruebas.
-- **Pitfalls del MSI**: `scripts/instalador.ps1` debe seguir en UTF-8 con BOM
-  (PowerShell 5.1); fijar WiX v5 (v6 cambia atributos como
-  `Id`/`UpgradeStrategy`); las transformaciones de idioma `es-ES`/`zh-CN` se
-  incrustan como substorages `3082`/`2052` del MSI base `en-US` (técnica de
-  Windows Installer usada por InstallShield/Advanced Installer, no documentada
-  oficialmente) con `Template` `x64;1033,3082,2052`; los `.wxl` usan
-  `Codepage="65001"`; `MultiSelectModel = Player` (no `Document`) entrega toda
-  la selección en un solo proceso; `retroly.msi` conserva ese nombre fijo para
-  los actualizadores antiguos.
-- **Maquetación del MSI**: el asistente propio (`RetrolyUI`) usa textos
-  `!(loc.Retroly…)` en `instalador/textos/{es-ES,en-US,zh-CN}.wxl`, accesos
-  directos opcionales con keypath en `HKCU\Software\Retroly\Instalador`,
-  `ARPNOMODIFY=1`, `ExitDialog` con «Abrir Retroly» y bitmaps propios en
-  `instalador/bitmaps/` (493×312 y 493×58 px, equivalentes a 370×234 y 370×44
-  DLU).
+- **Pitfalls del instalador**: Windows Explorer siempre dibuja el icono genérico
+  de Windows Installer para los `.msi`; por eso el instalador es el propio
+  `Retroly.exe` en modo instalador (sin MSI/WiX ni compresión), detectado por
+  `modo_solicitado()` **antes** de instancia única/colección/audio: args
+  `--instalar`, `/quiet`, `--desinstalar`, `--desinstalar-silencioso` o nombre
+  distinto de `Retroly.exe` (Windows). El asset versionado no debe llamarse
+  `Retroly.exe` en `target\release\` (colisiona en mayúsculas/minúsculas con la
+  app): el script local genera `target\release\retroly_<versión>.exe` y el
+  workflow publica `retroly_<versión>.exe` y la copia genérica `retroly.exe`.
+  La ventana del asistente es fija de 520×360, sin
+  marco (`window_decorations: None` + `titlebar` transparente, como la mini) y
+  deja el redondeo, la sombra y el borde a Windows (sin `SetWindowRgn`); se
+  pinta con `linear_gradient` vertical (verde muy oscuro → negro). El cierre se
+  bloquea durante la instalación con
+  `on_window_should_close` y el botón X deshabilitado. `utils::instalador`
+  escribe `HKCU\...\Uninstall\Retroly` y `HKCU\Software\Retroly\Instalador`,
+  copia con `.nuevo`/`.viejo` (rollback), crea `.lnk` con `IShellLinkW` y
+  `IPersistFile`, y antes desinstala en silencio cualquier MSI antiguo de
+  Retroly (`msiexec /x {ProductCode} /qn /norestart`). Instalar y desinstalar
+  comprueban antes si hay una instancia de Retroly abierta (mutex de
+  `utils::instancia`) y devuelven un error pidiendo cerrarla. En actualización
+  silenciosa sin preferencias guardadas usa Inicio sí / Escritorio no; en la UI
+  ambos checks empiezan apagados y se guardan al instalar. El desinstalador UI
+  corre desde `Retroly.exe --desinstalar`, con el check central «Quitar mis
+  ajustes y datos» (al marcarlo oculta la línea que explica que los datos se
+  conservan y borra las carpetas de datos/caché con `persistencia::borrar_datos`
+  y las asociaciones); como el `.exe` en ejecución no puede borrarse, borra el
+  resto y lanza un `cmd.exe` oculto (`CREATE_NO_WINDOW`) que hace
+  `rmdir /s /q` tras salir. `scripts/instalador.ps1` debe seguir en
+  UTF-8 con BOM (PowerShell 5.1). Los `.msi` ya no se contemplan en el
+  actualizador ni se publican; solo sobreviven como instalaciones antiguas a
+  migrar.
 ---
 
 ## 7. Linux y WSL: entorno y verificación
