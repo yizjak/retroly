@@ -948,6 +948,48 @@ fn pintar_barra(
     });
 }
 
+/// Sombra inferior del scroll: del transparente al color de fondo cuando queda
+/// contenido por debajo del área visible.
+fn sombra_inferior_dinamica(handle: ScrollHandle, fondo: gpui::Hsla) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let offset = handle.offset();
+            let maximo = handle.max_offset().y;
+            let restante = f32::from(maximo + offset.y);
+            if restante <= 0.5 {
+                return;
+            }
+            let alfa = alfa_sombra(restante);
+            let alto_sombra = fu(ALTO_DEGRADADO_SCROLL);
+            let ancho = f32::from(bounds.size.width);
+            if ancho <= 0.0 {
+                return;
+            }
+            let region = Bounds::new(
+                point(
+                    bounds.origin.x,
+                    gpui::px(f32::from(bounds.origin.y + bounds.size.height) - alto_sombra),
+                ),
+                size(gpui::px(ancho), gpui::px(alto_sombra)),
+            );
+            window.paint_quad(fill(
+                region,
+                linear_gradient(
+                    180.0,
+                    linear_color_stop(fondo.opacity(0.0), 0.0),
+                    linear_color_stop(fondo.opacity(alfa), 1.0),
+                ),
+            ));
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
 /// Sombra superior del scroll: del color de fondo al transparente.
 pub fn sombra_superior(id: &'static str, fondo: gpui::Hsla, visible: bool) -> AnyElement {
     let capa = div()
@@ -1117,6 +1159,8 @@ where
         handle,
         tope_superior,
         reserva_inferior,
+        0.0,
+        false,
         acento,
         fondo,
         true,
@@ -1130,6 +1174,7 @@ pub fn lista_virtual_en_modal<R>(
     id: &'static str,
     total: usize,
     handle: &UniformListScrollHandle,
+    padding_h: f32,
     acento: Hsla,
     fondo: Hsla,
     filas: impl Fn(std::ops::Range<usize>, &mut Window, &mut App) -> Vec<R> + 'static,
@@ -1137,7 +1182,19 @@ pub fn lista_virtual_en_modal<R>(
 where
     R: IntoElement + 'static,
 {
-    lista_virtual_con_tope_y_bloqueo(id, total, handle, 0.0, 0.0, acento, fondo, false, filas)
+    lista_virtual_con_tope_y_bloqueo(
+        id,
+        total,
+        handle,
+        0.0,
+        0.0,
+        padding_h,
+        true,
+        acento,
+        fondo,
+        false,
+        filas,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1147,6 +1204,8 @@ fn lista_virtual_con_tope_y_bloqueo<R>(
     handle: &UniformListScrollHandle,
     tope_superior: f32,
     reserva_inferior: f32,
+    padding_h: f32,
+    sombra_inferior: bool,
     acento: Hsla,
     fondo: Hsla,
     respetar_bloqueo: bool,
@@ -1156,6 +1215,7 @@ where
     R: IntoElement + 'static,
 {
     let base = handle.0.borrow().base_handle.clone();
+    let base_sombra = base.clone();
     let offset = base.offset();
     let sombra_sup = offset.y < gpui::px(-0.5);
     let bajo_barra = tope_superior >= ALTO_BARRA_TITULO - 0.5;
@@ -1183,6 +1243,21 @@ where
         barra = barra.respetar_bloqueo();
         rueda = rueda.respetar_bloqueo();
     }
+    let mut contenido = div()
+        .relative()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(px(0.0))
+        .w_full();
+    if padding_h > 0.0 {
+        contenido = contenido.px(px(padding_h));
+    }
+    contenido = contenido.child(lista).child(sombra_sup_el);
+    if sombra_inferior {
+        contenido = contenido.child(sombra_inferior_dinamica(base_sombra, fondo));
+    }
+    let contenido = contenido.child(rueda);
     div()
         .relative()
         .flex()
@@ -1190,9 +1265,7 @@ where
         .flex_1()
         .min_h(px(0.0))
         .w_full()
-        .child(lista)
-        .child(sombra_sup_el)
-        .child(rueda)
+        .child(contenido)
         .child(barra)
 }
 

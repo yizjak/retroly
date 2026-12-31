@@ -97,7 +97,7 @@ const MARCA_CASETE_TAMANO: f32 = ETIQUETA_CARATULA * 0.7;
 /// Desplazamiento de la sombra del rótulo, en coordenadas de diseño.
 const MARCA_SOMBRA: f32 = 2.0;
 
-const CENTRO_CARRETE: f32 = 8.0 / 64.0;
+const LADO_CENTRO_CARRETE: f32 = 6.0;
 const CRECIMIENTO_CARRETE: f32 = 0.35;
 const LADO_ANILLO_CARRETE: f32 = 58.0 / 64.0;
 const GROSOR_ANILLO_PAUSA: f32 = 2.0;
@@ -1020,7 +1020,7 @@ pub(crate) fn render_carrete(
             move |el, progreso| {
                 let factor = factor_latido(reproduciendo, progreso);
                 let color = mezclar_hsla(tenue, acento, factor);
-                let lado = tamano * CENTRO_CARRETE * (1.0 + CRECIMIENTO_CARRETE * factor);
+                let lado = LADO_CENTRO_CARRETE * (1.0 + CRECIMIENTO_CARRETE * factor);
                 el.size(px(lado)).bg(color)
             },
         );

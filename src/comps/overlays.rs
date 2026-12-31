@@ -35,9 +35,6 @@ pub const MS_ANIMACION_MODAL: u64 = 160;
 const ESCALA_MODAL_INICIAL: f32 = 0.8;
 /// Margen entre el panel de un modal y los bordes de la ventana.
 pub const MARGEN_MODAL: f32 = ESPACIO_L;
-/// Grosor del resalte superior del panel modal.
-const GROSOR_RESALTE_MODAL: f32 = 2.0;
-
 /// Velo estándar de los modales.
 pub fn velo_modal() -> gpui::Hsla {
     rgba(0x00000099).into()
@@ -315,19 +312,6 @@ fn panel_desplegable_modo(
         .into_any_element()
 }
 
-/// Resalte superior del panel modal, apartado de los escalones de la silueta.
-fn resalte_modal(acento_color: gpui::Hsla) -> Div {
-    div()
-        .absolute()
-        .top_0()
-        .left(px(RECORTE_MODAL))
-        .right(px(RECORTE_MODAL))
-        .h(px(GROSOR_RESALTE_MODAL))
-        .rounded_full()
-        .bg(acento_color)
-        .opacity(0.5)
-}
-
 /// Avance del scroll en el que el título grande termina de ocultarse.
 const LIMITE_TITULO_PARALLAX: f32 = 64.0;
 /// Fracción del scroll que acompaña al título (efecto parallax).
@@ -440,12 +424,10 @@ impl TituloParallax {
     }
 }
 
-/// Panel modal con el resalte teñido con el acento de la vista que lo abre.
-///
-/// El alto se limita al hueco útil de la ventana (`max_h_full`), así el panel
-/// se encoge con la ventana en vez de desbordarla; cada vista con un tope menor
-/// lo acota con [`alto_modal`].
-pub fn panel_modal_con_acento(acento_color: gpui::Hsla) -> Div {
+/// Panel modal, con el alto limitado al hueco útil de la ventana
+/// (`max_h_full`), así el panel se encoge con la ventana en vez de desbordarla;
+/// cada vista con un tope menor lo acota con [`alto_modal`].
+pub fn panel_modal_con_acento(_acento_color: gpui::Hsla) -> Div {
     div()
         .relative()
         .flex()
@@ -457,7 +439,6 @@ pub fn panel_modal_con_acento(acento_color: gpui::Hsla) -> Div {
         .min_h(px(0.0))
         .overflow_hidden()
         .child(silueta_pixelada(panel(), RECORTE_MODAL))
-        .child(resalte_modal(acento_color))
         .text_color(texto())
         .font_family(familia_ui())
         .shadow(vec![BoxShadow {

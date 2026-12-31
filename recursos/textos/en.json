@@ -82,7 +82,7 @@
   "listas.sin_canciones": "Add songs from any playlist's context menu",
   "album.no_encontrado": "Album not found",
 
-  "buscar.aqui": "What are you looking for?",
+  "buscar.aqui": "Let's find it",
 
   "orden.pistas": "Track count",
   "orden.nombre": "Name (A-Z)",
@@ -126,6 +126,7 @@
   "ajustes.fondos_color.ayuda": "Tints the background of the immersive view, the mini player and the album page with the cover palette. Off, they use the theme background.",
   "ajustes.resplandor": "CASSETTE DECK GLOW",
   "ajustes.resplandor.ayuda": "Glow that follows the track level behind the cassette deck panel.",
+  "ajustes.pildora_movimiento": "SOUND MOTION PILL",
   "ajustes.asociar": "ASSOCIATE FILES",
   "ajustes.asociar.ayuda": "Registers Retroly as an audio player for supported formats.",
   "ajustes.predeterminada.ayuda": "On Windows, check it in settings.",
@@ -336,6 +337,7 @@
   "aviso.imagen_grande": "The image is larger than 2000 px per side",
   "aviso.imagen_invalida": "Couldn't read the image",
   "aviso.audio_error": "Couldn't open the audio device",
+  "aviso.rendimiento_monitor": "For your computer's performance, this can't be displayed",
 
   "confirmar.papelera": "Delete this song?",
   "confirmar.papelera_detalle": "“{titulo}” will be removed from the collection.",

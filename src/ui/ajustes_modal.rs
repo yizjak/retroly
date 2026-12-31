@@ -309,6 +309,7 @@ pub(super) struct EstadoAjustes {
     pub foco_detectar: FocusHandle,
     pub foco_reindexar: FocusHandle,
     pub foco_resplandor: FocusHandle,
+    pub foco_movimiento: FocusHandle,
     pub foco_mica: FocusHandle,
     pub foco_asociar_interruptor: FocusHandle,
     pub foco_asociar: FocusHandle,
@@ -369,6 +370,7 @@ impl EstadoAjustes {
             foco_detectar: tab(),
             foco_reindexar: tab(),
             foco_resplandor: tab(),
+            foco_movimiento: tab(),
             foco_mica: tab(),
             foco_asociar_interruptor: tab(),
             foco_asociar: tab(),
@@ -412,7 +414,7 @@ impl Raiz {
         self.ajustes_modal = Some(estado);
         self.atajos_modal = None;
         self.info_pista_modal = None;
-        self.cola_modal = None;
+        self.cerrar_cola_sin_animacion();
         self.cerrar_menu_cancion_sin_animacion(cx);
         self.cerrar_menu_album(cx);
         cx.notify();
@@ -1321,6 +1323,10 @@ impl Raiz {
             self.ajustes.efecto_resplandor = !self.ajustes.efecto_resplandor;
             self.persistir_ajustes(cx);
             cx.notify();
+        } else if modal.foco_movimiento.is_focused(window) {
+            self.ajustes.movimiento_sonidos = !self.ajustes.movimiento_sonidos;
+            self.persistir_ajustes(cx);
+            cx.notify();
         } else if modal.foco_mica.is_focused(window) {
             let activo = !self.ajustes.efecto_mica;
             self.ajustes.efecto_mica = activo;
@@ -1418,6 +1424,7 @@ impl Raiz {
                     focos.extend(modal.focos_areas.iter().cloned());
                 }
                 focos.push(modal.foco_resplandor.clone());
+                focos.push(modal.foco_movimiento.clone());
                 if cfg!(windows) {
                     focos.push(modal.foco_mica.clone());
                 }
@@ -2546,7 +2553,7 @@ impl Raiz {
         // Interruptores generales
         let interruptor_fila = |id: &'static str,
                                 titulo: &'static str,
-                                ayuda: &'static str,
+                                ayuda: Option<&'static str>,
                                 activo: bool,
                                 foco: FocusHandle,
                                 debil: gpui::WeakEntity<Raiz>,
@@ -2576,6 +2583,11 @@ impl Raiz {
                                     this.persistir_ajustes(cx);
                                     cx.notify();
                                 }
+                                4 => {
+                                    this.ajustes.movimiento_sonidos = valor;
+                                    this.persistir_ajustes(cx);
+                                    cx.notify();
+                                }
                                 _ => {}
                             }
                         })
@@ -2587,6 +2599,27 @@ impl Raiz {
             let foco_interruptor = foco.clone();
             let foco_tarjeta = foco;
             let alternar = !activo;
+            let texto = div()
+                .flex()
+                .flex_col()
+                .gap(px(ESPACIO_S))
+                .flex_1()
+                .min_w(px(0.0))
+                .child(
+                    div()
+                        .text_size(px(TEXTO_M))
+                        .text_color(texto_c)
+                        .child(titulo),
+                );
+            let texto = match ayuda {
+                Some(ayuda) => texto.child(
+                    div()
+                        .text_size(px(TEXTO_S))
+                        .text_color(tenue_c)
+                        .child(ayuda),
+                ),
+                None => texto,
+            };
             tarjeta_ajuste(
                 div()
                     .flex()
@@ -2594,26 +2627,7 @@ impl Raiz {
                     .justify_between()
                     .gap(px(ESPACIO_M))
                     .w_full()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(ESPACIO_S))
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .child(
-                                div()
-                                    .text_size(px(TEXTO_M))
-                                    .text_color(texto_c)
-                                    .child(titulo),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TEXTO_S))
-                                    .text_color(tenue_c)
-                                    .child(ayuda),
-                            ),
-                    )
+                    .child(texto)
                     .child(
                         Interruptor::nuevo(id, activo)
                             .colores(paleta.acento, borde_tema(), panel_tema())
@@ -2638,7 +2652,7 @@ impl Raiz {
         tarjetas.push(interruptor_fila(
             "toggle_resplandor",
             cadena(Clave::AjustesResplandor),
-            cadena(Clave::AjustesResplandorAyuda),
+            Some(cadena(Clave::AjustesResplandorAyuda)),
             self.ajustes.efecto_resplandor,
             modal.foco_resplandor.clone(),
             debil.clone(),
@@ -2648,11 +2662,24 @@ impl Raiz {
             texto_c,
             tenue_c,
         ));
+        tarjetas.push(interruptor_fila(
+            "toggle_movimiento_sonidos",
+            cadena(Clave::AjustesPildoraMovimiento),
+            None,
+            self.ajustes.movimiento_sonidos,
+            modal.foco_movimiento.clone(),
+            debil.clone(),
+            4,
+            borde_c,
+            panel_alt_c,
+            texto_c,
+            tenue_c,
+        ));
         if cfg!(windows) {
             tarjetas.push(interruptor_fila(
                 "toggle_mica",
                 cadena(Clave::AjustesEfectoVidrio),
-                cadena(Clave::AjustesEfectoVidrioAyuda),
+                Some(cadena(Clave::AjustesEfectoVidrioAyuda)),
                 self.ajustes.efecto_mica,
                 modal.foco_mica.clone(),
                 debil.clone(),

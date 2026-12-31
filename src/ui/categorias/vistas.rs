@@ -61,7 +61,7 @@ const GAP_TITULO_ARTISTA_ALBUM: f32 = 2.0;
 pub(crate) const ALTO_FILA_ALBUM: f32 = ALTO_TARJETA_ALBUM + ESPACIO_L;
 const SEPARACION_GRILLA: f32 = ESPACIO_L;
 pub(crate) const MARGEN_GRILLA: f32 = ESPACIO_L;
-const ALTO_FILA_LISTA: f32 = 52.0;
+pub(crate) const ALTO_FILA_LISTA: f32 = 52.0;
 const ANCHO_MIN_TARJETA: f32 = 200.0;
 const ALTO_TARJETA_ARTISTA: f32 = 56.0;
 const SEPARACION_ARTISTAS: f32 = ESPACIO_L;
@@ -2087,11 +2087,10 @@ impl Raiz {
             .into_any_element()
     }
 
-    /// Lista de la cola dentro del modal: alto ajustado a sus filas con tope.
+    /// Lista de la cola dentro del desplegable: ocupa el alto disponible.
     pub(crate) fn render_lista_cola_modal(
         &mut self,
         paleta: PaletaAlbum,
-        alto_maximo: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let total = self.cola.pistas().len();
@@ -2101,14 +2100,35 @@ impl Raiz {
                 .flex()
                 .items_center()
                 .justify_center()
+                .flex_1()
+                .min_h(px(0.0))
                 .w_full()
-                .h(px(ALTO_FILA_LISTA * 2.0))
                 .text_size(px(TEXTO_M))
                 .text_color(color(texto_tenue()))
                 .child(cadena(Clave::ColaVacia))
                 .into_any_element();
         }
-        let pistas: Arc<Vec<Pista>> = Arc::new(self.cola.pistas().to_vec());
+        let version_cola = self.cola.version();
+        let version_favoritos = self.favoritos.version();
+        if self.cache_cola_modal.version_cola != version_cola
+            || self.cache_cola_modal.version_favoritos != version_favoritos
+        {
+            let pistas: Vec<Pista> = self.cola.pistas().to_vec();
+            let orden_rutas: Vec<PathBuf> =
+                pistas.iter().map(|pista| pista.ruta.clone()).collect();
+            let favoritos_actuales: Vec<bool> = pistas
+                .iter()
+                .map(|pista| self.favoritos.contiene(&pista.ruta))
+                .collect();
+            self.cache_cola_modal.version_cola = version_cola;
+            self.cache_cola_modal.version_favoritos = version_favoritos;
+            self.cache_cola_modal.pistas = Arc::new(pistas);
+            self.cache_cola_modal.orden_rutas = Arc::new(orden_rutas);
+            self.cache_cola_modal.favoritos_actuales = Arc::new(favoritos_actuales);
+        }
+        let pistas = Arc::clone(&self.cache_cola_modal.pistas);
+        let orden_rutas = Arc::clone(&self.cache_cola_modal.orden_rutas);
+        let favoritos_actuales = Arc::clone(&self.cache_cola_modal.favoritos_actuales);
         let reproduciendo = self.reproduciendo;
         let fila_hover = self.fila_hover;
         let debil = cx.entity().downgrade();
@@ -2123,22 +2143,26 @@ impl Raiz {
         let modo_teclado = self.modo_teclado;
         let celda_cursor = self.bounds_fila_cursor.clone();
         let modo_seleccion = self.hay_seleccion(&Ambito::Cola);
-        let seleccionadas: Arc<Vec<bool>> = Arc::new(
-            pistas
-                .iter()
-                .map(|p| self.esta_seleccionada(&Ambito::Cola, &p.ruta))
-                .collect(),
-        );
+        let seleccionadas = if modo_seleccion {
+            let activas: HashSet<PathBuf> = self
+                .seleccion_lista
+                .as_ref()
+                .map(|seleccion| seleccion.rutas.iter().cloned().collect())
+                .unwrap_or_default();
+            Some(Arc::new(
+                pistas
+                    .iter()
+                    .map(|pista| activas.contains(&pista.ruta))
+                    .collect::<Vec<_>>(),
+            ))
+        } else {
+            None
+        };
         let arrastre_actual = self.arrastre_fila.clone();
         let indice_fantasma = self.indice_fantasma_arrastre.clone();
         let celda_fantasma = self.fantasma_fila.clone();
         let activo_arrastre = total > 1;
         let ruta_actual = self.cola.actual().map(|pista| pista.ruta.clone());
-        let favoritos_actuales: Arc<Vec<bool>> = Arc::new(
-            pistas.iter().map(|p| self.es_favorito(&p.ruta)).collect(),
-        );
-        let orden_rutas: Arc<Vec<PathBuf>> =
-            Arc::new(pistas.iter().map(|p| p.ruta.clone()).collect());
         let ancho_fantasma = {
             let ancho = a_diseno(f32::from(self.bounds_lista_arrastre.get().size.width));
             let ancho = if ancho > 0.0 { ancho } else { 480.0 };
@@ -2149,6 +2173,7 @@ impl Raiz {
             "lista-cola",
             total,
             &self.handle_cola,
+            ESPACIO_M,
             acento,
             fondo_pagina,
             move |rango, _, cx| {
@@ -2165,7 +2190,11 @@ impl Raiz {
                         let dur = duracion(pista.duracion);
                         let es_actual = ruta_actual.as_deref() == Some(ruta.as_path());
                         let es_favorito = favoritos_actuales.get(indice).copied().unwrap_or(false);
-                        let marcada = seleccionadas.get(indice).copied().unwrap_or(false);
+                        let marcada = seleccionadas
+                            .as_deref()
+                            .and_then(|marcadas| marcadas.get(indice))
+                            .copied()
+                            .unwrap_or(false);
                         let seleccionada = modo_seleccion && marcada;
                         let es_cursor = modo_teclado
                                 && cursor.as_ref().is_some_and(|c| {
@@ -2375,13 +2404,13 @@ impl Raiz {
             },
         );
         let bounds_arrastre = self.bounds_lista_arrastre.clone();
-        let alto = (total as f32 * ALTO_FILA_LISTA).min(alto_maximo);
         div()
             .relative()
             .flex()
             .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
             .w_full()
-            .h(px(alto))
             .child(lista)
             .child(captura_bounds_lista(bounds_arrastre))
             .into_any_element()

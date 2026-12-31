@@ -126,6 +126,7 @@
   "ajustes.fondos_color.ayuda": "Tiñe el fondo de la vista inmersiva, la mini y la página del álbum con la paleta de la carátula. Desactivado, usan el fondo del tema.",
   "ajustes.resplandor": "EFECTO DE RESPLANDOR EN LA CASETERA",
   "ajustes.resplandor.ayuda": "Resplandor que sigue el nivel de la pista detrás del panel de la casetera.",
+  "ajustes.pildora_movimiento": "PÍLDORA DE MOVIMIENTO DE SONIDOS",
   "ajustes.asociar": "ASOCIAR ARCHIVOS",
   "ajustes.asociar.ayuda": "Registra Retroly como reproductor de audio para los formatos compatibles.",
   "ajustes.predeterminada.ayuda": "En Windows, revísalo en ajustes.",
@@ -336,6 +337,7 @@
   "aviso.imagen_grande": "La imagen supera los 2000 px de lado",
   "aviso.imagen_invalida": "No se pudo leer la imagen",
   "aviso.audio_error": "No se pudo abrir el dispositivo de audio",
+  "aviso.rendimiento_monitor": "Por el rendimiento de tu equipo, no se puede visualizar",
 
   "confirmar.papelera": "¿Borrar esta canción?",
   "confirmar.papelera_detalle": "«{titulo}» se eliminará de la colección.",

@@ -82,7 +82,7 @@
   "listas.sin_canciones": "可通过任意歌单的右键菜单添加歌曲",
   "album.no_encontrado": "未找到专辑",
 
-  "buscar.aqui": "你在找什么？",
+  "buscar.aqui": "搜点什么？",
 
   "orden.pistas": "曲目数",
   "orden.nombre": "名称 (A-Z)",
@@ -126,6 +126,7 @@
   "ajustes.fondos_color.ayuda": "使用封面配色为沉浸视图、迷你播放器和专辑页面的背景着色。关闭后使用主题背景。",
   "ajustes.resplandor": "卡座光晕效果",
   "ajustes.resplandor.ayuda": "卡座面板后方随曲目电平变化的光晕。",
+  "ajustes.pildora_movimiento": "声音动态胶囊",
   "ajustes.asociar": "关联文件",
   "ajustes.asociar.ayuda": "将 Retroly 注册为受支持格式的音频播放器。",
   "ajustes.predeterminada.ayuda": "在 Windows 上，请在系统设置中检查。",
@@ -336,6 +337,7 @@
   "aviso.imagen_grande": "图片边长超过 2000 像素",
   "aviso.imagen_invalida": "无法读取图片",
   "aviso.audio_error": "无法打开音频设备",
+  "aviso.rendimiento_monitor": "由于设备性能原因，无法显示",
 
   "confirmar.papelera": "删除这首歌？",
   "confirmar.papelera_detalle": "“{titulo}”将从曲库中删除。",

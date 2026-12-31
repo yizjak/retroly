@@ -3,8 +3,8 @@
   <title>punteado.svg</title>
     <!-- El anillo exterior se dibuja aparte (borde animable en casetera.rs). -->
     <g id="punteado">
-      <circle cx="32" cy="9.878" r="2" fill="#000000"/>
-      <circle cx="32" cy="14.962" r="2" fill="#000000"/>
-      <circle cx="32" cy="20.045" r="2" fill="#000000"/>
+      <circle cx="32" cy="9.878" r="1.1" fill="#000000"/>
+      <circle cx="32" cy="14.962" r="1.1" fill="#000000"/>
+      <circle cx="32" cy="20.045" r="1.1" fill="#000000"/>
     </g>
 </svg>

@@ -49,7 +49,7 @@ use crate::idioma::{Clave, texto, texto_con};
 use crate::utils::formatear::{duracion_escaneo, plural};
 use crate::paleta_album::{PaletaAlbum, PaletasCaratula};
 use crate::play::cola::Cola;
-use crate::play::motor::{DispositivoSalida, MotorAudio, OndaBarra};
+use crate::play::motor::{BANDAS_ONDA, DispositivoSalida, MotorAudio, OndaBarra};
 use crate::recursos::{RUTA_ICONO_PAUSA, RUTA_ICONO_PLAY};
 use crate::sesion::{OrigenCola, Sesion};
 use crate::tema::{
@@ -538,6 +538,27 @@ pub(super) struct CacheVisibles {
     favoritos_todos: Option<EntradaVisibles<Vec<Pista>>>,
 }
 
+/// Datos de la lista de cola que no dependen del modo teclado ni del scroll.
+pub(super) struct CacheColaModal {
+    pub(super) version_cola: u64,
+    pub(super) version_favoritos: u64,
+    pub(super) pistas: Arc<Vec<Pista>>,
+    pub(super) orden_rutas: Arc<Vec<PathBuf>>,
+    pub(super) favoritos_actuales: Arc<Vec<bool>>,
+}
+
+impl Default for CacheColaModal {
+    fn default() -> Self {
+        Self {
+            version_cola: u64::MAX,
+            version_favoritos: u64::MAX,
+            pistas: Arc::new(Vec::new()),
+            orden_rutas: Arc::new(Vec::new()),
+            favoritos_actuales: Arc::new(Vec::new()),
+        }
+    }
+}
+
 pub struct Raiz {
     pub(super) ajustes: Ajustes,
     /// Rutas de `argv` pendientes de abrir cuando termine la carga del índice.
@@ -637,6 +658,7 @@ pub struct Raiz {
     caratula_grande_anterior: Option<PathBuf>,
     pub(super) ultima_paleta_interfaz: Option<PaletaAlbum>,
     cache_visibles: RefCell<CacheVisibles>,
+    pub(super) cache_cola_modal: CacheColaModal,
     pub(super) revision_coleccion: u64,
     pista_en_coleccion_cache: Option<(u64, PathBuf, bool)>,
     ajustes_sucios: bool,
@@ -739,6 +761,14 @@ pub struct Raiz {
     pub(super) atajos_modal: Option<crate::ui::modales::ModalSimple>,
     pub(super) info_pista_modal: Option<crate::ui::modales::ModalSimple>,
     pub(super) cola_modal: Option<crate::ui::modales::ModalSimple>,
+    pub(super) origen_panel_cola: crate::ui::modales::OrigenColaPanel,
+    pub(super) estado_cola: crate::ui::modales::EstadoCola,
+    pub(super) progreso_cola: f32,
+    pub(super) progreso_cierre_cola: f32,
+    pub(super) generacion_cola: u64,
+    pub(super) inicio_cola: Option<Instant>,
+    pub(super) cola_frame_activo: bool,
+    pub(super) cola_scroll_actual_pendiente: bool,
     pub(super) ajustes_modal: Option<crate::ui::ajustes_modal::EstadoAjustes>,
     pub(super) actualizacion: crate::ui::actualizacion::EstadoActualizacion,
     pub(super) bienvenida_abierta: bool,
@@ -780,6 +810,10 @@ pub struct Raiz {
     pub(super) onda_intensidad: f32,
     /// Instante del último paso de la envolvente del monitor.
     pub(super) onda_instante: Option<Instant>,
+    /// Niveles mostrados de las barras de `barras_onda` (suavizado por frame).
+    pub(super) barras_sonido: [f32; BANDAS_ONDA],
+    /// Instante del último paso del suavizado de las barras.
+    pub(super) barras_instante: Option<Instant>,
     /// El sistema está en ahorro de batería: el monitor se fuerza a los puntos.
     pub(super) ahorro_bateria: bool,
     pub(super) volumen_popup_abierto: bool,
@@ -803,6 +837,7 @@ pub struct Raiz {
     pub(super) foco_repetir_barra: FocusHandle,
     pub(super) foco_abrir_inmersiva: FocusHandle,
     pub(super) foco_cola_barra: FocusHandle,
+    pub(super) foco_pista_barra: FocusHandle,
     pub(super) foco_menu_pista_barra: FocusHandle,
     pub(super) foco_monitor_barra: FocusHandle,
     pub(super) foco_bocina_barra: FocusHandle,
@@ -1017,6 +1052,7 @@ impl Raiz {
         let foco_repetir_barra = foco_tab();
         let foco_abrir_inmersiva = foco_tab();
         let foco_cola_barra = foco_tab();
+        let foco_pista_barra = foco_tab();
         let foco_menu_pista_barra = foco_tab();
         let foco_monitor_barra = foco_tab();
         let foco_bocina_barra = foco_tab();
@@ -1161,6 +1197,7 @@ impl Raiz {
             caratula_grande_anterior: None,
             ultima_paleta_interfaz: None,
             cache_visibles: RefCell::new(CacheVisibles::default()),
+            cache_cola_modal: CacheColaModal::default(),
             revision_coleccion: 0,
             pista_en_coleccion_cache: None,
             ajustes_sucios: false,
@@ -1241,6 +1278,14 @@ impl Raiz {
             atajos_modal: None,
             info_pista_modal: None,
             cola_modal: None,
+            origen_panel_cola: crate::ui::modales::OrigenColaPanel::Barra,
+            estado_cola: crate::ui::modales::EstadoCola::Cerrada,
+            progreso_cola: 0.0,
+            progreso_cierre_cola: 0.0,
+            generacion_cola: 0,
+            inicio_cola: None,
+            cola_frame_activo: false,
+            cola_scroll_actual_pendiente: false,
             ajustes_modal: None,
             actualizacion: crate::ui::actualizacion::EstadoActualizacion::nueva(),
             bienvenida_abierta,
@@ -1274,6 +1319,8 @@ impl Raiz {
             onda_picos: OndaBarra::VACIA,
             onda_intensidad: 0.0,
             onda_instante: None,
+            barras_sonido: [0.0; BANDAS_ONDA],
+            barras_instante: None,
             ahorro_bateria: false,
             volumen_popup_abierto: false,
             volumen_popup_teclado: false,
@@ -1296,6 +1343,7 @@ impl Raiz {
             foco_repetir_barra,
             foco_abrir_inmersiva,
             foco_cola_barra,
+            foco_pista_barra,
             foco_menu_pista_barra,
             foco_monitor_barra,
             foco_bocina_barra,
@@ -3675,6 +3723,12 @@ impl Raiz {
     /// Botón «atrás» del ratón: cierra la capa de letras/inmersiva o vuelve de
     /// un detalle, sin robar el foco al teclado.
     pub(super) fn retroceder_con_raton(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.cola_modal.is_some()
+            && self.origen_panel_cola == crate::ui::modales::OrigenColaPanel::Barra
+        {
+            self.cerrar_cola_modal(window, cx);
+            return;
+        }
         if self.bienvenida_abierta
             || self.dialogo_eliminar.is_some()
             || self.actualizacion.modal_actualizado.is_some()
@@ -4426,6 +4480,7 @@ impl Raiz {
                     handles.push(self.foco_seek_barra.clone());
                     handles.push(self.foco_repetir_barra.clone());
                     handles.push(self.foco_abrir_inmersiva.clone());
+                    handles.push(self.foco_pista_barra.clone());
                 }
                 if hay_contenido {
                     handles.push(self.foco_anterior_barra.clone());
@@ -4439,11 +4494,11 @@ impl Raiz {
                         handles.retain(|foco| foco != &self.foco_siguiente_barra);
                     }
                 }
+                if hay_pista && self.ajustes.movimiento_sonidos {
+                    handles.push(self.foco_monitor_barra.clone());
+                }
                 if hay_contenido {
                     handles.push(self.foco_cola_barra.clone());
-                }
-                if hay_pista {
-                    handles.push(self.foco_monitor_barra.clone());
                 }
                 if hay_pista
                     && actual
@@ -4954,7 +5009,9 @@ impl Raiz {
             } else if self.estado_pantalla == EstadoPantalla::Cerrada
                 && self.ajustes_modal.is_none()
                 && self.info_pista_modal.is_none()
-                && self.cola_modal.is_none()
+                && !(self.cola_modal.is_some()
+                    && self.origen_panel_cola
+                        == crate::ui::modales::OrigenColaPanel::Reproductor)
                 && self.dialogo_eliminar.is_none()
                 && self.formulario_lista.is_none()
                 && self.editor_metadatos.is_none()
@@ -5028,10 +5085,32 @@ impl Raiz {
             return;
         }
 
+        if self.cola_modal.is_some()
+            && self.origen_panel_cola == crate::ui::modales::OrigenColaPanel::Barra
+            && clave == "escape"
+            && sin_mods
+        {
+            self.cerrar_cola_modal(window, cx);
+            cx.stop_propagation();
+            return;
+        }
+
+        let cola_en_reproductor = self.cola_modal.is_some()
+            && self.origen_panel_cola
+                == crate::ui::modales::OrigenColaPanel::Reproductor;
+        let cola_en_barra_enfocada = self.cola_modal.is_some()
+            && self.origen_panel_cola == crate::ui::modales::OrigenColaPanel::Barra
+            && (self.foco_bucle_modal.is_focused(window)
+                || self.cola_modal.as_ref().is_some_and(|modal| {
+                    modal.foco_panel.is_focused(window)
+                        || modal.foco_cerrar.is_focused(window)
+                }));
+
         // Modales: cada uno consume el teclado mientras está abierto.
         if self.atajos_modal.is_some()
             || self.info_pista_modal.is_some()
-            || self.cola_modal.is_some()
+            || cola_en_reproductor
+            || cola_en_barra_enfocada
         {
             let es_atajos = self.atajos_modal.is_some();
             let es_cola = !es_atajos
@@ -5066,15 +5145,17 @@ impl Raiz {
                 return;
             };
             if clave == "escape" && sin_mods {
-                if es_atajos {
-                    self.cerrar_atajos(cx);
-                } else if es_cola {
-                    self.cerrar_cola_modal(cx);
+                if es_cola {
+                    self.cerrar_cola_modal(window, cx);
                 } else {
-                    self.cerrar_info_pista(cx);
+                    if es_atajos {
+                        self.cerrar_atajos(cx);
+                    } else {
+                        self.cerrar_info_pista(cx);
+                    }
+                    let destino = foco_previo.as_ref().unwrap_or(&self.foco_raiz);
+                    window.focus(destino, cx);
                 }
-                let destino = foco_previo.as_ref().unwrap_or(&self.foco_raiz);
-                window.focus(destino, cx);
             } else {
                 let mut cerrar_por_tecla = false;
                 if clave == "tab"
@@ -5111,20 +5192,37 @@ impl Raiz {
                         self.alternar_bucle(cx);
                     } else if foco_cerrar.is_focused(window) {
                         cerrar_por_tecla = true;
+                    } else if es_cola
+                        && clave == "enter"
+                        && self.modo_teclado
+                        && foco_panel.is_focused(window)
+                        && self
+                            .cursor_lista
+                            .as_ref()
+                            .is_some_and(|cursor| cursor.zona == ZonaLista::Cola)
+                    {
+                        self.activar_cursor_actual(window, cx);
                     }
                 } else if matches!(clave, "up" | "down" | "left" | "right") && sin_mods {
                     if es_cola {
-                        let focos = vec![
-                            foco_panel.clone(),
-                            self.foco_bucle_modal.clone(),
-                            foco_cerrar.clone(),
-                        ];
-                        let atras = matches!(clave, "up" | "left");
-                        if let Some(foco) =
-                            crate::comps::foco::foco_circular(&focos, window, atras)
+                        if matches!(clave, "up" | "down")
+                            && self.modo_teclado
+                            && foco_panel.is_focused(window)
                         {
-                            window.focus(&foco, cx);
-                            cx.notify();
+                            self.mover_cursor_cola_modal(clave, cx);
+                        } else {
+                            let focos = vec![
+                                foco_panel.clone(),
+                                self.foco_bucle_modal.clone(),
+                                foco_cerrar.clone(),
+                            ];
+                            let atras = matches!(clave, "up" | "left");
+                            if let Some(foco) =
+                                crate::comps::foco::foco_circular(&focos, window, atras)
+                            {
+                                window.focus(&foco, cx);
+                                cx.notify();
+                            }
                         }
                     } else if foco_panel.is_focused(window) {
                         // El único control tabulable es la X; desde el panel
@@ -5132,6 +5230,13 @@ impl Raiz {
                         window.focus(&foco_cerrar, cx);
                         cx.notify();
                     }
+                } else if es_cola
+                    && self.modo_teclado
+                    && foco_panel.is_focused(window)
+                    && matches!(clave, "pageup" | "pagedown" | "home" | "end")
+                    && sin_mods
+                {
+                    self.mover_cursor_cola_modal(clave, cx);
                 } else if !es_cola
                     && matches!(clave, "pageup" | "pagedown" | "home" | "end")
                     && sin_mods
@@ -5153,15 +5258,17 @@ impl Raiz {
                     window.refresh();
                 }
                 if cerrar_por_tecla {
-                    if es_atajos {
-                        self.cerrar_atajos(cx);
-                    } else if es_cola {
-                        self.cerrar_cola_modal(cx);
+                    if es_cola {
+                        self.cerrar_cola_modal(window, cx);
                     } else {
-                        self.cerrar_info_pista(cx);
+                        if es_atajos {
+                            self.cerrar_atajos(cx);
+                        } else {
+                            self.cerrar_info_pista(cx);
+                        }
+                        let destino = foco_previo.as_ref().unwrap_or(&self.foco_raiz);
+                        window.focus(destino, cx);
                     }
-                    let destino = foco_previo.as_ref().unwrap_or(&self.foco_raiz);
-                    window.focus(destino, cx);
                 }
             }
             cx.stop_propagation();
@@ -5498,6 +5605,7 @@ impl Raiz {
         }
         if clave == "enter"
             && sin_mods
+            && self.ajustes.movimiento_sonidos
             && self.estado_pantalla == EstadoPantalla::Cerrada
             && self.foco_monitor_barra.is_focused(window)
         {
@@ -5749,6 +5857,38 @@ impl Raiz {
             cx.stop_propagation();
             return;
         }
+    }
+
+    /// Navega la lista de la cola abierta con el cursor de modo teclado: la
+    /// primera vez entra por la pista en curso en vez de por la primera fila.
+    fn mover_cursor_cola_modal(
+        &mut self,
+        clave: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let total = self.cola.pistas().len();
+        if total == 0 {
+            return false;
+        }
+        let actual = self
+            .cursor_lista
+            .as_ref()
+            .filter(|cursor| cursor.zona == ZonaLista::Cola)
+            .map(|cursor| cursor.indice);
+        let Some(nuevo) =
+            mover_cursor_cola(clave, actual, self.cola.indice_actual(), total)
+        else {
+            return false;
+        };
+        if actual != Some(nuevo) {
+            self.cursor_lista = Some(CursorLista {
+                zona: ZonaLista::Cola,
+                indice: nuevo,
+            });
+            self.desplazar_cursor(ZonaLista::Cola, nuevo, 1);
+            cx.notify();
+        }
+        true
     }
 
     /// Flechas sobre los resultados de búsqueda sin modo teclado: entra por el
@@ -6571,7 +6711,9 @@ impl Raiz {
                 || self.ajustes_modal.is_some()
                 || self.atajos_modal.is_some()
                 || self.info_pista_modal.is_some()
-                || self.cola_modal.is_some()
+                || (self.cola_modal.is_some()
+                    && self.origen_panel_cola
+                        == crate::ui::modales::OrigenColaPanel::Reproductor)
                 || self.formulario_lista.is_some()
                 || self.editor_metadatos.is_some()
                 || self.fusion.is_some()
@@ -6656,7 +6798,9 @@ impl Raiz {
             || self.modal_elegir_letra.is_some()
             || self.atajos_modal.is_some()
             || self.info_pista_modal.is_some()
-            || self.cola_modal.is_some()
+            || (self.cola_modal.is_some()
+                && self.origen_panel_cola
+                    == crate::ui::modales::OrigenColaPanel::Reproductor)
             || self.ajustes_modal.is_some()
             || self.bienvenida_abierta
     }
@@ -6774,10 +6918,17 @@ impl Raiz {
             move |_, _, window, _| {
                 let debil = debil_clic_busqueda.clone();
                 window.on_mouse_event(move |evento: &MouseDownEvent, fase, window, cx| {
-                    if fase == DispatchPhase::Capture && evento.button == MouseButton::Left {
+                    if fase == DispatchPhase::Capture
+                        && matches!(evento.button, MouseButton::Left | MouseButton::Right)
+                    {
+                        let izquierdo = evento.button == MouseButton::Left;
+                        let posicion = evento.position;
                         debil
                             .update(cx, |this, cx| {
-                                this.procesar_clic_busqueda(evento.position, window, cx)
+                                this.procesar_clic_cola(posicion, window, cx);
+                                if izquierdo {
+                                    this.procesar_clic_busqueda(posicion, window, cx);
+                                }
                             })
                             .ok();
                     }
@@ -7214,7 +7365,9 @@ impl Render for Raiz {
             || self.modal_elegir_letra.is_some()
             || self.atajos_modal.is_some()
             || self.info_pista_modal.is_some()
-            || self.cola_modal.is_some()
+            || (self.cola_modal.is_some()
+                && self.origen_panel_cola
+                    == crate::ui::modales::OrigenColaPanel::Reproductor)
             || self.ajustes_modal.is_some()
             || self.formulario_lista.is_some()
             || self.editor_metadatos.is_some()
@@ -7430,9 +7583,43 @@ fn mascara_esquinas_tarjeta(radio: f32, fondo: Hsla) -> AnyElement {
     .into_any_element()
 }
 
+/// Siguiente posición del cursor de la cola; al entrar por primera vez lo pone
+/// en la pista en curso.
+fn mover_cursor_cola(
+    clave: &str,
+    cursor: Option<usize>,
+    indice_actual: Option<usize>,
+    total: usize,
+) -> Option<usize> {
+    if total == 0 {
+        return None;
+    }
+    let Some(actual) = cursor else {
+        return Some(indice_actual.unwrap_or(0).min(total - 1));
+    };
+    if !matches!(
+        clave,
+        "up" | "down" | "home" | "end" | "pageup" | "pagedown"
+    ) {
+        return None;
+    }
+    let actual = actual.min(total - 1);
+    crate::ui::seleccion::mover_cursor(clave, Some(actual), total, 1, false)
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn el_cursor_de_la_cola_entra_por_la_pista_actual_y_se_acota() {
+        assert_eq!(mover_cursor_cola("down", None, Some(3), 5), Some(3));
+        assert_eq!(mover_cursor_cola("down", None, None, 5), Some(0));
+        assert_eq!(mover_cursor_cola("down", Some(3), Some(3), 5), Some(4));
+        assert_eq!(mover_cursor_cola("end", Some(0), Some(0), 5), Some(4));
+        assert_eq!(mover_cursor_cola("down", None, Some(0), 0), None);
+        assert_eq!(mover_cursor_cola("tab", Some(1), Some(1), 5), None);
+    }
 
     #[test]
     fn la_direccion_de_categoria_sigue_el_orden_del_sidebar() {

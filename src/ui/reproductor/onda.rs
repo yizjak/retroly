@@ -16,9 +16,11 @@ use gpui::{
 };
 
 use crate::comps::tokens::{fu, px as px_diseno};
-use crate::play::motor::{BLOQUES_ONDA, OndaBarra};
+use crate::play::motor::{BANDAS_ONDA, BLOQUES_ONDA, OndaBarra};
 use crate::tema::{
-    ALTURA_ONDA, ALTO_ONDA_BARRA, CURVA_ONDA, GROSOR_HILO_ONDA, PISO_ONDA,
+    ALTURA_ONDA, ANCHO_GRUPO_BARRAS_ONDA, BARRAS_ONDA_BARRA,
+    BARRAS_ONDA_BARRA_BASE, BARRAS_ONDA_CASETERA, BARRAS_ONDA_CASETERA_BASE,
+    CURVA_ONDA, ENSANCHE_BARRAS_ONDA, GROSOR_HILO_ONDA, HUECO_BARRAS_ONDA, PISO_ONDA,
     RADIO_PUNTO_ONDA, SESGO_ONDA,
 };
 
@@ -120,13 +122,14 @@ pub(crate) fn hilo_inclinado(perfil: f32, lado: f32) -> f32 {
 
 fn marco_onda(
     ancho: f32,
+    alto: f32,
     animando: bool,
     pintar: impl Fn(&mut Window, Bounds<Pixels>) + 'static,
 ) -> AnyElement {
     div()
         .flex_shrink_0()
         .w(px_diseno(ancho))
-        .h(px_diseno(ALTO_ONDA_BARRA))
+        .h(px_diseno(alto))
         .child(
             canvas(
                 move |_, window, _| {
@@ -152,6 +155,7 @@ pub(crate) fn indicador_onda(
     animando: bool,
     en_hover: bool,
     ancho: f32,
+    alto: f32,
 ) -> AnyElement {
     let intensidad = intensidad.clamp(0.0, 1.0);
     let alfa_pausa = if en_hover {
@@ -166,7 +170,7 @@ pub(crate) fn indicador_onda(
         perfil_onda(&onda.agudos).map(|perfil| hilo_inclinado(perfil, -1.0) * intensidad);
     let grosor_hilo = fu(GROSOR_HILO_ONDA);
     let radio = fu(RADIO_PUNTO_ONDA);
-    marco_onda(ancho, animando, move |window, bounds| {
+    marco_onda(ancho, alto, animando, move |window, bounds| {
         pintar_onda(
             window,
             bounds,
@@ -188,6 +192,7 @@ pub(crate) fn indicador_onda_amplitud(
     animando: bool,
     en_hover: bool,
     ancho: f32,
+    alto: f32,
 ) -> AnyElement {
     let intensidad = intensidad.clamp(0.0, 1.0);
     let alfa_pausa = if en_hover {
@@ -201,8 +206,72 @@ pub(crate) fn indicador_onda_amplitud(
     let perfil = perfil_amplitud(&picos).map(|valor| valor * intensidad);
     let grosor = fu(GROSOR_HILO_ONDA);
     let radio = fu(RADIO_PUNTO_ONDA);
-    marco_onda(ancho, animando, move |window, bounds| {
+    marco_onda(ancho, alto, animando, move |window, bounds| {
         pintar_amplitud(window, bounds, &perfil, color, grosor, radio);
+    })
+}
+
+/// Perfil de las barras (`barras_onda`): agrupa las bandas ya normalizadas
+/// (0–1, con dinámica propia como smooth.exe) en `n` barras tomando el mayor
+/// de cada grupo.
+pub(crate) fn perfil_barras(
+    bandas: &[f32; BANDAS_ONDA],
+    n: usize,
+) -> [f32; BANDAS_ONDA] {
+    let mut salida = [0.0f32; BANDAS_ONDA];
+    let n = n.clamp(1, BANDAS_ONDA);
+    for j in 0..n {
+        let desde = j * BANDAS_ONDA / n;
+        let hasta = (((j + 1) * BANDAS_ONDA / n).max(desde + 1)).min(BANDAS_ONDA);
+        let mut mayor = 0.0f32;
+        for banda in desde..hasta {
+            mayor = mayor.max(bandas[banda].abs());
+        }
+        salida[j] = mayor.clamp(0.0, 1.0);
+    }
+    salida
+}
+
+/// Monitor de barras de ecualizador (`barras_onda`) a partir de las bandas de
+/// frecuencia del espectro.
+pub(crate) fn indicador_barras_onda(
+    onda: OndaBarra,
+    color: Hsla,
+    intensidad: f32,
+    animando: bool,
+    en_hover: bool,
+    ancho: f32,
+    alto: f32,
+    ancho_barras: f32,
+) -> AnyElement {
+    let intensidad = intensidad.clamp(0.0, 1.0);
+    let alfa_pausa = if en_hover {
+        OPACIDAD_PAUSA_HOVER
+    } else {
+        OPACIDAD_PAUSA
+    };
+    let color = color.opacity(alfa_pausa + (1.0 - alfa_pausa) * intensidad);
+    let n = if ancho < 80.0 {
+        BARRAS_ONDA_BARRA
+    } else {
+        BARRAS_ONDA_CASETERA
+    };
+    let perfil = perfil_barras(&onda.bandas, n);
+    let margen = fu(RADIO_PUNTO_ONDA);
+    let ensanche = fu(ENSANCHE_BARRAS_ONDA);
+    let ancho_referencia = fu(ancho_barras);
+    marco_onda(ancho, alto, animando, move |window, bounds| {
+        pintar_barras(
+            window,
+            bounds,
+            &perfil,
+            n,
+            intensidad,
+            color,
+            margen,
+            ancho_referencia,
+            ensanche,
+        );
     })
 }
 
@@ -411,6 +480,57 @@ fn pintar_amplitud(
     pintar_puntos(window, inicio_x, x0 + ancho - radio, centro, radio, color);
 }
 
+fn pintar_barras(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    perfil: &[f32; BANDAS_ONDA],
+    n: usize,
+    intensidad: f32,
+    color: Hsla,
+    margen: f32,
+    ancho_referencia: f32,
+    ensanche: f32,
+) {
+    let ancho = f32::from(bounds.size.width);
+    let alto = f32::from(bounds.size.height);
+    if ancho <= 0.0 || alto <= 0.0 || n == 0 {
+        return;
+    }
+    let centro_x = f32::from(bounds.origin.x) + ancho * 0.5;
+    let centro_y = f32::from(bounds.origin.y) + alto * 0.5;
+    let ancho_util = (ancho_referencia - margen * 2.0).max(0.0);
+    let alto_util = (alto - margen * 2.0).max(0.0);
+    let base = match n {
+        BARRAS_ONDA_BARRA => BARRAS_ONDA_BARRA_BASE,
+        BARRAS_ONDA_CASETERA => BARRAS_ONDA_CASETERA_BASE,
+        otro => otro,
+    };
+    let ancho_base = ancho_util * ANCHO_GRUPO_BARRAS_ONDA
+        / (base as f32 + (base.saturating_sub(1)) as f32 * HUECO_BARRAS_ONDA);
+    let hueco = ancho_base * HUECO_BARRAS_ONDA;
+    let ancho_barra = ancho_base + ensanche;
+    let ancho_grupo =
+        n as f32 * ancho_barra + (n.saturating_sub(1)) as f32 * hueco;
+    if ancho_barra <= 0.0 {
+        return;
+    }
+    let inicio_x = centro_x - ancho_grupo * 0.5;
+    // En reposo cada barra es un círculo del ancho de la barra; al sonar se
+    // estira simétricamente hacia arriba y abajo.
+    let alto_max = alto_util.max(ancho_barra);
+    for j in 0..n.min(BANDAS_ONDA) {
+        let nivel = perfil[j].clamp(0.0, 1.0) * intensidad.clamp(0.0, 1.0);
+        let altura = ancho_barra + (alto_max - ancho_barra) * nivel;
+        let x = inicio_x + j as f32 * (ancho_barra + hueco);
+        let radio = ancho_barra * 0.5;
+        let barra = Bounds::new(
+            point(px(x), px(centro_y - altura * 0.5)),
+            size(px(ancho_barra), px(altura)),
+        );
+        window.paint_quad(fill(barra, color).corner_radii(px(radio.min(altura * 0.5))));
+    }
+}
+
 fn pintar_puntos(
     window: &mut Window,
     x_izq: f32,
@@ -431,9 +551,12 @@ fn pintar_puntos(
 #[cfg(test)]
 mod pruebas {
     use super::{
-        BLOQUES_ONDA, curva_relativa, hilo_inclinado, perfil_amplitud, perfil_onda,
+        BANDAS_ONDA, BLOQUES_ONDA, curva_relativa, hilo_inclinado, perfil_amplitud,
+        perfil_barras, perfil_onda,
     };
-    use crate::tema::{ALTURA_ONDA, CURVA_ONDA, SESGO_ONDA};
+    use crate::tema::{
+        ALTURA_ONDA, BARRAS_ONDA_BARRA, BARRAS_ONDA_CASETERA, CURVA_ONDA, SESGO_ONDA,
+    };
 
     #[test]
     fn la_tabla_aproxima_la_curva() {
@@ -527,6 +650,25 @@ mod pruebas {
         let suave = perfil_onda(&picos.map(|pico| pico * 0.2));
         for i in 0..BLOQUES_ONDA {
             assert!((fuerte[i] - suave[i]).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn las_barras_reparten_las_bandas_y_toman_el_mayor_de_cada_grupo() {
+        for n in [BARRAS_ONDA_BARRA, BARRAS_ONDA_CASETERA] {
+            let silencio = perfil_barras(&[0.0; BANDAS_ONDA], n);
+            assert!(silencio.iter().all(|&v| v == 0.0));
+
+            let mut bandas = [0.2f32; BANDAS_ONDA];
+            bandas[0] = 0.9;
+            bandas[BANDAS_ONDA - 1] = 0.5;
+            let perfil = perfil_barras(&bandas, n);
+            assert!((perfil[0] - 0.9).abs() < 1e-5);
+            assert!((perfil[n - 1] - 0.5).abs() < 1e-5);
+            for j in 1..n.saturating_sub(1) {
+                assert!((perfil[j] - 0.2).abs() < 1e-5);
+            }
+            assert!(perfil[..n].iter().all(|&v| (0.0..=1.0).contains(&v)));
         }
     }
 

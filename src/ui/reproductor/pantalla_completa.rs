@@ -2,10 +2,12 @@
 //! casete y controles.
 
 use crate::tema::{
-    ALFA_BARRA_FLOTANTE, AUMENTO_BOTON_PLAY, DESENFOQUE_BARRA_FLOTANTE, ICONO_M,
-    INTERLINEADO_TEXTO, RADIO_TARJETA, TEXTO_L, TEXTO_M, TEXTO_TITULO, alto_linea,
+    ALFA_BARRA_FLOTANTE, AUMENTO_BOTON_PLAY, DESENFOQUE_BARRA_FLOTANTE,
+    EXTRA_ALTO_MONITOR_CASETERA, FACTOR_ANCHO_MONITOR_CASETERA, ICONO_M,
+    INTERLINEADO_TEXTO, LADO_BOTON_ICONO, MARGEN_ICONO, RADIO_TARJETA, TEXTO_L,
+    TEXTO_M, TEXTO_TITULO, alto_linea,
 };
-use crate::tema::{ESPACIO_M, ESPACIO_S};
+use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -30,6 +32,7 @@ use crate::ui::reproductor::casete::{
     preparar_placas_casete, render_carrete, render_casete, render_panel_casetera,
     relleno_casetera, relleno_horizontal_casetera, sombra_audio, soltar_imagenes_casete,
 };
+use crate::ui::modales::OrigenColaPanel;
 use crate::ui::raiz::Raiz;
 use crate::ui::reproductor::barra_play::{
     ancho_tiempo, con_tooltip, porcentaje_editable,
@@ -158,6 +161,11 @@ fn alto_casete_pantalla(alto_ventana: f32) -> f32 {
     (alto_ventana * 0.45).clamp(120.0, 400.0) * ESCALA_CASETE
 }
 
+/// Carrete de la casetera: 40 % menor que el proporcional a la portada.
+fn lado_carrete_casetera(lado_portada_base: f32) -> f32 {
+    (lado_portada_base * 0.48).clamp(52.0, 192.0) * 0.95 * 0.6
+}
+
 fn ancho_casete_pantalla(alto_casete: f32, ancho_ventana: f32) -> f32 {
     let relleno_h = relleno_horizontal_casetera(alto_casete);
     (alto_casete * (890.0 / 564.0)).min((ancho_ventana - 40.0 - 2.0 * relleno_h).max(1.0))
@@ -199,6 +207,51 @@ pub(crate) fn opacidad_pildora_morph(progreso: f32) -> f32 {
     (1.0 - progreso.clamp(0.0, 1.0) / 0.3).clamp(0.0, 1.0)
 }
 
+/// Caja, radio y fundidos del morph de un panel que crece desde otra caja.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MorphCaja {
+    pub izquierda: f32,
+    pub arriba: f32,
+    pub ancho: f32,
+    pub alto: f32,
+    pub radio: f32,
+    pub opacidad_panel: f32,
+    pub fondo: f32,
+    pub borde: f32,
+    pub desenfoque: bool,
+}
+
+/// Interpola caja, radio y fundidos desde `origen` hasta `destino`.
+pub(crate) fn morph_caja(
+    origen: Bounds<gpui::Pixels>,
+    destino: Bounds<gpui::Pixels>,
+    progreso: f32,
+    radio_origen: f32,
+    radio_destino: f32,
+) -> MorphCaja {
+    let t = progreso.clamp(0.0, 1.0);
+    let ox = f32::from(origen.origin.x);
+    let oy = f32::from(origen.origin.y);
+    let ow = f32::from(origen.size.width);
+    let oh = f32::from(origen.size.height);
+    let dx = f32::from(destino.origin.x);
+    let dy = f32::from(destino.origin.y);
+    let dw = f32::from(destino.size.width);
+    let dh = f32::from(destino.size.height);
+    let fondo = (t / 0.35).clamp(0.0, 1.0);
+    MorphCaja {
+        izquierda: ox + (dx - ox) * t,
+        arriba: oy + (dy - oy) * t,
+        ancho: ow + (dw - ow) * t,
+        alto: oh + (dh - oh) * t,
+        radio: radio_origen + (radio_destino - radio_origen) * t,
+        opacidad_panel: ((t - 0.4) / 0.6).clamp(0.0, 1.0),
+        fondo,
+        borde: (1.0 - t / 0.5).clamp(0.0, 1.0),
+        desenfoque: t < 0.35,
+    }
+}
+
 /// Caja, radio y fundidos del morph entre la barra flotante y la inmersiva.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct MorphPantalla {
@@ -223,22 +276,26 @@ pub(crate) fn morph_pantalla(
     progreso: f32,
     radio_barra: f32,
 ) -> MorphPantalla {
-    let t = progreso.clamp(0.0, 1.0);
-    let ox = f32::from(origen.origin.x);
-    let oy = f32::from(origen.origin.y);
-    let ow = f32::from(origen.size.width);
-    let oh = f32::from(origen.size.height);
-    let fondo = (t / 0.35).clamp(0.0, 1.0);
+    let caja = morph_caja(
+        origen,
+        Bounds::new(
+            Point::new(gpui::px(0.0), gpui::px(0.0)),
+            gpui::size(gpui::px(destino_ancho), gpui::px(destino_alto)),
+        ),
+        progreso,
+        radio_barra,
+        0.0,
+    );
     MorphPantalla {
-        izquierda: ox * (1.0 - t),
-        arriba: oy * (1.0 - t),
-        ancho: ow + (destino_ancho - ow) * t,
-        alto: oh + (destino_alto - oh) * t,
-        radio: radio_barra * (1.0 - t),
-        opacidad_panel: ((t - 0.4) / 0.6).clamp(0.0, 1.0),
-        fondo,
-        borde: (1.0 - t / 0.5).clamp(0.0, 1.0),
-        desenfoque: t < 0.35,
+        izquierda: caja.izquierda,
+        arriba: caja.arriba,
+        ancho: caja.ancho,
+        alto: caja.alto,
+        radio: caja.radio,
+        opacidad_panel: caja.opacidad_panel,
+        fondo: caja.fondo,
+        borde: caja.borde,
+        desenfoque: caja.desenfoque,
     }
 }
 
@@ -260,6 +317,11 @@ impl Raiz {
     ) {
         self.orden_abierto = false;
         self.cerrar_popup_volumen_sin_animacion();
+        if self.cola_modal.is_some()
+            && self.origen_panel_cola == crate::ui::modales::OrigenColaPanel::Barra
+        {
+            self.cerrar_cola_sin_animacion();
+        }
         if matches!(
             self.estado_pantalla,
             EstadoPantalla::Abriendo | EstadoPantalla::Abierta
@@ -746,7 +808,7 @@ impl Raiz {
             focos.push(self.foco_etiqueta_casete.clone());
         } else {
             focos.push(self.foco_casetera.clone());
-            if self.cola.actual().is_some() {
+            if self.cola.actual().is_some() && self.ajustes.movimiento_sonidos {
                 focos.push(self.foco_monitor_casetera.clone());
             }
         }
@@ -822,7 +884,9 @@ impl Raiz {
                 true
             }
             "enter" if sin_mods => {
-                if self.foco_monitor_casetera.is_focused(window) {
+                if self.ajustes.movimiento_sonidos
+                    && self.foco_monitor_casetera.is_focused(window)
+                {
                     self.ciclar_monitor_onda(cx);
                     return true;
                 }
@@ -1065,9 +1129,11 @@ impl Raiz {
             "pantalla_cola",
             RUTA_ICONO_COLA,
             false,
-            move |_, _, cx| {
+            move |_, window, cx| {
                 debil_cola
-                    .update(cx, |this, cx| this.abrir_cola_modal(cx))
+                    .update(cx, |this, cx| {
+                        this.alternar_cola_modal(OrigenColaPanel::Reproductor, window, cx)
+                    })
                     .ok();
             },
         )
@@ -1898,12 +1964,6 @@ impl Raiz {
             self.ultima_intensidad_carretes
         };
 
-        // Proporciones de la casetera: la carátula manda el
-        // resto de tamaños y la casetera crece con la ventana.
-        let lado_portada_base = (alto_ventana * 0.32).clamp(80.0, 400.0);
-        let lado_portada = lado_portada_base * 0.9;
-        let separacion_carretes = (lado_portada_base * 0.06).clamp(5.0, 20.0);
-        let carrete_deseado = (lado_portada_base * 0.48).clamp(52.0, 192.0) * 0.95;
         let alto_casete = alto_casete_pantalla(alto_ventana);
         let relleno = relleno_casetera(alto_casete);
         let relleno_h = relleno_horizontal_casetera(alto_casete);
@@ -1914,10 +1974,6 @@ impl Raiz {
             window.scale_factor() * crate::tema::escala_ui(),
         );
         let placas_casete = self.placas_casete_para_render(clave_placas, cx);
-        let ancho_casetera = ancho_casete + 2.0 * relleno_h;
-        let carrete_disponible =
-            (ancho_casetera - lado_portada - 2.0 * separacion_carretes - 48.0) / 2.0;
-        let lado_carrete = carrete_deseado.min(carrete_disponible.max(26.0));
 
         if self.vista_casete_suelto {
             // --- Casete suelto (responde al puntero) ---
@@ -2052,6 +2108,16 @@ impl Raiz {
                 3.0,
                 window.scale_factor() * crate::tema::escala_ui(),
             );
+        // La carátula manda el resto de tamaños y la casetera crece con la
+        // ventana.
+        let lado_portada_base = (alto_ventana * 0.32).clamp(80.0, 400.0);
+        let lado_portada = lado_portada_base * 0.9;
+        let separacion_carretes = (lado_portada_base * 0.06).clamp(5.0, 20.0);
+        let carrete_deseado = lado_carrete_casetera(lado_portada_base);
+        let ancho_casetera = ancho_casete + 2.0 * relleno_h;
+        let carrete_disponible =
+            (ancho_casetera - lado_portada - 2.0 * separacion_carretes - 48.0) / 2.0;
+        let lado_carrete = carrete_deseado.min(carrete_disponible.max(26.0));
         let opacidad_velo = self.opacidad_velo_casetera;
         // Con el foco de teclado sobre la carátula se muestra el mismo ojo que
         // el hover, para que Enter/abrirlo sea evidente.
@@ -2179,70 +2245,83 @@ impl Raiz {
             lado_carrete,
             "carrete_der",
         );
-        let ancho_textos =
-            (ancho_casetera - 2.0 * crate::tema::ESPACIO_L - crate::tema::ESPACIO_S).max(80.0);
-        let textos = match pista {
-            Some(pista) => div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(ESPACIO_S))
-                .min_w(px(0.0))
-                .child(
-                    Marquesina::nueva(pista.titulo.clone(), acento)
-                        .tamano(TEXTO_TITULO)
-                        .titulo()
-                        .centrada()
-                        .hasta(ancho_textos),
-                )
-                .child(
-                    div()
-                        .max_w(px(ancho_textos))
-                        .truncate()
-                        .text_size(px(TEXTO_M))
-                        .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_TEXTO)))
-                        .text_color(tenue_c)
-                        .child(format!(
-                            "{} — {}",
-                            artista_visible(&pista.artista),
-                            pista.album
-                        )),
-                )
-                .into_any_element(),
-            None => div()
-                .text_size(px(TEXTO_M))
-                .text_color(tenue_c)
-                .child(cadena(Clave::ComunSinReproduccion))
-                .into_any_element(),
-        };
+        let ancho_info = lado_portada * FACTOR_ANCHO_MONITOR_CASETERA;
         let foco_monitor = self.foco_monitor_casetera.clone();
         let monitor = self.render_monitor_onda(
             "monitor-casetera",
-            lado_portada,
+            ancho_info,
+            lado_portada - 2.0 * MARGEN_ICONO,
+            LADO_BOTON_ICONO + EXTRA_ALTO_MONITOR_CASETERA,
             ICONO_M * 0.75,
             &foco_monitor,
             &paleta,
             window,
             cx,
         );
+        let ancho_textos = (ancho_casetera
+            - (lado_portada + 2.0 * marco)
+            - lado_carrete
+            - 2.0 * ESPACIO_L
+            - 2.0 * ESPACIO_S)
+            .max(80.0);
+        let linea_texto = |texto: String| {
+            div()
+                .max_w(px(ancho_textos))
+                .truncate()
+                .text_size(px(TEXTO_M))
+                .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_TEXTO)))
+                .text_color(tenue_c)
+                .child(texto)
+        };
+        let textos = match pista {
+            Some(pista) => div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(ESPACIO_S))
+                .min_w(px(0.0))
+                .child(
+                    Marquesina::nueva(pista.titulo.clone(), acento)
+                        .tamano(TEXTO_TITULO)
+                        .titulo()
+                        .hasta(ancho_textos),
+                )
+                .child(linea_texto(pista.album.clone()))
+                .child(linea_texto(artista_visible(&pista.artista).to_string()))
+                .into_any_element(),
+            None => div()
+                .text_size(px(TEXTO_M))
+                .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_TEXTO)))
+                .text_color(tenue_c)
+                .child(cadena(Clave::ComunSinReproduccion))
+                .into_any_element(),
+        };
         let contenido = div()
             .flex()
-            .flex_col()
             .items_center()
             .justify_center()
-            .gap(px(ESPACIO_M))
+            .gap(px(ESPACIO_L))
             .child(
                 div()
                     .flex()
+                    .flex_col()
                     .items_center()
-                    .justify_center()
-                    .gap(px(separacion_carretes))
-                    .child(carrete_izq)
+                    .gap(px(ESPACIO_M))
                     .child(portada)
-                    .child(carrete_der),
+                    .when(pista.is_some() && self.ajustes.movimiento_sonidos, |el| {
+                        el.child(monitor)
+                    }),
             )
             .child(textos)
-            .when(pista.is_some(), |el| el.child(monitor))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(separacion_carretes))
+                    .child(carrete_izq)
+                    .child(carrete_der),
+            )
             .into_any_element();
 
         // Suavizado del resplandor sin cambiar la estructura del árbol: así
@@ -2314,12 +2393,18 @@ pub(crate) fn pulso_sacudida_en(t: f32, direccion: f32) -> f32 {
 #[cfg(test)]
 mod pruebas {
     use super::{
-        ease_in_out, ease_out_quint, progreso_pantalla,
+        ease_in_out, ease_out_quint, lado_carrete_casetera, progreso_pantalla,
         MS_ABRIR_PANTALLA, MS_CERRAR_PANTALLA,
     };
     use crate::comps::tokens::mezclar_hsla;
     use gpui::Hsla;
     use std::time::Duration;
+
+    #[test]
+    fn el_carrete_reduce_un_40_por_ciento() {
+        let original = 320.0 * 0.48 * 0.95;
+        assert!((lado_carrete_casetera(320.0) / original - 0.6).abs() < 1e-5);
+    }
 
     #[test]
     fn la_sacudida_empieza_y_termina_en_reposo() {
@@ -2456,6 +2541,17 @@ mod pruebas {
         assert_eq!(fin.fondo, 1.0);
         assert_eq!(fin.borde, 0.0);
         assert!(!fin.desenfoque);
+
+        use super::morph_caja;
+        let destino = gpui::Bounds::new(
+            gpui::Point::new(gpui::px(200.0), gpui::px(100.0)),
+            gpui::size(gpui::px(600.0), gpui::px(400.0)),
+        );
+        let caja = morph_caja(origen, destino, 0.5, 12.0, 12.0);
+        assert!((caja.izquierda - 150.0).abs() < 1e-4);
+        assert!((caja.arriba - 300.0).abs() < 1e-4);
+        assert!((caja.ancho - 500.0).abs() < 1e-4);
+        assert!((caja.alto - 248.0).abs() < 1e-4);
     }
 
     #[test]

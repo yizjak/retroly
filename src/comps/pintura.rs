@@ -3,8 +3,8 @@
 //! la rejilla del dispositivo.
 
 use gpui::{
-    Bounds, Div, Hsla, LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point, StrokeOptions,
-    Window, canvas, div, fill, point, size,
+    Bounds, BoxShadow, ContentMask, Corners, Div, Hsla, LineCap, LineJoin, PathBuilder, PathStyle,
+    Pixels, Point, StrokeOptions, Window, canvas, div, fill, point, size,
 };
 use crate::comps::tokens::px;
 use gpui::prelude::*;
@@ -168,6 +168,86 @@ pub fn marco_pixelado(color: Hsla, paso: f32, grosor: f32) -> Div {
             .w_full()
             .h_full(),
         )
+}
+
+/// Bandas `(desde arriba, alto, ancho del hueco)` que aproximan la esquina
+/// exterior de un rectángulo redondeado: sirven para recortar la sombra en las
+/// esquinas sin pisar su interior.
+pub(crate) fn bandas_esquina(radio: f32, paso: f32) -> Vec<(f32, f32, f32)> {
+    let mut bandas = Vec::new();
+    if radio <= 0.5 || paso <= 0.0 {
+        return bandas;
+    }
+    let mut d = 0.0_f32;
+    while d < radio {
+        let sig = (d + paso).min(radio);
+        let desde = radio - sig;
+        let ancho = radio - (radio * radio - desde * desde).max(0.0).sqrt();
+        if ancho > 0.05 {
+            bandas.push((d, sig - d, ancho));
+        }
+        d = sig;
+    }
+    bandas
+}
+
+/// Pinta la sombra exterior de una caja redondeada fuera de su silueta: la
+/// sombra propia se dibujaría antes del `backdrop_blur` y taparía el contenido
+/// que este debe desenfocar.
+pub fn pintar_sombra_caja_redondeada(
+    window: &mut Window,
+    caja: Bounds<Pixels>,
+    radio: f32,
+    sombras: &[BoxShadow],
+) {
+    let ancho = f32::from(caja.size.width);
+    let alto = f32::from(caja.size.height);
+    if ancho <= 0.5 || alto <= 0.5 || sombras.is_empty() {
+        return;
+    }
+    let radio = radio.min(ancho / 2.0).min(alto / 2.0);
+    let corners = Corners {
+        top_left: gpui::px(radio),
+        top_right: gpui::px(radio),
+        bottom_right: gpui::px(radio),
+        bottom_left: gpui::px(radio),
+    };
+    let halo = px(8.0) * 3.0;
+    let region = caja.dilate(halo);
+    let x0 = f32::from(region.origin.x);
+    let y0 = f32::from(region.origin.y);
+    let x1 = x0 + f32::from(region.size.width);
+    let y1 = y0 + f32::from(region.size.height);
+    let bx0 = f32::from(caja.origin.x);
+    let by0 = f32::from(caja.origin.y);
+    let bx1 = bx0 + ancho;
+    let by1 = by0 + alto;
+    let mut bandas: Vec<[f32; 4]> = vec![
+        [x0, y0, x1 - x0, by0 - y0],
+        [x0, by1, x1 - x0, y1 - by1],
+        [x0, by0, bx0 - x0, by1 - by0],
+        [bx1, by0, x1 - bx1, by1 - by0],
+    ];
+    for (d, alto, ancho) in bandas_esquina(radio, 1.0) {
+        bandas.push([bx0, by0 + d, ancho, alto]);
+        bandas.push([bx1 - ancho, by0 + d, ancho, alto]);
+        bandas.push([bx0, by1 - d - alto, ancho, alto]);
+        bandas.push([bx1 - ancho, by1 - d - alto, ancho, alto]);
+    }
+    for [x, y, w, h] in bandas {
+        if w <= 0.0 || h <= 0.0 {
+            continue;
+        }
+        let clip = ContentMask {
+            bounds: Bounds::new(
+                point(gpui::px(x), gpui::px(y)),
+                size(gpui::px(w), gpui::px(h)),
+            ),
+        };
+        window.with_content_mask(Some(clip), |window| {
+            window.paint_drop_shadows(caja, corners, sombras);
+        });
+    }
 }
 
 /// Anillo de foco del teclado: contorno pixelado de 2 px del color de contraste.

@@ -342,21 +342,42 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   transporte arranca el aleatorio de Canciones; «Aleatorio» de álbum solo con más
   de dos pistas. El botón de la vista pasa a «Pausa» mientras suena su cola y
   reserva el ancho de la etiqueta; el origen se guarda con la sesión.
-- [x] Cola como modal desde barra e inmersiva: «[#] En cola», chip `BUCLE`,
-  lista virtualizada con número, pista actual, selección, arrastre y
-  reproducción al pulsar; vacío «La cola está vacía». Submenús de añadir sin
-  duplicar y omitiendo la pista en curso.
+- [x] Cola con dos presentaciones y el mismo interior: el botón de cola nunca
+  desaparece y alterna abrir/cerrar. Desde la barra, la propia barra oculta la
+  fila superior de seek/acciones pequeñas, mantiene visible la fila de
+  transporte (título, reproducción y acciones de la derecha) y crece con su
+  ancho y marco hasta el alto de su contenido con tope del 80 % de la ventana;
+  al abrir usa de fondo el color sólido de la app (el del panel de Ajustes) y
+  al cerrar vuelve a su vidrio normal. El fondo sigue funcionando como en los
+  resultados de búsqueda: un clic exterior la cierra y sigue hasta el elemento
+  de debajo; también se cierra con `Esc` o la flecha hacia abajo, y al abrirla
+  se recoge el cuadro de «Ordenar por». Al terminar de desplegarse desplaza la
+  pista actual a la segunda fila visible si no estaba visible; con el modo
+  teclado activo el cursor de la lista entra por la pista actual y recorre la
+  cola con flechas/Inicio/Fin/Pág. Arriba/Abajo, activando con `Enter`. Desde
+  la vista inmersiva nace desde el borde inferior, centrada en la ventana con
+  el mismo ancho y apariencia que en la barra, mostrando solo el contenido de
+  la cola y bloqueando la reproducción hasta cerrarse con clic exterior, `Esc`
+  o la flecha hacia abajo. Contenido común: título `N En cola` a la izquierda,
+  chip `BUCLE` y flecha de cierre a la derecha, lista virtualizada con número,
+  pista actual, selección, arrastre y reproducción al pulsar, con padding de
+  contenido, barra de scroll pegada al borde derecho y fundido inferior del
+  scroll; vacío «La cola está vacía». Submenús de añadir sin duplicar y
+  omitiendo la pista en curso.
 - [x] Seek y volumen arrastrables con rueda/trackpad, porcentaje editable, mute,
   info técnica y `ATAJOS`; fila de seek/duration siempre visible sobre el
   transporte de alto fijo; rellenos simétricos; carril vertical de volumen y
   popup en barra/mini con animación vertical; volumen al 1 %; globo de atajo en
   los carriles (documentado §1).
 - [x] Monitor de forma de onda en la barra y casetera, con tres animaciones que
-  ciclan al pulsar (`hilo_frecuenciador`, `onda_amplitud`, `puntitos`); plano con
-  `reduce_motion`; con ahorro de energía del sistema se fuerza `puntitos` sin
-  tocar el ajuste y al volver se recupera lo elegido; enfocable por teclado
-  (`Enter` cicla); la casetera clona el monitor bajo la pista; la barra no lo
-  calcula con la inmersiva abierta. Detalle en documentado §1 y §2.1.
+  ciclan al pulsar (`hilo_frecuenciador`, `onda_amplitud`, `barras_onda`; esta
+  última con 5 barras en la barra y 14 en la casetera según el espectro de
+  frecuencias); con `reduce_motion` o ahorro de energía del sistema se fuerza
+  `puntitos` sin tocar el ajuste y al volver se recupera lo elegido, y en esos
+  modos no se puede cambiar; enfocable por teclado (`Enter` cicla); la casetera
+  clona el monitor bajo la pista; la barra no lo calcula con la inmersiva
+  abierta; el interruptor «Píldora de movimiento de sonidos» (bajo el de
+  resplandor) oculta el monitor en ambos. Detalle en documentado §1 y §2.1.
 - [x] Salida de audio elegible en barra e inmersiva, guardada como prioridad;
   si falla cae al sistema y luego a otro dispositivo; los cambios del sistema
   no avisan y reabren el sink conservando pista, posición, volumen y pausa
@@ -508,7 +529,9 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   inmersiva sin encenderlo), clic/rueda lo apagan sin aviso, `Espacio` solo
   play/pausa, foco por secciones (sidebar → contenido → barra → reproductor),
   salida de campos de una línea con flechas, acciones de cabecera enfocables,
-  botón atrás del ratón y atajos globales (ver documentado §1).
+  panel de pista de la barra enfocable (abre la inmersiva con `Enter`) y orden
+  de foco del reproductor acorde a su disposición (ver documentado §1), botón
+  atrás del ratón y atajos globales.
 - [x] Mini horizontal fija 360×160: arrastrable desde carátula/título, marco
   propio, carátula de fondo con blur, isotipo en topbar, chincheta, minimizar
   solo sin barra nativa, X con tooltip e icono al hover, carril izquierdo con

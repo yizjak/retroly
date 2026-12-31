@@ -252,6 +252,26 @@ pub const CURVA_ONDA: f32 = 1.3;
 /// Constantes de tiempo de subida y caída de la envolvente del monitor (ms).
 pub const MS_SUBIDA_ONDA: u64 = 60;
 pub const MS_CAIDA_ONDA: u64 = 120;
+/// Suavizado por frame de las barras de `barras_onda` (como el keyframe de
+/// 60 ms de smooth.exe).
+pub const MS_SUAVIZADO_BARRAS_ONDA: u64 = 45;
+/// Barras del monitor `barras_onda` en la barra y en la casetera. El ancho
+/// base de cada barra y el hueco parten de `*_BASE` barras (5 y 16) para
+/// conservarlos al cambiar el número mostrado.
+pub const BARRAS_ONDA_BARRA: usize = 6;
+pub const BARRAS_ONDA_BARRA_BASE: usize = 5;
+pub const BARRAS_ONDA_CASETERA: usize = 12;
+pub const BARRAS_ONDA_CASETERA_BASE: usize = 16;
+/// Fracción del ancho útil que ocupaba el grupo base y hueco relativo al
+/// ancho base de cada barra.
+pub const ANCHO_GRUPO_BARRAS_ONDA: f32 = 0.5;
+pub const HUECO_BARRAS_ONDA: f32 = 0.4;
+/// Ensanche de cada barra respecto al ancho base (px de diseño).
+pub const ENSANCHE_BARRAS_ONDA: f32 = 1.0;
+/// Alto extra de la píldora del monitor en la casetera.
+pub const EXTRA_ALTO_MONITOR_CASETERA: f32 = 10.0;
+/// Reducción del ancho de la píldora del monitor en la casetera (0.9 × 0.85).
+pub const FACTOR_ANCHO_MONITOR_CASETERA: f32 = 0.765;
 /// Ancho de la portada en las cuadrículas.
 pub const LADO_PORTADA: f32 = 162.0;
 

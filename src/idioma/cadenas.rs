@@ -176,6 +176,7 @@ claves! {
     AjustesFondosColorAyuda => "ajustes.fondos_color.ayuda",
     AjustesResplandor => "ajustes.resplandor",
     AjustesResplandorAyuda => "ajustes.resplandor.ayuda",
+    AjustesPildoraMovimiento => "ajustes.pildora_movimiento",
     AjustesAsociar => "ajustes.asociar",
     AjustesAsociarAyuda => "ajustes.asociar.ayuda",
     AjustesPredeterminadaAyuda => "ajustes.predeterminada.ayuda",
@@ -412,6 +413,7 @@ claves! {
 
     // Reproducción.
     AvisoAudioError => "aviso.audio_error",
+    AvisoRendimientoMonitor => "aviso.rendimiento_monitor",
 
     // Papelera y confirmaciones.
     ConfirmarPapelera => "confirmar.papelera",

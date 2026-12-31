@@ -487,17 +487,70 @@ ni procedimientos.
   rutas pendientes y avisa al guardar.
 - **Cola**: ya no es categoría del sidebar (`CategoriaColeccion::ColaActual`
   queda solo como legado de `config.json` para normalizar a `Álbumes`). El botón
-  `RUTA_ICONO_COLA` junto a Opciones en la barra y en la vista inmersiva abre
-  `cola_modal` (`ModalSimple`), con paleta de reproducción/modal, cabecera
-  «[#] En cola», chip `BUCLE` con `Interruptor` y cierre, y la lista
-  virtualizada (`render_lista_cola_modal` → `lista_virtual_en_modal`, sin
-  `respetar_bloqueo` porque el modal ya bloquea el fondo y con alto ajustado a
-  sus filas con tope). Conserva número de posición, resaltado de pista actual,
-  selección, arrastre y reproducción al pulsar; sin menú contextual en el modal.
-  El chip alterna con clic o con `Enter`/`Espacio` sobre `foco_bucle_modal`
-  (el `Interruptor` corta la propagación para no duplicar) y `alternar_bucle`
+  `RUTA_ICONO_COLA` junto a Opciones en la barra y en la vista inmersiva alterna
+  (`alternar_cola_modal`) entre abrir y cerrar `cola_modal` (`ModalSimple`);
+  nunca se oculta. `origen_panel_cola` (`Barra`/`Reproductor`) elige la
+  presentación y el interior compartido sale de `render_panel_cola` (cabecera
+  «[#] En cola», chip `BUCLE` con `Interruptor`, cierre y lista virtualizada
+  `render_lista_cola_modal` → `lista_virtual_en_modal` sin `respetar_bloqueo`,
+  ocupando el alto disponible); conserva número de posición, resaltado de pista
+  actual, selección, arrastre y reproducción al pulsar, sin menú contextual. El
+  chip alterna con clic o con `Enter`/`Espacio` sobre `foco_bucle_modal` (el
+  `Interruptor` corta la propagación para no duplicar) y `alternar_bucle`
   persiste la sesión; `Tab`/flechas recorren panel → bucle → cierre. Los
   submenús de cola mantienen las reglas de disponibilidad y los avisos «Hecho».
+  El estado `estado_cola`/`progreso_cola` avanza por `on_next_frame` con
+  `generacion_cola`, inicio diferido de un frame y `reduce_motion` directo.
+  La cabecera común muestra a la izquierda `titulo_modal` con el recuento y
+  `TituloColaPlural` («12 En cola») y a la derecha el chip `BUCLE` y el botón
+  de cierre con flecha hacia abajo (`RUTA_ICONO_FLECHA_ABAJO`). El contenido de la lista lleva
+  padding horizontal dentro del helper (`lista_virtual_en_modal` recibe
+  `padding_h` y activa `sombra_inferior_dinamica` para el fundido inferior)
+  mientras `BarraScroll` queda como hermano exterior a ancho completo, pegado
+  al borde derecho del contenedor transformado (como en Atajos). Al abrir la
+  cola se llama a `cerrar_ordenar_sin_foco` para que el cuadro de orden no
+  quede delante.
+  - **Barra**: `render_barra_reproductor` mantiene la fila de transporte
+    inferior (título, reproducción y acciones de la derecha) y oculta solo la
+    fila superior de seek/botones pequeños, que se desvanece y colapsa;
+    `contenido_base` deja de pintarse encima de la cola. La barra crece con su
+    ancho desde su alto (`espacio_barra_play` − `ESPACIO_S`) hasta
+    `alto_objetivo_cola_barra` (cabecera + relleno + filas ×
+    `ALTO_FILA_LISTA` + alto de la fila de transporte + borde de 2 px lógicos
+    del contenedor, acotado al 80 % del alto de ventana y nunca menor que la
+    barra), manteniendo el anclaje inferior; el
+    panel se pinta absoluto en la zona superior (`top_0`, `bottom_0` = alto del
+    pie). El fondo de la tarjeta mezcla `panel_traslucido` con el panel sólido
+    de la app (`panel()`, el mismo del modal de Ajustes) y al cerrar vuelve al
+    vidrio de la barra. Sin overlay ni bloqueo: `procesar_clic_cola` en captura
+    cierra si el clic cae fuera de `bounds_barra_reproductor` y deja seguir el
+    evento; la rueda y el teclado de fondo siguen activos (el teclado de la cola
+    solo captura con foco en sus controles) y `Esc`, la flecha o el botón la
+    cierran. Al abrir desde la barra y pasar a la inmersiva, `abrir_pantalla`
+    cierra esa cola de barra para no dejar estado colgado.
+  - **Desplazamiento al abrir y teclado**: al quedar `EstadoCola::Abierta`,
+    `render_cola_modal` llama a `desplazar_cola_actual_si_necesario`: si la
+    pista en curso no está completamente visible, hace
+    `scroll_to_item_strict(indice_actual - 1, Top)` para dejarla en la segunda
+    fila visible (reintenta en el siguiente frame si el viewport aún no mide).
+    Con `modo_teclado` activo y foco en el panel, las flechas verticales,
+    `Home`/`End`/`PageUp`/`PageDown` llaman a `mover_cursor_cola_modal`: el
+    primer acercamiento crea el cursor en el índice de la pista actual (o 0 si
+    no hay), los siguientes mueven `ZonaLista::Cola` con `mover_cursor` y
+    `desplazar_cursor`; `Enter` activa la fila del cursor. `Tab` sigue
+    recorriendo panel → bucle → cierre y las flechas sin modo teclado o con
+    foco en bucle/cierre conservan su ciclo anterior.
+  - **Inmersiva**: hoja inferior centrada en la ventana con el ancho de la barra
+    (`ANCHO_MAX_BARRA_FLOTANTE`, con margen lateral `ESPACIO_S`), fondo sólido
+    `panel()`, borde del tema, `RADIO_TARJETA` y sombra de
+    `sombra_barra_reproductor`; solo contiene `render_panel_cola` (con chip y
+    flecha de cierre, sin pie de transporte). Su alto nace en 0 y sube con
+    `progreso_cola` hasta `alto_panel_cola(.., base=0, pie=0, con_cierre=true)`
+    (mismo cálculo con su borde, acotado al 80 % del alto de ventana), con el
+    mismo estado por frames que la barra; al cerrar baja y restaura el foco. Un fondo `.occlude()` a
+    pantalla completa bloquea clics, rueda y controles de la reproducción y
+    cierra con clic izquierdo/derecho exterior; `Esc` y la flecha también
+    cierran y el `Tab` de la cola incluye panel → bucle → cierre.
 - **Base de modales**: `comps/overlays.rs` y los estados de cada modal
   usan `with_animation` de 160 ms para apertura/cierre por opacidad; el velo
   `.occlude()` bloquea clics del fondo y la raíz intercepta el teclado antes
@@ -544,7 +597,8 @@ ni procedimientos.
   ayuda y pie (Cancelar/Aplicar) a la derecha, sin compartir fila entre acciones
   y pie. `ui/ajustes_modal.rs` (`EstadoAjustes`) monta el
   modal de ajustes con pestañas General/Carpetas, tema/idioma/categoría en vivo,
-  detección, reindexado completo en segundo plano, resplandor/Mica, asociaciones
+  detección, reindexado completo en segundo plano, resplandor/Mica/píldora de
+  movimiento de sonidos, asociaciones
   (`registrar` + `notificar_cambio` + `abrir_predeterminadas`), niveles y
   cuatro interruptores de color (nivel fijado al abrir hasta reabrir), zona de
   peligro (`Restablecer` inmediato, `Resetear` con respaldo M3U8 y confirmación
@@ -612,8 +666,19 @@ ni procedimientos.
   en cada extremo. `indicador_onda_amplitud` (`onda_amplitud`) pinta la banda
   simétrica rellena original (`PathBuilder::fill`) con la línea base, los
   mismos puntos y `perfil_amplitud`: pico combinado `max(|grave|, |agudo|)` de
-  cada bloque normalizado y con la misma curva, suavizado y ventana; ambos
-  comparten `marco_onda` (canvas de ancho paramétrico, en unidades de diseño,
+  cada bloque normalizado y con la misma curva, suavizado y ventana;
+  `indicador_barras_onda` (`barras_onda`, basado en el wave de smooth.exe)
+  pinta 6 barras en la barra y 12 en la casetera (`BARRAS_ONDA_BARRA` /
+  `BARRAS_ONDA_CASETERA`) centradas vertical y horizontalmente: en reposo son
+  círculos del ancho de la barra y se estiran simétricamente hacia arriba y
+  abajo. El ancho base y el hueco parten de `BARRAS_ONDA_BARRA_BASE` (5) y
+  `BARRAS_ONDA_CASETERA_BASE` (16), el hueco (`HUECO_BARRAS_ONDA`) se conserva
+  y cada barra se ensancha `ENSANCHE_BARRAS_ONDA` (1 px); el grupo se centra
+  sobre un ancho de referencia (`ancho_barras`, no el de la píldora) y la
+  altura máxima es el alto útil. `perfil_barras` agrupa las 16 bandas ya
+  normalizadas (`OndaBarra::bandas`, 0–1) en `n` grupos con el mayor de cada
+  uno, y `pintar_barras` interpola la altura por `intensidad` entre círculo y
+  máximo; los tres comparten `marco_onda` (canvas de ancho paramétrico, en unidades de diseño,
   con petición de frame si `animando`),
   `suavizar_y_ventanear` (ventana de Hann en `VENTANA_HANN`, sin `cos` por
   frame) y `puntos_dibujo`/`indice_muestra`: la curva se pinta con 25 puntos
@@ -630,24 +695,32 @@ ni procedimientos.
   `Raiz::hover_monitor_barra` y lo actualiza `on_hover` (también sube la
   opacidad de pausa de los puntos con `indicador_reproduccion_con_alfa`,
   `ALFA_PAUSA_PUNTOS_HOVER` 0.85 frente a 0.25). Todo el widget lo monta
-  `Raiz::render_monitor_onda(id, ancho_caja, lado_puntos, foco, paleta, window,
-  cx)`: la barra lo llama con `ANCHO_ONDA_BARRA + 2 * MARGEN_ICONO` y
-  `TAMANO_PUNTO`, y la casetera de la inmersiva con `lado_portada` e
-  `ICONO_M * 0.75`, así que la caja mide el ancho de la portada con el alto
-  delgado de la barra (`LADO_BOTON_ICONO`), va bajo la info de la canción, el
-  `canvas` de onda se estira a lo ancho con `ALTO_ONDA_BARRA` fijo y los puntos
+  `Raiz::render_monitor_onda(id, ancho_caja, ancho_barras, alto_caja, lado_puntos,
+  foco, paleta, window, cx)`: la barra lo llama con `ANCHO_ONDA_BARRA + 2 *
+  MARGEN_ICONO`, `ANCHO_ONDA_BARRA` de referencia y `LADO_BOTON_ICONO` de alto;
+  la casetera de la inmersiva con `lado_portada *
+  FACTOR_ANCHO_MONITOR_CASETERA` (15 % más estrecha que la reducción anterior;
+  Hilo y Amplitud se dibujan en ese ancho), `lado_portada - 2 * MARGEN_ICONO`
+  de referencia para las barras, `ICONO_M * 0.75` y `LADO_BOTON_ICONO +
+  EXTRA_ALTO_MONITOR_CASETERA` de alto; va bajo la info de la canción, el
+  `canvas` de onda se estira a lo ancho con `ALTO_ONDA_BARRA` (más el extra de
+  la casetera) y los puntos
   de `Puntitos` se centran algo menores que el área interna; el de la barra no
   se calcula con la vista inmersiva abierta (`EstadoPantalla != Cerrada`), solo
   se reserva su caja; ambas leen el mismo
-  `Ajustes::monitor_barra` y el clic cicla la opción compartida
+  `Ajustes::monitor_barra`; con `Ajustes::movimiento_sonidos` apagado (ajuste
+  «Píldora de movimiento de sonidos», sin ayuda, bajo el resplandor) el monitor
+  no se monta en ninguno de los dos, no ocupa hueco ni es parada de foco, y su
+  `Enter` no cicla. El clic cicla la opción compartida
   (`Raiz::ciclar_monitor_onda`). `Raiz::iniciar_vigilancia_energia` crea
   `utils::energia::VigilanciaEnergia`, que envía el estado inicial y cada
   cambio al canal: en Windows usa el evento WinRT
   `PowerManager::EnergySaverStatusChanged` (con `GetSystemPowerStatus` como
   respaldo) y en Linux un hilo con `PropertiesChanged` de power-profiles-daemon
   (solo zbus; sin el servicio no aplica cambios); actualiza `Raiz::ahorro_bateria`:
-  con ahorro activo `MonitorBarra::efectivo` fuerza `Puntitos`, el clic no
-  cambia el ajuste y al desactivarse vuelve la animación elegida. Cada
+  con ahorro activo o `reduce_motion` (del sistema) `MonitorBarra::efectivo`
+  fuerza `Puntitos`, el clic y `Enter` no cambian el ajuste (muestran el aviso
+  `AvisoRendimientoMonitor`) y al desactivarse vuelve la animación elegida. Cada
   monitor tiene su `FocusHandle`
   (`foco_monitor_barra` y `foco_monitor_casetera`): `.track_focus`, anillo de
   `anillo_foco_pixelado(RECORTE_BOTON)` con `anillo_visible`, está en la lista
@@ -659,15 +732,21 @@ ni procedimientos.
   `MS_CAIDA_ONDA`; mientras no asienta, el prepaint del `canvas` pide el
   siguiente frame con `window.request_animation_frame()` (al pausar o terminar
   el reloj de 30 fps ya no repinta, y así se pliega igualmente sin cortes); al
-  recuperarse vuelve a subir. Con `reduce_motion` queda plano. Un clic sobre el
+  recuperarse vuelve a subir. Un clic sobre el
   monitor (o sobre el indicador de tres puntos, `indicador_reproduccion`)
   cicla `Ajustes::monitor_barra`: `MonitorBarra::HiloFrecuenciador`
   (`hilo_frecuenciador`, por defecto) → `OndaAmplitud` (`onda_amplitud`) →
-  `Puntitos` (`puntitos`) → vuelta; se persiste con `Raiz::persistir_ajustes`.
-  El antiguo `onda_barra` booleano se migra en `cargar` (`false` → `Puntitos`,
-  `true` → `HiloFrecuenciador`) y deja de escribirse. Medidas y curvas en
+  `BarrasOnda` (`barras_onda`) → vuelta; se persiste con
+  `Raiz::persistir_ajustes`. El antiguo `onda_barra` booleano se migra en
+  `cargar` (`false` → `movimiento_sonidos = false`, `true` → se conserva el
+  hilo) y deja de escribirse; un `monitor_barra` guardado como `puntitos` se
+  migra a `hilo_frecuenciador`. Medidas y curvas en
   `tema.rs` (`ANCHO_ONDA_BARRA`, `ALTO_ONDA_BARRA`, `GROSOR_HILO_ONDA`,
-  `RADIO_PUNTO_ONDA`, `ALTURA_ONDA`, `PISO_ONDA`, `CURVA_ONDA`, `SESGO_ONDA`).
+  `RADIO_PUNTO_ONDA`, `ALTURA_ONDA`, `PISO_ONDA`, `CURVA_ONDA`, `SESGO_ONDA`,
+  `BARRAS_ONDA_BARRA`, `BARRAS_ONDA_BARRA_BASE`, `BARRAS_ONDA_CASETERA`,
+  `BARRAS_ONDA_CASETERA_BASE`, `ENSANCHE_BARRAS_ONDA`, `HUECO_BARRAS_ONDA`). Las barras añaden un suavizado por frame en `Raiz`
+  (`barras_sonido`, `barras_instante`, `MS_SUAVIZADO_BARRAS_ONDA`) que
+  persigue los niveles del motor como el keyframe de 60 ms de smooth.exe.
 
   `ui/reproductor/casete.rs` compone placas, bobinas con `Transformation::rotate`,
   cinta y etiqueta (`EtiquetaCasete`). La inclinación se suaviza con
@@ -807,9 +886,9 @@ ni procedimientos.
   window, cx)` permite clavar el velo para pasar de «Editar álbum» a «Fusionar
   con…» sin doble fondo.
 - `panel_modal_con_acento(Hsla)` pinta `silueta_pixelada(panel,
-  RECORTE_MODAL)` con resalte superior de 2 px del acento al 50 %
-  (`resalte_modal`), sin `rounded`/`border_1` y con sombra suave; el acento lo
-  aporta la paleta de cada modal. `min_w(0)` permite encoger. `modal_animado_con_fondo` da al wrapper `w_full()`
+  RECORTE_MODAL)`, sin resalte superior, `rounded`/`border_1` y con sombra
+  suave; el argumento de acento se conserva por compatibilidad de firma.
+  `min_w(0)` permite encoger. `modal_animado_con_fondo` da al wrapper `w_full()`
   dentro del margen para que `max_w_full()` resuelva; el contenido interno debe
   ser flexible (envolver o truncar).
 - `boton_cerrar_modal` no envuelve la X en tooltip (conserva `aria_label`);
@@ -852,7 +931,8 @@ ni procedimientos.
   hover/foco opaco y anillo pixelado en modo teclado). Las tres tarjetas de nivel
   de color (`focos_nivel`) son enfocables con `anillo_foco_pixelado`; `Tab` y
   flechas siguen el orden visual (colores → áreas en Personalizado → resplandor →
-  asociaciones → zona de peligro → X; en Carpetas las acciones; en App créditos →
+  píldora de movimiento de sonidos → asociaciones → zona de peligro → X; en
+  Carpetas las acciones; en App créditos →
   actualizaciones), `Enter`/`Espacio` aplican el nivel con `fijar_nivel_colores`
   y los interruptores de área (`enfocable(personalizado)`) se alternan igual.
   Toda tarjeta horizontal con interruptor alterna con su `on_click` enfocando el
@@ -933,7 +1013,13 @@ ni procedimientos.
   vista, búsqueda y estado vacío; `preparar_entrada_acciones`,
   `aplicar_foco_acciones_contenido`, `mover_foco_contenido` y
   `mover_indice_accion` mueven entre acciones y entran/salen de la lista;
-  `manejar_tecla` no consume `Enter` si una acción está enfocada.
+  `manejar_tecla` no consume `Enter` si una acción está enfocada. En
+  `SeccionFoco::Reproductor`, `handles_seccion` sigue la disposición de la
+  barra: fila de seek (cerrar cola, info, progreso, repetir, inmersiva), panel
+  de la pista en curso (`foco_pista_barra`, portada y textos como una sola
+  parada cuyo `Enter` sintetiza el clic que abre la inmersiva), transporte
+  (anterior, play, siguiente) y grupo derecho (monitor, cola, opciones,
+  volumen, carril si está abierto, mini).
 - `Espacio` alterna play/pausa con cualquier control enfocado salvo
   `BUCLE`/casetera/bocina/minimizar/bajar y corta su `KeyUp` para no sintetizar el
   clic del botón enfocado; solo los modales bloqueantes se quedan con la tecla.
@@ -1068,11 +1154,13 @@ ni procedimientos.
   `.with_animation` para no reiniciar animaciones hijas). El panel mide
   `rounded(RADIO_CASETERA)` y la sombra del vúmetro va en el propio panel
   (`.shadow`), detrás del vidrio. Proporciones fijas: `lado_portada_base =
-  alto*0.32`, portada ×0.9, reels a los lados (`separacion = base*0.06`,
-  `carrete = base*0.48*0.95`), casete `alto*0.45` tope 400, relleno 8 % y
-  horizontal ×1.5, margen lateral 40. El título de la casetera es dot-matrix a
-  24 px (`TEXTO_TITULO`, línea 25 de `alto_titulo_h4()`) con `Marquesina`
-  centrada; subtítulo 14 px tenue con «—».
+  alto*0.32`, portada ×0.9, `carrete = base*0.48*0.95*0.6`, casete
+  `alto*0.45` tope 400, relleno 8 % y horizontal ×1.5, margen lateral 40. La
+  fila central es columna izquierda (portada y debajo el monitor, centrado),
+  columna central con título (dot-matrix a 24 px, `TEXTO_TITULO`, línea 25 de
+  `alto_titulo_h4()`, con `Marquesina` alineada a la izquierda), álbum y
+  artista en líneas separadas de 14 px tenues, y columna derecha con los dos
+  carretes apilados (`separacion = base*0.06`).
 - Casete 2.5D (`ui/reproductor/casete.rs`): GPUI 0.3 no expone `transform`/
   `scale`/`skew` en `Styled` ni `paint_image` con matriz; `Caja` reproduce la
   matriz de `inclinacion::aplicar` (sesgo → giro → escala con origen 0.5/0.65 →
@@ -1097,7 +1185,7 @@ ni procedimientos.
 - Bobinas, carretes y placas: giro constante para cualquier duración
   (`GIRO_VUELTAS_POR_SEGUNDO`, 12 vueltas por 210 s) y antihorario en ambas
   vistas; llenado máximo `duración / DURACION_TOPE` con tope 1 (3:30).
-  `render_carrete` pinta anillo 2/6 px, punteado de tres puntos y punto central;
+  `render_carrete` pinta anillo 2/6 px, punteado de tres puntos (~3 px) y punto central (6 px);
   latido de 280 ms con `ease_out_quint` sobre color `tenue`↔acento, opacidad
   del conjunto `0.4→1.0` y `factor_latido`; `opacidad_carrete`/`anillo` puras
   con prueba. `sombra_audio` usa la envolvente RMS (§2.1) suavizada; el ajuste
@@ -1353,7 +1441,7 @@ reproductor.play();
 - Para que el volumen de la app no altere la medida, el envoltorio va **dentro** de lo que se pasa a `Player::append`: rodio aplica `set_volume` con un `amplify` **posterior** en la cadena.
 - Implementa `Source` delegando `current_span_len`, `channels`, `sample_rate` y `total_duration`, y **reenvía `try_seek`** (`rodio::source::SeekError`): el método por defecto devuelve `NotSupported` y rompería `Player::try_seek`.
 - En `Iterator::next` se acumulan las muestras por bloques (p. ej. 512) y se publica una envolvente RMS en un `Arc<AtomicU32>` (`f32::to_bits`, `Ordering::Relaxed`). El ataque rápido y la caída lenta viven en el bloque, así la UI puede leer el nivel en cada frame sin tocar el hilo de audio.
-- **Onda de la barra:** el mismo bloque publica dos picos con signo (la muestra dominante `max |muestra|` de cada banda, conservando su signo) en `HistorialOnda`, un anillo de `BLOQUES_ONDA` (48) pares de `AtomicU32` (graves y agudos) con índice `AtomicUsize` (`store` Release tras escribir ambos; lectura Acquire en `MotorAudio::onda() -> OndaBarra`, que devuelve los últimos bloques en orden cronológico con ceros delante). La separación es un paso bajo de un polo por muestra con corte `CORTE_GRAVES_HZ` (180 Hz): lo filtrado da la banda de graves y `muestra - filtrado` la de agudos, así cada hilo tiene su propia dinámica y el signo le permite cruzar el centro y al otro hilo. Sin locks ni reservas en el hilo de audio. `cargar`, `detener` y `buscar` limpian el anillo para no arrastrar la onda anterior (pausar no lo limpia: la UI conserva la última lectura y la pliega con su envolvente); el nivel se mide antes del volumen, así que el monitor sigue a la canción aunque el volumen esté a 0. La UI lo lee a 30 fps desde el reloj de reproducción y suaviza cada banda con la ventana de `onda.rs`.
+- **Onda de la barra:** el mismo bloque publica dos picos con signo (la muestra dominante `max |muestra|` de cada banda, conservando su signo) en `HistorialOnda`, un anillo de `BLOQUES_ONDA` (48) pares de `AtomicU32` (graves y agudos) con índice `AtomicUsize` (`store` Release tras escribir ambos; lectura Acquire en `MotorAudio::onda() -> OndaBarra`, que devuelve los últimos bloques en orden cronológico con ceros delante), y la energía actual de `BANDAS_ONDA` (16) bandas logarítmicas (`50`–`10000` Hz) en sendos `AtomicU32`. Para las bandas `MedidorNivel` guarda solo el canal 0 en un historial circular de `MUESTRAS_FFT` (1024) y al cerrar cada bloque aplica ventana de Hann y una FFT radix-2 propia (`bandas_espectro`, sin reservas), tomando el mayor de los bins de cada banda y convirtiéndolo a dB con realce de agudos (`1 + b * 0.28`). Cada banda se normaliza con su propio techo móvil que cae `TOPE_BANDAS_CAIDA_DB` por bloque (y un 20 % del techo más fuerte), rango `BANDAS_SPAN_DB` y piso `BANDAS_FAINT_DB`, y se suaviza por bloque con `BANDAS_ATAQUE` / `BANDAS_CAIDA` (equivalente al ataque rápido y descenso suave de smooth.exe a 30 Hz). La separación es un paso bajo de un polo por muestra con corte `CORTE_GRAVES_HZ` (180 Hz): lo filtrado da la banda de graves y `muestra - filtrado` la de agudos, así cada hilo tiene su propia dinámica y el signo le permite cruzar el centro y al otro hilo. Sin locks ni reservas en el hilo de audio; la transformada solo corre una vez por bloque (~12 ms). `cargar`, `detener` y `buscar` limpian el anillo para no arrastrar la onda anterior (pausar no lo limpia: la UI conserva la última lectura y la pliega con su envolvente); el nivel se mide antes del volumen, así que el monitor sigue a la canción aunque el volumen esté a 0. La UI lo lee a 30 fps desde el reloj de reproducción y suaviza cada banda con la ventana de `onda.rs`.
 - `Sample` es un alias de `Float` (`f32` por defecto) y `ChannelCount` / `SampleRate` son `NonZero<u16>` / `NonZero<u32>`.
 
 
