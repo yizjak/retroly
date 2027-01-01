@@ -80,6 +80,11 @@ impl TamanoDeslizador {
         (self.ancho_thumb() * 0.62).round()
     }
 }
+/// Cuánto sobresale por debajo el thumb vertical pequeño (mitad de su alto).
+pub(crate) fn desborde_thumb_vertical() -> f32 {
+    TamanoDeslizador::Sm.alto_thumb() * 0.5
+}
+
 /// Píxeles de trackpad que representa una línea de rueda.
 pub const PIXELES_POR_LINEA_RUEDA: f32 = 50.0;
 

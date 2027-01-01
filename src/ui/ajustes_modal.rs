@@ -27,13 +27,13 @@ use crate::ui::actualizacion::FaseActualizacion;
 use crate::comps::overlays::{
     CajaDespliegue, EsquinaDespliegue, acciones_modal, alto_modal, boton_cancelar,
     boton_cerrar_modal, boton_primario, cabecera_modal, caja_cierre_modal,
-    espera_animacion_modal, modal_animado, mover_seleccion, panel_desplegable,
-    panel_modal_con_acento, titulo_modal, TituloParallax,
+    espera_animacion_modal, espera_cierre_menu, modal_animado, mover_seleccion,
+    panel_desplegable, panel_modal_con_acento, titulo_modal, TituloParallax,
 };
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, muestreo_scroll, sombras_scroll_dinamicas_inset,
 };
-use crate::comps::tokens::{MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, a_diseno, familia_titulo, familia_ui, sombra_menu};
+use crate::comps::tokens::{a_diseno, familia_titulo, familia_ui, sombra_menu};
 use crate::ui::raiz::{EstadoCarga, EventoEscaneo, MS_LOTE_ESCANEO, Raiz};
 use crate::ui::tema::color;
 use crate::idioma::{self, Clave, texto as cadena, texto_con};
@@ -191,7 +191,7 @@ impl DesplegableAjustes {
     pub(super) fn opciones(self) -> usize {
         match self {
             Self::Idioma => ETIQUETAS_IDIOMA.len(),
-            Self::Categoria => 5,
+            Self::Categoria => 6,
             Self::Escala => EscalaInterfaz::TODAS.len(),
         }
     }
@@ -204,6 +204,7 @@ impl DesplegableAjustes {
                 .map(SharedString::from)
                 .collect(),
             Self::Categoria => [
+                Clave::CategoriaInicio,
                 Clave::CategoriaAlbumes,
                 Clave::CategoriaCanciones,
                 Clave::CategoriaArtistas,
@@ -244,11 +245,12 @@ pub(super) fn idioma_desde_indice(indice: usize) -> IdiomaPreferido {
 /// Índice de la opción que corresponde a la categoría inicial guardada.
 fn indice_categoria(valor: CategoriaColeccion) -> usize {
     match valor {
-        CategoriaColeccion::Albumes => 0,
-        CategoriaColeccion::Canciones => 1,
-        CategoriaColeccion::Artistas => 2,
-        CategoriaColeccion::Favoritos => 3,
-        CategoriaColeccion::Listas => 4,
+        CategoriaColeccion::Inicio => 0,
+        CategoriaColeccion::Albumes => 1,
+        CategoriaColeccion::Canciones => 2,
+        CategoriaColeccion::Artistas => 3,
+        CategoriaColeccion::Favoritos => 4,
+        CategoriaColeccion::Listas => 5,
         CategoriaColeccion::ColaActual => 0,
     }
 }
@@ -256,12 +258,13 @@ fn indice_categoria(valor: CategoriaColeccion) -> usize {
 /// Categoría correspondiente a una opción del desplegable (acotada al rango).
 fn categoria_desde_indice(indice: usize) -> CategoriaColeccion {
     [
+        CategoriaColeccion::Inicio,
         CategoriaColeccion::Albumes,
         CategoriaColeccion::Canciones,
         CategoriaColeccion::Artistas,
         CategoriaColeccion::Favoritos,
         CategoriaColeccion::Listas,
-    ][indice.min(4)]
+    ][indice.min(5)]
 }
 
 /// Aplica la opción elegida a los ajustes en memoria.
@@ -298,7 +301,7 @@ pub(super) struct EstadoAjustes {
     pub foco_idioma: FocusHandle,
     pub focos_idioma_opcion: [FocusHandle; 4],
     pub foco_categoria: FocusHandle,
-    pub focos_categoria_opcion: [FocusHandle; 5],
+    pub focos_categoria_opcion: [FocusHandle; 6],
     pub bounds_idioma: Rc<Cell<Bounds<Pixels>>>,
     pub bounds_categoria: Rc<Cell<Bounds<Pixels>>>,
     pub bounds_escala: Rc<Cell<Bounds<Pixels>>>,
@@ -940,7 +943,9 @@ impl Raiz {
         }
         self.categoria = categoria;
         self.vista = crate::ui::raiz::Vista::Principal;
+        self.reiniciar_scroll_categorias_sin_memoria();
         self.fila_hover = None;
+        self.portada_album_hover = false;
         self.barra_lateral_contraida = self.ajustes.barra_lateral_contraida;
         self.ancho_lateral = if self.barra_lateral_contraida {
             crate::tema::ANCHO_LATERAL_CONTRAIDO
@@ -1530,6 +1535,14 @@ impl Raiz {
         {
             window.focus(&foco_dialogo_cancelar, cx);
         }
+        let id = SharedString::from(format!("ajustes_{generacion}"));
+        let escala = crate::comps::overlays::escala_animacion_modal(
+            id.clone(),
+            cerrando,
+            window,
+            cx,
+        );
+        crate::tema::con_escala_uniforme(escala, || {
         let paleta = self.paleta_modal(cx);
         let acento = color(paleta.acento);
         let borde_c = color(borde_tema());
@@ -1716,15 +1729,17 @@ impl Raiz {
                     .child(muestreo),
             );
 
-        let mut overlay = modal_animado(
-            SharedString::from(format!("ajustes_{generacion}")),
-            cerrando,
-            panel,
-            window,
-            cx,
-        );
+        let mut overlay = modal_animado(id, cerrando, panel, window, cx);
 
         if let Some(dialogo) = dialogo_actual {
+            let id_dialogo = SharedString::from(format!("ajustes_dialogo_{generacion}"));
+            let escala_dialogo = crate::comps::overlays::escala_animacion_modal(
+                id_dialogo.clone(),
+                false,
+                window,
+                cx,
+            );
+            let dialogo_overlay = crate::tema::con_escala_uniforme(escala_dialogo, || {
             let debil_cancelar = debil.clone();
             let debil_aceptar = debil.clone();
             let debil_cerrar_dialogo = debil.clone();
@@ -1823,13 +1838,15 @@ impl Raiz {
                 ))
                 .child(mensaje)
                 .child(acciones_modal().child(cancelar).child(confirmar));
-            overlay = overlay.child(modal_animado(
-                SharedString::from(format!("ajustes_dialogo_{generacion}")),
+            modal_animado(
+                id_dialogo,
                 false,
                 dialogo_panel,
                 window,
                 cx,
-            ));
+            )
+            });
+            overlay = overlay.child(dialogo_overlay);
         }
 
         if let Some(modal) = self.ajustes_modal.as_ref() {
@@ -2049,6 +2066,7 @@ impl Raiz {
         }
 
         Some(overlay.into_any_element())
+        })
     }
 
     pub(super) fn clic_cinta_iso(&mut self, cx: &mut Context<Self>) {
@@ -2126,13 +2144,10 @@ impl Raiz {
         modal.desplegable_cerrando = true;
         modal.desplegable_generacion = modal.desplegable_generacion.wrapping_add(1);
         let generacion = modal.desplegable_generacion;
+        let espera = espera_cierre_menu(cx.reduce_motion());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(
-                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
-                ))
-                .await;
+            cx.background_executor().timer(espera).await;
             this.update(cx, |this, cx| {
                 if let Some(modal) = this.ajustes_modal.as_mut()
                     && modal.desplegable_generacion == generacion
@@ -2222,6 +2237,7 @@ impl Raiz {
 
         // Categoría inicial
         let claves_categoria = [
+            Clave::CategoriaInicio,
             Clave::CategoriaAlbumes,
             Clave::CategoriaCanciones,
             Clave::CategoriaArtistas,
@@ -4016,13 +4032,10 @@ impl Raiz {
         self.bienvenida_desplegable_generacion =
             self.bienvenida_desplegable_generacion.wrapping_add(1);
         let generacion = self.bienvenida_desplegable_generacion;
+        let espera = espera_cierre_menu(cx.reduce_motion());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(
-                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
-                ))
-                .await;
+            cx.background_executor().timer(espera).await;
             this.update(cx, |this, cx| {
                 if this.bienvenida_desplegable_generacion == generacion
                     && this.bienvenida_desplegable_cerrando
@@ -4312,7 +4325,7 @@ mod pruebas {
     #[test]
     fn los_desplegables_de_ajustes_mapean_opciones_y_persisten() {
         assert_eq!(DesplegableAjustes::Idioma.opciones(), 4);
-        assert_eq!(DesplegableAjustes::Categoria.opciones(), 5);
+        assert_eq!(DesplegableAjustes::Categoria.opciones(), 6);
         assert_eq!(DesplegableAjustes::Escala.opciones(), 5);
 
         // Navegación con envoltura y límites del índice resaltado.
@@ -4327,16 +4340,17 @@ mod pruebas {
         assert_eq!(idioma_desde_indice(99), IdiomaPreferido::Chino);
         assert_eq!(indice_idioma(IdiomaPreferido::Espanol), 1);
         assert_eq!(indice_idioma(IdiomaPreferido::Chino), 3);
-        assert_eq!(categoria_desde_indice(4), CategoriaColeccion::Listas);
+        assert_eq!(categoria_desde_indice(0), CategoriaColeccion::Inicio);
+        assert_eq!(categoria_desde_indice(5), CategoriaColeccion::Listas);
         assert_eq!(
             categoria_desde_indice(99),
             CategoriaColeccion::Listas
         );
-        assert_eq!(indice_categoria(CategoriaColeccion::Favoritos), 3);
+        assert_eq!(indice_categoria(CategoriaColeccion::Favoritos), 4);
 
         let mut ajustes = Ajustes::default();
         aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Idioma, 2);
-        aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Categoria, 3);
+        aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Categoria, 4);
         aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Escala, 3);
         assert_eq!(ajustes.idioma, IdiomaPreferido::Ingles);
         assert_eq!(ajustes.categoria_inicial, CategoriaColeccion::Favoritos);

@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="msix/capturas_tienda/1.png" alt="Retroly immersive view with the 2.5D cassette" width="900" />
+  <img src="msix/capturas_tienda/3.png" alt="Retroly immersive view with the 2.5D cassette" width="900" />
 </p>
 
 ## Benchmarks
@@ -56,34 +56,30 @@ Indexing 1,007 FLAC songs (23 GB of files, including 369 album covers) on the sa
 - Plays **FLAC**, **WAV**, **MP3**, **M4A** and **AAC** from up to five configurable folders.
 - **Indexes music in real time**: new, removed or changed files show up without a rescan.
 - **Artist → Album → Track** library with covers, technical metadata, search and sorting per category.
+
+<p align="center">
+  <img src="recursos/gifs/2_interfaz_categorias.gif" alt="Retroly interface tour" width="360" />
+  <img src="recursos/gifs/3_busqueda.gif" alt="Retroly search" width="360" />
+</p>
+
 - Reorderable queue, persistent **`BUCLE`** (loop) and **`REPETIR`** (repeat), shuffle, **favorites** and **custom playlists** with `.m3u8` import/export.
 - **Metadata editor** for title, artist, album, album artist, genre, track number, year and cover art, with bulk album editing and album merging.
+
+<p align="center">
+  <img src="recursos/gifs/4_album.gif" alt="Retroly album" width="360" />
+</p>
+
 - Instant startup from the saved collection while changes are scanned in the background.
-
-<p align="center">
-  <img src="recursos/gifs/2_interfaz.gif" alt="Retroly interface tour" width="360" />
-</p>
-
 - Own visual identity: 8-bit icons, cassette reels and an accent color taken from the cover art.
-
-<p align="center">
-  <img src="recursos/gifs/3_casetera.gif" alt="Retroly cassette deck" width="360" />
-</p>
-
 - Immersive **"Now Playing"** view with a 2.5D cassette, cassette deck and Material 3 palette extracted from the cover art.
 - **Synced lyrics** from LRCLib and embedded lyrics, with karaoke-style highlighting and local cache.
-
-<p align="center">
-  <img src="recursos/gifs/4_mini.gif" alt="Retroly mini player" width="360" />
-</p>
-
 - **Mini player** window with its own transport and volume, remembering its monitor and position.
+- **Fully multilingual**: 100% translated into **Spanish, English and Chinese** (`AUTO` follows the system). Want your language in the app? It's open to it — open a PR or request it.
 
 <p align="center">
-  <img src="recursos/gifs/5_ajustes.gif" alt="Retroly settings" width="360" />
+  <img src="recursos/gifs/5_tema_claro.gif" alt="Retroly light theme" width="360" />
 </p>
 
-- **Fully multilingual**: 100% translated into **Spanish, English and Chinese** (`AUTO` follows the system). Want your language in the app? It's open to it — open a PR or request it.
 - Light/dark/system theme, native Windows (taskbar, media panel, file associations) and Linux (MPRIS, launcher, file associations) integration.
 
 ## Stack

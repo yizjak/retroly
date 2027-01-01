@@ -1,4 +1,5 @@
 {
+  "categoria.inicio": "Home",
   "categoria.albumes": "Albums",
   "categoria.canciones": "Songs",
   "categoria.artistas": "Artists",
@@ -66,7 +67,6 @@
   "plural.cancion.singular": "song",
   "plural.cancion.plural": "songs",
 
-  "albumes.todos": "ALL",
   "albumes.vacios": "No albums",
   "albumes.vacios_detalle": "Your collection is empty",
   "albumes.sin_musica": "No music found in the collection",
@@ -82,6 +82,12 @@
   "listas.sin_canciones": "Add songs from any playlist's context menu",
   "album.no_encontrado": "Album not found",
 
+  "inicio.seleccion_dia": "Daily picks",
+  "inicio.recien_anadido": "Recently added",
+  "inicio.canciones": "Songs",
+  "inicio.reproducir_todo": "Play all",
+  "inicio.ver_albumes": "View albums",
+  "inicio.ver_todo": "View all",
   "buscar.aqui": "Let's find it",
 
   "orden.pistas": "Track count",

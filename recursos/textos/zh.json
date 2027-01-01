@@ -1,4 +1,5 @@
 {
+  "categoria.inicio": "主页",
   "categoria.albumes": "专辑",
   "categoria.canciones": "歌曲",
   "categoria.artistas": "艺术家",
@@ -66,7 +67,6 @@
   "plural.cancion.singular": "首歌曲",
   "plural.cancion.plural": "首歌曲",
 
-  "albumes.todos": "全部",
   "albumes.vacios": "暂无专辑",
   "albumes.vacios_detalle": "曲库为空",
   "albumes.sin_musica": "未在曲库中找到音乐",
@@ -82,6 +82,12 @@
   "listas.sin_canciones": "可通过任意歌单的右键菜单添加歌曲",
   "album.no_encontrado": "未找到专辑",
 
+  "inicio.seleccion_dia": "每日精选",
+  "inicio.recien_anadido": "最近添加",
+  "inicio.canciones": "歌曲",
+  "inicio.reproducir_todo": "播放全部",
+  "inicio.ver_albumes": "查看专辑",
+  "inicio.ver_todo": "查看全部",
   "buscar.aqui": "搜点什么？",
 
   "orden.pistas": "曲目数",

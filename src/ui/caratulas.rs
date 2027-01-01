@@ -324,6 +324,26 @@ fn portada_con_fundido(
     )
 }
 
+/// Portada circular de la rejilla y la cabecera de artistas.
+pub fn portada_circular(caratula: &PathBuf, lado: f32, fondo: Hsla) -> Div {
+    div()
+        .relative()
+        .size(px(lado))
+        .flex_shrink_0()
+        .rounded_full()
+        .overflow_hidden()
+        .bg(fondo)
+        .child(
+            img(caratula.clone())
+                .size_full()
+                .rounded_full()
+                .object_fit(ObjectFit::Cover)
+                .with_animation(id_fundido(caratula), animacion_fundido(), |el, progreso| {
+                    el.opacity(progreso)
+                }),
+        )
+}
+
 /// Portada con marco de 2 px del acento dibujado por fuera, sin cambiar el
 /// tamaño de maquetación de la portada.
 pub fn portada_con_marco(

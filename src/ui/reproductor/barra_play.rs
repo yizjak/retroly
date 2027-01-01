@@ -12,10 +12,11 @@ use gpui::{
     IntoElement, ParentElement, ScrollEvent, SharedString, Styled, Window, canvas, div,
 };
 use crate::comps::tokens::{
-    MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, a_diseno, mezclar_hsla, px,
-    sombra_barra_reproductor,
+    a_diseno, mezclar_hsla, px, sombra_barra_reproductor,
 };
-use crate::comps::overlays::{CajaDespliegueVertical, panel_desplegable_vertical};
+use crate::comps::overlays::{
+    CajaDespliegueVertical, espera_cierre_menu, panel_desplegable_vertical,
+};
 use gpui_base::input::{Input, InputBase, InputEvent, InputState};
 
 use crate::comps::campo::{enfocar_al_final, nuevo_estado};
@@ -46,7 +47,7 @@ use crate::recursos::{
 };
 use crate::tema::{
     ALFA_BARRA_FLOTANTE, ALTO_CAMPO_COMPACTO, ALTO_ONDA_BARRA, ALTO_SEEK,
-    ANCHO_CAMPO_PORCENTAJE, ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE,
+    ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE,
     ANCHO_ONDA_BARRA, ANCHO_TIEMPO_MINIMO, LADO_BOTON_ICONO, MARGEN_ICONO, MS_CAIDA_ONDA,
     MS_SUAVIZADO_BARRAS_ONDA, MS_SUBIDA_ONDA, RADIO_TARJETA,
     RECORTE_BOTON, borde, panel, panel_alt, texto as texto_color, texto_tenue,
@@ -179,7 +180,6 @@ pub(crate) fn porcentaje_editable(
     foco: &FocusHandle,
     texto_c: Hsla,
     acento: Hsla,
-    sobre_acento: Hsla,
     debil: gpui::WeakEntity<Raiz>,
     window: &Window,
     cx: &mut gpui::App,
@@ -193,7 +193,7 @@ pub(crate) fn porcentaje_editable(
             .child(campo_porcentaje(
                 "porcentaje_edicion",
                 &edicion.input,
-                en_pantalla.then_some(ANCHO_CAMPO_PORCENTAJE),
+                None,
                 texto_c,
                 color(panel_alt()),
                 acento,
@@ -225,8 +225,79 @@ pub(crate) fn porcentaje_editable(
     if enfocado {
         el = el.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
     }
-    let _ = sobre_acento;
     el.into_any_element()
+}
+
+/// Panel del popup de volumen (barra e inmersiva): porcentaje arriba y carril
+/// vertical debajo, con el mismo despliegue y anclaje sobre la bocina.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn panel_popup_volumen(
+    id: &'static str,
+    porcentaje: AnyElement,
+    carril: AnyElement,
+    bounds_popup: Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
+    debil: gpui::WeakEntity<Raiz>,
+    animacion: u64,
+    cerrando: bool,
+    borde_c: Hsla,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> AnyElement {
+    let contenido_popup = div()
+        .id(id)
+        .relative()
+        .w(px(ANCHO_POPUP_VOLUMEN - 2.0))
+        .pt(px(ESPACIO_S))
+        // El thumb vertical sobresale media altura por debajo del carril: se
+        // suma al relleno inferior para dejar el mismo aire que arriba.
+        .pb(px(ESPACIO_S + crate::comps::deslizador::desborde_thumb_vertical()))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(ESPACIO_S))
+        .child(
+            canvas(
+                move |bounds, _, _| bounds_popup.set(bounds),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .child(porcentaje)
+        .child(carril)
+        .on_hover(move |hovered, _window, cx| {
+            debil
+                .update(cx, |this, cx| this.fijar_hover_panel_volumen(*hovered, cx))
+                .ok();
+        });
+    let panel_volumen = div()
+        .occlude()
+        .absolute()
+        .rounded(px(6.0))
+        .bg(color(panel()))
+        .border_1()
+        .border_color(borde_c)
+        .child(contenido_popup);
+    panel_desplegable_vertical(
+        panel_volumen,
+        id,
+        id,
+        animacion,
+        cerrando,
+        CajaDespliegueVertical {
+            izquierda: crate::comps::tokens::LADO_BOTON_ICONO + DESBORDE_POPUP_VOLUMEN
+                - ANCHO_POPUP_VOLUMEN,
+            arriba: -ALTO_ESTIMADO_VOLUMEN,
+            ancho: ANCHO_POPUP_VOLUMEN,
+            alto_estimado: ALTO_ESTIMADO_VOLUMEN,
+            borde: 1.0,
+            desde_abajo: true,
+        },
+        window,
+        cx,
+    )
 }
 
 impl Raiz {
@@ -337,13 +408,8 @@ impl Raiz {
         let porcentaje = (self.volumen * 100.0).round() as i32;
         let texto = porcentaje.to_string();
         let input = nuevo_estado(window, cx, texto.clone(), "");
-        let alineacion = if en_pantalla {
-            gpui::TextAlign::Right
-        } else {
-            gpui::TextAlign::Center
-        };
         input.update(cx, |estado, cx| {
-            estado.set_text_align(alineacion, cx);
+            estado.set_text_align(gpui::TextAlign::Center, cx);
         });
         let sub = cx.subscribe(&input, move |this, _input, evento: &InputEvent, cx| match evento {
             InputEvent::Change => cx.notify(),
@@ -393,22 +459,21 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.volumen_editando.is_none() {
+        let Some(en_pantalla) = self.volumen_editando.as_ref().map(|ed| ed.en_pantalla) else {
             return false;
-        }
+        };
+        let destino = if en_pantalla {
+            self.foco_porcentaje_pantalla.clone()
+        } else {
+            self.foco_porcentaje_volumen.clone()
+        };
         match clave {
-            "enter" => {
-                self.confirmar_edicion_volumen(cx);
-                window.focus(&self.foco_raiz, cx);
-                true
-            }
-            "escape" => {
-                self.cancelar_edicion_volumen(cx);
-                window.focus(&self.foco_raiz, cx);
-                true
-            }
-            _ => false,
+            "enter" => self.confirmar_edicion_volumen(cx),
+            "escape" => self.cancelar_edicion_volumen(cx),
+            _ => return false,
         }
+        window.focus(&destino, cx);
+        true
     }
 
     pub(crate) fn programar_cierre_volumen(&mut self, cx: &mut Context<Self>) {
@@ -457,13 +522,10 @@ impl Raiz {
         self.volumen_popup_animacion = self.volumen_popup_animacion.wrapping_add(1);
         self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
         let generacion = self.volumen_popup_animacion;
+        let espera = espera_cierre_menu(cx.reduce_motion());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(
-                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
-                ))
-                .await;
+            cx.background_executor().timer(espera).await;
             this.update(cx, |this, cx| {
                 if this.volumen_popup_animacion == generacion && this.volumen_popup_cerrando {
                     this.volumen_popup_abierto = false;
@@ -496,6 +558,59 @@ impl Raiz {
             && self.volumen_editando.is_none()
             && !self.volumen_popup_teclado
         {
+            self.programar_cierre_volumen(cx);
+        }
+    }
+
+    /// Hover sobre el panel del popup de volumen (barra o inmersiva).
+    pub(crate) fn fijar_hover_panel_volumen(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        self.hover_panel_volumen = hovered;
+        if hovered {
+            self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
+            if self.volumen_popup_cerrando {
+                self.volumen_popup_cerrando = false;
+                self.volumen_popup_animacion = self.volumen_popup_animacion.wrapping_add(1);
+                cx.notify();
+            }
+        } else if self.volumen_popup_abierto
+            && !self.arrastrando_volumen
+            && self.volumen_editando.is_none()
+        {
+            self.programar_cierre_volumen(cx);
+        }
+    }
+
+    /// Tras soltar el carril de volumen: conserva el popup si el puntero quedó
+    /// sobre el panel o la bocina y lo programa a cerrar si quedó fuera.
+    pub(crate) fn soltar_carril_volumen(
+        &mut self,
+        posicion: gpui::Point<gpui::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.arrastrando_volumen = false;
+        self.guardar_volumen(cx);
+        if !self.volumen_popup_abierto {
+            return;
+        }
+        let popup = self.bounds_popup_volumen.get();
+        let bocina = if self.estado_pantalla != EstadoPantalla::Cerrada {
+            self.bounds_bocina_pantalla.get()
+        } else {
+            self.bounds_bocina_barra.get()
+        };
+        let dentro_popup = popup.size.width > px(0.0)
+            && popup.size.height > px(0.0)
+            && popup.contains(&posicion);
+        let dentro_bocina = bocina.size.width > px(0.0)
+            && bocina.size.height > px(0.0)
+            && bocina.contains(&posicion);
+        if dentro_popup || dentro_bocina {
+            self.hover_panel_volumen = dentro_popup;
+            self.hover_bocina = dentro_bocina;
+            self.volumen_popup_generacion = self.volumen_popup_generacion.wrapping_add(1);
+        } else if self.volumen_editando.is_none() && !self.volumen_popup_teclado {
+            self.hover_panel_volumen = false;
+            self.hover_bocina = false;
             self.programar_cierre_volumen(cx);
         }
     }
@@ -570,7 +685,6 @@ impl Raiz {
             0.0
         };
         let acento = color(paleta.acento);
-        let sobre_acento = color(paleta.sobre_acento);
         let panel_alt_c = color(paleta.panel_alt);
         let hover_info_c = color(paleta.hover());
         let borde_c = color(borde());
@@ -755,23 +869,11 @@ impl Raiz {
         .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
         .atenuar_deshabilitado()
         .deshabilitado(!puede_siguiente);
-        let bounds_transporte = Rc::clone(&self.bounds_transporte_barra);
         let transporte = div()
-            .relative()
             .flex()
             .items_center()
             .gap(px(ESPACIO_S))
             .flex_shrink_0()
-            .child(
-                canvas(
-                    move |bounds, _, _| bounds_transporte.set(bounds),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
             .when(!sin_contenido, |el| {
                 el.child(boton_anterior)
                     .child(boton_play)
@@ -915,7 +1017,6 @@ impl Raiz {
             &self.foco_porcentaje_volumen,
             texto_c,
             acento,
-            sobre_acento,
             debil.clone(),
             window,
             cx,
@@ -973,30 +1074,7 @@ impl Raiz {
                 let posicion = window.mouse_position();
                 debil_soltar
                     .update(cx, |this, cx| {
-                        this.arrastrando_volumen = false;
-                        this.guardar_volumen(cx);
-                        if this.volumen_popup_abierto {
-                            let popup = this.bounds_popup_volumen.get();
-                            let bocina = this.bounds_bocina_barra.get();
-                            let dentro_popup = popup.size.width > px(0.0)
-                                && popup.size.height > px(0.0)
-                                && popup.contains(&posicion);
-                            let dentro_bocina = bocina.size.width > px(0.0)
-                                && bocina.size.height > px(0.0)
-                                && bocina.contains(&posicion);
-                            if dentro_popup || dentro_bocina {
-                                this.hover_panel_volumen = dentro_popup;
-                                this.hover_bocina = dentro_bocina;
-                                this.volumen_popup_generacion =
-                                    this.volumen_popup_generacion.wrapping_add(1);
-                            } else if this.volumen_editando.is_none()
-                                && !this.volumen_popup_teclado
-                            {
-                                this.hover_panel_volumen = false;
-                                this.hover_bocina = false;
-                                this.programar_cierre_volumen(cx);
-                            }
-                        }
+                        this.soltar_carril_volumen(posicion, cx);
                         cx.notify();
                     })
                     .ok();
@@ -1007,75 +1085,18 @@ impl Raiz {
                     .ok();
                 cx.stop_propagation();
             });
-        let bounds_popup_pintura = Rc::clone(&self.bounds_popup_volumen);
-        let popup_volumen = if self.volumen_popup_abierto {
-            let contenido_popup = div()
-                .id("popup-volumen")
-                .relative()
-                .w(px(ANCHO_POPUP_VOLUMEN - 2.0))
-                .py(px(ESPACIO_S))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(ESPACIO_S))
-                .child(
-                    canvas(
-                        move |bounds, _, _| bounds_popup_pintura.set(bounds),
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
-                .child(porcentaje_widget)
-                .child(carril_volumen)
-                .on_hover(move |hovered, _window, cx| {
-                    debil_hover_fuera
-                        .update(cx, |this, cx| {
-                            this.hover_panel_volumen = *hovered;
-                            if *hovered {
-                                this.volumen_popup_generacion =
-                                    this.volumen_popup_generacion.wrapping_add(1);
-                                if this.volumen_popup_cerrando {
-                                    this.volumen_popup_cerrando = false;
-                                    this.volumen_popup_animacion =
-                                        this.volumen_popup_animacion.wrapping_add(1);
-                                    cx.notify();
-                                }
-                            } else if this.volumen_popup_abierto
-                                && !this.arrastrando_volumen
-                                && this.volumen_editando.is_none()
-                            {
-                                this.programar_cierre_volumen(cx);
-                            }
-                        })
-                        .ok();
-                });
-            let panel_volumen = div()
-                .occlude()
-                .absolute()
-                .rounded(px(6.0))
-                .bg(color(panel()))
-                .border_1()
-                .border_color(borde_c)
-                .child(contenido_popup);
-            panel_desplegable_vertical(
-                panel_volumen,
+        let popup_volumen = if self.volumen_popup_abierto
+            && self.estado_pantalla == EstadoPantalla::Cerrada
+        {
+            panel_popup_volumen(
                 "popup_volumen",
-                "popup_volumen",
+                porcentaje_widget,
+                carril_volumen.into_any_element(),
+                Rc::clone(&self.bounds_popup_volumen),
+                debil_hover_fuera,
                 self.volumen_popup_animacion,
                 self.volumen_popup_cerrando,
-                CajaDespliegueVertical {
-                    izquierda: crate::comps::tokens::LADO_BOTON_ICONO
-                        + DESBORDE_POPUP_VOLUMEN
-                        - ANCHO_POPUP_VOLUMEN,
-                    arriba: -ALTO_ESTIMADO_VOLUMEN,
-                    ancho: ANCHO_POPUP_VOLUMEN,
-                    alto_estimado: ALTO_ESTIMADO_VOLUMEN,
-                    borde: 1.0,
-                    desde_abajo: true,
-                },
+                borde_c,
                 window,
                 cx,
             )
@@ -1624,14 +1645,10 @@ impl Raiz {
                         self.barras_instante = Some(ahora);
                         let tau = MS_SUAVIZADO_BARRAS_ONDA as f32 / 1000.0;
                         let paso = 1.0 - (-dt / tau).exp();
-                        let mut asentadas = true;
                         for (mostrada, objetivo) in
                             self.barras_sonido.iter_mut().zip(self.onda_picos.bandas)
                         {
                             *mostrada += (objetivo - *mostrada) * paso;
-                            if (objetivo - *mostrada).abs() > 0.002 {
-                                asentadas = false;
-                            }
                         }
                         let mut onda = self.onda_picos;
                         onda.bandas = self.barras_sonido;
@@ -1639,7 +1656,7 @@ impl Raiz {
                             onda,
                             acento,
                             self.onda_intensidad,
-                            animando || !asentadas,
+                            animando,
                             hover_monitor,
                             ancho_onda,
                             alto_onda,

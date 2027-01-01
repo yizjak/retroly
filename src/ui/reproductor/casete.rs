@@ -97,7 +97,7 @@ const MARCA_CASETE_TAMANO: f32 = ETIQUETA_CARATULA * 0.7;
 /// Desplazamiento de la sombra del rótulo, en coordenadas de diseño.
 const MARCA_SOMBRA: f32 = 2.0;
 
-const LADO_CENTRO_CARRETE: f32 = 6.0;
+const CENTRO_CARRETE: f32 = 8.0 / 64.0;
 const CRECIMIENTO_CARRETE: f32 = 0.35;
 const LADO_ANILLO_CARRETE: f32 = 58.0 / 64.0;
 const GROSOR_ANILLO_PAUSA: f32 = 2.0;
@@ -108,7 +108,8 @@ const MS_LATIDO_CARRETE: u64 = 280;
 
 const NIVEL_PISO_DB: f32 = -45.0;
 const NIVEL_TECHO_DB: f32 = -3.0;
-const ALFA_VIDRIO_CASETERA: u8 = 160;
+const ALFA_VIDRIO_CASETERA_BASE: u8 = 160;
+const ALFA_VIDRIO_CASETERA: u8 = 210;
 /// Radio del panel de la casetera.
 pub(crate) const RADIO_CASETERA: f32 = 16.0;
 const RELLENO_RELATIVO: f32 = 0.08;
@@ -1020,7 +1021,7 @@ pub(crate) fn render_carrete(
             move |el, progreso| {
                 let factor = factor_latido(reproduciendo, progreso);
                 let color = mezclar_hsla(tenue, acento, factor);
-                let lado = LADO_CENTRO_CARRETE * (1.0 + CRECIMIENTO_CARRETE * factor);
+                let lado = tamano * CENTRO_CARRETE * (1.0 + CRECIMIENTO_CARRETE * factor);
                 el.size(px(lado)).bg(color)
             },
         );
@@ -1225,16 +1226,49 @@ pub(crate) fn render_panel_casetera(
         )
         .child(
             div()
+                .absolute()
+                .inset_0()
+                .rounded(px(RADIO_CASETERA))
+                .bg(Hsla {
+                    a: f32::from(ALFA_VIDRIO_CASETERA_BASE) / 255.0,
+                    ..panel_alt
+                }),
+        )
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(alto * 0.5))
+                .bottom_0()
+                .rounded_bl(px(RADIO_CASETERA))
+                .rounded_br(px(RADIO_CASETERA))
+                .bg(linear_gradient(
+                    180.0,
+                    linear_color_stop(
+                        Hsla {
+                            a: 0.0,
+                            ..panel_alt
+                        },
+                        0.0,
+                    ),
+                    linear_color_stop(
+                        Hsla {
+                            a: f32::from(ALFA_VIDRIO_CASETERA) / 255.0,
+                            ..panel_alt
+                        },
+                        1.0,
+                    ),
+                )),
+        )
+        .child(
+            div()
                 .relative()
                 .size_full()
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(px(RADIO_CASETERA))
-                .bg(Hsla {
-                    a: f32::from(ALFA_VIDRIO_CASETERA) / 255.0,
-                    ..panel_alt
-                })
                 .border_1()
                 .border_t_4()
                 .border_color(borde)

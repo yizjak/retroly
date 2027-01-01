@@ -362,7 +362,6 @@ impl Raiz {
                 self.letras_pausa_seguir = false;
                 self.letras_cursor = None;
                 self.letras_vista = None;
-                self.letras_animando = false;
                 cx.notify();
                 return;
             }
@@ -411,7 +410,6 @@ impl Raiz {
                         this.letras_estado.seleccion = seleccion;
                         this.letras_estado.desde_cache = desde_cache;
                         this.letras_pausa_seguir = false;
-                        this.letras_animando = false;
                     }
                     Respuesta::Vacio | Respuesta::SinConexion => {
                         if let Some(archivo) = this.resultado_letra_archivo() {
@@ -422,7 +420,6 @@ impl Raiz {
                             this.letras_estado.seleccion = seleccion;
                             this.letras_estado.desde_cache = false;
                             this.letras_pausa_seguir = false;
-                            this.letras_animando = false;
                         } else {
                             this.letras_estado.fase = if sin_conexion {
                                 FaseLetras::SinConexion
@@ -446,7 +443,6 @@ impl Raiz {
         self.letras_offset_auto = Point::default();
         self.letras_offset_esperado = None;
         self.letras_cursor = None;
-        self.letras_animando = false;
         self.letras_intentos_centrado = 0;
         self.letras_indice_activo = None;
         self.letras_frame_previo = None;
@@ -625,7 +621,6 @@ impl Raiz {
         self.letras_offset_auto = self.scroll_letra_sinc.offset();
         self.letras_offset_esperado = None;
         self.letras_cursor = None;
-        self.letras_animando = false;
         cx.notify();
     }
 
@@ -638,7 +633,6 @@ impl Raiz {
         self.letras_offset_auto = self.scroll_letra_sinc.offset();
         self.letras_offset_esperado = None;
         self.letras_cursor = None;
-        self.letras_animando = false;
         cx.notify();
     }
 
@@ -702,7 +696,6 @@ impl Raiz {
         self.letras_pausa_hasta = Some(
             std::time::Instant::now() + Duration::from_millis(MS_PAUSA_MANUAL_LETRAS),
         );
-        self.letras_animando = false;
         self.desplazar_letras_a_linea(nuevo, window);
         cx.notify();
         true
@@ -819,7 +812,6 @@ impl Raiz {
                 self.letras_pausa_seguir = false;
                 self.letras_pausa_hasta = None;
                 self.letras_cursor = None;
-                self.letras_animando = false;
             }
             let actual = self.scroll_letra_sinc.offset();
             let maximo = self.scroll_letra_sinc.max_offset().y;
@@ -838,7 +830,6 @@ impl Raiz {
                 self.letras_pausa_hasta = Some(
                     ahora + Duration::from_millis(MS_PAUSA_MANUAL_LETRAS),
                 );
-                self.letras_animando = false;
             }
             self.letras_offset_auto = actual;
         }
@@ -881,21 +872,14 @@ impl Raiz {
                             let punto = Point::new(offset_actual.x, gpui::px(nuevo));
                             self.scroll_letra_sinc.set_offset(punto);
                             self.letras_offset_esperado = Some(punto);
-                            self.letras_animando = true;
                             if self.reproduciendo || self.letras_intentos_centrado < 60 {
                                 self.letras_intentos_centrado =
                                     self.letras_intentos_centrado.saturating_add(1);
                                 pedir_frame = true;
                             }
-                        } else {
-                            self.letras_animando = false;
                         }
                     }
-                } else {
-                    self.letras_animando = false;
                 }
-            } else {
-                self.letras_animando = false;
             }
             self.letras_frame_previo = Some(ahora);
             if pedir_frame {
@@ -1712,6 +1696,14 @@ impl Raiz {
         let lista_activa = modal.lista_activa;
         let cursor_lista = modal.cursor;
         let bounds_resultados = modal.bounds_resultados.clone();
+        let id = SharedString::from(format!("elegir_letra_{generacion}"));
+        let escala = crate::comps::overlays::escala_animacion_modal(
+            id.clone(),
+            cerrando,
+            window,
+            cx,
+        );
+        crate::tema::con_escala_uniforme(escala, || {
         let paleta = self.paleta_modal(cx);
         let acento = color(paleta.acento);
         let texto_c = color(paleta.texto);
@@ -2091,15 +2083,10 @@ impl Raiz {
             .child(div().w_full().flex().flex_col().flex_1().min_h(px(0.0)).child(contenido))
             .child(div().flex_shrink_0().child(atribucion));
 
-        let overlay = modal_animado(
-            SharedString::from(format!("elegir_letra_{generacion}")),
-            cerrando,
-            panel,
-            window,
-            cx,
-        );
+        let overlay = modal_animado(id, cerrando, panel, window, cx);
         let _ = foco_lista;
         Some(overlay.into_any_element())
+        })
     }
 }
 

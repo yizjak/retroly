@@ -68,7 +68,7 @@ pub(crate) fn bordes_marco(
 
 /// Ajusta el paso y el grosor del pixel art a la rejilla del dispositivo.
 pub fn medidas_pixeladas(window: &Window, paso: f32, grosor: f32) -> (f32, f32, f32) {
-    let zoom = crate::tema::escala_ui();
+    let zoom = crate::tema::escalar(1.0);
     medidas_pixeladas_en_escala(paso * zoom, grosor * zoom, window.scale_factor())
 }
 

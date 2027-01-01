@@ -24,13 +24,13 @@ use crate::idioma::Clave;
 use crate::idioma::texto as cadena;
 use crate::recursos::{
     RUTA_ICONO_AJUSTES, RUTA_ICONO_ALBUMES, RUTA_ICONO_ARTISTAS, RUTA_ICONO_CANCIONES,
-    RUTA_ICONO_CONTRAER, RUTA_ICONO_FAVORITOS, RUTA_ICONO_LISTA_REP,
+    RUTA_ICONO_CONTRAER, RUTA_ICONO_FAVORITOS, RUTA_ICONO_INICIO, RUTA_ICONO_LISTA_REP,
     RUTA_ICONO_PLAY, RUTA_ICONO_TECLADO,
 };
 use crate::tema::anillo_foco;
 
 /// Ancho a partir del cual el sidebar vuelve a mostrar los textos.
-const ANCHO_MIN_TEXTO: f32 = 140.0;
+pub(super) const ANCHO_MIN_TEXTO: f32 = 140.0;
 /// Recorte de esquina del resalte y la selección de las filas.
 const RECORTE_FILA: f32 = 4.0;
 /// Relleno horizontal de las filas.
@@ -187,20 +187,25 @@ impl Raiz {
             )
             .into_any_element();
 
-        let total_albumes = self.coleccion.albums.len();
-        let total_canciones = self.coleccion.total_pistas;
-        let total_artistas = self.coleccion.artistas.len();
-        let total_favoritos = self.favoritos.rutas().len();
-        let total_listas = self.listas.listas.len();
         // Durante el escaneo en vivo no hay recuento completo que enseñar.
         let ocultar_recuentos = self.estado == crate::ui::raiz::EstadoCarga::Escaneando;
+        let recuentos = (!ocultar_recuentos).then(|| {
+            (
+                self.indices_visibles().len(),
+                self.canciones_visibles().len(),
+                self.artistas_visibles().len(),
+                self.favoritos_visibles().len(),
+                self.listas.listas.len(),
+            )
+        });
 
         let filas = [
-            (RUTA_ICONO_ALBUMES, total_albumes),
-            (RUTA_ICONO_CANCIONES, total_canciones),
-            (RUTA_ICONO_ARTISTAS, total_artistas),
-            (RUTA_ICONO_FAVORITOS, total_favoritos),
-            (RUTA_ICONO_LISTA_REP, total_listas),
+            (RUTA_ICONO_INICIO, None),
+            (RUTA_ICONO_ALBUMES, recuentos.map(|r| r.0)),
+            (RUTA_ICONO_CANCIONES, recuentos.map(|r| r.1)),
+            (RUTA_ICONO_ARTISTAS, recuentos.map(|r| r.2)),
+            (RUTA_ICONO_FAVORITOS, recuentos.map(|r| r.3)),
+            (RUTA_ICONO_LISTA_REP, recuentos.map(|r| r.4)),
         ];
 
         let mut cuerpo = div()
@@ -242,7 +247,6 @@ impl Raiz {
             if !self.categoria_visible(categoria) {
                 continue;
             }
-            let cantidad = (!ocultar_recuentos).then_some(cantidad);
             let seleccionada = categoria == actual;
             let id = id_categoria(categoria);
             let hovered = mostrar_textos && self.sidebar_hover == Some(id);
@@ -459,6 +463,7 @@ impl Raiz {
 
 fn id_categoria(categoria: CategoriaColeccion) -> &'static str {
     match categoria {
+        CategoriaColeccion::Inicio => "categoria_inicio",
         CategoriaColeccion::Albumes => "categoria_albumes",
         CategoriaColeccion::Canciones => "categoria_canciones",
         CategoriaColeccion::Artistas => "categoria_artistas",

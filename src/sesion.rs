@@ -31,6 +31,10 @@ pub enum OrigenCola {
     Lista(u64),
     Favoritos,
     Canciones,
+    /// Secciones de la página de inicio.
+    InicioSeleccionDia,
+    InicioRecientes,
+    InicioFavoritos,
     /// Cola construida desde unos resultados de búsqueda.
     Busqueda,
 }

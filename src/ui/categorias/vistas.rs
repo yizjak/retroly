@@ -1,7 +1,7 @@
 //! Vistas del shell GPUI por categoría: álbumes, artistas, canciones,
 //! favoritos, listas y cola.
 
-use crate::tema::{TEXTO_S, TEXTO_M};
+use crate::tema::{TEXTO_NOMBRE_ARTISTA, TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -22,16 +22,16 @@ use crate::coleccion::models::Pista;
 use crate::comps::controles::{BotonRetro, ColoresBoton, TamanoBoton};
 use crate::comps::interaccion::Marquesina;
 use crate::comps::scroll::{
-    BarraScroll, RuedaSuave, lista_virtual, lista_virtual_con_tope, lista_virtual_en_modal,
-    muestreo_scroll, sombra_superior_bajo_barra,
+    BarraScroll, RuedaSuave, lista_virtual_con_encabezado, lista_virtual_con_tope,
+    lista_virtual_en_modal, muestreo_scroll, sombra_superior_bajo_barra,
 };
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, ALTO_INSIGNIA, ICONO_M, ICONO_S, INTERLINEADO_INSIGNIA,
+    ALTO_BARRA_TITULO, ALTO_BOTON_SM, ALTO_INSIGNIA, ICONO_M, ICONO_S, INTERLINEADO_INSIGNIA,
     LADO_BOTON_ICONO_PEQUENO, LADO_PORTADA_LISTA, a_diseno, alto_linea,
     familia_ui, sombra_resplandor_album,
 };
 use crate::tema::{ANCHO_MAX_LISTA_PISTAS, borde, panel_alt, texto_tenue};
-use crate::ui::caratulas::{portada, portada_sin_fundido};
+use crate::ui::caratulas::{portada, portada_circular, portada_sin_fundido};
 use crate::ui::indicador::{
     casilla_seleccion, duracion_fila, estrella, indicador_o_reproducir, marca_cursor_fila,
     numero_fila, resalte_fila, titulo_fila,
@@ -55,15 +55,18 @@ use crate::sesion::OrigenCola;
 use crate::tema::LADO_PORTADA;
 use crate::utils::formatear::{duracion, plural};
 
-const ALTO_TARJETA_ALBUM: f32 = LADO_PORTADA + 42.0;
+pub(super) const ALTO_TARJETA_ALBUM: f32 = LADO_PORTADA + 42.0;
+/// Alto de la fila de acciones que encabeza Canciones, Favoritos y Listas.
+pub(crate) const ALTO_ACCIONES_LISTA: f32 = ALTO_BOTON_SM + ESPACIO_M + ESPACIO_S;
 /// Hueco reducido entre el título y el artista de la tarjeta de álbum.
 const GAP_TITULO_ARTISTA_ALBUM: f32 = 2.0;
 pub(crate) const ALTO_FILA_ALBUM: f32 = ALTO_TARJETA_ALBUM + ESPACIO_L;
-const SEPARACION_GRILLA: f32 = ESPACIO_L;
+pub(super) const SEPARACION_GRILLA: f32 = ESPACIO_L;
 pub(crate) const MARGEN_GRILLA: f32 = ESPACIO_L;
 pub(crate) const ALTO_FILA_LISTA: f32 = 52.0;
-const ANCHO_MIN_TARJETA: f32 = 200.0;
-const ALTO_TARJETA_ARTISTA: f32 = 56.0;
+pub(crate) const LADO_ARTISTA: f32 = 120.0;
+const TEXTO_INICIAL_ARTISTA: f32 = 48.0;
+const ALTO_TARJETA_ARTISTA: f32 = LADO_ARTISTA + 56.0;
 const SEPARACION_ARTISTAS: f32 = ESPACIO_L;
 const MARGEN_ARTISTAS: f32 = ESPACIO_L;
 const ANCHO_ARTISTA_CANCION: f32 = 200.0;
@@ -75,10 +78,24 @@ pub(crate) fn columnas_albumes(ancho_contenido: f32) -> usize {
     (((ancho + SEPARACION_GRILLA) / (LADO_PORTADA + SEPARACION_GRILLA)).floor() as usize).max(1)
 }
 
+/// Columnas de la rejilla de Artistas: mínimo 3 y máximo 6.
+pub(crate) fn columnas_artistas(ancho_contenido: f32) -> usize {
+    let ancho = (ancho_contenido - 2.0 * MARGEN_GRILLA).max(LADO_ARTISTA);
+    (((ancho + SEPARACION_GRILLA) / (LADO_ARTISTA + SEPARACION_GRILLA)).floor() as usize)
+        .clamp(3, 6)
+}
+
+/// Primera letra visible de un nombre, en mayúscula, para la portada provisional.
+pub(crate) fn inicial_artista(nombre: &str) -> String {
+    nombre
+        .chars()
+        .next()
+        .map(|c| c.to_uppercase().collect::<String>())
+        .unwrap_or_default()
+}
+
 /// Alto reservado para el rótulo de cada sección de la lista de Álbumes.
 pub(crate) const ALTO_CABECERA_SECCION_ALBUMES: f32 = 36.0;
-/// Grosor de la línea divisoria entre secciones.
-const ALTO_DIVISOR_ALBUMES: f32 = 1.0;
 
 /// Insignia redonda con el recuento de una tarjeta de artista o lista.
 fn insignia_contador(cantidad: usize, fondo: Hsla, color_texto: Hsla) -> Div {
@@ -105,10 +122,17 @@ impl Raiz {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.ajustar_cursor_valido();
-        let en_rejilla_albumes = matches!(&self.vista, Vista::Principal)
+        let en_albumes = matches!(&self.vista, Vista::Principal)
             && self.categoria == CategoriaColeccion::Albumes;
-        if !en_rejilla_albumes {
+        let en_artistas = matches!(&self.vista, Vista::Principal)
+            && self.categoria == CategoriaColeccion::Artistas;
+        let en_inicio = matches!(&self.vista, Vista::Principal)
+            && self.categoria == CategoriaColeccion::Inicio;
+        let en_artista = matches!(&self.vista, Vista::Artista(_));
+        if !en_albumes && !en_inicio && !en_artista {
             self.olvidar_fundido_rejilla_albumes();
+        }
+        if !en_albumes && !en_artistas {
             self.cache_caratulas
                 .update(cx, |cache, _| cache.limpiar_visibles());
         }
@@ -136,6 +160,7 @@ impl Raiz {
                     crate::tema::fondo()
                 };
                 let contenido = match self.categoria {
+                    CategoriaColeccion::Inicio => self.render_inicio(paleta, window, cx),
                     CategoriaColeccion::Albumes => self.render_albumes(paleta, window, cx),
                     CategoriaColeccion::Canciones => self.render_canciones(paleta, window, cx),
                     CategoriaColeccion::Artistas => self.render_artistas(paleta, window, cx),
@@ -208,9 +233,8 @@ impl Raiz {
             }
             EstadoCarga::Listo => {}
         }
-        let favoritos_visibles = self.albumes_favoritos_visibles();
         let indices = self.indices_visibles();
-        if indices.is_empty() && favoritos_visibles.is_empty() {
+        if indices.is_empty() {
             self.olvidar_fundido_rejilla_albumes();
             if self.estado == EstadoCarga::Escaneando {
                 return estado_vacio(self.texto_escaneo(), None);
@@ -233,7 +257,7 @@ impl Raiz {
             (a_diseno(f32::from(window.viewport_size().width)) - self.ancho_lateral).max(1.0);
         let columnas_deseadas = columnas_albumes(ancho_contenido);
         let (columnas, opacidad_rejilla, interactiva) =
-            self.preparar_fundido_rejilla_albumes(columnas_deseadas, cx);
+            self.preparar_fundido_rejilla_albumes(columnas_deseadas, indices.len(), cx);
         let columnas = columnas.max(1);
         self.columnas_albumes = columnas;
         let pista_actual = self.cola.actual().map(|pista| pista.ruta.clone());
@@ -242,37 +266,11 @@ impl Raiz {
 
         let offset_y = a_diseno(f32::from(self.handle_albumes.offset().y));
         let scroll_top = -offset_y;
-        let permite_reordenar = self.puede_reordenar_favoritos();
-        let hay_favoritos = !favoritos_visibles.is_empty();
-        let arrastrando = self.arrastre_album.is_some();
-        let plan_favoritos = match self.arrastre_album.as_ref() {
-            Some(estado) => plan_huecos_favoritos(
-                &favoritos_visibles,
-                columnas,
-                estado.desde_favoritos,
-                estado.sobre_favoritos,
-                estado.insercion,
-                permite_reordenar,
-            ),
-            None => PlanHuecosFavoritos::sin_arrastre(favoritos_visibles.len(), columnas),
-        };
-        let mostrar_seccion = hay_favoritos;
-        let filas_favoritos = if mostrar_seccion {
-            plan_favoritos.filas
-        } else {
-            0
-        };
-        let total_favoritos = favoritos_visibles.len();
         let filas_grilla = indices.len().div_ceil(columnas);
-        let disposicion = disposicion_albumes(
-            mostrar_seccion,
-            filas_favoritos,
-            filas_grilla,
-            columnas,
-            ancho_contenido,
-        );
-        self.inicio_filas_favoritas_albumes = disposicion.inicio_filas_favoritas;
-        self.inicio_filas_grilla_albumes = disposicion.inicio_filas_grilla;
+        let ancho_fila = columnas as f32 * LADO_PORTADA
+            + columnas.saturating_sub(1) as f32 * SEPARACION_GRILLA;
+        let inicio_filas = ALTO_BARRA_TITULO + MARGEN_GRILLA;
+        self.inicio_filas_grilla_albumes = inicio_filas;
 
         let estilo = EstiloTarjetaAlbum {
             paleta,
@@ -293,6 +291,8 @@ impl Raiz {
             } else {
                 None
             },
+            permitir_arrastre: false,
+            albumes_favoritos: self.albumes_fijados(),
         };
 
         let alto_vista = a_diseno(f32::from(window.viewport_size().height));
@@ -303,127 +303,8 @@ impl Raiz {
         let mut bloques: Vec<AnyElement> = Vec::new();
         let mut caratulas_visibles: Vec<PathBuf> = Vec::new();
 
-        if mostrar_seccion {
-            if disposicion.inicio_favoritos <= visible_fin
-                && disposicion.inicio_favoritos + ALTO_CABECERA_SECCION_ALBUMES >= visible_ini
-            {
-                bloques.push(bloque_cabecera_albumes(
-                    disposicion.inicio_favoritos,
-                    disposicion.ancho_fila,
-                    SharedString::from(cadena(Clave::CategoriaFavoritos).to_uppercase()),
-                    acento,
-                ));
-            }
-            if plan_favoritos.slots > 0 {
-                let fila_ini = if visible_ini <= disposicion.inicio_filas_favoritas {
-                    0
-                } else {
-                    (((visible_ini - disposicion.inicio_filas_favoritas) / ALTO_FILA_ALBUM)
-                        .floor() as usize)
-                        .min(plan_favoritos.filas)
-                };
-                let fila_fin = ((((visible_fin - disposicion.inicio_filas_favoritas).max(0.0))
-                    / ALTO_FILA_ALBUM)
-                    .ceil() as usize)
-                    .min(plan_favoritos.filas);
-                let inicio_slot = fila_ini * columnas;
-                let fin_slot = (fila_fin * columnas).min(plan_favoritos.slots);
-                for slot in inicio_slot..fin_slot {
-                    let izquierda = disposicion.izquierda_bloque
-                        + (slot % columnas) as f32 * (LADO_PORTADA + SEPARACION_GRILLA);
-                    let arriba = disposicion.inicio_filas_favoritas
-                        + (slot / columnas) as f32 * ALTO_FILA_ALBUM;
-                    if plan_favoritos.hueco_destino == Some(slot) {
-                        let hueco = hueco_album(
-                            paleta,
-                            acento,
-                            "hueco-destino",
-                            slot,
-                        );
-                        bloques.push(envolver_muelle_album(
-                            "fav-hueco-destino",
-                            izquierda,
-                            arriba,
-                            true,
-                            hueco,
-                        ));
-                        continue;
-                    }
-                    let compacto = plan_favoritos.hueco_origen.is_some()
-                        && plan_favoritos.hueco_destino.is_some();
-                    let subyacente = if compacto {
-                        let origen = plan_favoritos.hueco_origen.unwrap_or(0);
-                        let destino = plan_favoritos.hueco_destino.unwrap_or(0);
-                        let mut restante = if slot < destino {
-                            slot
-                        } else {
-                            slot.saturating_sub(1)
-                        };
-                        if restante >= origen {
-                            restante += 1;
-                        }
-                        restante
-                    } else {
-                        match plan_favoritos.hueco_destino {
-                            Some(hueco) if slot > hueco => slot - 1,
-                            _ => slot,
-                        }
-                    };
-                    if plan_favoritos.hueco_origen == Some(subyacente) {
-                        // El hueco de origen no se pinta: solo se marca dónde
-                        // va a caer la tarjeta.
-                        continue;
-                    }
-                    let Some((posicion_guardada, album_indice)) =
-                        favoritos_visibles.get(subyacente).copied()
-                    else {
-                        continue;
-                    };
-                    let Some(album) = self.coleccion.albums.get(album_indice) else {
-                        continue;
-                    };
-                    if let Some(ruta) = &album.caratula {
-                        caratulas_visibles.push(ruta.clone());
-                    }
-                    let tarjeta = construir_tarjeta_album(
-                        album_indice,
-                        album,
-                        Some(subyacente),
-                        Some(posicion_guardada),
-                        false,
-                        &estilo,
-                    );
-                    bloques.push(envolver_muelle_album(
-                        &format!("fav-{album_indice}"),
-                        izquierda,
-                        arriba,
-                        arrastrando,
-                        tarjeta,
-                    ));
-                }
-            }
-        }
-
-        if let Some(y) = disposicion.divisor_y
-            && y <= visible_fin
-            && y + ALTO_DIVISOR_ALBUMES >= visible_ini
-        {
-            bloques.push(bloque_divisor_albumes(y, disposicion.ancho_fila));
-        }
-        if let Some(y) = disposicion.inicio_todos
-            && y <= visible_fin
-            && y + ALTO_CABECERA_SECCION_ALBUMES >= visible_ini
-        {
-            bloques.push(bloque_cabecera_albumes(
-                y,
-                disposicion.ancho_fila,
-                SharedString::from(cadena(Clave::AlbumesTodos)),
-                acento,
-            ));
-        }
-
         if filas_grilla > 0 {
-            let inicio = disposicion.inicio_filas_grilla;
+            let inicio = inicio_filas;
             let fila_ini = if visible_ini <= inicio {
                 0
             } else {
@@ -446,7 +327,7 @@ impl Raiz {
                     celdas.push(construir_tarjeta_album(
                         indice,
                         album,
-                        Some(total_favoritos + posicion),
+                        Some(posicion),
                         None,
                         false,
                         &estilo,
@@ -466,8 +347,9 @@ impl Raiz {
                         .child(
                             div()
                                 .flex()
+                                .flex_shrink_0()
                                 .gap(px(SEPARACION_GRILLA))
-                                .w(px(disposicion.ancho_fila))
+                                .w(px(ancho_fila))
                                 .h(px(ALTO_TARJETA_ALBUM))
                                 .children(celdas),
                         )
@@ -479,11 +361,12 @@ impl Raiz {
         self.cache_caratulas
             .update(cx, |cache, _| cache.marcar_visibles(&caratulas_visibles));
         let alto_barra = espacio_barra_play(self.factor_seek.get());
+        let alto_total = inicio_filas + filas_grilla as f32 * ALTO_FILA_ALBUM;
         let contenido = div()
             .relative()
             .flex_shrink_0()
             .w_full()
-            .h(px(disposicion.alto_total + alto_barra))
+            .h(px(alto_total + alto_barra))
             .opacity(opacidad_rejilla)
             .children(bloques)
             .into_any_element();
@@ -570,20 +453,42 @@ impl Raiz {
         let total = artistas.len();
         let ancho_contenido =
             (a_diseno(f32::from(window.viewport_size().width)) - self.ancho_lateral).max(1.0);
-        let ancho = (ancho_contenido - 2.0 * MARGEN_ARTISTAS)
-            .max(ANCHO_MIN_TARJETA)
-            .min(ANCHO_MAX_LISTA_PISTAS);
-        let columnas = if ancho_contenido < 600.0 { 2 } else { 3 };
+        let columnas = columnas_artistas(ancho_contenido);
         let filas = total.div_ceil(columnas);
-        let ancho_tarjeta =
-            (ancho - columnas.saturating_sub(1) as f32 * SEPARACION_ARTISTAS) / columnas as f32;
-        let artistas: Arc<Vec<(String, usize)>> = Arc::new((*artistas).clone());
+        let ancho_fila = columnas as f32 * LADO_ARTISTA
+            + columnas.saturating_sub(1) as f32 * SEPARACION_GRILLA;
+        let alto_vista = a_diseno(f32::from(window.viewport_size().height));
+        let offset = self
+            .handle_artistas
+            .0
+            .borrow()
+            .base_handle
+            .offset();
+        let scroll_top = a_diseno(f32::from(-offset.y)).max(0.0);
+        let alto_fila = ALTO_TARJETA_ARTISTA + SEPARACION_GRILLA;
+        let fila_ini = (scroll_top / alto_fila).floor() as usize;
+        let fila_fin = (((scroll_top + alto_vista) / alto_fila).ceil() as usize)
+            .saturating_add(2)
+            .min(filas);
+        let mut caratulas_visibles = Vec::new();
+        for fila in fila_ini.saturating_sub(1)..fila_fin {
+            let inicio = fila * columnas;
+            let fin = (inicio + columnas).min(artistas.len());
+            for posicion in inicio..fin {
+                if let Some(ruta) = &artistas[posicion].2 {
+                    caratulas_visibles.push(ruta.clone());
+                }
+            }
+        }
+        self.cache_caratulas
+            .update(cx, |cache, _| cache.marcar_visibles(&caratulas_visibles));
+        let artistas: Arc<Vec<(String, usize, Option<PathBuf>)>> =
+            Arc::new((*artistas).clone());
         let debil = cx.entity().downgrade();
         // Como en `main`: las tarjetas de artistas usan las superficies neutras
         // del tema, no las de la carátula o la pista en curso.
         let fondo_pagina = color(crate::tema::fondo());
         let panel_tarjeta = color(crate::tema::panel());
-        let panel_tarjeta_hover = color(crate::tema::panel_alt());
         let texto_tarjeta = color(crate::tema::texto());
         let texto_tarjeta_tenue = color(crate::tema::texto_tenue());
         let cursor = self.cursor_lista.clone();
@@ -595,7 +500,7 @@ impl Raiz {
             "lista-artistas",
             filas,
             &self.handle_artistas,
-            ALTO_BARRA_TITULO,
+            ALTO_BARRA_TITULO + MARGEN_GRILLA,
             espacio_barra_play(self.factor_seek.get()),
             acento,
             fondo_pagina,
@@ -606,65 +511,128 @@ impl Raiz {
                         let fin = (inicio + columnas).min(artistas_filas.len());
                         let mut celdas = Vec::with_capacity(fin.saturating_sub(inicio));
                         for posicion in inicio..fin {
-                            let (nombre, cantidad) = artistas_filas[posicion].clone();
+                            let (nombre, cantidad, caratula) = artistas_filas[posicion].clone();
                             let debil = debil_filas.clone();
                             let visible = artista_visible(&nombre).to_string();
                             let nombre_click = nombre.clone();
+                            let inicial = inicial_artista(&visible);
+                            let bounds_portada =
+                                Rc::new(Cell::new(Bounds::<Pixels>::default()));
+                            let bounds_click = bounds_portada.clone();
                             let es_cursor = modo_teclado
                                 && cursor.as_ref().is_some_and(|c| {
-                                c.zona == ZonaLista::Artistas && c.indice == posicion
-                            });
-                            let mut tarjeta = div()
+                                    c.zona == ZonaLista::Artistas && c.indice == posicion
+                                });
+                            let animar = caratula.is_some();
+                            let portada_el = match caratula {
+                                Some(ruta) => {
+                                    portada_circular(&ruta, LADO_ARTISTA, panel_tarjeta)
+                                        .into_any_element()
+                                }
+                                None => div()
+                                    .size(px(LADO_ARTISTA))
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(panel_tarjeta)
+                                    .text_size(px(TEXTO_INICIAL_ARTISTA))
+                                    .font_family(familia_ui())
+                                    .text_color(texto_tarjeta)
+                                    .child(inicial)
+                                    .into_any_element(),
+                            };
+                            let mut circulo = div().relative().child(portada_el).child(
+                                canvas(
+                                    move |bounds, _, _| bounds_portada.set(bounds),
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .inset_0(),
+                            );
+                            if es_cursor {
+                                circulo = circulo.child(
+                                    div()
+                                        .absolute()
+                                        .inset(px(-2.0))
+                                        .rounded_full()
+                                        .border_2()
+                                        .border_color(acento),
+                                );
+                            }
+                            let recuento =
+                                plural(cantidad, Clave::CancionSingular, Clave::CancionPlural);
+                            let tarjeta = div()
                                 .id(SharedString::from(format!("artista-tarjeta-{posicion}")))
                                 .relative()
                                 .flex()
+                                .flex_shrink_0()
+                                .flex_col()
                                 .items_center()
-                                .justify_between()
-                                .gap(px(ESPACIO_S))
-                                .w(px(ancho_tarjeta))
+                                .w(px(LADO_ARTISTA))
                                 .h(px(ALTO_TARJETA_ARTISTA))
-                                .px(px(ESPACIO_M))
-                                .rounded(px(6.0))
-                                .bg(panel_tarjeta)
-                                .hover(move |s| s.bg(panel_tarjeta_hover))
                                 .on_click(move |_, _, cx| {
+                                    let origen = bounds_click.get();
                                     debil
                                         .update(cx, |this, cx| {
-                                            this.abrir_artista(nombre_click.clone(), cx)
+                                            if animar {
+                                                this.abrir_artista_animado(
+                                                    nombre_click.clone(),
+                                                    origen,
+                                                    cx,
+                                                );
+                                            } else {
+                                                this.abrir_artista(nombre_click.clone(), cx);
+                                            }
                                         })
                                         .ok();
                                 })
+                                .child(circulo)
                                 .child(
                                     div()
-                                        .flex_1()
+                                        .flex()
+                                        .flex_col()
+                                        .items_center()
+                                        .gap(px(GAP_TITULO_ARTISTA_ALBUM))
+                                        .w_full()
                                         .min_w(px(0.0))
-                                        .truncate()
-                                        .text_size(px(TEXTO_M))
-                                        .font_family(familia_ui())
-                                        .text_color(texto_tarjeta)
-                                        .child(visible),
-                                )
-                                .child(insignia_contador(
-                                    cantidad,
-                                    color(crate::tema::panel_alt()),
-                                    texto_tarjeta_tenue,
-                                ));
-                            if es_cursor {
-                                tarjeta = tarjeta.child(anillo_cursor(acento));
-                            }
+                                        .pt(px(ESPACIO_S))
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .min_w(px(0.0))
+                                                .truncate()
+                                                .text_align(gpui::TextAlign::Center)
+                                                .text_size(px(TEXTO_NOMBRE_ARTISTA))
+                                                .font_family(familia_ui())
+                                                .text_color(texto_tarjeta)
+                                                .child(visible),
+                                        )
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .text_align(gpui::TextAlign::Center)
+                                                .text_size(px(TEXTO_S))
+                                                .font_family(familia_ui())
+                                                .text_color(texto_tarjeta_tenue)
+                                                .child(recuento),
+                                        ),
+                                );
                             celdas.push(tarjeta.into_any_element());
                         }
                         div()
-                            .h(px(ALTO_TARJETA_ARTISTA + SEPARACION_ARTISTAS))
+                            .h(px(ALTO_TARJETA_ARTISTA + SEPARACION_GRILLA))
                             .w_full()
-                            .px(px(MARGEN_ARTISTAS))
+                            .px(px(MARGEN_GRILLA))
                             .flex()
                             .justify_center()
                             .child(
                                 div()
                                     .flex()
-                                    .gap(px(SEPARACION_ARTISTAS))
-                                    .w(px(ancho))
+                                    .flex_shrink_0()
+                                    .gap(px(SEPARACION_GRILLA))
+                                    .w(px(ancho_fila))
                                     .h(px(ALTO_TARJETA_ARTISTA))
                                     .children(celdas),
                             )
@@ -742,17 +710,17 @@ impl Raiz {
             Arc::new(pistas.iter().map(|p| p.ruta.clone()).collect());
         let fondo_lista = fondo_pagina;
 
-        let lista = {
-            let mut vista = div().flex().flex_col().flex_1().min_h(px(0.0)).w_full();
-            vista = vista.child(acciones);
-            let lista = lista_virtual(
-                "lista-canciones",
-                total,
-                &self.handle_canciones,
-                espacio_barra_play(self.factor_seek.get()),
-                acento,
-                fondo_lista,
-                move |rango, _, _| {
+        let lista = lista_virtual_con_encabezado(
+            "lista-canciones",
+            total,
+            &self.handle_canciones,
+            ALTO_BARRA_TITULO,
+            ALTO_ACCIONES_LISTA,
+            espacio_barra_play(self.factor_seek.get()),
+            acento,
+            fondo_lista,
+            move || acciones(),
+            move |rango, _, _| {
                     rango
                         .map(|indice| {
                             let pista = &pistas_filas[indice];
@@ -911,9 +879,6 @@ impl Raiz {
                         .collect::<Vec<_>>()
                 },
             );
-            vista = vista.child(lista);
-            vista
-        };
         lista.into_any_element()
     }
 
@@ -1025,13 +990,16 @@ impl Raiz {
         let orden_rutas: Arc<Vec<PathBuf>> =
             Arc::new(pistas.iter().map(|p| p.ruta.clone()).collect());
 
-        let lista = lista_virtual(
+        let lista = lista_virtual_con_encabezado(
             "lista-favoritos",
             total,
             &self.handle_favoritos,
+            ALTO_BARRA_TITULO,
+            ALTO_ACCIONES_LISTA,
             espacio_barra_play(self.factor_seek.get()),
             acento,
             fondo_pagina,
+            move || acciones(),
             move |rango, _, _| {
                 rango
                     .map(|indice| {
@@ -1197,9 +1165,7 @@ impl Raiz {
                     .collect::<Vec<_>>()
             },
         );
-        let mut vista = div().flex().flex_col().flex_1().min_h(px(0.0)).w_full();
-        vista = vista.child(acciones);
-        vista.child(lista).into_any_element()
+        lista.into_any_element()
     }
 
     pub(crate) fn barra_acciones_lista(
@@ -1208,95 +1174,97 @@ impl Raiz {
         origen: OrigenCola,
         paleta: PaletaAlbum,
         debil: gpui::WeakEntity<Raiz>,
-        focos: [FocusHandle; 4],
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+        focos: [FocusHandle; 6],
+        _cx: &mut Context<Self>,
+    ) -> Rc<dyn Fn() -> AnyElement> {
         let (etiqueta, icono, ancho_reservado) =
             self.etiqueta_reproducir(self.sonando_desde(origen.clone()), cadena(Clave::ComunTodo));
-        let origen_play = origen.clone();
-        let debil_play = debil.clone();
-        let debil_aleatorio = debil.clone();
         let id_play = SharedString::from(format!("reproducir_{id}"));
         let id_aleatorio = SharedString::from(format!("aleatorio_{id}"));
-        let boton_play = BotonRetro::nuevo(id_play, etiqueta)
-            .tamano(TamanoBoton::Sm)
-            .reservar_ancho(ancho_reservado)
-            .icono(icono)
-            .colores(colores_primario(&paleta))
-            .foco(focos[0].clone())
-            .on_click(move |_, _, cx| {
-                debil_play
-                    .update(cx, |this, cx| {
-                        if this.es_misma_cola(&origen_play) {
-                            this.alternar_reproduccion(cx);
-                        } else if origen_play == OrigenCola::Favoritos {
-                            this.reproducir_favoritos(cx);
-                        } else {
-                            this.reproducir_canciones(cx);
-                        }
-                    })
-                    .ok();
-            });
-        let origen_aleatorio = origen.clone();
-        let boton_aleatorio = BotonRetro::nuevo(id_aleatorio, cadena(Clave::ComunAleatorio))
-            .tamano(TamanoBoton::Sm)
-            .icono(RUTA_ICONO_MEZCLAR)
-            .colores(colores_secundario(&paleta))
-            .foco(focos[1].clone())
-            .on_click(move |_, _, cx| {
-                debil_aleatorio
-                    .update(cx, |this, cx| {
-                        if origen_aleatorio == OrigenCola::Favoritos {
-                            this.reproducir_favoritos_aleatorio(cx)
-                        } else {
-                            this.reproducir_canciones_aleatorio(cx)
-                        }
-                    })
-                    .ok();
-            });
-        let mut fila = div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .w_full()
-            .gap(px(ESPACIO_S))
-            .px(px(ESPACIO_L))
-            .pt(px(ESPACIO_M))
-            .pb(px(ESPACIO_S))
-            .bg(color(paleta.fondo))
-            .child(boton_play)
-            .child(boton_aleatorio);
-        if origen == OrigenCola::Favoritos {
-            let debil_exportar = debil.clone();
-            let debil_importar = debil.clone();
-            fila = fila
-                .child(
-                    BotonRetro::nuevo("exportar_favoritos", cadena(Clave::ComunExportar))
-                        .tamano(TamanoBoton::Sm)
-                        .icono(RUTA_ICONO_EXPORTAR)
-                        .colores(colores_secundario(&paleta))
-                        .foco(focos[2].clone())
-                        .on_click(move |_, _, cx| {
-                            debil_exportar
-                                .update(cx, |this, cx| this.exportar_favoritos(cx))
-                                .ok();
-                        }),
-                )
-                .child(
-                    BotonRetro::nuevo("importar_favoritos", cadena(Clave::ComunImportar))
-                        .tamano(TamanoBoton::Sm)
-                        .icono(RUTA_ICONO_IMPORTAR)
-                        .colores(colores_secundario(&paleta))
-                        .foco(focos[3].clone())
-                        .on_click(move |_, _, cx| {
-                            debil_importar
-                                .update(cx, |this, cx| this.importar_favoritos(cx))
-                                .ok();
-                        }),
-                );
-        }
-        let _ = cx;
-        fila.into_any_element()
+        Rc::new(move || {
+            let origen_play = origen.clone();
+            let debil_play = debil.clone();
+            let debil_aleatorio = debil.clone();
+            let boton_play = BotonRetro::nuevo(id_play.clone(), etiqueta)
+                .tamano(TamanoBoton::Sm)
+                .reservar_ancho(ancho_reservado)
+                .icono(icono)
+                .colores(colores_primario(&paleta))
+                .foco(focos[0].clone())
+                .on_click(move |_, _, cx| {
+                    debil_play
+                        .update(cx, |this, cx| {
+                            if this.es_misma_cola(&origen_play) {
+                                this.alternar_reproduccion(cx);
+                            } else if origen_play == OrigenCola::Favoritos {
+                                this.reproducir_favoritos(cx);
+                            } else {
+                                this.reproducir_canciones(cx);
+                            }
+                        })
+                        .ok();
+                });
+            let origen_aleatorio = origen.clone();
+            let boton_aleatorio =
+                BotonRetro::nuevo(id_aleatorio.clone(), cadena(Clave::ComunAleatorio))
+                    .tamano(TamanoBoton::Sm)
+                    .icono(RUTA_ICONO_MEZCLAR)
+                    .colores(colores_secundario(&paleta))
+                    .foco(focos[1].clone())
+                    .on_click(move |_, _, cx| {
+                        debil_aleatorio
+                            .update(cx, |this, cx| {
+                                if origen_aleatorio == OrigenCola::Favoritos {
+                                    this.reproducir_favoritos_aleatorio(cx)
+                                } else {
+                                    this.reproducir_canciones_aleatorio(cx)
+                                }
+                            })
+                            .ok();
+                    });
+            let mut fila = div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .w_full()
+                .gap(px(ESPACIO_S))
+                .px(px(ESPACIO_L))
+                .pt(px(ESPACIO_M))
+                .pb(px(ESPACIO_S))
+                .bg(color(paleta.fondo))
+                .child(boton_play)
+                .child(boton_aleatorio);
+            if origen == OrigenCola::Favoritos {
+                let debil_exportar = debil.clone();
+                let debil_importar = debil.clone();
+                fila = fila
+                    .child(
+                        BotonRetro::nuevo("exportar_favoritos", cadena(Clave::ComunExportar))
+                            .tamano(TamanoBoton::Sm)
+                            .icono(RUTA_ICONO_EXPORTAR)
+                            .colores(colores_secundario(&paleta))
+                            .foco(focos[2].clone())
+                            .on_click(move |_, _, cx| {
+                                debil_exportar
+                                    .update(cx, |this, cx| this.exportar_favoritos(cx))
+                                    .ok();
+                            }),
+                    )
+                    .child(
+                        BotonRetro::nuevo("importar_favoritos", cadena(Clave::ComunImportar))
+                            .tamano(TamanoBoton::Sm)
+                            .icono(RUTA_ICONO_IMPORTAR)
+                            .colores(colores_secundario(&paleta))
+                            .foco(focos[3].clone())
+                            .on_click(move |_, _, cx| {
+                                debil_importar
+                                    .update(cx, |this, cx| this.importar_favoritos(cx))
+                                    .ok();
+                            }),
+                    );
+            }
+            fila.into_any_element()
+        })
     }
 
     // -----------------------------------------------------------------
@@ -1319,7 +1287,7 @@ impl Raiz {
         let fondo_c = color(crate::tema::fondo());
         let focos_accion = self.focos_accion_contenido.clone();
 
-        let crear = |id: &'static str, debil: gpui::WeakEntity<Raiz>, foco: FocusHandle| {
+        let crear = move |id: &'static str, debil: gpui::WeakEntity<Raiz>, foco: FocusHandle| {
             BotonRetro::nuevo(id, cadena(Clave::ComunCrear))
                 .tamano(TamanoBoton::Sm)
                 .icono(RUTA_ICONO_MAS)
@@ -1333,7 +1301,7 @@ impl Raiz {
                         .ok();
                 })
         };
-        let importar = |id: &'static str, debil: gpui::WeakEntity<Raiz>, foco: FocusHandle| {
+        let importar = move |id: &'static str, debil: gpui::WeakEntity<Raiz>, foco: FocusHandle| {
             BotonRetro::nuevo(id, cadena(Clave::ComunImportar))
                 .tamano(TamanoBoton::Sm)
                 .icono(RUTA_ICONO_IMPORTAR)
@@ -1382,25 +1350,27 @@ impl Raiz {
                 .into_any_element();
         }
 
-        let acciones = div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .w_full()
-            .gap(px(ESPACIO_S))
-            .px(px(ESPACIO_L))
-            .pt(px(ESPACIO_M))
-            .pb(px(ESPACIO_S))
-            .child(crear(
-                "listas_crear",
-                debil.clone(),
-                focos_accion[0].clone(),
-            ))
-            .child(importar(
-                "listas_importar",
-                debil.clone(),
-                focos_accion[1].clone(),
-            ));
+        let acciones: Rc<dyn Fn() -> AnyElement> = {
+            let debil = debil.clone();
+            let focos = focos_accion.clone();
+            Rc::new(move || {
+                let debil_crear = debil.clone();
+                let debil_importar = debil.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w_full()
+                    .gap(px(ESPACIO_S))
+                    .px(px(ESPACIO_L))
+                    .pt(px(ESPACIO_M))
+                    .pb(px(ESPACIO_S))
+                    .bg(fondo_c)
+                    .child(crear("listas_crear", debil_crear, focos[0].clone()))
+                    .child(importar("listas_importar", debil_importar, focos[1].clone()))
+                    .into_any_element()
+            })
+        };
         let listas: Vec<(u64, String, usize, Option<PathBuf>)> = self
             .listas
             .listas
@@ -1438,13 +1408,16 @@ impl Raiz {
         let debil_filas = debil.clone();
         let cursor_filas = cursor_grid.clone();
         let modo_teclado_filas = modo_teclado_grid;
-        let lista_v = lista_virtual(
+        let lista_v = lista_virtual_con_encabezado(
             "lista-listas",
             filas,
-            &self.handle_artistas,
+            &self.handle_listas,
+            ALTO_BARRA_TITULO,
+            ALTO_ACCIONES_LISTA,
             espacio_barra_play(self.factor_seek.get()),
             acento,
             fondo_c,
+            move || acciones(),
             move |rango, _, _| {
                 rango
                     .map(|fila| {
@@ -1546,22 +1519,7 @@ impl Raiz {
                     .collect::<Vec<_>>()
             },
         );
-        let header = div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .bg(fondo_c)
-            .child(acciones);
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h(px(0.0))
-            .w_full()
-            .child(header)
-            .child(lista_v)
-            .into_any_element()
+        lista_v.into_any_element()
     }
 
     fn render_lista_pagina(
@@ -2182,11 +2140,7 @@ impl Raiz {
                         let pista = &pistas[indice];
                         let ruta = pista.ruta.clone();
                         let titulo = pista.titulo.clone();
-                        let subtitulo = format!(
-                            "{} · {}",
-                            artista_visible(&pista.artista),
-                            pista.album
-                        );
+                        let subtitulo = artista_visible(&pista.artista).to_string();
                         let dur = duracion(pista.duracion);
                         let es_actual = ruta_actual.as_deref() == Some(ruta.as_path());
                         let es_favorito = favoritos_actuales.get(indice).copied().unwrap_or(false);
@@ -2420,28 +2374,30 @@ impl Raiz {
 /// Estilo compartido por las tarjetas de la grilla de álbumes y del carril de
 /// favoritos.
 #[derive(Clone)]
-struct EstiloTarjetaAlbum {
-    paleta: PaletaAlbum,
-    acento: Hsla,
-    pista_actual: Option<PathBuf>,
-    origen_cola: OrigenCola,
-    reproduciendo: bool,
-    resplandor: f32,
-    hover: Option<usize>,
-    cursor: Option<CursorLista>,
-    modo_teclado: bool,
-    interactiva: bool,
-    debil: gpui::WeakEntity<Raiz>,
-    recien_soltado: Option<(usize, u64)>,
-    portada_sin_fundido: HashSet<usize>,
+pub(super) struct EstiloTarjetaAlbum {
+    pub(super) paleta: PaletaAlbum,
+    pub(super) acento: Hsla,
+    pub(super) pista_actual: Option<PathBuf>,
+    pub(super) origen_cola: OrigenCola,
+    pub(super) reproduciendo: bool,
+    pub(super) resplandor: f32,
+    pub(super) hover: Option<usize>,
+    pub(super) cursor: Option<CursorLista>,
+    pub(super) modo_teclado: bool,
+    pub(super) interactiva: bool,
+    pub(super) debil: gpui::WeakEntity<Raiz>,
+    pub(super) recien_soltado: Option<(usize, u64)>,
+    pub(super) portada_sin_fundido: HashSet<usize>,
     /// Álbum y botón de la tarjeta enfocados en modo teclado.
-    album_con_boton_foco: Option<(usize, BotonTarjetaAlbum)>,
+    pub(super) album_con_boton_foco: Option<(usize, BotonTarjetaAlbum)>,
+    pub(super) permitir_arrastre: bool,
+    pub(super) albumes_favoritos: HashSet<usize>,
 }
 
-const MUELLE_HOVER_ACCIONES_ALBUM: SpringConfig = SpringConfig::new(625.0, 50.0, 1.0);
+pub(super) const MUELLE_HOVER_ACCIONES_ALBUM: SpringConfig = SpringConfig::new(625.0, 50.0, 1.0);
 
 /// Botón redondo de las acciones que aparecen al pasar sobre una tarjeta.
-fn boton_redondo_tarjeta_album(icono: &'static str) -> Div {
+pub(super) fn boton_redondo_tarjeta_album(icono: &'static str) -> Div {
     div()
         .size(px(LADO_BOTON_ICONO_PEQUENO))
         .rounded_full()
@@ -2465,7 +2421,7 @@ fn boton_redondo_tarjeta_album(icono: &'static str) -> Div {
 }
 
 /// Tarjeta de álbum reutilizada por la grilla y por la sección de favoritos.
-fn construir_tarjeta_album(
+pub(super) fn construir_tarjeta_album(
     indice: usize,
     album: &crate::coleccion::models::Album,
     posicion_grid: Option<usize>,
@@ -2482,10 +2438,10 @@ fn construir_tarjeta_album(
         .is_some_and(|ruta| album.pistas.iter().any(|p| p.ruta == *ruta));
     let es_cursor = posicion_grid.is_some_and(|posicion| {
         estilo.modo_teclado
-            && estilo
-                .cursor
-                .as_ref()
-                .is_some_and(|cursor| cursor.zona == ZonaLista::Albumes && cursor.indice == posicion)
+            && estilo.cursor.as_ref().is_some_and(|cursor| {
+                matches!(cursor.zona, ZonaLista::Albumes | ZonaLista::InicioAlbumes)
+                    && cursor.indice == posicion
+            })
     });
     let hovered = estilo.hover == Some(indice);
     let paleta = estilo.paleta;
@@ -2550,7 +2506,7 @@ fn construir_tarjeta_album(
         .inset_0(),
     );
 
-    let es_favorito = desde_favoritos.is_some();
+    let es_favorito = estilo.albumes_favoritos.contains(&indice);
     let boton_foco = estilo
         .album_con_boton_foco
         .filter(|(album, _)| *album == indice)
@@ -2664,6 +2620,7 @@ fn construir_tarjeta_album(
         .id(id)
         .relative()
         .flex()
+        .flex_shrink_0()
         .flex_col()
         .w(px(LADO_PORTADA))
         .gap(px(ESPACIO_S));
@@ -2710,7 +2667,9 @@ fn construir_tarjeta_album(
                 })
                 .ok();
         });
-    if let Some(posicion_favorito) = desde_favoritos {
+    if let Some(posicion_favorito) =
+        desde_favoritos.filter(|_| estilo.permitir_arrastre && estilo.interactiva)
+    {
         let debil_arrastre = estilo.debil.clone();
         tarjeta_el = tarjeta_el.on_drag(
             ArrastreAlbum {
@@ -2745,91 +2704,7 @@ fn construir_tarjeta_album(
     if atenuada {
         tarjeta_el = tarjeta_el.opacity(0.35);
     }
-    // El envoltorio de llegada queda siempre montado con id estable: quitarlo
-    // al acabar la animación cambiaría la ruta de los hijos y reiniciaría el
-    // muelle de los botones (parpadeo tras soltar).
-    let duracion_llegada = if recien_soltado.is_some() {
-        std::time::Duration::from_millis(320)
-    } else {
-        std::time::Duration::from_millis(1)
-    };
-    let desplazamiento_llegada = if recien_soltado.is_some() { 12.0 } else { 0.0 };
-    tarjeta_el
-        .with_animation(
-            SharedString::from(format!("album-llegada-{indice}")),
-            gpui::Animation::new(duracion_llegada)
-                .with_easing(gpui::ease_out_quint()),
-            move |el, progreso| {
-                el.relative().top(px((1.0 - progreso) * desplazamiento_llegada))
-            },
-        )
-        .into_any_element()
-}
-
-/// Posiciones verticales y horizontales de las secciones de la lista de Álbumes.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct DisposicionAlbumes {
-    pub inicio_favoritos: f32,
-    pub inicio_filas_favoritas: f32,
-    pub fin_favoritas: f32,
-    pub divisor_y: Option<f32>,
-    pub inicio_todos: Option<f32>,
-    pub inicio_filas_grilla: f32,
-    pub alto_total: f32,
-    pub izquierda_bloque: f32,
-    pub ancho_fila: f32,
-}
-
-/// Calcula la disposición de la lista unificada con secciones de altura variable.
-pub(crate) fn disposicion_albumes(
-    mostrar_seccion: bool,
-    filas_favoritas: usize,
-    filas_grilla: usize,
-    columnas: usize,
-    ancho_lista: f32,
-) -> DisposicionAlbumes {
-    let columnas = columnas.max(1);
-    let ancho_fila = columnas as f32 * LADO_PORTADA
-        + columnas.saturating_sub(1) as f32 * SEPARACION_GRILLA;
-    let izquierda_bloque = ((ancho_lista - ancho_fila) / 2.0).max(0.0);
-    let mut y = ALTO_BARRA_TITULO + MARGEN_GRILLA;
-    let inicio_favoritos = y;
-    let (inicio_filas_favoritas, fin_favoritas) = if mostrar_seccion {
-        let inicio = y + ALTO_CABECERA_SECCION_ALBUMES;
-        let fin = inicio + filas_favoritas as f32 * ALTO_FILA_ALBUM;
-        y = fin;
-        (inicio, fin)
-    } else {
-        (y, y)
-    };
-    let divisor_y = if mostrar_seccion && filas_favoritas > 0 && filas_grilla > 0 {
-        let divisor = y;
-        y += ALTO_DIVISOR_ALBUMES;
-        Some(divisor)
-    } else {
-        None
-    };
-    let (inicio_todos, inicio_filas_grilla) = if filas_grilla > 0 {
-        let cabecera = y;
-        y += ALTO_CABECERA_SECCION_ALBUMES;
-        (Some(cabecera), y)
-    } else {
-        (None, y)
-    };
-    if filas_grilla > 0 {
-        y += filas_grilla as f32 * ALTO_FILA_ALBUM;
-    }
-    DisposicionAlbumes {
-        inicio_favoritos,
-        inicio_filas_favoritas,
-        fin_favoritas,
-        divisor_y,
-        inicio_todos,
-        inicio_filas_grilla,
-        alto_total: y,
-        izquierda_bloque,
-        ancho_fila,
-    }
+    tarjeta_el.into_any_element()
 }
 
 const MUELLE_ALBUMES: SpringConfig = SpringConfig::new(520.0, 46.0, 1.0);
@@ -2837,7 +2712,7 @@ const MUELLE_ALBUMES: SpringConfig = SpringConfig::new(520.0, 46.0, 1.0);
 /// Coloca un elemento en absoluto; con `animar` lo envuelve en un muelle de dos
 /// ejes. Los muelles solo se usan durante un arrastre para que redimensionar la
 /// ventana no deje a los favoritos moviéndose respecto a la grilla.
-fn envolver_muelle_album(
+pub(super) fn envolver_muelle_album(
     clave: &str,
     izquierda: f32,
     arriba: f32,
@@ -2884,54 +2759,6 @@ fn envolver_muelle_album(
             |el, y| el.top(px(y)),
         )
         .child(interior)
-        .into_any_element()
-}
-
-fn bloque_cabecera_albumes(
-    y: f32,
-    ancho_fila: f32,
-    texto: SharedString,
-    color_texto: Hsla,
-) -> AnyElement {
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .top(px(y))
-        .h(px(ALTO_CABECERA_SECCION_ALBUMES))
-        .px(px(MARGEN_GRILLA))
-        .flex()
-        .justify_center()
-        .child(
-            div()
-                .w(px(ancho_fila))
-                .h_full()
-                .flex()
-                .items_center()
-                .text_size(px(TEXTO_S))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(color_texto)
-                .child(texto),
-        )
-        .into_any_element()
-}
-
-fn bloque_divisor_albumes(y: f32, ancho_fila: f32) -> AnyElement {
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .top(px(y))
-        .h(px(ALTO_DIVISOR_ALBUMES))
-        .px(px(MARGEN_GRILLA))
-        .flex()
-        .justify_center()
-        .child(
-            div()
-                .w(px(ancho_fila))
-                .h(px(ALTO_DIVISOR_ALBUMES))
-                .bg(color(borde())),
-        )
         .into_any_element()
 }
 
@@ -3059,7 +2886,7 @@ pub(crate) fn indice_insercion_grilla(
 }
 
 /// Hueco de destino de una tarjeta durante un arrastre.
-pub(crate) fn hueco_album(
+pub(super) fn hueco_album(
     paleta: PaletaAlbum,
     acento: Hsla,
     clave: &'static str,
@@ -3221,7 +3048,11 @@ pub(crate) struct FantasmaAlbum {
 
 impl Render for FantasmaAlbum {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let cover = portada(self.caratula.as_ref(), LADO_PORTADA, color(panel_alt()));
+        let cover = portada_sin_fundido(
+            self.caratula.as_ref(),
+            LADO_PORTADA,
+            color(panel_alt()),
+        );
         let mut portada_el = div().relative().child(cover);
         if self.actual && self.resplandor > 0.01 {
             portada_el = portada_el
@@ -3252,7 +3083,7 @@ impl Render for FantasmaAlbum {
     }
 }
 
-fn anillo_cursor(acento: Hsla) -> Div {
+pub(super) fn anillo_cursor(acento: Hsla) -> Div {
     div()
         .absolute()
         .inset(px(-2.0))
@@ -3331,48 +3162,9 @@ pub(crate) fn colores_secundario(paleta: &PaletaAlbum) -> ColoresBoton {
 #[cfg(test)]
 mod pruebas {
     use super::{
-        ALTO_CABECERA_SECCION_ALBUMES, ALTO_DIVISOR_ALBUMES, ALTO_FILA_ALBUM, LADO_PORTADA,
-        MARGEN_GRILLA, SEPARACION_GRILLA, disposicion_albumes, indice_insercion_grilla,
+        ALTO_FILA_ALBUM, LADO_PORTADA, SEPARACION_GRILLA, indice_insercion_grilla,
         plan_huecos_favoritos,
     };
-    use crate::tema::ALTO_BARRA_TITULO;
-
-    #[test]
-    fn disposicion_apila_secciones_sin_solaparse() {
-        let base = ALTO_BARRA_TITULO + MARGEN_GRILLA;
-        let ancho_fila = 3.0 * LADO_PORTADA + 2.0 * SEPARACION_GRILLA;
-        let ancho_lista = ancho_fila + 2.0 * MARGEN_GRILLA;
-        let sin_favoritos = disposicion_albumes(false, 0, 2, 3, ancho_lista);
-        assert_eq!(sin_favoritos.inicio_todos, Some(base));
-        assert_eq!(
-            sin_favoritos.inicio_filas_grilla,
-            base + ALTO_CABECERA_SECCION_ALBUMES
-        );
-        assert_eq!(sin_favoritos.divisor_y, None);
-        assert_eq!(
-            sin_favoritos.alto_total,
-            base + ALTO_CABECERA_SECCION_ALBUMES + 2.0 * ALTO_FILA_ALBUM
-        );
-
-        let con_favoritos = disposicion_albumes(true, 2, 1, 3, ancho_lista);
-        assert_eq!(con_favoritos.inicio_filas_favoritas, base + ALTO_CABECERA_SECCION_ALBUMES);
-        assert_eq!(con_favoritos.fin_favoritas, con_favoritos.inicio_filas_favoritas + 2.0 * ALTO_FILA_ALBUM);
-        assert_eq!(con_favoritos.divisor_y, Some(con_favoritos.fin_favoritas));
-        assert_eq!(
-            con_favoritos.inicio_todos,
-            Some(con_favoritos.fin_favoritas + ALTO_DIVISOR_ALBUMES)
-        );
-        assert_eq!(
-            con_favoritos.inicio_filas_grilla,
-            con_favoritos.inicio_todos.unwrap() + ALTO_CABECERA_SECCION_ALBUMES
-        );
-        assert_eq!(
-            con_favoritos.alto_total,
-            con_favoritos.inicio_filas_grilla + ALTO_FILA_ALBUM
-        );
-        assert_eq!(con_favoritos.ancho_fila, ancho_fila);
-        assert_eq!(con_favoritos.izquierda_bloque, MARGEN_GRILLA);
-    }
 
     #[test]
     fn insercion_en_grilla_envolvente_por_filas_y_columnas() {

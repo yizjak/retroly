@@ -1372,6 +1372,14 @@ impl Raiz {
                     e.velo_fijo,
                 ),
             };
+        let id = SharedString::from(format!("editor_metadatos_{generacion}"));
+        let escala = crate::comps::overlays::escala_animacion_modal(
+            id.clone(),
+            cerrando,
+            window,
+            cx,
+        );
+        crate::tema::con_escala_uniforme(escala, || {
         let acento = color(paleta.acento);
         let borde_c = color(borde());
         let panel_alt_c = color(panel_alt());
@@ -1658,7 +1666,7 @@ impl Raiz {
             FondoModal::Animado
         };
         let overlay = modal_animado_con_fondo(
-            SharedString::from(format!("editor_metadatos_{generacion}")),
+            id,
             cerrando,
             fondo,
             panel,
@@ -1667,6 +1675,7 @@ impl Raiz {
         );
         let _ = panel_c;
         Some(overlay.into_any_element())
+        })
     }
 
     pub(super) fn render_fusion(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1713,6 +1722,14 @@ impl Raiz {
                 .is_some_and(|a| a.caratula.is_some()),
         });
         let destino = candidato.and_then(|i| self.coleccion.albums.get(i).cloned());
+        let id = SharedString::from(format!("fusion_{generacion}"));
+        let escala = crate::comps::overlays::escala_animacion_modal(
+            id.clone(),
+            cerrando,
+            window,
+            cx,
+        );
+        crate::tema::con_escala_uniforme(escala, || {
         let acento = color(paleta.acento);
         let borde_c = color(borde());
         let panel_alt_c = color(panel_alt());
@@ -2071,7 +2088,7 @@ impl Raiz {
             FondoModal::Animado
         };
         let overlay = modal_animado_con_fondo(
-            SharedString::from(format!("fusion_{generacion}")),
+            id,
             cerrando,
             fondo,
             panel,
@@ -2079,6 +2096,7 @@ impl Raiz {
             cx,
         );
         Some(overlay.into_any_element())
+        })
     }
 }
 

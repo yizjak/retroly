@@ -39,7 +39,8 @@
         de Windows; muestra su contenido si no está vacío y lo borra con la
         ruta extendida `\\?\`.
       * Hacer limpieza: limpia `target\`, eligiendo entre rutina (debug,
-        temporales, restos sueltos y PDB; conserva la caché release) o máxima
+        temporales, carpetas de prueba de actualización, restos sueltos y PDB;
+        conserva la caché release) o máxima
         (`cargo clean`, borra todo `target\`). Se puede hacer en Windows, en
         Linux/WSL (en el destino sincronizado con `scripts/linux.sh limpiar`)
         o en ambos.
@@ -58,8 +59,9 @@
     `firmar` o `sinfirmar`. Si se omite, se pregunta (local/msix/instalador).
 
 .PARAMETER Limpieza
-    En `limpiar`: `rutina` (debug, temporales, restos sueltos y PDB; conserva
-    la caché release) o `maxima` (`cargo clean`, borra todo `target\`). Si se
+    En `limpiar`: `rutina` (debug, temporales, carpetas de prueba de
+    actualización, restos sueltos y PDB; conserva la caché release) o `maxima`
+    (`cargo clean`, borra todo `target\`). Si se
     omite, se pregunta.
 
 .PARAMETER Donde
@@ -182,8 +184,9 @@ function Preguntar-Opcion {
 }
 
 # Limpieza de rutina de target: debug, temporales de rust-analyzer, restos
-# sueltos en la raíz y símbolos PDB. Conserva la caché de compilación release
-# para que el siguiente build sea incremental.
+# sueltos en la raíz, carpetas de test de actualización y símbolos PDB.
+# Conserva la caché de compilación release para que el siguiente build sea
+# incremental.
 function Limpiar-Target {
     $target = Join-Path $raiz 'target'
     if (-not (Test-Path -LiteralPath $target)) {
@@ -208,6 +211,10 @@ function Limpiar-Target {
     Get-ChildItem -LiteralPath $target -File -Force -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -notin '.rustc_info.json', 'CACHEDIR.TAG' } |
         Remove-Item -Force -ErrorAction SilentlyContinue
+
+    # Carpetas temporales que dejan las pruebas de actualización al usar `target` como temp.
+    Get-ChildItem -LiteralPath $target -Directory -Filter 'retroly-prueba-actualizacion-*' -Force -ErrorAction SilentlyContinue |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
     if (Test-Path -LiteralPath $release) {
         Get-ChildItem -LiteralPath $release -Filter '*.pdb' -Recurse -File -Force -ErrorAction SilentlyContinue |
@@ -1143,7 +1150,7 @@ if ($Modo -eq 'nul') {
 if ($Modo -eq 'limpiar') {
     if (-not $Limpieza) {
         $indice = Preguntar-Opcion '¿Qué limpieza quieres hacer?' @(
-            'Rutina (debug, temporales, restos sueltos y PDB; conserva la caché release)',
+            'Rutina (debug, temporales, carpetas de prueba de actualización, restos sueltos y PDB; conserva la caché release)',
             'Máxima (cargo clean: borra todo target\)'
         )
         $Limpieza = @('rutina', 'maxima')[$indice]

@@ -213,6 +213,7 @@ impl Raiz {
             Vista::Artista(nombre) => Some(AlcanceBusqueda::Artista(nombre.clone())),
             Vista::Lista(id) => Some(AlcanceBusqueda::Lista(*id)),
             Vista::Principal => match self.categoria {
+                crate::ajustes::CategoriaColeccion::Inicio => None,
                 crate::ajustes::CategoriaColeccion::Albumes => Some(AlcanceBusqueda::Albumes),
                 crate::ajustes::CategoriaColeccion::Canciones => Some(AlcanceBusqueda::Canciones),
                 crate::ajustes::CategoriaColeccion::Artistas => Some(AlcanceBusqueda::Artistas),
@@ -643,8 +644,8 @@ impl Raiz {
             let artistas: Vec<(String, usize)> = self
                 .artistas_visibles()
                 .iter()
-                .filter(|(nombre, _)| artista_coincide(nombre, consulta))
-                .cloned()
+                .filter(|(nombre, _, _)| artista_coincide(nombre, consulta))
+                .map(|(nombre, pistas, _)| (nombre.clone(), *pistas))
                 .collect();
             let mut items = Vec::new();
             let mut cantidad_padres = 0;

@@ -2,10 +2,11 @@
 //! casete y controles.
 
 use crate::tema::{
-    ALFA_BARRA_FLOTANTE, AUMENTO_BOTON_PLAY, DESENFOQUE_BARRA_FLOTANTE,
-    EXTRA_ALTO_MONITOR_CASETERA, FACTOR_ANCHO_MONITOR_CASETERA, ICONO_M,
-    INTERLINEADO_TEXTO, LADO_BOTON_ICONO, MARGEN_ICONO, RADIO_TARJETA, TEXTO_L,
-    TEXTO_M, TEXTO_TITULO, alto_linea,
+    ALFA_BARRA_FLOTANTE, ANCHO_MAX_BARRA_FLOTANTE, AUMENTO_BOTON_PLAY,
+    DESENFOQUE_BARRA_FLOTANTE, EXTRA_ALTO_MONITOR_CASETERA,
+    FACTOR_ANCHO_MONITOR_CASETERA, ICONO_M, INTERLINEADO_TEXTO, LADO_BOTON_ICONO,
+    LADO_BOTON_ICONO_GRANDE, MARGEN_ICONO, RADIO_TARJETA, TEXTO_L, TEXTO_M,
+    TEXTO_TITULO, alto_linea,
 };
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
@@ -35,7 +36,7 @@ use crate::ui::reproductor::casete::{
 use crate::ui::modales::OrigenColaPanel;
 use crate::ui::raiz::Raiz;
 use crate::ui::reproductor::barra_play::{
-    ancho_tiempo, con_tooltip, porcentaje_editable,
+    ancho_tiempo, con_tooltip, panel_popup_volumen, porcentaje_editable,
 };
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
@@ -62,6 +63,7 @@ const FRACCION_DESPLAZAMIENTO_ENTRADA_CASETE: f32 = 0.20;
 /// Amplitud máxima de la inclinación ficticia durante la sacudida.
 const AMPLITUD_SACUDIDA: f32 = 2.0;
 const ESCALA_CASETE: f32 = 1.05;
+const FACTOR_TAMANO_CARRETE: f32 = 1.1;
 const ALTO_CABECERA: f32 = 26.0;
 const SEGUNDOS_ENTRADA_RESPLANDOR: f32 = 3.0;
 const SEGUNDOS_SALIDA_RESPLANDOR: f32 = 3.0;
@@ -84,48 +86,26 @@ pub(crate) struct TransicionFondo {
     pub desde: Hsla,
     pub hacia: Hsla,
     pub generacion: u64,
+    inicio: Instant,
+}
+
+impl TransicionFondo {
+    /// Color visible de la transición en `ahora`; sirve de origen si otra
+    /// paleta la interrumpe antes de terminar.
+    fn color_en(&self, ahora: Instant) -> Hsla {
+        let duracion = MS_FUNDIDO_FONDO as f32 / 1000.0;
+        let avance = (ahora
+            .saturating_duration_since(self.inicio)
+            .as_secs_f32()
+            / duracion)
+            .clamp(0.0, 1.0);
+        mezclar_hsla(self.desde, self.hacia, ease_in_out(avance))
+    }
 }
 
 /// Curva de subida del reproductor inmersivo.
 pub(crate) fn ease_out_quint(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(5)
-}
-
-/// Curva con rebote de asiento para el transporte repetido de la inmersiva.
-fn ease_out_back(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    const C1: f32 = 1.25;
-    const C3: f32 = C1 + 1.0;
-    1.0 + C3 * (t - 1.0).powi(3) + C1 * (t - 1.0).powi(2)
-}
-
-/// El viaje del transporte cabe dentro de la lámina (280 ms al abrir, 220 ms al
-/// cerrar): así termina en su sitio y no salta al pasar a `Abierta`/`Cerrada`.
-const S_TRANSPORTE_ABRIR: f32 = 0.25;
-const S_TRANSPORTE_CERRAR: f32 = 0.22;
-const RETARDO_TRANSPORTE_ABRIR: f32 = 0.03;
-
-/// Avance del transporte entre la barra y la inmersiva: distinto ritmo que la
-/// lámina (rebote suave y arranque algo retrasado al abrir; al cerrar vuelve
-/// con el mismo rebote hacia la barra).
-pub(crate) fn factor_transporte_pantalla(
-    estado: EstadoPantalla,
-    transcurrido: Duration,
-) -> f32 {
-    match estado {
-        EstadoPantalla::Abierta => 1.0,
-        EstadoPantalla::Cerrada => 0.0,
-        EstadoPantalla::Abriendo => {
-            let t = ((transcurrido.as_secs_f32() - RETARDO_TRANSPORTE_ABRIR)
-                / S_TRANSPORTE_ABRIR)
-                .clamp(0.0, 1.0);
-            ease_out_back(t)
-        }
-        EstadoPantalla::Cerrando => {
-            let t = (transcurrido.as_secs_f32() / S_TRANSPORTE_CERRAR).clamp(0.0, 1.0);
-            1.0 - ease_out_back(t)
-        }
-    }
 }
 
 /// Curva de bajada del reproductor inmersivo.
@@ -157,13 +137,61 @@ pub(crate) fn progreso_pantalla(
     }
 }
 
+/// Como `progreso_pantalla`, pero arrancando en `desde`: cerrar a medio abrir
+/// no salta al tamaño completo y reabrir a medio cerrar continúa desde ahí.
+pub(crate) fn progreso_animacion_pantalla(
+    abriendo: bool,
+    desde: f32,
+    transcurrido: Duration,
+) -> f32 {
+    let desde = desde.clamp(0.0, 1.0);
+    let avance = progreso_pantalla(abriendo, transcurrido);
+    if abriendo {
+        desde + (1.0 - desde) * avance
+    } else {
+        desde * avance
+    }
+}
+
 fn alto_casete_pantalla(alto_ventana: f32) -> f32 {
     (alto_ventana * 0.45).clamp(120.0, 400.0) * ESCALA_CASETE
 }
 
-/// Carrete de la casetera: 40 % menor que el proporcional a la portada.
-fn lado_carrete_casetera(lado_portada_base: f32) -> f32 {
-    (lado_portada_base * 0.48).clamp(52.0, 192.0) * 0.95 * 0.6
+/// Alto del bloque de info de la casetera (título, álbum y artista).
+fn alto_info_casetera() -> f32 {
+    TEXTO_TITULO * 1.65
+        + 2.0 * ESPACIO_S
+        + 2.0 * alto_linea(TEXTO_M, INTERLINEADO_TEXTO)
+}
+
+/// Lado de la portada para llenar el alto libre del panel respetando el
+/// monitor, el bloque de info y los márgenes.
+fn lado_portada_casetera(
+    alto_panel: f32,
+    margen_superior: f32,
+    margen_inferior: f32,
+    alto_fila: f32,
+    alto_monitor: Option<f32>,
+) -> f32 {
+    let extras = match alto_monitor {
+        Some(alto) => alto + 2.0 * ESPACIO_S,
+        None => ESPACIO_S,
+    };
+    (alto_panel - margen_superior - margen_inferior - alto_fila - extras).max(40.0)
+}
+
+/// Anchos de los grupos laterales de la barra inferior (transporte y acciones).
+fn anchos_barra_inferior() -> (f32, f32) {
+    let izquierdo = 3.0 * (LADO_BOTON_ICONO_GRANDE + AUMENTO_BOTON_PLAY) + 2.0 * ESPACIO_S;
+    let derecho = 4.0 * LADO_BOTON_ICONO + 3.0 * ESPACIO_S;
+    (izquierdo, derecho)
+}
+
+/// El seek cabe centrado si a cada lado sobra al menos lo que ocupa el grupo
+/// lateral más ancho; si no, pasa a `flex_1` entre los grupos reales.
+fn seek_centrado(disponible: f32, ancho_izq: f32, ancho_der: f32) -> bool {
+    let ancho_centro_max = ANCHO_MAX_BARRA_FLOTANTE + 2.0 * ESPACIO_S;
+    disponible >= ancho_centro_max + 2.0 * ancho_izq.max(ancho_der)
 }
 
 fn ancho_casete_pantalla(alto_casete: f32, ancho_ventana: f32) -> f32 {
@@ -349,12 +377,18 @@ impl Raiz {
         self.inclinacion_animando = false;
         self.generacion_pantalla = self.generacion_pantalla.wrapping_add(1);
         let reduce = cx.reduce_motion();
+        let desde = if matches!(self.estado_pantalla, EstadoPantalla::Cerrando) {
+            self.progreso_pantalla.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         self.estado_pantalla = if reduce {
             EstadoPantalla::Abierta
         } else {
             EstadoPantalla::Abriendo
         };
-        self.progreso_pantalla = if reduce { 1.0 } else { 0.0 };
+        self.progreso_pantalla = if reduce { 1.0 } else { desde };
+        self.progreso_inicio_pantalla = if reduce { 1.0 } else { desde };
         // Arranca en el primer frame real: medir desde el clic salta la curva
         // si el primer repintado llega tarde.
         self.inicio_pantalla = None;
@@ -418,7 +452,11 @@ impl Raiz {
                             let progreso = if reduce {
                                 1.0
                             } else {
-                                progreso_pantalla(true, inicio.elapsed())
+                                progreso_animacion_pantalla(
+                                    true,
+                                    this.progreso_inicio_pantalla,
+                                    inicio.elapsed(),
+                                )
                             };
                             this.progreso_pantalla = progreso;
                             cx.notify();
@@ -435,7 +473,11 @@ impl Raiz {
                             let progreso = if reduce {
                                 0.0
                             } else {
-                                progreso_pantalla(false, inicio.elapsed())
+                                progreso_animacion_pantalla(
+                                    false,
+                                    this.progreso_inicio_pantalla,
+                                    inicio.elapsed(),
+                                )
                             };
                             this.progreso_pantalla = progreso;
                             cx.notify();
@@ -445,7 +487,6 @@ impl Raiz {
                                 this.pantalla_frame_activo = false;
                                 this.progreso_pantalla = 0.0;
                                 this.inclinacion_animando = false;
-                                this.letras_animando = false;
                                 this.modal_elegir_letra = None;
                                 if this.modo_teclado {
                                     this.enfocar_primer_elemento_contenido(window, cx);
@@ -476,6 +517,7 @@ impl Raiz {
             return;
         }
         self.generacion_pantalla = self.generacion_pantalla.wrapping_add(1);
+        self.progreso_inicio_pantalla = self.progreso_pantalla.clamp(0.0, 1.0);
         self.estado_pantalla = EstadoPantalla::Cerrando;
         self.inicio_pantalla = Some(Instant::now());
         self.pantalla_frame_activo = false;
@@ -483,10 +525,10 @@ impl Raiz {
         self.inclinacion_animando = false;
         self.inclinacion_salida = None;
         self.inclinacion_salida_inicio = None;
-        self.letras_animando = false;
         self.sacudida_inicio = None;
         self.sacudida_frame_activo = false;
         self.soltar_velo_casetera();
+        self.cerrar_popup_volumen_sin_animacion();
         cx.notify();
     }
 
@@ -615,9 +657,6 @@ impl Raiz {
         self.vista_casete_suelto = !self.vista_casete_suelto;
         self.ajustes.casete_clasico = self.vista_casete_suelto;
         self.persistir_ajustes(cx);
-        self.inclinacion_x = 0.0;
-        self.inclinacion_y = 0.0;
-        self.inclinacion_cercania = 0.0;
         self.objetivo_inclinacion_x = 0.0;
         self.objetivo_inclinacion_y = 0.0;
         self.objetivo_inclinacion_cercania = 0.0;
@@ -625,6 +664,15 @@ impl Raiz {
         self.inclinacion_salida_inicio = None;
         self.inclinacion_ultimo_frame = None;
         self.inclinacion_animando = false;
+        if cx.reduce_motion() {
+            self.inclinacion_x = 0.0;
+            self.inclinacion_y = 0.0;
+            self.inclinacion_cercania = 0.0;
+        } else if !self.vista_casete_suelto {
+            // Al volver a la casetera el casete se asienta desde su última
+            // inclinación en vez de saltar a plano.
+            self.asentar_inclinacion(window, cx);
+        }
         let foco = if self.vista_casete_suelto {
             self.foco_etiqueta_casete.clone()
         } else {
@@ -671,11 +719,35 @@ impl Raiz {
         }
     }
 
+    /// Retorno suave de 280 ms con ease-out-quint desde la inclinación actual
+    /// hasta plano.
+    fn asentar_inclinacion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let en_reposo = self.inclinacion_x.abs() < 0.0005
+            && self.inclinacion_y.abs() < 0.0005
+            && self.inclinacion_cercania.abs() < 0.0005;
+        if en_reposo {
+            self.inclinacion_x = 0.0;
+            self.inclinacion_y = 0.0;
+            self.inclinacion_cercania = 0.0;
+            self.inclinacion_salida = None;
+            self.inclinacion_salida_inicio = None;
+            self.inclinacion_animando = false;
+            return;
+        }
+        self.inclinacion_salida =
+            Some((self.inclinacion_x, self.inclinacion_y, self.inclinacion_cercania));
+        self.inclinacion_salida_inicio = Some(Instant::now());
+        self.inclinacion_animando = false;
+        self.iniciar_bucle_inclinacion(window, cx);
+    }
+
     pub(crate) fn reposar_inclinacion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if cx.reduce_motion() {
             self.inclinacion_x = 0.0;
             self.inclinacion_y = 0.0;
             self.inclinacion_cercania = 0.0;
+            self.inclinacion_salida = None;
+            self.inclinacion_salida_inicio = None;
             self.inclinacion_animando = false;
             return;
         }
@@ -683,28 +755,13 @@ impl Raiz {
             self.objetivo_inclinacion_x = 0.0;
             self.objetivo_inclinacion_y = 0.0;
             self.objetivo_inclinacion_cercania = 0.0;
-            let en_reposo = self.inclinacion_x.abs() < 0.0005
-                && self.inclinacion_y.abs() < 0.0005
-                && self.inclinacion_cercania.abs() < 0.0005;
-            if en_reposo {
-                self.inclinacion_x = 0.0;
-                self.inclinacion_y = 0.0;
-                self.inclinacion_cercania = 0.0;
-                self.inclinacion_animando = false;
-                return;
-            }
-            // Retorno suave de 280 ms con ease-out-quint.
-            self.inclinacion_salida =
-                Some((self.inclinacion_x, self.inclinacion_y, self.inclinacion_cercania));
-            self.inclinacion_salida_inicio = Some(Instant::now());
-            self.inclinacion_animando = false;
-            self.iniciar_bucle_inclinacion(window, cx);
+            self.asentar_inclinacion(window, cx);
         }
     }
 
     fn paso_inclinacion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.vista_casete_suelto
-            || self.estado_pantalla == EstadoPantalla::Cerrada
+        if self.estado_pantalla == EstadoPantalla::Cerrada
+            || (!self.vista_casete_suelto && self.inclinacion_salida.is_none())
         {
             self.inclinacion_animando = false;
             return;
@@ -776,7 +833,6 @@ impl Raiz {
         focos.push(self.foco_cerrar_pantalla.clone());
         focos.push(self.foco_info_pantalla.clone());
         focos.push(self.foco_letras_pantalla.clone());
-        focos.push(self.foco_cola_pantalla.clone());
         let hay_pista = self.cola.actual().is_some();
         if hay_pista && self.pista_actual_en_coleccion() {
             focos.push(self.foco_menu_pantalla.clone());
@@ -807,20 +863,23 @@ impl Raiz {
         } else if self.vista_casete_suelto {
             focos.push(self.foco_etiqueta_casete.clone());
         } else {
-            focos.push(self.foco_casetera.clone());
             if self.cola.actual().is_some() && self.ajustes.movimiento_sonidos {
                 focos.push(self.foco_monitor_casetera.clone());
             }
+            focos.push(self.foco_casetera.clone());
         }
-        focos.push(self.foco_seek_pantalla.clone());
-        focos.push(self.foco_mini_pantalla.clone());
-        focos.push(self.foco_anterior_pantalla.clone());
         focos.push(self.foco_play_pantalla.clone());
+        focos.push(self.foco_anterior_pantalla.clone());
         focos.push(self.foco_siguiente_pantalla.clone());
+        focos.push(self.foco_seek_pantalla.clone());
         focos.push(self.foco_repetir_pantalla.clone());
+        focos.push(self.foco_cola_pantalla.clone());
         focos.push(self.foco_bocina_pantalla.clone());
-        focos.push(self.foco_volumen_pantalla.clone());
-        focos.push(self.foco_porcentaje_pantalla.clone());
+        if self.volumen_popup_abierto {
+            focos.push(self.foco_porcentaje_pantalla.clone());
+            focos.push(self.foco_volumen_pantalla.clone());
+        }
+        focos.push(self.foco_mini_pantalla.clone());
         focos
     }
 
@@ -905,7 +964,17 @@ impl Raiz {
                     return true;
                 }
                 if self.foco_bocina_pantalla.is_focused(window) {
-                    self.alternar_silencio(cx);
+                    if self.volumen_popup_abierto && !self.volumen_popup_cerrando {
+                        self.cerrar_popup_volumen_animado(cx);
+                        self.volumen_popup_teclado = false;
+                        self.hover_panel_volumen = false;
+                    } else {
+                        self.abrir_popup_volumen(cx);
+                        self.volumen_popup_teclado = true;
+                        let foco = self.foco_porcentaje_pantalla.clone();
+                        window.focus(&foco, cx);
+                    }
+                    cx.notify();
                     return true;
                 }
                 if self.foco_porcentaje_pantalla.is_focused(window) {
@@ -1033,6 +1102,11 @@ impl Raiz {
                     || (actual.l - fondo_deseado.l).abs() > 0.001
                     || (actual.a - fondo_deseado.a).abs() > 0.001;
                 if distinto {
+                    let ahora = Instant::now();
+                    let desde = self
+                        .transicion_fondo
+                        .filter(|t| t.desde != t.hacia)
+                        .map_or(actual, |t| t.color_en(ahora));
                     self.generacion_fondo_pantalla =
                         self.generacion_fondo_pantalla.wrapping_add(1);
                     self.fondo_pantalla = Some(fondo_deseado);
@@ -1040,9 +1114,10 @@ impl Raiz {
                         None
                     } else {
                         Some(TransicionFondo {
-                            desde: actual,
+                            desde,
                             hacia: fondo_deseado,
                             generacion: self.generacion_fondo_pantalla,
+                            inicio: ahora,
                         })
                     };
                 }
@@ -1057,10 +1132,10 @@ impl Raiz {
             .unwrap_or_else(|| color(fondo()));
         let fondo_inicial = transicion_fondo_actual.map_or(fondo_base, |t| t.desde);
         let acento = color(paleta.acento);
-        let sobre_acento = color(paleta.sobre_acento);
         let texto_c = color(paleta.texto);
         let tenue_c = color(paleta.texto_tenue);
         let panel_alt_c = color(paleta.panel_alt);
+        let borde_c = color(paleta.borde);
         let debil = cx.entity().downgrade();
 
         let menu_fallback_x =
@@ -1215,25 +1290,27 @@ impl Raiz {
         };
         let boton_minimizar = if !crate::utils::ventana::barra_nativa(window) {
             //NoRevisadoLinux: en Linux con barra nativa no se pinta.
-            con_tooltip(
-                SharedString::from("tip-pantalla-minimizar"),
-                cadena(Clave::ComunMinimizar),
-                BotonPixelado::nuevo(
-                    "pantalla_minimizar",
-                    RUTA_ICONO_MINIMIZAR,
-                    false,
-                    move |_, window, _cx| {
-                        window.minimize_window();
-                    },
+            Some(
+                con_tooltip(
+                    SharedString::from("tip-pantalla-minimizar"),
+                    cadena(Clave::ComunMinimizar),
+                    BotonPixelado::nuevo(
+                        "pantalla_minimizar",
+                        RUTA_ICONO_MINIMIZAR,
+                        false,
+                        move |_, window, _cx| {
+                            window.minimize_window();
+                        },
+                    )
+                    .paleta(paleta)
+                    .glifo(ICONO_M)
+                    .etiqueta(cadena(Clave::ComunMinimizar))
+                    .foco(self.foco_minimizar_pantalla.clone()),
                 )
-                .paleta(paleta)
-                .glifo(ICONO_M)
-                .etiqueta(cadena(Clave::ComunMinimizar))
-                .foco(self.foco_minimizar_pantalla.clone()),
+                .into_any_element(),
             )
-            .into_any_element()
         } else {
-            div().into_any_element()
+            None
         };
         let debil_bajar = debil.clone();
         let boton_bajar = con_tooltip(
@@ -1354,13 +1431,8 @@ impl Raiz {
                         cadena(Clave::LetrasPestanaLetras),
                         boton_letras,
                     ))
-                    .child(con_tooltip(
-                        SharedString::from("tip-pantalla-cola"),
-                        cadena(Clave::TituloColaSingular),
-                        boton_cola,
-                    ))
                     .child(boton_menu)
-                    .child(boton_minimizar)
+                    .children(boton_minimizar)
                     .child(boton_bajar),
             );
 
@@ -1375,14 +1447,6 @@ impl Raiz {
         }
 
         // --- Controles inferiores ---
-        let mut controles = div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(ESPACIO_M))
-            .w_full()
-            .pb(px(ESPACIO_M));
-
         let debil_mini = debil.clone();
         let boton_mini = BotonPixelado::nuevo(
             "pantalla_mini",
@@ -1390,10 +1454,7 @@ impl Raiz {
             false,
             move |_, window, cx| {
                 debil_mini
-                    .update(cx, |this, cx| {
-                        this.cerrar_pantalla(cx);
-                        this.abrir_mini(window, cx);
-                    })
+                    .update(cx, |this, cx| this.abrir_mini(window, cx))
                     .ok();
             },
         )
@@ -1411,7 +1472,7 @@ impl Raiz {
                     .ok();
             },
         )
-        .reproduccion()
+        .grande()
         .ampliar(AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(cadena(Clave::SistemaAnterior))
@@ -1436,7 +1497,7 @@ impl Raiz {
                     .ok();
             },
         )
-        .reproduccion()
+        .grande()
         .ampliar(AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(if reproduciendo {
@@ -1457,7 +1518,7 @@ impl Raiz {
                     .ok();
             },
         )
-        .reproduccion()
+        .grande()
         .ampliar(AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(cadena(Clave::SistemaSiguiente))
@@ -1511,8 +1572,6 @@ impl Raiz {
             .items_center()
             .gap(px(ESPACIO_S))
             .w_full()
-            .max_w(px(620.0))
-            .px(px(ESPACIO_M))
             .child(
                 div()
                     .w(px(ancho_tiempo))
@@ -1535,10 +1594,12 @@ impl Raiz {
                     .child(tiempo_total),
             );
 
-        // Volumen horizontal inline: bocina, carril y porcentaje editable.
+        // Volumen: bocina + mismo popup vertical que la barra.
         let debil_bocina = debil.clone();
+        let debil_bocina_hover = debil.clone();
         let debil_carril_vol = debil.clone();
         let debil_rueda_vol = debil.clone();
+        let debil_iniciar_vol = debil.clone();
         let debil_soltar_vol = debil.clone();
         let bounds_vol = Rc::clone(&self.bounds_volumen_inmersiva);
         let foco_vol = self.foco_volumen_pantalla.clone();
@@ -1569,15 +1630,29 @@ impl Raiz {
                     .ok();
             },
         )
+        .vertical(crate::comps::deslizador::LARGO_CARRIL_VERTICAL)
         .foco(foco_vol.clone())
-        .mediano()
         .relleno(acento)
         .carril_paleta(panel_alt_c)
         .resalte_foco(color(paleta.hover()))
         .etiqueta(cadena(Clave::CarrilVolumen))
-        .al_soltar(move |_window, cx| {
+        .al_iniciar(move |_window, cx| {
+            debil_iniciar_vol
+                .update(cx, |this, cx| {
+                    this.arrastrando_volumen = true;
+                    this.volumen_popup_generacion =
+                        this.volumen_popup_generacion.wrapping_add(1);
+                    cx.notify();
+                })
+                .ok();
+        })
+        .al_soltar(move |window, cx| {
+            let posicion = window.mouse_position();
             debil_soltar_vol
-                .update(cx, |this, cx| this.guardar_volumen(cx))
+                .update(cx, |this, cx| {
+                    this.soltar_carril_volumen(posicion, cx);
+                    cx.notify();
+                })
                 .ok();
         })
         .al_rueda(move |evento, _window, cx| {
@@ -1594,111 +1669,137 @@ impl Raiz {
             &self.foco_porcentaje_pantalla,
             texto_c,
             acento,
-            sobre_acento,
             debil.clone(),
             window,
             cx,
         );
-        let bloque_volumen = div()
+        let popup_volumen = if self.volumen_popup_abierto {
+            panel_popup_volumen(
+                "popup_volumen_pantalla",
+                porcentaje,
+                carril_vol.into_any_element(),
+                Rc::clone(&self.bounds_popup_volumen),
+                debil.clone(),
+                self.volumen_popup_animacion,
+                self.volumen_popup_cerrando,
+                borde_c,
+                window,
+                cx,
+            )
+        } else {
+            div().into_any_element()
+        };
+        let bounds_bocina_pintura = Rc::clone(&self.bounds_bocina_pantalla);
+        let bloque_bocina = div()
             .relative()
             .flex()
             .items_center()
-            .gap(px(ESPACIO_S))
-            .w_full()
-            .max_w(px(360.0))
-            .px(px(ESPACIO_M))
-            .child(boton_bocina)
-            .child(div().flex_1().min_w(px(0.0)).child(carril_vol))
             .child(
                 div()
-                    .w(px(34.0))
-                    .flex_shrink_0()
-                    .flex()
-                    .justify_center()
-                    .child(porcentaje),
-            );
-
-        // El grupo anterior/play/siguiente se repite en la barra: al abrir o
-        // cerrar la inmersiva viaja desde/hacia su sitio en la barra con su
-        // propio ritmo y un ligero rebote de asiento.
-        let factor_transporte = factor_transporte_pantalla(
-            self.estado_pantalla,
-            self.inicio_pantalla
-                .map(|inicio| inicio.elapsed())
-                .unwrap_or_default(),
-        );
-        let origen_t = self.bounds_transporte_barra.get();
-        let destino_t = self.bounds_transporte_pantalla.get();
-        let mut transporte_x = 0.0;
-        let mut transporte_y = 0.0;
-        if f32::from(origen_t.size.width) > 0.5
-            && f32::from(origen_t.size.height) > 0.5
-            && f32::from(destino_t.size.width) > 0.5
-            && f32::from(destino_t.size.height) > 0.5
-        {
-            let resto = 1.0 - factor_transporte;
-            let origen_cx =
-                f32::from(origen_t.origin.x) + f32::from(origen_t.size.width) / 2.0;
-            let origen_cy =
-                f32::from(origen_t.origin.y) + f32::from(origen_t.size.height) / 2.0;
-            let destino_cx =
-                f32::from(destino_t.origin.x) + f32::from(destino_t.size.width) / 2.0;
-            let destino_cy =
-                f32::from(destino_t.origin.y) + f32::from(destino_t.size.height) / 2.0;
-            transporte_x = (origen_cx - destino_cx) * resto;
-            transporte_y = (origen_cy - destino_cy) * resto;
-        }
-        let bounds_destino_transporte = Rc::clone(&self.bounds_transporte_pantalla);
-        let grupo_transporte = div()
-            .relative()
-            .child(
-                canvas(
-                    move |bounds, _, _| bounds_destino_transporte.set(bounds),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
-            .child(
-                div()
+                    .id("bocina-pantalla-zona")
                     .relative()
-                    .flex()
-                    .items_center()
-                    .gap(px(ESPACIO_M))
-                    .left(gpui::px(transporte_x))
-                    .top(gpui::px(transporte_y))
-                    .child(boton_anterior)
-                    .child(boton_play)
-                    .child(boton_siguiente),
-            );
+                    .child(
+                        canvas(
+                            move |bounds, _, _| bounds_bocina_pintura.set(bounds),
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                    .on_hover(move |hovered, _window, cx| {
+                        debil_bocina_hover
+                            .update(cx, |this, cx| {
+                                if *hovered {
+                                    this.abrir_popup_volumen(cx);
+                                } else {
+                                    this.cerrar_popup_volumen_si_lejos(cx);
+                                }
+                            })
+                            .ok();
+                    })
+                    .child(boton_bocina),
+            )
+            .child(gpui::deferred(popup_volumen));
 
-        // Fila 1 seek, fila 2 transporte (grande) y fila 3 volumen.
-        controles = controles
+        let grupo_transporte = div()
+            .flex()
+            .items_center()
+            .gap(px(ESPACIO_S))
+            .flex_shrink_0()
+            .child(boton_play)
+            .child(boton_anterior)
+            .child(boton_siguiente);
+        let (ancho_izq, ancho_der) = anchos_barra_inferior();
+        let ancho_ventana_diseno = a_diseno(f32::from(window.viewport_size().width));
+        let disponible = (ancho_ventana_diseno - 2.0 * ESPACIO_M).max(0.0);
+        let ancho_centro_max = ANCHO_MAX_BARRA_FLOTANTE + 2.0 * ESPACIO_S;
+        let centrado = seek_centrado(disponible, ancho_izq, ancho_der);
+        let barra_inferior = div()
+            .flex()
+            .items_center()
+            .w_full()
+            .px(px(ESPACIO_M))
+            .pb(px(ESPACIO_M))
             .child(
                 div()
                     .flex()
-                    .justify_center()
-                    .w_full()
-                    .child(bloque_seek),
+                    .items_center()
+                    .justify_start()
+                    .when(centrado, |el| el.flex_1().min_w(px(0.0)))
+                    .when(!centrado, |el| el.flex_shrink_0())
+                    .child(grupo_transporte),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .gap(px(ESPACIO_M))
-                    .child(boton_mini)
-                    .child(grupo_transporte)
-                    .child(boton_repetir),
+                    .px(px(ESPACIO_S))
+                    .when(centrado, |el| {
+                        el.flex_shrink_0().w(px(ancho_centro_max))
+                    })
+                    .when(!centrado, |el| el.flex_1().min_w(px(0.0)))
+                    .child(
+                        div()
+                            .w_full()
+                            .when(centrado, |el| {
+                                el.max_w(px(ANCHO_MAX_BARRA_FLOTANTE))
+                            })
+                            .child(bloque_seek),
+                    ),
             )
             .child(
                 div()
                     .flex()
-                    .justify_center()
-                    .w_full()
-                    .child(bloque_volumen),
+                    .items_center()
+                    .justify_end()
+                    .when(centrado, |el| el.flex_1().min_w(px(0.0)))
+                    .when(!centrado, |el| el.flex_shrink_0())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_shrink_0()
+                            .gap(px(ESPACIO_S))
+                            .child(con_tooltip(
+                                SharedString::from("tip-pantalla-repetir"),
+                                cadena(Clave::ComunRepetir),
+                                boton_repetir,
+                            ))
+                            .child(con_tooltip(
+                                SharedString::from("tip-pantalla-cola"),
+                                cadena(Clave::TituloColaSingular),
+                                boton_cola,
+                            ))
+                            .child(bloque_bocina)
+                            .child(con_tooltip(
+                                SharedString::from("tip-pantalla-mini"),
+                                cadena(Clave::MiniAbrir),
+                                boton_mini,
+                            )),
+                    ),
             );
 
         let progreso = self.progreso_pantalla.clamp(0.0, 1.0);
@@ -1819,7 +1920,7 @@ impl Raiz {
                     .justify_center()
                     .child(contenido),
             )
-            .child(controles);
+            .child(barra_inferior);
         let overlay = div()
             .id("pantalla-inmersiva")
             .occlude()
@@ -2077,21 +2178,24 @@ impl Raiz {
         } else {
             self.pulso_sacudida()
         };
-        let inclinacion_fondo = if pulso == 0.0 {
-            Inclinacion::default()
+        let (inclinacion_fondo, inclinacion_caja) = if pulso == 0.0 {
+            (inclinacion, inclinacion)
         } else {
-            Inclinacion {
-                x: pulso.clamp(-1.0, 1.0),
-                y: 0.0,
-                cercania: 1.0,
-            }
+            (
+                Inclinacion {
+                    x: pulso.clamp(-1.0, 1.0),
+                    y: 0.0,
+                    cercania: 1.0,
+                },
+                Inclinacion::default(),
+            )
         };
         let casete_detras = render_casete(
             progreso,
             total,
             ancho_casete,
             inclinacion_fondo,
-            Inclinacion::default(),
+            inclinacion_caja,
             acento,
             None,
             false,
@@ -2108,16 +2212,25 @@ impl Raiz {
                 3.0,
                 window.scale_factor() * crate::tema::escala_ui(),
             );
-        // La carátula manda el resto de tamaños y la casetera crece con la
-        // ventana.
-        let lado_portada_base = (alto_ventana * 0.32).clamp(80.0, 400.0);
-        let lado_portada = lado_portada_base * 0.9;
-        let separacion_carretes = (lado_portada_base * 0.06).clamp(5.0, 20.0);
-        let carrete_deseado = lado_carrete_casetera(lado_portada_base);
+        // La portada llena el alto libre del panel entre la píldora y la fila
+        // inferior; los carretes miden lo mismo que el bloque de info.
+        let alto_panel = alto_casete + 2.0 * relleno;
+        let margen_superior = ESPACIO_M;
+        let margen_lateral = 2.0 * ESPACIO_L;
+        let alto_info = alto_info_casetera();
+        let hay_monitor = pista.is_some() && self.ajustes.movimiento_sonidos;
+        let alto_monitor = LADO_BOTON_ICONO + EXTRA_ALTO_MONITOR_CASETERA;
         let ancho_casetera = ancho_casete + 2.0 * relleno_h;
-        let carrete_disponible =
-            (ancho_casetera - lado_portada - 2.0 * separacion_carretes - 48.0) / 2.0;
-        let lado_carrete = carrete_deseado.min(carrete_disponible.max(26.0));
+        let ancho_max_portada = (ancho_casetera - 2.0 * margen_lateral).max(40.0);
+        let lado_portada = lado_portada_casetera(
+            alto_panel,
+            margen_superior,
+            margen_lateral,
+            alto_info,
+            hay_monitor.then_some(alto_monitor),
+        )
+        .min(ancho_max_portada);
+        let lado_carrete = alto_info * FACTOR_TAMANO_CARRETE;
         let opacidad_velo = self.opacidad_velo_casetera;
         // Con el foco de teclado sobre la carátula se muestra el mismo ojo que
         // el hover, para que Enter/abrirlo sea evidente.
@@ -2258,12 +2371,7 @@ impl Raiz {
             window,
             cx,
         );
-        let ancho_textos = (ancho_casetera
-            - (lado_portada + 2.0 * marco)
-            - lado_carrete
-            - 2.0 * ESPACIO_L
-            - 2.0 * ESPACIO_S)
-            .max(80.0);
+        let ancho_textos = (ancho_casetera - 2.0 * margen_lateral).max(80.0);
         let linea_texto = |texto: String| {
             div()
                 .max_w(px(ancho_textos))
@@ -2277,13 +2385,14 @@ impl Raiz {
             Some(pista) => div()
                 .flex()
                 .flex_col()
-                .items_start()
+                .items_center()
                 .gap(px(ESPACIO_S))
                 .min_w(px(0.0))
                 .child(
                     Marquesina::nueva(pista.titulo.clone(), acento)
                         .tamano(TEXTO_TITULO)
                         .titulo()
+                        .centrada()
                         .hasta(ancho_textos),
                 )
                 .child(linea_texto(pista.album.clone()))
@@ -2296,30 +2405,46 @@ impl Raiz {
                 .child(cadena(Clave::ComunSinReproduccion))
                 .into_any_element(),
         };
-        let contenido = div()
+        let fila_info = div()
             .flex()
+            .flex_col()
             .items_center()
             .justify_center()
-            .gap(px(ESPACIO_L))
+            .w_full()
+            .child(textos);
+        let top_carretes = ((alto_panel - lado_carrete) / 2.0).max(0.0);
+        let contenido = div()
+            .relative()
+            .w_full()
+            .h_full()
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(ESPACIO_M))
+                    .justify_between()
+                    .w_full()
+                    .h_full()
+                    .px(px(margen_lateral))
+                    .pt(px(margen_superior))
+                    .pb(px(margen_lateral))
+                    .gap(px(ESPACIO_S))
+                    .when(hay_monitor, |el| el.child(monitor))
                     .child(portada)
-                    .when(pista.is_some() && self.ajustes.movimiento_sonidos, |el| {
-                        el.child(monitor)
-                    }),
+                    .child(fila_info),
             )
-            .child(textos)
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(separacion_carretes))
-                    .child(carrete_izq)
+                    .absolute()
+                    .left(px(margen_lateral))
+                    .top(px(top_carretes))
+                    .child(carrete_izq),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .right(px(margen_lateral))
+                    .top(px(top_carretes))
                     .child(carrete_der),
             )
             .into_any_element();
@@ -2356,7 +2481,11 @@ impl Raiz {
                 self.resplandor_ultimo_frame.set(None);
             } else {
                 self.resplandor_ultimo_frame.set(Some(ahora));
-                window.request_animation_frame();
+                // Sonando, el reloj principal ya repinta a ~30 fps; solo hace
+                // falta pedir frames durante el decaimiento en pausa.
+                if !self.reproduciendo {
+                    window.request_animation_frame();
+                }
             }
         }
         let panel = render_panel_casetera(
@@ -2393,17 +2522,34 @@ pub(crate) fn pulso_sacudida_en(t: f32, direccion: f32) -> f32 {
 #[cfg(test)]
 mod pruebas {
     use super::{
-        ease_in_out, ease_out_quint, lado_carrete_casetera, progreso_pantalla,
-        MS_ABRIR_PANTALLA, MS_CERRAR_PANTALLA,
+        alto_info_casetera, anchos_barra_inferior, ease_in_out, ease_out_quint,
+        lado_portada_casetera, progreso_animacion_pantalla, progreso_pantalla,
+        seek_centrado, TransicionFondo, MS_ABRIR_PANTALLA, MS_CERRAR_PANTALLA,
+        MS_FUNDIDO_FONDO,
     };
     use crate::comps::tokens::mezclar_hsla;
     use gpui::Hsla;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     #[test]
-    fn el_carrete_reduce_un_40_por_ciento() {
-        let original = 320.0 * 0.48 * 0.95;
-        assert!((lado_carrete_casetera(320.0) / original - 0.6).abs() < 1e-5);
+    fn la_portada_llena_el_alto_libre_del_panel() {
+        let (panel, arriba, abajo, monitor) = (487.2, 12.0, 32.0, 36.0);
+        let fila = alto_info_casetera();
+        let lado = lado_portada_casetera(panel, arriba, abajo, fila, Some(monitor));
+        let total = lado + fila + monitor + arriba + abajo + 2.0 * crate::tema::ESPACIO_S;
+        assert!((total - panel).abs() < 1e-3);
+        let sin_monitor = lado_portada_casetera(panel, arriba, abajo, fila, None);
+        assert!(sin_monitor > lado);
+    }
+
+    #[test]
+    fn el_seek_se_centra_mientras_hay_espacio_y_cambia_a_flexible_al_chocar() {
+        let (izq, der) = anchos_barra_inferior();
+        let centro = crate::tema::ANCHO_MAX_BARRA_FLOTANTE + 2.0 * crate::tema::ESPACIO_S;
+        let lateral = izq.max(der);
+        assert!(seek_centrado(centro + 2.0 * lateral, izq, der));
+        assert!(!seek_centrado(centro + 2.0 * lateral - 0.5, izq, der));
+        assert!(centro + 2.0 * lateral >= centro + izq + der);
     }
 
     #[test]
@@ -2440,6 +2586,67 @@ mod pruebas {
             progreso_pantalla(false, Duration::from_millis(MS_CERRAR_PANTALLA)),
             0.0
         );
+    }
+
+    #[test]
+    fn cerrar_la_pantalla_a_medio_abrir_no_salta_al_tamano_completo() {
+        assert_eq!(progreso_animacion_pantalla(false, 0.3, Duration::ZERO), 0.3);
+        let medio = progreso_animacion_pantalla(
+            false,
+            0.3,
+            Duration::from_millis(MS_CERRAR_PANTALLA / 2),
+        );
+        assert!(medio < 0.3 && medio > 0.0);
+        assert_eq!(
+            progreso_animacion_pantalla(false, 0.3, Duration::from_millis(MS_CERRAR_PANTALLA)),
+            0.0
+        );
+        assert_eq!(progreso_animacion_pantalla(true, 0.3, Duration::ZERO), 0.3);
+        assert_eq!(
+            progreso_animacion_pantalla(true, 0.3, Duration::from_millis(MS_ABRIR_PANTALLA)),
+            1.0
+        );
+    }
+
+    #[test]
+    fn la_transicion_de_fondo_retoma_el_color_visible() {
+        let a = Hsla {
+            h: 0.0,
+            s: 0.5,
+            l: 0.2,
+            a: 1.0,
+        };
+        let b = Hsla {
+            h: 0.5,
+            s: 1.0,
+            l: 0.8,
+            a: 1.0,
+        };
+        let inicio = Instant::now();
+        let transicion = TransicionFondo {
+            desde: a,
+            hacia: b,
+            generacion: 1,
+            inicio,
+        };
+        let rgb = |color: Hsla| {
+            let color = color.to_rgb();
+            (color.r, color.g, color.b, color.a)
+        };
+        let cerca = |x: Hsla, y: Hsla| {
+            let (x, y) = (rgb(x), rgb(y));
+            (x.0 - y.0).abs() < 1e-4
+                && (x.1 - y.1).abs() < 1e-4
+                && (x.2 - y.2).abs() < 1e-4
+                && (x.3 - y.3).abs() < 1e-4
+        };
+        assert!(cerca(transicion.color_en(inicio), a));
+        assert!(cerca(
+            transicion.color_en(inicio + Duration::from_millis(MS_FUNDIDO_FONDO)),
+            b
+        ));
+        let medio = transicion.color_en(inicio + Duration::from_millis(MS_FUNDIDO_FONDO / 2));
+        assert!(!cerca(medio, a) && !cerca(medio, b));
     }
 
     #[test]
@@ -2552,56 +2759,6 @@ mod pruebas {
         assert!((caja.arriba - 300.0).abs() < 1e-4);
         assert!((caja.ancho - 500.0).abs() < 1e-4);
         assert!((caja.alto - 248.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn el_transporte_de_la_inmersiva_se_asienta_con_rebote() {
-        use super::{EstadoPantalla, factor_transporte_pantalla};
-        assert_eq!(
-            factor_transporte_pantalla(EstadoPantalla::Abierta, Duration::ZERO),
-            1.0
-        );
-        assert_eq!(
-            factor_transporte_pantalla(EstadoPantalla::Cerrada, Duration::ZERO),
-            0.0
-        );
-        assert_eq!(
-            factor_transporte_pantalla(EstadoPantalla::Abriendo, Duration::ZERO),
-            0.0
-        );
-        let pico = (0..=60)
-            .map(|i| {
-                factor_transporte_pantalla(
-                    EstadoPantalla::Abriendo,
-                    Duration::from_millis(i * 10),
-                )
-            })
-            .fold(0.0_f32, f32::max);
-        assert!(pico > 1.02, "el transporte debe rebasar su destino y asentarse");
-        assert_eq!(
-            factor_transporte_pantalla(
-                EstadoPantalla::Abriendo,
-                Duration::from_millis(1000)
-            ),
-            1.0
-        );
-        // A los 280 ms de apertura (fin de la lámina) ya está asentado.
-        let fin_apertura =
-            factor_transporte_pantalla(EstadoPantalla::Abriendo, Duration::from_millis(280));
-        assert!((fin_apertura - 1.0).abs() < 1e-4, "sin salto al cerrar la animación");
-        assert_eq!(
-            factor_transporte_pantalla(
-                EstadoPantalla::Cerrando,
-                Duration::from_millis(1000)
-            ),
-            0.0
-        );
-        let fin_cierre =
-            factor_transporte_pantalla(EstadoPantalla::Cerrando, Duration::from_millis(220));
-        assert!(fin_cierre.abs() < 1e-4, "sin salto al terminar de bajar");
-        let medio =
-            factor_transporte_pantalla(EstadoPantalla::Cerrando, Duration::from_millis(150));
-        assert!(medio < 0.0, "al bajar también rebasa la barra antes de asentarse");
     }
 
     #[test]

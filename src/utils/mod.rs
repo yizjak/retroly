@@ -12,6 +12,7 @@ pub mod energia;
 pub mod enlace;
 pub mod formatear;
 pub mod guardar;
+#[cfg(windows)]
 pub mod instalador;
 pub mod instancia;
 #[cfg(target_os = "linux")]

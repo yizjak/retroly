@@ -11,11 +11,12 @@ use crate::ui::raiz::{Raiz, Vista};
 use crate::ajustes::CategoriaColeccion;
 
 /// Zona de una lista o cuadrícula con cursor de teclado propio.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ZonaLista {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum ZonaLista {
     Albumes,
     Artistas,
     PistasAlbum,
+    ArtistaAlbumes,
     ArtistaCanciones,
     Canciones,
     Favoritos,
@@ -23,6 +24,10 @@ pub(super) enum ZonaLista {
     Listas,
     Cola,
     Resultados,
+    InicioAlbumes,
+    InicioCanciones,
+    InicioSeleccionDia,
+    InicioRecientes,
 }
 
 /// Posición del cursor de teclado dentro de una zona.
@@ -189,124 +194,6 @@ pub(super) fn mover_cursor(
         }),
         "pagedown" => Some((desde + columnas * SALTO_PAGINA).min(total - 1)),
         "pageup" => Some(desde.saturating_sub(columnas * SALTO_PAGINA)),
-        _ => None,
-    }
-}
-
-/// Ubicación visual de un índice combinado de Álbumes: `(fila global,
-/// columna, elementos de la fila, primer índice de la fila)`. Las secciones
-/// de favoritos y «TODOS» son rejillas independientes con las mismas columnas.
-fn ubicacion_album(
-    indice: usize,
-    favoritos: usize,
-    total: usize,
-    columnas: usize,
-) -> (usize, usize, usize, usize) {
-    let columnas = columnas.max(1);
-    let grid = total.saturating_sub(favoritos);
-    let filas_favoritos = favoritos.div_ceil(columnas);
-    if indice < favoritos {
-        let fila = indice / columnas;
-        let inicio = fila * columnas;
-        let items = (favoritos - inicio).min(columnas);
-        (fila, indice - inicio, items, inicio)
-    } else {
-        let local = indice.saturating_sub(favoritos);
-        let fila_local = local / columnas;
-        let inicio_local = fila_local * columnas;
-        let items = grid.saturating_sub(inicio_local).min(columnas).max(1);
-        (
-            filas_favoritos + fila_local,
-            local - inicio_local,
-            items,
-            favoritos + inicio_local,
-        )
-    }
-}
-
-/// Fila visual de un índice combinado de Álbumes.
-pub(super) fn fila_cursor_albumes(
-    indice: usize,
-    favoritos: usize,
-    total: usize,
-    columnas: usize,
-) -> usize {
-    ubicacion_album(indice, favoritos, total, columnas).0
-}
-
-fn indice_en_fila_album(
-    fila: usize,
-    columna: usize,
-    favoritos: usize,
-    total: usize,
-    columnas: usize,
-) -> Option<usize> {
-    let columnas = columnas.max(1);
-    let grid = total.saturating_sub(favoritos);
-    let filas_favoritos = favoritos.div_ceil(columnas);
-    if fila < filas_favoritos {
-        let inicio = fila * columnas;
-        let items = (favoritos - inicio).min(columnas);
-        Some(inicio + columna.min(items - 1))
-    } else {
-        let fila_local = fila - filas_favoritos;
-        let inicio_local = fila_local * columnas;
-        if inicio_local >= grid {
-            return None;
-        }
-        let items = (grid - inicio_local).min(columnas);
-        Some(favoritos + inicio_local + columna.min(items - 1))
-    }
-}
-
-/// Cursor de la lista de Álbumes con dos rejillas separadas (favoritos y
-/// «TODOS»). Las filas de cada sección son independientes: subir/bajar cruza
-/// de sección en la misma columna y las filas parciales acotan a su último item.
-pub(super) fn mover_cursor_albumes(
-    clave: &str,
-    actual: Option<usize>,
-    favoritos: usize,
-    total: usize,
-    columnas: usize,
-    extremo_total: bool,
-) -> Option<usize> {
-    const SALTO_PAGINA: usize = 8;
-    if total == 0 {
-        return None;
-    }
-    let favoritos = favoritos.min(total);
-    let desde = actual.map_or(0, |indice| indice.min(total - 1));
-    if extremo_total {
-        return Some(if clave == "home" { 0 } else { total - 1 });
-    }
-    let columnas = columnas.max(1);
-    let (fila, columna, items, inicio) = ubicacion_album(desde, favoritos, total, columnas);
-    let total_filas = favoritos.div_ceil(columnas)
-        + total.saturating_sub(favoritos).div_ceil(columnas);
-    match clave {
-        "left" => Some(if columna > 0 { desde - 1 } else { desde }),
-        "right" => Some(if columna + 1 < items {
-            desde + 1
-        } else {
-            desde
-        }),
-        "home" => Some(inicio),
-        "end" => Some(inicio + items.saturating_sub(1)),
-        "up" | "down" | "pageup" | "pagedown" => {
-            let destino = match clave {
-                "up" => fila.saturating_sub(1),
-                "down" => (fila + 1).min(total_filas - 1),
-                "pageup" => fila.saturating_sub(SALTO_PAGINA),
-                _ => (fila + SALTO_PAGINA).min(total_filas - 1),
-            };
-            if matches!(clave, "up" | "pageup") && fila == 0 {
-                return Some(desde);
-            }
-            Some(
-                indice_en_fila_album(destino, columna, favoritos, total, columnas)
-                    .unwrap_or(desde),
-            )
-        }
         _ => None,
     }
 }
@@ -493,11 +380,23 @@ impl Raiz {
             {
                 Some(self.listas.listas.len())
             }
+            (
+                Vista::Principal,
+                ZonaLista::InicioAlbumes
+                | ZonaLista::InicioCanciones
+                | ZonaLista::InicioSeleccionDia
+                | ZonaLista::InicioRecientes,
+            ) if self.categoria == CategoriaColeccion::Inicio => self
+                .datos_zona_inicio(cursor.zona)
+                .map(|(total, _)| total),
             (Vista::Album(indice), ZonaLista::PistasAlbum) => self
                 .coleccion
                 .albums
                 .get(*indice)
                 .map(|album| self.indices_pistas_album(album).len()),
+            (Vista::Artista(artista), ZonaLista::ArtistaAlbumes) => {
+                Some(self.albumes_de_artista(artista).len())
+            }
             (Vista::Artista(artista), ZonaLista::ArtistaCanciones) => {
                 Some(self.canciones_de_artista(artista).len())
             }
@@ -532,6 +431,17 @@ impl Raiz {
             (a_diseno(f32::from(window.viewport_size().width)) - self.ancho_lateral).max(1.0);
         match &self.vista {
             Vista::Principal => match self.categoria {
+                CategoriaColeccion::Inicio => {
+                    let zonas = self.zonas_inicio();
+                    let zona = self
+                        .cursor_lista
+                        .as_ref()
+                        .map(|cursor| cursor.zona)
+                        .filter(|zona| zonas.contains(zona))
+                        .unwrap_or(*zonas.first()?);
+                    let (total, columnas) = self.datos_zona_inicio(zona)?;
+                    Some((zona, total, columnas))
+                }
                 CategoriaColeccion::Albumes => {
                     let total = self.total_albumes_cursor();
                     let columnas = crate::ui::categorias::vistas::columnas_albumes(ancho_contenido);
@@ -539,8 +449,8 @@ impl Raiz {
                 }
                 CategoriaColeccion::Artistas => {
                     let total = self.artistas_visibles().len();
-                    let ancho = (ancho_contenido - 32.0).max(200.0);
-                    let columnas = (((ancho + 16.0) / 216.0).floor() as usize).clamp(1, 3);
+                    let columnas =
+                        crate::ui::categorias::vistas::columnas_artistas(ancho_contenido);
                     Some((ZonaLista::Artistas, total, columnas))
                 }
                 CategoriaColeccion::Canciones => {
@@ -565,11 +475,24 @@ impl Raiz {
                     1,
                 ))
             }
-            Vista::Artista(artista) => Some((
-                ZonaLista::ArtistaCanciones,
-                self.canciones_de_artista(artista).len(),
-                1,
-            )),
+            Vista::Artista(artista) => {
+                let albumes = self.albumes_de_artista(artista).len();
+                let canciones = self.canciones_de_artista(artista).len();
+                let zona = match self.cursor_lista.as_ref().map(|cursor| cursor.zona) {
+                    Some(ZonaLista::ArtistaAlbumes) if albumes > 0 => {
+                        ZonaLista::ArtistaAlbumes
+                    }
+                    Some(ZonaLista::ArtistaCanciones) => ZonaLista::ArtistaCanciones,
+                    _ if albumes > 0 => ZonaLista::ArtistaAlbumes,
+                    _ => ZonaLista::ArtistaCanciones,
+                };
+                if zona == ZonaLista::ArtistaAlbumes {
+                    let columnas = self.layout_artista(window).columnas_album;
+                    Some((zona, albumes, columnas))
+                } else {
+                    Some((zona, canciones, 1))
+                }
+            }
             Vista::Lista(id) => Some((
                 ZonaLista::Lista,
                 self.pistas_lista_visibles(*id).len(),
@@ -605,9 +528,7 @@ impl Raiz {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{
-        Ambito, Seleccion, indice_destino_arrastre, mover_cursor, mover_cursor_albumes,
-    };
+    use super::{Ambito, Seleccion, indice_destino_arrastre, mover_cursor};
     use std::collections::HashSet;
     use std::path::PathBuf;
 
@@ -628,26 +549,6 @@ mod pruebas {
         assert_eq!(mover_cursor("down", None, 0, 1, false), None);
         assert_eq!(mover_cursor("a", Some(0), 3, 1, false), None);
         assert_eq!(mover_cursor("pagedown", Some(0), 40, 1, false), Some(8));
-    }
-
-    #[test]
-    fn el_cursor_de_albumes_recorre_favoritos_y_grilla_por_filas() {
-        // 5 favoritos en 3 columnas (filas 0..1) y 7 de grilla (filas 2..4).
-        assert_eq!(mover_cursor_albumes("down", Some(3), 5, 12, 3, false), Some(5));
-        assert_eq!(mover_cursor_albumes("down", Some(0), 5, 12, 3, false), Some(3));
-        assert_eq!(mover_cursor_albumes("up", Some(5), 5, 12, 3, false), Some(3));
-        assert_eq!(mover_cursor_albumes("up", Some(3), 5, 12, 3, false), Some(0));
-        assert_eq!(mover_cursor_albumes("left", Some(5), 5, 12, 3, false), Some(5));
-        assert_eq!(mover_cursor_albumes("right", Some(5), 5, 12, 3, false), Some(6));
-        assert_eq!(mover_cursor_albumes("right", Some(7), 5, 12, 3, false), Some(7));
-        assert_eq!(mover_cursor_albumes("left", Some(6), 5, 12, 3, false), Some(5));
-        assert_eq!(mover_cursor_albumes("end", Some(5), 5, 12, 3, false), Some(7));
-        assert_eq!(mover_cursor_albumes("home", Some(6), 5, 12, 3, false), Some(5));
-        // La fila corta de la grilla acota a su último elemento al bajar.
-        assert_eq!(mover_cursor_albumes("down", Some(10), 5, 12, 3, false), Some(11));
-        assert_eq!(mover_cursor_albumes("down", Some(11), 5, 12, 3, false), Some(11));
-        assert_eq!(mover_cursor_albumes("end", None, 5, 12, 3, true), Some(11));
-        assert_eq!(mover_cursor_albumes("home", Some(11), 5, 12, 3, true), Some(0));
     }
 
     #[test]

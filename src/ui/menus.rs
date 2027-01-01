@@ -4,7 +4,6 @@
 use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_S};
 use std::path::PathBuf;
-use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
@@ -15,11 +14,11 @@ use gpui::{
 use crate::comps::tokens::{a_diseno, px};
 
 use crate::comps::interaccion::Marquesina;
-use crate::comps::overlays::{CajaDespliegue, EsquinaDespliegue, panel_desplegable};
-use crate::comps::scroll::RuedaSuave;
-use crate::comps::tokens::{
-    MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, SEPARACION_ICONO_TEXTO, familia_ui, sombra_menu,
+use crate::comps::overlays::{
+    CajaDespliegue, EsquinaDespliegue, espera_cierre_menu, panel_desplegable,
 };
+use crate::comps::scroll::RuedaSuave;
+use crate::comps::tokens::{SEPARACION_ICONO_TEXTO, familia_ui, sombra_menu};
 use crate::paleta_album::PaletaAlbum;
 use crate::tema::{ICONO_M, anillo_foco};
 use crate::ui::raiz::Raiz;
@@ -327,12 +326,9 @@ impl Raiz {
     }
 
     fn menu_cancion_cerrando_animacion(&mut self, generacion: u64, cx: &mut Context<Self>) {
+        let espera = espera_cierre_menu(cx.reduce_motion());
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(
-                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
-                ))
-                .await;
+            cx.background_executor().timer(espera).await;
             this.update(cx, |this, cx| {
                 if this.generacion_menu_cancion == generacion
                     && this
@@ -2241,12 +2237,9 @@ impl Raiz {
                 menu.submenu = Submenu::Ninguno;
                 menu.submenu_padre = None;
             }
+            let espera = espera_cierre_menu(cx.reduce_motion());
             cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(
-                        MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
-                    ))
-                    .await;
+                cx.background_executor().timer(espera).await;
                 this.update(cx, |this, cx| {
                     if this.generacion_menu_album == generacion
                         && this
@@ -2554,12 +2547,9 @@ impl Raiz {
             if let Some(menu) = self.menu_lista.as_mut() {
                 menu.cerrando = true;
             }
+            let espera = espera_cierre_menu(cx.reduce_motion());
             cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(
-                        MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
-                    ))
-                    .await;
+                cx.background_executor().timer(espera).await;
                 this.update(cx, |this, cx| {
                     if this.generacion_menu_lista == generacion
                         && this

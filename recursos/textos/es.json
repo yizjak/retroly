@@ -1,4 +1,5 @@
 {
+  "categoria.inicio": "Inicio",
   "categoria.albumes": "Álbumes",
   "categoria.canciones": "Canciones",
   "categoria.artistas": "Artistas",
@@ -66,7 +67,6 @@
   "plural.cancion.singular": "canción",
   "plural.cancion.plural": "canciones",
 
-  "albumes.todos": "TODOS",
   "albumes.vacios": "Sin álbumes",
   "albumes.vacios_detalle": "La colección está vacía",
   "albumes.sin_musica": "No se encontró música en la colección",
@@ -82,6 +82,12 @@
   "listas.sin_canciones": "Añade canciones desde el menú contextual de cualquier lista",
   "album.no_encontrado": "Álbum no encontrado",
 
+  "inicio.seleccion_dia": "Selección del día",
+  "inicio.recien_anadido": "Recién añadido",
+  "inicio.canciones": "Canciones",
+  "inicio.reproducir_todo": "Reproducir todo",
+  "inicio.ver_albumes": "Ver álbumes",
+  "inicio.ver_todo": "Ver todo",
   "buscar.aqui": "¿Qué buscas?",
 
   "orden.pistas": "Nº de pistas",

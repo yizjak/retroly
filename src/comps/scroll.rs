@@ -14,8 +14,8 @@ use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, CursorStyle, DispatchPhase, Div, Entity,
     Hitbox, HitboxBehavior, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement, Pixels, Point, RenderOnce, ScrollDelta, ScrollEvent, ScrollHandle,
-    SharedString, Styled, UniformListScrollHandle, Window, canvas, div, ease_out_quint, fill,
-    linear_color_stop, linear_gradient, point, size, uniform_list,
+    SharedString, Styled, UniformListDecoration, UniformListScrollHandle, Window, canvas, div,
+    ease_out_quint, fill, linear_color_stop, linear_gradient, point, size, uniform_list,
 };
 use crate::comps::tokens::{fu, px};
 use crate::comps::foco::marcar_raton;
@@ -990,8 +990,41 @@ fn sombra_inferior_dinamica(handle: ScrollHandle, fondo: gpui::Hsla) -> AnyEleme
     .into_any_element()
 }
 
+thread_local! {
+    /// Oculta las sombras superiores mientras se repinta una página en
+    /// transición: la escala desalinearía el degradado de la barra de título.
+    static SOMBRA_SUPERIOR_OCULTA: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Ejecuta `f` con las sombras superiores de scroll ocultas (transición de
+/// página en curso); se recalculan al terminar.
+pub fn con_sombra_superior_oculta<R>(f: impl FnOnce() -> R) -> R {
+    SOMBRA_SUPERIOR_OCULTA.with(|celda| {
+        let anterior = celda.replace(true);
+        let resultado = f();
+        celda.set(anterior);
+        resultado
+    })
+}
+
+fn sombra_superior_oculta() -> bool {
+    SOMBRA_SUPERIOR_OCULTA.with(Cell::get)
+}
+
+fn sombra_superior_ausente() -> AnyElement {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size(px(0.0))
+        .into_any_element()
+}
+
 /// Sombra superior del scroll: del color de fondo al transparente.
 pub fn sombra_superior(id: &'static str, fondo: gpui::Hsla, visible: bool) -> AnyElement {
+    if sombra_superior_oculta() {
+        return sombra_superior_ausente();
+    }
     let capa = div()
         .absolute()
         .top_0()
@@ -1082,16 +1115,10 @@ fn color_sombra_bajo_barra(fondo: Hsla) -> Hsla {
     fondo.opacity(f32::from(crate::tema::ALFA_BARRA_TITULO) / 255.0)
 }
 
-/// Sombra superior para listas cuyo contenido pasa por debajo de la barra de
-/// título: el degradado empieza justo en el borde inferior de la barra con su
-/// mismo color y se funde a transparente.
-pub fn sombra_superior_bajo_barra(
-    id: &'static str,
-    fondo: gpui::Hsla,
-    visible: bool,
-) -> AnyElement {
+/// Capa del degradado que continúa la barra de título hacia el contenido.
+fn capa_sombra_bajo_barra(fondo: gpui::Hsla) -> Div {
     let color_barra = color_sombra_bajo_barra(fondo);
-    let capa = div()
+    div()
         .absolute()
         .top(px(ALTO_BARRA_TITULO))
         .left_0()
@@ -1101,8 +1128,32 @@ pub fn sombra_superior_bajo_barra(
             180.0,
             linear_color_stop(color_barra, 0.0),
             linear_color_stop(color_barra.opacity(0.0), 1.0),
-        ));
-    animar_sombra(capa, format!("{id}:sup:{visible}"), visible)
+        ))
+}
+
+/// Sombra superior para listas cuyo contenido pasa por debajo de la barra de
+/// título: el degradado empieza justo en el borde inferior de la barra con su
+/// mismo color y se funde a transparente.
+pub fn sombra_superior_bajo_barra(
+    id: &'static str,
+    fondo: gpui::Hsla,
+    visible: bool,
+) -> AnyElement {
+    if sombra_superior_oculta() {
+        return sombra_superior_ausente();
+    }
+    animar_sombra(capa_sombra_bajo_barra(fondo), format!("{id}:sup:{visible}"), visible)
+}
+
+/// Degradado superior de la vista principal, fuera de la página escalada: se
+/// mantiene fijo bajo la barra de título y solo funde al cambiar su visibilidad
+/// (al terminar una transición o al hacer scroll).
+pub fn sombra_superior_principal(fondo: gpui::Hsla, visible: bool) -> AnyElement {
+    animar_sombra(
+        capa_sombra_bajo_barra(fondo),
+        format!("sombra_principal:sup:{visible}"),
+        visible,
+    )
 }
 
 fn animar_sombra(capa: Div, id: String, visible: bool) -> AnyElement {
@@ -1122,24 +1173,81 @@ fn animar_sombra(capa: Div, id: String, visible: bool) -> AnyElement {
 /// La sombra superior va delante del contenido y detrás del rodillo.
 /// `reserva_inferior` añade un relleno inferior desplazable y recorta el final
 /// de la barra para que la última fila quede encima de la barra flotante.
-pub fn lista_virtual<R>(
+/// Fábrica del encabezado que viaja dentro del contenido desplazable de una
+/// lista virtual (se reconstruye en cada prepaint).
+pub type FabricaEncabezado = Rc<dyn Fn() -> AnyElement>;
+
+/// Decoración que pinta un encabezado justo encima de la primera fila del
+/// contenido desplazable, a la altura de `tope_superior`.
+struct EncabezadoLista {
+    alto: Pixels,
+    construir: FabricaEncabezado,
+}
+
+impl UniformListDecoration for EncabezadoLista {
+    fn compute(
+        &self,
+        _visible_range: std::ops::Range<usize>,
+        _bounds: Bounds<Pixels>,
+        _scroll_offset: Point<Pixels>,
+        _item_height: Pixels,
+        _item_count: usize,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> AnyElement {
+        div()
+            .relative()
+            .w_full()
+            .h(gpui::px(0.0))
+            .child(
+                div()
+                    .absolute()
+                    .top(gpui::px(-f32::from(self.alto)))
+                    .left_0()
+                    .right_0()
+                    .h(self.alto)
+                    .child((self.construir)()),
+            )
+            .into_any_element()
+    }
+}
+
+/// Lista virtual con un encabezado que se desplaza con las filas: aparece
+/// bajo `tope_superior` y por encima de la primera fila al inicio del scroll.
+pub fn lista_virtual_con_encabezado<R>(
     id: &'static str,
     total: usize,
     handle: &UniformListScrollHandle,
+    tope_superior: f32,
+    alto_encabezado: f32,
     reserva_inferior: f32,
     acento: Hsla,
     fondo: Hsla,
+    encabezado: impl Fn() -> AnyElement + 'static,
     filas: impl Fn(std::ops::Range<usize>, &mut Window, &mut App) -> Vec<R> + 'static,
 ) -> Div
 where
     R: IntoElement + 'static,
 {
-    lista_virtual_con_tope(id, total, handle, 0.0, reserva_inferior, acento, fondo, filas)
+    lista_virtual_con_tope_y_bloqueo(
+        id,
+        total,
+        handle,
+        tope_superior,
+        reserva_inferior,
+        0.0,
+        false,
+        acento,
+        fondo,
+        true,
+        Some((alto_encabezado, Rc::new(encabezado))),
+        filas,
+    )
 }
 
-/// Igual que [`lista_virtual`], pero con `tope_superior` de relleno inicial
-/// dentro del contenido desplazable (los valores que incluyen el alto de la
-/// barra de título dejan el contenido pasar por debajo de ella).
+/// Lista virtual con `tope_superior` de relleno inicial dentro del contenido
+/// desplazable (los valores que incluyen el alto de la barra de título dejan
+/// el contenido pasar por debajo de ella).
 pub fn lista_virtual_con_tope<R>(
     id: &'static str,
     total: usize,
@@ -1164,6 +1272,7 @@ where
         acento,
         fondo,
         true,
+        None,
         filas,
     )
 }
@@ -1193,6 +1302,7 @@ where
         acento,
         fondo,
         false,
+        None,
         filas,
     )
 }
@@ -1209,6 +1319,7 @@ fn lista_virtual_con_tope_y_bloqueo<R>(
     acento: Hsla,
     fondo: Hsla,
     respetar_bloqueo: bool,
+    encabezado: Option<(f32, FabricaEncabezado)>,
     filas: impl Fn(std::ops::Range<usize>, &mut Window, &mut App) -> Vec<R> + 'static,
 ) -> Div
 where
@@ -1219,13 +1330,23 @@ where
     let offset = base.offset();
     let sombra_sup = offset.y < gpui::px(-0.5);
     let bajo_barra = tope_superior >= ALTO_BARRA_TITULO - 0.5;
+    let tope_lista = tope_superior
+        + encabezado
+            .as_ref()
+            .map_or(0.0, |(alto_encabezado, _)| *alto_encabezado);
     let mut lista = uniform_list(id, total, filas)
         .track_scroll(handle)
         .flex_1()
         .min_h(px(0.0))
         .w_full();
-    if tope_superior > 0.0 {
-        lista = lista.pt(px(tope_superior));
+    if tope_lista > 0.0 {
+        lista = lista.pt(px(tope_lista));
+    }
+    if let Some((alto, construir)) = encabezado {
+        lista = lista.with_decoration(EncabezadoLista {
+            alto: px(alto),
+            construir,
+        });
     }
     if reserva_inferior > 0.0 {
         lista = lista.with_bottom_inset(px(reserva_inferior));

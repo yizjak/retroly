@@ -176,7 +176,8 @@ impl Raiz {
         // Geometría antes de construir: el ancho del título y del buscador
         // depende de las acciones que quepan a la derecha.
         let con_orden = !bloqueado && self.permite_ordenar();
-        let con_carpetas = con_orden && self.ajustes.carpetas().len() > 1;
+        let con_carpetas =
+            !bloqueado && self.permite_filtrar_carpetas() && self.ajustes.carpetas().len() > 1;
         let buscador_en_barra = !bloqueado;
         let mut otros_acciones = 0.0;
         let mut otros_hijos = 0;
@@ -275,7 +276,12 @@ impl Raiz {
                             cadena(Clave::VistaLista).to_string()
                         }
                     }
-                    Vista::Principal => String::new(),
+                    Vista::Principal => match self.categoria {
+                        crate::ajustes::CategoriaColeccion::Inicio => {
+                            cadena(Clave::CategoriaInicio).to_string()
+                        }
+                        _ => String::new(),
+                    },
                 },
             };
             let titulo_recortado =
@@ -491,9 +497,9 @@ impl Raiz {
 
         if con_orden {
             acciones = acciones.child(self.render_boton_ordenar(paleta, debil.clone(), cx));
-            if con_carpetas {
-                acciones = acciones.child(self.render_boton_carpetas(paleta, debil.clone(), cx));
-            }
+        }
+        if con_carpetas {
+            acciones = acciones.child(self.render_boton_carpetas(paleta, debil.clone(), cx));
         }
 
         //NoRevisadoLinux: los botones propios de ventana solo existen en

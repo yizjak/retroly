@@ -390,16 +390,31 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
 
 - [x] Casete 2.5D, casetera, letras, inclinación, parallax y cruz de brillo;
   abre en casetera (el casete suelto se recuerda); la carátula y la etiqueta son
-  tab stops y `Enter` alterna ambas vistas.
-- [x] Carretes y bobinas antihorarios a velocidad constante con llenado
-  proporcional a la duración (tope 3:30) y giro extrapolado entre ticks.
+  tab stops y `Enter` alterna ambas vistas; al volver a la casetera el casete se
+  asienta desde su última inclinación.
+- [x] Bobinas y carretes de la casetera antihorarios, a velocidad constante
+  con llenado proporcional a la duración (tope 3:30) y giro extrapolado entre
+  ticks.
 - [x] Casete con etiqueta sin marquesina, rótulo `RETROLY`, escalado, sombra y
   acento del contexto, icono sin carátula, sacudida al cambiar de pista y
   placas/cinta rasterizadas en segundo plano con caché acotada; la paleta de la
   inmersiva espera tras el último cambio de pista; portada actual/anterior con
   liberación de la antepasada (documentado §1).
-- [x] Casetera con marco de acento, radios concéntricos, resplandor de vúmetro,
-  velo de hover, textos y carretes que laten al reproducir/pausar.
+- [x] Casetera con el ancho de la rama principal y vidrio opaco de base y
+  degradado encima desde media casetera hasta abajo (visible en pausa), radios
+  concéntricos,
+  resplandor de vúmetro, velo de hover; píldora arriba de la portada, ambas
+  centradas, portada flexible que llena el alto libre, carretes a los costados
+  centrados verticalmente y fila inferior de ancho completo pegada al borde
+  bajo con título/álbum/artista centrados (gap `ESPACIO_S`); laten al
+  reproducir/pausar.
+- [x] Controles de la inmersiva en barra inferior de ancho completo: transporte
+  a la izquierda con el tamaño y espaciado de `barra_play`, tiempos y seek
+  centrados con ancho máximo de `barra_play` (al chocar ocupan todo el espacio
+  flexible hasta el grupo derecho), y repetir, cola, volumen (mismo popup
+  vertical que la barra, con edición de porcentaje por teclado) y mini a la
+  derecha; la cola sale de la cabecera. Sin vínculo animado entre la barra, la
+  mini y la inmersiva.
 - [x] Apertura/cierre con morph de la barra flotante a toda la ventana y vuelta;
   casetera/casete sube al abrir; fondo con fundido de 360 ms; `reduce_motion`
   respeta la entrada directa (documentado §1).
@@ -443,11 +458,50 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
 
 - [x] Sidebar colapsable con recuentos, rótulo `RETROLY`, plegado animado,
   hover/accento y foco de teclado; `ATAJOS` (F1) y `AJUSTES` (F2).
+- [x] Categoría `Inicio` primera del sidebar (icono `inicio.svg`, sin recuento) y
+  categoría inicial por defecto, configurable en Ajustes. La barra de título
+  muestra `Inicio`; no se puede ordenar, sí filtrar por carpetas, y el buscador
+  abre directamente en `Todo`. Muestra los álbumes favoritos con las mismas
+  tarjetas que Álbumes y se pueden reordenar arrastrando (con fantasma, hueco y
+  muelles; bloqueado con filtro de carpeta), `Selección del día` (hasta 10
+  canciones aleatorias, una por álbum priorizando individuales y repitiendo
+  álbum solo si hace falta; se oculta con menos de 5 y se renueva cada día local,
+  también con la app abierta), `Recién añadido` (hasta 5 por fecha de archivo,
+  carátula a la izquierda y título/artista a la derecha). Dentro de la sección
+  Favoritos, debajo de la retícula y bajo el subtítulo `Álbumes` (y
+  `Canciones`, ambos en Kode Mono), va `Canciones` con hasta 10 canciones de
+  favoritos (se oculta con menos de 2) y comparte el ancho de la sección; su
+  cabecera lleva el botón de play/pausa y a su derecha `Ver todo`, que abre la
+  categoría Favoritos. Los títulos de sección usan Dot Matrix grande
+  capitalizados y comparten alineación; `Ver álbumes`, que abre la categoría
+  Álbumes, va centrado a la derecha en la línea del subtítulo `Álbumes`; la
+  retícula de favoritos va alineada a la izquierda con el título. Las secciones restantes (`Selección del día` y `Recién
+  añadido`) van en una o dos columnas según el ancho (izquierda a derecha, sin
+  centrar filas); cada una lleva un botón redondo de play/pausa que arma la cola
+  con su lista tal como se ve o pausa/reanuda si ya suena. En `Selección del día`
+  y `Canciones` la primera canción muestra la carátula tamaño grilla con título
+  y artista centrados debajo (sin duración), a su derecha caben canciones
+  compactas sin duración y debajo van las restantes como filas actuales con
+  duración; `Recién añadido` se muestra como lista normal con duración. En modo
+  teclado, el recorrido sigue el orden visual de arriba a abajo y de izquierda a
+  derecha por secciones: `Ver álbumes` → rejilla de favoritos → `Ver todo` y play
+  de Canciones → canciones → play de Selección del día → su lista → play de
+  Recién añadido → su lista. En horizontal solo se mueve entre botones de la
+  misma fila; `Abajo` entra en la lista asociada y al final de cualquier fila o
+  sección pasa a la siguiente parada, `Arriba` cruza a la anterior y desde la
+  primera fila vuelve a la acción de su sección; `Enter` activa y `Shift+Enter`
+  abre el menú/foco de favorito. La
+  tarjeta principal no reproduce al pulsarse: al hover muestra un botón redondo
+  de play/pausa sobre la carátula (sin botón de favorito) y solo ese botón
+  reproduce. El resalte de la pista activa en las filas sigue al texto, no ocupa
+  todo el ancho.
 - [x] Escala tipográfica e iconos unificados en `tema.rs` y tokens propios;
   todas las medidas de la tabla viven en `tema.rs` (valores en documentado §1).
-- [x] Cambio de categoría animado con velo del fondo, mezcla de paleta y resalte
-  deslizante; clics rápidos conservan el fundido; `reduce_motion` lo vuelve
-  instantáneo.
+- [x] Cambio de categoría animado con velo del fondo, mezcla de paleta y
+  desplazamiento vertical sutil (8 px); el degradado superior de scroll se
+  mantiene fijo durante la transición y se funde al aterrizar si la nueva
+  categoría no lo necesita; clics rápidos conservan la transición;
+  `reduce_motion` lo vuelve instantáneo.
 - [x] Espaciados S/M/L en toda la interfaz; zoom de interfaz seleccionable
   (80–125 %, `Ctrl +`/`Ctrl -`, también en mini), persistente, con mínimos y
   pixel art escalados; `Restablecer` vuelve a 100 %.
@@ -461,7 +515,8 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
 - [x] Barra de título unificada: volver animado, isotipo, título medido y
   recortado con `…`, buscador animado, orden con invertir/resetear, botón
   «Carpetas» con desplegable «Todas» + raíces cuando hay más de una (filtra
-  álbumes, canciones, artistas, favoritos, detalles y cola aleatoria),
+  álbumes, canciones, artistas, favoritos, detalles, cola aleatoria y los
+  recuentos del sidebar),
   excluyente con orden y búsqueda, botones de ventana y Snap Layouts.
 - [x] Búsqueda global con alcance de la vista actual (Álbumes, Canciones,
   Artistas, Listas o Todo), caja animada desde el topbar, chip desplegable,
@@ -479,17 +534,30 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   animado, arrastre/clic y fundido; insets superior/inferior, sombras dinámicas
   en listas/detalles/modales y rueda suave en todo scroll con bloqueo de fondo
   bajo modales/menús/orden/bienvenida.
-- [x] Álbumes favoritos: secciones «FAVORITOS» y «TODOS» sin repetir fijados,
-  línea divisora; al hover dos botones apilados (favorito y reproducir/pausa);
-  solo favoritos se arrastran para reordenar, con fantasma, hueco de destino y
-  desplazamiento con muelles; aviso si hay filtro de carpeta; orden manual
-  independiente de «Ordenar»; cursor de teclado que cruza secciones y
-  `Shift+Enter` enfoca el botón de favorito.
-- [x] Rejillas virtualizadas de álbumes, artistas (máx. 3 columnas) y listas
-  centradas; rejilla de álbumes con pestañeo al cambiar columnas; transición de
+- [x] Canciones, Favoritos y Listas ocupan todo el alto con scroll bajo la
+  barra de título; sus botones de acción van al inicio del contenido
+  desplazable (se desplazan con las filas) y estas tres categorías no conservan
+  scroll: al entrar o volver a ellas empiezan arriba.
+- [x] Álbumes: la grilla muestra toda la colección sin secciones ni rótulo
+  «TODOS»; marcar/desmarcar favorito rellena o vacía la estrella sin mover ni
+  quitar el álbum de la grilla, con aviso de añadido/quitado. Los favoritos se
+  ordenan arrastrando en Inicio; al hover las tarjetas muestran dos botones
+  apilados (favorito y reproducir/pausa); orden manual independiente de
+  «Ordenar»; `Shift+Enter` enfoca el botón de favorito en la grilla. La página
+  del álbum muestra la misma estrella animada sobre la carátula al hover,
+  enfocable y activable desde las acciones de la cabecera.
+- [x] Rejillas virtualizadas de álbumes, artistas (3–6 columnas, círculos con la
+  carátula del álbum o la inicial y recuento de canciones pluralizado) y listas
+  centradas; rejilla de álbumes (categoría, Inicio y detalle de artista) con
+  pestañeo solo al cambiar el número de filas; transición de
   carátula tarjeta→detalle; detalle con scroll único, carátula que encoge,
   título multilínea por palabras, rótulo que cambia al taparse y acciones
-  centradas con `flex_wrap`; medida de las listas en documentado §1.
+  centradas con `flex_wrap`; página de artista en dos columnas (nombre, meta y
+  dos botones redondos de icono centrados a la izquierda; álbumes con acciones
+  de favorito y reproducción al hover y canciones a la derecha; el vuelo del
+  círculo de la rejilla aterriza en la portada del álbum del artista si existe);
+  las carátulas visibles de ambas rejillas se protegen del caché; medida de las
+  listas en documentado §1.
 - [x] Filas de pista con número real teñido, estrella, check, indicador de la
   pista actual o glifo de reproducir solo en hover/foco, duración al final,
   título activo en píldora, hover/selección opacos y redondeados, cursor de
@@ -501,7 +569,8 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   marquesina, marco y compensación para submenús, hover animado, despliegue por
   máscara, sombra exterior, scroll interno, teclado completo y bloqueo de rueda;
   buscador y orden excluyentes; paneles con la paleta de menú (documentado §1).
-- [x] Modales con silueta pixelada, resalte de acento, entrada/salida animada,
+- [x] Modales con silueta pixelada, resalte de acento, entrada/salida animada con
+  escala uniforme y opacidad,
   foco atrapado con `Tab`, X como último tab stop, «Esc» junto a la X, Cancelar
   con icono y destructivo en rojo; cabecera a 2 líneas, pies fijos y cuerpo con
   scroll a sangre y sombras; alto limitado al viewport con margen salvo Ajustes
@@ -583,7 +652,7 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   catálogo `recursos/textos/{es,en,zh}.json` (documentado §5.5).
 - [x] Pestañas General/Carpetas/App; rutas en borrador (`Aplicar`/`Cancelar`)
   conservadas al cambiar de pestaña, hasta cinco carpetas sin anidarse y
-  categoría inicial. Sin carpeta válida, la bienvenida a pantalla completa
+  categoría inicial (por defecto `Inicio`). Sin carpeta válida, la bienvenida a pantalla completa
   bloquea la app hasta `Aplicar` o `Salir`; al arrancar con carpetas ausentes las
   muestra como borrador y conserva ajustes e índice; al quedarse sin carpetas
   desde Ajustes detiene la reproducción y descarta índice/carátulas sin tocar
@@ -645,7 +714,7 @@ añádelo a esta tabla. No crees abstracciones de un solo uso.
 | `comps/controles.rs` | Botones, interruptor, tooltip anclado y foco visual. | `BotonRetro`, `BotonPixelado`, `Interruptor`, `ColoresBoton`, `BurbujaTooltip`, `TooltipAnclado`, `TooltipsRoot`, `con_tooltip_div`, `ocultar_tooltips` |
 | `comps/campo.rs` | Campo de texto sobre `InputState`/`InputBase`; `campo_texto_sin_marco` para envoltorios con marco propio. | `nuevo_estado`, `campo_texto`, `campo_texto_sin_marco`, `enfocar_al_final`, `fijar_seleccion_input` |
 | `comps/deslizador.rs` | Carril y thumb pixelados, arrastre global, rueda/trackpad, foco y globo de atajo. | `Deslizador` (`nuevo`, `vertical`, `foco`, `relleno`, `carril_paleta`, `mediano`, `resalte_foco`, `ayuda_a_la_derecha`), `lineas_desde_delta`, `delta_progreso_rueda`, `pasos_rueda_acumulados` |
-| `comps/overlays.rs` | Animación y chrome de modales, confirmación y título parallax; despliegue por máscara de paneles. | `modal_animado`, `espera_animacion_modal`, `panel_modal`, `panel_modal_con_acento`, `alto_modal`, `cabecera_modal`, `titulo_modal`, `caja_cierre_modal`, `boton_cerrar_modal`, `boton_cancelar`, `boton_primario`, `acciones_modal`, `TituloParallax`, `mover_seleccion`, `panel_desplegable`, `CajaDespliegue`, `EsquinaDespliegue`, `avance_despliegue` |
+| `comps/overlays.rs` | Animación y chrome de modales, confirmación y título parallax; despliegue por máscara de paneles. | `modal_animado`, `espera_animacion_modal`, `espera_cierre_menu`, `panel_modal`, `panel_modal_con_acento`, `alto_modal`, `cabecera_modal`, `titulo_modal`, `caja_cierre_modal`, `boton_cerrar_modal`, `boton_cancelar`, `boton_primario`, `acciones_modal`, `TituloParallax`, `mover_seleccion`, `panel_desplegable`, `CajaDespliegue`, `EsquinaDespliegue`, `avance_despliegue` |
 | `comps/scroll.rs` | Lista virtual, rueda suave, barra de scroll, sombras y bloqueo de rueda. | `RuedaSuave`, `BarraScroll`, `VisibilidadBarra`, `lista_virtual`, `lista_virtual_con_tope`, `sombras_scroll_dinamicas_inset`, `sombra_superior_bajo_barra`, `bloqueo_rueda`, `fijar_rueda_excluida`, `muestreo_scroll` |
 | `comps/interaccion.rs` | Marquesina de una línea y avisos flotantes. | `Marquesina` (`nueva`, `hasta`, `activar`), `Aviso`, `AvisoEscaneo` |
 | `comps/foco.rs` | Modo teclado global, cursor por secciones, foco circular y seguimiento del foco. | `modo_teclado`, `fijar_modo`, `marcar_teclado`, `marcar_raton`, `modo_cursor_teclado`, `guarda_raton`, `foco_circular`, `observar_foco`, `seguir_foco_modal`, `desplazamiento_a_visible`, `AreaSiguiente`, `AreaAnterior` |

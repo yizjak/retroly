@@ -156,8 +156,10 @@ impl MonitorBarra {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CategoriaColeccion {
-    /// Cuadrícula de álbumes.
+    /// Página de inicio con favoritos y selecciones.
     #[default]
+    Inicio,
+    /// Cuadrícula de álbumes.
     Albumes,
     /// Todas las canciones de la colección.
     Canciones,
@@ -175,6 +177,7 @@ impl CategoriaColeccion {
     /// Etiqueta visible en el sidebar y en las opciones de ajustes.
     pub fn etiqueta(self) -> &'static str {
         texto(match self {
+            Self::Inicio => Clave::CategoriaInicio,
             Self::Albumes => Clave::CategoriaAlbumes,
             Self::Canciones => Clave::CategoriaCanciones,
             Self::Artistas => Clave::CategoriaArtistas,
@@ -188,12 +191,13 @@ impl CategoriaColeccion {
     /// Categoría siguiente en el ciclo del sidebar (`Ctrl+Tab`).
     pub fn siguiente(self) -> Self {
         match self {
+            Self::Inicio => Self::Albumes,
             Self::Albumes => Self::Canciones,
             Self::Canciones => Self::Artistas,
             Self::Artistas => Self::Favoritos,
             Self::Favoritos => Self::Listas,
-            Self::Listas => Self::Albumes,
-            Self::ColaActual => Self::Albumes,
+            Self::Listas => Self::Inicio,
+            Self::ColaActual => Self::Inicio,
         }
     }
 
@@ -203,7 +207,7 @@ impl CategoriaColeccion {
     /// vuelven a `Álbumes`.
     pub fn como_inicial(self) -> Self {
         match self {
-            Self::ColaActual => Self::Albumes,
+            Self::ColaActual => Self::Inicio,
             otra => otra,
         }
     }

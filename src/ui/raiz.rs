@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, Entity, FocusHandle,
-    Focusable, Hsla, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, Pixels,
+    Focusable, Hsla, IntoElement, KeyDownEvent, KeyUpEvent,
+    MouseButton, MouseDownEvent, Pixels,
     Point, Render, ScrollHandle, SharedString, Styled, Subscription, UniformListScrollHandle,
     Window, canvas, div, point, };
 use crate::comps::tokens::px;
@@ -43,6 +44,9 @@ use crate::letras::modelo::ResultadoBusqueda;
 use crate::ui::menus::{
     MenuAlbum, MenuCancion, OrigenCancion,
 };
+use crate::ui::categorias::inicio::{
+    AccionInicio, ParadaInicio, dos_columnas_inicio, indice_bajada_inicio,
+};
 use crate::ui::seleccion::{CursorLista, Seleccion, ZonaLista};
 use crate::ui::tema::color;
 use crate::idioma::{Clave, texto, texto_con};
@@ -63,13 +67,20 @@ pub(crate) enum BotonTarjetaAlbum {
     Reproducir,
 }
 
-/// Transición de vuelo de la carátula de la rejilla al detalle del álbum.
+/// Destino del vuelo de una carátula desde una tarjeta a su detalle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum DestinoTransicion {
+    Album(usize),
+    Artista(String),
+}
+
+/// Transición de vuelo de una carátula de la rejilla a su detalle.
 #[derive(Debug, Clone)]
 pub(super) struct TransicionCaratula {
-    pub album: usize,
+    pub destino: DestinoTransicion,
     pub generacion: u64,
     pub origen: Bounds<Pixels>,
-    pub destino: Option<Bounds<Pixels>>,
+    pub rect_destino: Option<Bounds<Pixels>>,
 }
 
 /// Fases del pestañeo de la rejilla de álbumes al cambiar el número de columnas.
@@ -123,7 +134,7 @@ impl FundidoRejillaAlbumes {
 
     /// Ajusta el estado a las columnas deseadas. Devuelve `true` cuando arranca
     /// o reinicia un fundido y hay que lanzar el bucle de frames.
-    fn sincronizar(&mut self, deseadas: usize, reduce_motion: bool) -> bool {
+    fn sincronizar(&mut self, deseadas: usize, total: usize, reduce_motion: bool) -> bool {
         let deseadas = deseadas.max(1);
         if self.columnas_pintadas == 0 {
             self.columnas_pintadas = deseadas;
@@ -132,6 +143,21 @@ impl FundidoRejillaAlbumes {
             self.opacidad = 1.0;
             self.progreso = 0.0;
             self.opacidad_inicio = 1.0;
+            return false;
+        }
+        let filas = |columnas: usize| {
+            if total == 0 {
+                0
+            } else {
+                total.div_ceil(columnas.max(1))
+            }
+        };
+        // Cambiar de columnas sin cambiar el número de filas no reacomoda la
+        // rejilla: se aplica al instante en vez de apagar y encender todo.
+        if deseadas != self.columnas_pintadas
+            && filas(deseadas) == filas(self.columnas_pintadas)
+        {
+            self.saltar_al_final_con(deseadas);
             return false;
         }
         if reduce_motion {
@@ -314,7 +340,8 @@ pub(super) enum EventoEscaneo {
 }
 
 /// Categorías del sidebar en su orden visual.
-pub(super) const CATEGORIAS_SIDEBAR: [CategoriaColeccion; 5] = [
+pub(super) const CATEGORIAS_SIDEBAR: [CategoriaColeccion; 6] = [
+    CategoriaColeccion::Inicio,
     CategoriaColeccion::Albumes,
     CategoriaColeccion::Canciones,
     CategoriaColeccion::Artistas,
@@ -353,6 +380,9 @@ pub(super) struct TransicionCategoria {
     /// `mezcla_paleta` durante la entrada.
     paleta_desde: Option<PaletaAlbum>,
     mezcla_paleta: f32,
+    /// Si la página de partida tenía el degradado superior de scroll; se
+    /// conserva durante toda la transición y solo se decide al aterrizar.
+    sombra_desde: bool,
 }
 
 /// Curva suave (smoothstep) de la salida.
@@ -375,6 +405,7 @@ impl TransicionCategoria {
             offset: 0.0,
             paleta_desde: None,
             mezcla_paleta: 1.0,
+            sombra_desde: false,
         }
     }
 
@@ -388,12 +419,14 @@ impl TransicionCategoria {
 
     /// Arranca una salida conservando el velo y el desplazamiento actuales
     /// (así una interrupción durante la entrada no salta de posición).
+    #[allow(clippy::too_many_arguments)]
     fn salida_desde(
         &self,
         destino: CategoriaColeccion,
         direccion: f32,
         ahora: Instant,
         paleta_desde: PaletaAlbum,
+        sombra_desde: bool,
     ) -> Self {
         Self {
             direccion,
@@ -406,6 +439,7 @@ impl TransicionCategoria {
             offset: self.offset,
             paleta_desde: Some(paleta_desde),
             mezcla_paleta: 0.0,
+            sombra_desde,
         }
     }
 
@@ -532,7 +566,7 @@ struct EntradaVisibles<T> {
 pub(super) struct CacheVisibles {
     albumes: Option<EntradaVisibles<Vec<usize>>>,
     albumes_favoritos: Option<EntradaVisibles<Vec<(usize, usize)>>>,
-    artistas: Option<EntradaVisibles<Vec<(String, usize)>>>,
+    artistas: Option<EntradaVisibles<Vec<(String, usize, Option<PathBuf>)>>>,
     canciones: Option<EntradaVisibles<Vec<Pista>>>,
     favoritos: Option<EntradaVisibles<Vec<Pista>>>,
     favoritos_todos: Option<EntradaVisibles<Vec<Pista>>>,
@@ -608,7 +642,7 @@ pub struct Raiz {
     pub(super) foco_area_reproductor: FocusHandle,
     /// Focos estables de los botones de acción de la cabecera del contenido
     /// (álbum, artista, lista, canciones, favoritos y listas).
-    pub(super) focos_accion_contenido: [FocusHandle; 4],
+    pub(super) focos_accion_contenido: [FocusHandle; 6],
     /// Foco pendiente en la primera acción al entrar en una vista.
     pub(super) foco_accion_contenido_pendiente: Option<usize>,
     pub(super) ultima_accion_contenido: usize,
@@ -647,7 +681,7 @@ pub struct Raiz {
     pub(super) foco_sidebar_actualizar: FocusHandle,
     pub(super) foco_sidebar_atajos: FocusHandle,
     pub(super) foco_sidebar_ajustes: FocusHandle,
-    pub(super) focos_categoria: [FocusHandle; 5],
+    pub(super) focos_categoria: [FocusHandle; 6],
     pub(super) paletas_album: HashMap<PathBuf, Option<PaletasCaratula>>,
     pub(super) paletas_pendientes: HashSet<PathBuf>,
     pub(super) cache_caratulas: Entity<CacheCaratulas>,
@@ -658,6 +692,7 @@ pub struct Raiz {
     caratula_grande_anterior: Option<PathBuf>,
     pub(super) ultima_paleta_interfaz: Option<PaletaAlbum>,
     cache_visibles: RefCell<CacheVisibles>,
+    pub(super) cache_inicio: RefCell<crate::ui::categorias::inicio::CacheInicio>,
     pub(super) cache_cola_modal: CacheColaModal,
     pub(super) revision_coleccion: u64,
     pista_en_coleccion_cache: Option<(u64, PathBuf, bool)>,
@@ -687,7 +722,9 @@ pub struct Raiz {
     pub(super) ultimo_seek: Option<Instant>,
     pub(super) handle_canciones: UniformListScrollHandle,
     pub(super) handle_favoritos: UniformListScrollHandle,
+    pub(super) handle_listas: UniformListScrollHandle,
     pub(super) handle_albumes: ScrollHandle,
+    pub(super) handle_inicio: ScrollHandle,
     pub(super) handle_artistas: UniformListScrollHandle,
     pub(super) handle_detalle: UniformListScrollHandle,
     pub(super) handle_cola: UniformListScrollHandle,
@@ -702,19 +739,33 @@ pub struct Raiz {
     pub(super) transicion_caratula: Option<TransicionCaratula>,
     pub(super) generacion_transicion_caratula: u64,
     pub(super) album_tarjeta_hover: Option<usize>,
+    /// Portada del detalle de álbum bajo el puntero.
+    pub(super) portada_album_hover: bool,
+    /// Tarjeta principal de Inicio bajo el puntero: `(id de sección, índice)`.
+    pub(super) inicio_principal_hover: Option<(&'static str, usize)>,
     /// Fila de pista bajo el ratón; su botón de reproducir solo ocupa hueco
     /// mientras está visible.
     pub(super) fila_hover: Option<(ZonaLista, usize)>,
     /// Álbum y botón de su tarjeta enfocados desde el cursor de teclado.
     pub(super) album_foco_accion: Option<(usize, BotonTarjetaAlbum)>,
     pub(super) arrastre_album: Option<ArrastreAlbumEstado>,
-    /// Rectángulo visible de la lista unificada de Álbumes (favoritos + grilla).
+    /// Rectángulo visible de la grilla de Álbumes.
     pub(super) bounds_lista_albumes: Rc<Cell<Bounds<Pixels>>>,
-    /// Columnas con las que se pintó por última vez la lista de Álbumes.
+    /// Rectángulo de la grilla de álbumes favoritos de Inicio.
+    pub(super) bounds_inicio_favoritos: Rc<Cell<Bounds<Pixels>>>,
+    /// Bounds de cada elemento con cursor de Inicio para desplazarlo al enfocar.
+    pub(super) bounds_inicio_items:
+        Rc<std::cell::RefCell<HashMap<(crate::ui::seleccion::ZonaLista, usize), Bounds<Pixels>>>>,
+    /// Bounds de cada tarjeta de álbum de la página de artista para el scroll.
+    pub(super) bounds_albumes_artista: Rc<std::cell::RefCell<HashMap<usize, Bounds<Pixels>>>>,
+    /// Columnas con las que se pintó por última vez la lista de Álbumes o los
+    /// favoritos de Inicio.
     pub(super) columnas_albumes: usize,
-    /// Y del contenido donde empiezan las filas de favoritos y de la grilla.
-    pub(super) inicio_filas_favoritas_albumes: f32,
+    /// Y del contenido donde empiezan las filas de la grilla de Álbumes.
     pub(super) inicio_filas_grilla_albumes: f32,
+    /// Día calendario local visto por última vez; el reloj lo compara para
+    /// renovar la selección del día sin esperar a otra interacción.
+    pub(super) dia_local_actual: u64,
     /// Álbum recién soltado y generación para animar su llegada a la lista.
     pub(super) album_soltado: Option<(usize, u64)>,
     /// Álbumes cuya portada se mantiene sin fundido tras soltarlos para que no
@@ -802,6 +853,10 @@ pub struct Raiz {
     // Reproductor, barra, volumen, inmersiva, letras y mini.
     pub(super) ventana_principal: gpui::AnyWindowHandle,
     pub(super) ventana_visible: bool,
+    /// Hay una apertura de mini en curso (`open_window` aún no resolvió).
+    pub(super) mini_abriendo: bool,
+    /// Invalida aperturas, ocultados diferidos y vueltas pendientes de la mini.
+    pub(super) generacion_mini: u64,
     pub(super) hover_info_barra: bool,
     pub(super) hover_monitor_barra: bool,
     /// Última onda leída del motor para que el monitor caiga sin cortes.
@@ -850,10 +905,7 @@ pub struct Raiz {
     pub(super) bounds_menu_pista_barra: Rc<Cell<Bounds<Pixels>>>,
     pub(super) bounds_progreso_inmersiva: Rc<Cell<Bounds<Pixels>>>,
     pub(super) bounds_volumen_inmersiva: Rc<Cell<Bounds<Pixels>>>,
-    /// Rectángulos del transporte repetido (barra e inmersiva) para animarlo
-    /// entre ambos al abrir o cerrar la vista inmersiva.
-    pub(super) bounds_transporte_barra: Rc<Cell<Bounds<Pixels>>>,
-    pub(super) bounds_transporte_pantalla: Rc<Cell<Bounds<Pixels>>>,
+    pub(super) bounds_bocina_pantalla: Rc<Cell<Bounds<Pixels>>>,
     /// Caja bordeada de la barra flotante: origen del morph hacia la inmersiva.
     pub(super) bounds_barra_reproductor: Rc<Cell<Bounds<Pixels>>>,
     pub(super) ancho_info_barra: Rc<Cell<f32>>,
@@ -861,6 +913,8 @@ pub struct Raiz {
 
     pub(super) estado_pantalla: EstadoPantalla,
     pub(super) progreso_pantalla: f32,
+    /// Progreso desde el que arranca la animación en curso al abrir o cerrar.
+    pub(super) progreso_inicio_pantalla: f32,
     pub(super) generacion_pantalla: u64,
     pub(super) inicio_pantalla: Option<Instant>,
     pub(super) pantalla_frame_activo: bool,
@@ -948,7 +1002,6 @@ pub struct Raiz {
     pub(super) foco_subir_letras: FocusHandle,
     pub(super) foco_letras_scroll: FocusHandle,
     pub(super) letras_pista: Option<PathBuf>,
-    pub(super) letras_animando: bool,
     pub(super) letras_medidas: Rc<RefCell<Vec<Bounds<Pixels>>>>,
     pub(super) letras_indice_activo: Option<usize>,
     pub(super) letras_intentos_centrado: u8,
@@ -1197,6 +1250,7 @@ impl Raiz {
             caratula_grande_anterior: None,
             ultima_paleta_interfaz: None,
             cache_visibles: RefCell::new(CacheVisibles::default()),
+            cache_inicio: RefCell::new(Default::default()),
             cache_cola_modal: CacheColaModal::default(),
             revision_coleccion: 0,
             pista_en_coleccion_cache: None,
@@ -1220,7 +1274,9 @@ impl Raiz {
             ultimo_seek: None,
             handle_canciones: UniformListScrollHandle::new(),
             handle_favoritos: UniformListScrollHandle::new(),
+            handle_listas: UniformListScrollHandle::new(),
             handle_albumes: ScrollHandle::new(),
+            handle_inicio: ScrollHandle::new(),
             handle_artistas: UniformListScrollHandle::new(),
             handle_detalle: UniformListScrollHandle::new(),
             handle_cola: UniformListScrollHandle::new(),
@@ -1234,13 +1290,18 @@ impl Raiz {
             transicion_caratula: None,
             generacion_transicion_caratula: 0,
             album_tarjeta_hover: None,
+            portada_album_hover: false,
+            inicio_principal_hover: None,
             fila_hover: None,
             album_foco_accion: None,
             arrastre_album: None,
             bounds_lista_albumes: Rc::new(Cell::new(Bounds::default())),
+            bounds_inicio_favoritos: Rc::new(Cell::new(Bounds::default())),
+            bounds_inicio_items: Rc::new(std::cell::RefCell::new(HashMap::new())),
+            bounds_albumes_artista: Rc::new(std::cell::RefCell::new(HashMap::new())),
             columnas_albumes: 0,
-            inicio_filas_favoritas_albumes: 0.0,
             inicio_filas_grilla_albumes: 0.0,
+            dia_local_actual: crate::utils::formatear::dia_local(),
             album_soltado: None,
             albumes_sin_fundido_portada: HashSet::new(),
             generacion_album_soltado: 0,
@@ -1314,6 +1375,8 @@ impl Raiz {
             fantasma_fila: Rc::new(RefCell::new(None)),
             ventana_principal,
             ventana_visible,
+            mini_abriendo: false,
+            generacion_mini: 0,
             hover_info_barra: false,
             hover_monitor_barra: false,
             onda_picos: OndaBarra::VACIA,
@@ -1356,13 +1419,13 @@ impl Raiz {
             bounds_menu_pista_barra: Rc::new(Cell::new(Bounds::default())),
             bounds_progreso_inmersiva: Rc::new(Cell::new(Bounds::default())),
             bounds_volumen_inmersiva: Rc::new(Cell::new(Bounds::default())),
-            bounds_transporte_barra: Rc::new(Cell::new(Bounds::default())),
-            bounds_transporte_pantalla: Rc::new(Cell::new(Bounds::default())),
+            bounds_bocina_pantalla: Rc::new(Cell::new(Bounds::default())),
             bounds_barra_reproductor: Rc::new(Cell::new(Bounds::default())),
             ancho_info_barra: Rc::new(Cell::new(0.0)),
             acumulador_rueda_volumen: 0.0,
             estado_pantalla: EstadoPantalla::Cerrada,
             progreso_pantalla: 0.0,
+            progreso_inicio_pantalla: 0.0,
             generacion_pantalla: 0,
             inicio_pantalla: None,
             pantalla_frame_activo: false,
@@ -1441,7 +1504,6 @@ impl Raiz {
             foco_subir_letras,
             foco_letras_scroll,
             letras_pista: None,
-            letras_animando: false,
             letras_medidas: Rc::new(RefCell::new(Vec::new())),
             letras_indice_activo: None,
             letras_intentos_centrado: 0,
@@ -1785,7 +1847,8 @@ impl Raiz {
         self.estado != EstadoCarga::Escaneando
             || matches!(
                 categoria,
-                CategoriaColeccion::Albumes
+                CategoriaColeccion::Inicio
+                    | CategoriaColeccion::Albumes
                     | CategoriaColeccion::Canciones
                     | CategoriaColeccion::Listas
             )
@@ -1869,6 +1932,8 @@ impl Raiz {
                 if let Some(indice) = nueva {
                     self.vista = Vista::Album(indice);
                     self.fila_hover = None;
+                    self.portada_album_hover = false;
+        self.portada_album_hover = false;
                 } else {
                     self.volver_principal_tras_reindexar(cx);
                 }
@@ -1896,7 +1961,9 @@ impl Raiz {
 
     fn volver_principal_tras_reindexar(&mut self, cx: &mut Context<Self>) {
         self.vista = Vista::Principal;
+        self.reiniciar_scroll_categorias_sin_memoria();
         self.fila_hover = None;
+        self.portada_album_hover = false;
         self.salida_atras = false;
         self.seleccion_lista = None;
         self.transicion_caratula = None;
@@ -2222,6 +2289,15 @@ impl Raiz {
 
                 let vivo = this
                     .update(cx, |this, cx| {
+                        let dia = crate::utils::formatear::dia_local();
+                        if this.dia_local_actual != dia {
+                            this.dia_local_actual = dia;
+                            if this.categoria == CategoriaColeccion::Inicio
+                                && this.vista == Vista::Principal
+                            {
+                                cx.notify();
+                            }
+                        }
                         if this
                             .motor
                             .as_ref()
@@ -2334,8 +2410,9 @@ impl Raiz {
         // La grande solo se precarga si hay quien pueda mostrarla (principal
         // visible o inmersiva abierta); en modo mini-only es un decodificado
         // de ~0,9 MB por pista que nadie pinta.
-        let precargar_grande =
-            self.ventana_visible || self.estado_pantalla != EstadoPantalla::Cerrada;
+        let precargar_grande = self.ventana_visible
+            || (self.estado_pantalla != EstadoPantalla::Cerrada
+                && self.mini_handle.is_none());
         let cache = self.cache_caratulas.clone();
         cache.update(cx, |cache, cx| {
             for ruta in &anteriores {
@@ -2773,7 +2850,7 @@ impl Raiz {
     }
 
     /// Índices de los álbumes fijados en «Álbumes favoritos».
-    fn albumes_fijados(&self) -> HashSet<usize> {
+    pub(super) fn albumes_fijados(&self) -> HashSet<usize> {
         self.favoritos_albumes
             .entradas()
             .iter()
@@ -2788,16 +2865,13 @@ impl Raiz {
             OrdenAlbumes::Anio => 2,
             OrdenAlbumes::Agregado => 3,
         };
-        let fijados = self.albumes_fijados();
         if self.estado == EstadoCarga::Escaneando {
             return Rc::new(
                 self.coleccion
                     .albums
                     .iter()
                     .enumerate()
-                    .filter(|(i, album)| {
-                        !fijados.contains(i) && self.album_en_carpeta_filtro(album)
-                    })
+                    .filter(|(_, album)| self.album_en_carpeta_filtro(album))
                     .map(|(i, _)| i)
                     .collect(),
             );
@@ -2819,9 +2893,7 @@ impl Raiz {
             .albums
             .iter()
             .enumerate()
-            .filter(|(i, album)| {
-                !fijados.contains(i) && self.album_en_carpeta_filtro(album)
-            })
+            .filter(|(_, album)| self.album_en_carpeta_filtro(album))
             .map(|(i, _)| i)
             .collect();
 
@@ -2880,20 +2952,14 @@ impl Raiz {
         resultado
     }
 
-    /// Total de álbumes recorribles con el cursor de teclado: primero los
-    /// favoritos visibles y después la grilla.
+    /// Total de álbumes recorribles con el cursor de teclado en la grilla.
     pub(super) fn total_albumes_cursor(&self) -> usize {
-        self.albumes_favoritos_visibles().len() + self.indices_visibles().len()
+        self.indices_visibles().len()
     }
 
-    /// Índice de colección del álbum en la posición del cursor combinado.
+    /// Índice de colección del álbum en la posición del cursor.
     pub(super) fn album_en_cursor(&self, indice: usize) -> Option<usize> {
-        let favoritos = self.albumes_favoritos_visibles();
-        if indice < favoritos.len() {
-            Some(favoritos[indice].1)
-        } else {
-            self.indices_visibles().get(indice - favoritos.len()).copied()
-        }
+        self.indices_visibles().get(indice).copied()
     }
 
     /// Álbumes favoritos visibles como `(posición guardada, índice de álbum)`,
@@ -2936,7 +3002,7 @@ impl Raiz {
         resultado
     }
 
-    pub(super) fn artistas_visibles(&self) -> Rc<Vec<(String, usize)>> {
+    pub(super) fn artistas_visibles(&self) -> Rc<Vec<(String, usize, Option<PathBuf>)>> {
         let orden = match self.ajustes.orden_artistas {
             OrdenArtistas::Nombre => 0,
             OrdenArtistas::Pistas => 1,
@@ -2956,7 +3022,8 @@ impl Raiz {
         }
 
         let filtrando_carpeta = self.carpeta_filtro.is_some();
-        let mut por_artista: HashMap<&str, (usize, usize, u64)> = HashMap::new();
+        let mut por_artista: HashMap<&str, (usize, usize, u64, Option<PathBuf>)> =
+            HashMap::new();
         for album in &self.coleccion.albums {
             let pistas_en_carpeta = if filtrando_carpeta {
                 album
@@ -2972,12 +3039,15 @@ impl Raiz {
             }
             let entrada = por_artista
                 .entry(album.artista.as_str())
-                .or_insert((0, 0, 0));
+                .or_insert((0, 0, 0, None));
             entrada.0 += 1;
             entrada.1 += pistas_en_carpeta;
             entrada.2 = entrada.2.max(album.agregado);
+            if entrada.3.is_none() {
+                entrada.3 = album.caratula.clone();
+            }
         }
-        let mut artistas: Vec<(String, usize, usize, u64)> = self
+        let mut artistas: Vec<(String, usize, usize, u64, Option<PathBuf>)> = self
             .coleccion
             .artistas
             .iter()
@@ -2985,23 +3055,23 @@ impl Raiz {
                 !filtrando_carpeta || por_artista.contains_key(nombre.as_str())
             })
             .map(|(nombre, albumes)| {
-                let (albumes_carpeta, pistas, agregado) = por_artista
+                let (albumes_carpeta, pistas, agregado, caratula) = por_artista
                     .get(nombre.as_str())
-                    .copied()
-                    .unwrap_or((0, 0, 0));
+                    .cloned()
+                    .unwrap_or((0, 0, 0, None));
                 let albumes = if filtrando_carpeta {
                     albumes_carpeta
                 } else {
                     *albumes
                 };
-                (nombre.clone(), albumes, pistas, agregado)
+                (nombre.clone(), albumes, pistas, agregado, caratula)
             })
             .collect();
 
         let invertir = self.ajustes.invertir_artistas;
         artistas.sort_by(
-            |(nombre_a, albumes_a, pistas_a, agregado_a),
-             (nombre_b, albumes_b, pistas_b, agregado_b)| {
+            |(nombre_a, albumes_a, pistas_a, agregado_a, _),
+             (nombre_b, albumes_b, pistas_b, agregado_b, _)| {
                 let por_nombre = |a: &str, b: &str| {
                     let a_desc = a == escaner::ARTISTA_DESCONOCIDO;
                     let b_desc = b == escaner::ARTISTA_DESCONOCIDO;
@@ -3027,7 +3097,7 @@ impl Raiz {
         let resultado = Rc::new(
             artistas
                 .into_iter()
-                .map(|(nombre, _, pistas, _)| (nombre, pistas))
+                .map(|(nombre, _, pistas, _, caratula)| (nombre, pistas, caratula))
                 .collect(),
         );
         self.cache_visibles.borrow_mut().artistas = Some(EntradaVisibles {
@@ -3280,6 +3350,20 @@ impl Raiz {
         pistas.into_iter().cloned().collect()
     }
 
+    pub(super) fn albumes_de_artista(&self, artista: &str) -> Vec<usize> {
+        self.coleccion
+            .albums
+            .iter()
+            .enumerate()
+            .filter(|(_, album)| {
+                album.artista == artista
+                    && (self.carpeta_filtro.is_none()
+                        || album.pistas.iter().any(|pista| self.en_carpeta_filtro(&pista.ruta)))
+            })
+            .map(|(indice, _)| indice)
+            .collect()
+    }
+
     pub(super) fn indices_pistas_album(&self, album: &Album) -> Vec<usize> {
         let mut indices: Vec<usize> = (0..album.pistas.len()).collect();
         if self.carpeta_filtro.is_some() {
@@ -3300,6 +3384,7 @@ impl Raiz {
             return None;
         }
         Some(match self.categoria {
+            CategoriaColeccion::Inicio => return None,
             CategoriaColeccion::Albumes => (
                 self.indices_visibles().len(),
                 texto(Clave::TituloAlbumSingular),
@@ -3344,21 +3429,27 @@ impl Raiz {
     pub(super) fn permite_ordenar(&self) -> bool {
         self.estado != EstadoCarga::Escaneando
             && self.vista == Vista::Principal
-            && !matches!(self.categoria, CategoriaColeccion::Listas)
+            && !matches!(
+                self.categoria,
+                CategoriaColeccion::Listas | CategoriaColeccion::Inicio
+            )
     }
 
-    /// Vistas cuyo contenido viaja por debajo de la barra translúcida.
-    ///
-    /// Las categorías con cabecera fija (Canciones, Favoritos y Listas) y sus
-    /// acciones dejan la barra transparente; el resto pinta en la barra el
-    /// degradado opaco→`ALFA_BARRA_TITULO`.
+    /// El filtro por carpetas raíz sigue disponible en Inicio aunque esa
+    /// categoría no tenga orden.
+    pub(super) fn permite_filtrar_carpetas(&self) -> bool {
+        self.permite_ordenar()
+            || (self.estado != EstadoCarga::Escaneando
+                && self.vista == Vista::Principal
+                && self.categoria == CategoriaColeccion::Inicio)
+    }
+
+    /// Vistas cuyo contenido viaja por debajo de la barra translúcida y pinta
+    /// en ella el degradado opaco→`ALFA_BARRA_TITULO`.
     pub(super) fn vista_sin_cabecera(&self) -> bool {
         match &self.vista {
             Vista::Album(_) | Vista::Lista(_) | Vista::Artista(_) => true,
-            Vista::Principal => matches!(
-                self.categoria,
-                CategoriaColeccion::Albumes | CategoriaColeccion::Artistas
-            ),
+            Vista::Principal => true,
         }
     }
 
@@ -3366,9 +3457,58 @@ impl Raiz {
     // Navegación y acciones de vista
     // -----------------------------------------------------------------
 
+    /// Si la página principal está desplazada y pide el degradado superior.
+    fn necesita_sombra_superior_principal(&self) -> bool {
+        if !matches!(self.vista, Vista::Principal) {
+            return false;
+        }
+        let desplazada = |y: Pixels| y < px(-0.5);
+        match self.categoria {
+            CategoriaColeccion::Inicio => desplazada(self.handle_inicio.offset().y),
+            CategoriaColeccion::Albumes | CategoriaColeccion::ColaActual => {
+                desplazada(self.handle_albumes.offset().y)
+            }
+            CategoriaColeccion::Canciones => {
+                desplazada(self.handle_canciones.0.borrow().base_handle.offset().y)
+            }
+            CategoriaColeccion::Favoritos => {
+                desplazada(self.handle_favoritos.0.borrow().base_handle.offset().y)
+            }
+            CategoriaColeccion::Artistas => {
+                desplazada(self.handle_artistas.0.borrow().base_handle.offset().y)
+            }
+            CategoriaColeccion::Listas => {
+                desplazada(self.handle_listas.0.borrow().base_handle.offset().y)
+            }
+        }
+    }
+
+    /// Canciones, Favoritos y Listas no conservan scroll: sus acciones van al
+    /// inicio del contenido y deben verse al entrar.
+    pub(super) fn reiniciar_scroll_categorias_sin_memoria(&mut self) {
+        let cero = point(gpui::px(0.0), gpui::px(0.0));
+        for handle in [
+            &self.handle_canciones,
+            &self.handle_favoritos,
+            &self.handle_listas,
+        ] {
+            handle.0.borrow().base_handle.set_offset(cero);
+        }
+    }
+
+    /// Visibilidad del degradado superior de la raíz: durante la transición
+    /// se conserva la de la página que sale; al terminar manda la categoría
+    /// activa (el cambio de id de la animación hace el fundido).
+    fn sombra_superior_visible_actual(&self) -> bool {
+        match self.transicion_categoria.as_ref() {
+            Some(t) if t.activa() => t.sombra_desde,
+            _ => self.necesita_sombra_superior_principal(),
+        }
+    }
+
     /// Cambia de categoría con la transición del sidebar: la página actual se
-    /// funde con el velo 150 ms y la nueva emerge 190 ms (ver
-    /// `pagina_con_transicion_categoria`).
+    /// funde con el velo 130 ms y la nueva emerge 165 ms con un desplazamiento
+    /// vertical de 8 px (ver `pagina_con_transicion_categoria`).
     pub(super) fn fijar_categoria(
         &mut self,
         categoria: CategoriaColeccion,
@@ -3398,12 +3538,6 @@ impl Raiz {
         }) {
             return;
         }
-        let actual = self
-            .transicion_categoria
-            .as_ref()
-            .and_then(|t| t.destino)
-            .unwrap_or(self.categoria);
-        let direccion = direccion_categoria(actual, categoria);
         let ahora = Instant::now();
         if cx.reduce_motion() {
             self.aplicar_categoria(categoria, cx);
@@ -3411,6 +3545,12 @@ impl Raiz {
             cx.notify();
             return;
         }
+        let actual = self
+            .transicion_categoria
+            .as_ref()
+            .and_then(|t| t.destino)
+            .unwrap_or(self.categoria);
+        let direccion = direccion_categoria(actual, categoria);
         let ya_activa = self
             .transicion_categoria
             .as_ref()
@@ -3423,6 +3563,7 @@ impl Raiz {
             }
         } else {
             let paleta_desde = self.paleta_interfaz(cx);
+            let sombra_desde = self.sombra_superior_visible_actual();
             let base = self
                 .transicion_categoria
                 .unwrap_or_else(TransicionCategoria::estable);
@@ -3431,6 +3572,7 @@ impl Raiz {
                 direccion,
                 ahora,
                 paleta_desde,
+                sombra_desde,
             ));
         }
         if !ya_activa {
@@ -3476,7 +3618,10 @@ impl Raiz {
     fn aplicar_categoria(&mut self, categoria: CategoriaColeccion, cx: &mut Context<Self>) {
         self.categoria = categoria;
         self.vista = Vista::Principal;
+        self.reiniciar_scroll_categorias_sin_memoria();
         self.fila_hover = None;
+        self.portada_album_hover = false;
+        self.inicio_principal_hover = None;
         self.cerrar_buscador_sin_foco(cx);
         self.salida_atras = false;
         self.seleccion_lista = None;
@@ -3484,8 +3629,10 @@ impl Raiz {
         self.transicion_caratula = None;
         self.foco_accion_contenido_pendiente = None;
         self.ultima_accion_contenido = 0;
+        self.arrastre_album = None;
         self.album_soltado = None;
         self.albumes_sin_fundido_portada.clear();
+        self.olvidar_fundido_rejilla_albumes();
         self.cerrar_ordenar_sin_foco(cx);
         self.cerrar_menu_cancion_sin_animacion(cx);
         self.cerrar_menu_album_sin_animacion(cx);
@@ -3520,6 +3667,7 @@ impl Raiz {
         self.salida_atras = false;
         self.album_tarjeta_hover = None;
         self.fila_hover = None;
+        self.portada_album_hover = false;
         self.seleccion_lista = None;
         self.cerrar_ordenar_sin_foco(cx);
         self.cerrar_menu_cancion_sin_animacion(cx);
@@ -3536,16 +3684,11 @@ impl Raiz {
             .borrow()
             .base_handle
             .set_offset(gpui::point(px(0.0), px(0.0)));
-        self.generacion_transicion_caratula =
-            self.generacion_transicion_caratula.wrapping_add(1);
-        self.transicion_caratula = origen
-            .filter(|rect| rect.size.width > px(0.0) && rect.size.height > px(0.0))
-            .map(|origen| TransicionCaratula {
-                album: indice,
-                generacion: self.generacion_transicion_caratula,
-                origen,
-                destino: None,
-            });
+        self.iniciar_transicion_caratula(
+            DestinoTransicion::Album(indice),
+            origen,
+            cx,
+        );
         self.preparar_entrada_acciones();
         if self.modo_teclado && self.foco_accion_contenido_pendiente.is_none() {
             self.cursor_lista = Some(CursorLista {
@@ -3555,31 +3698,71 @@ impl Raiz {
         } else if !self.modo_teclado {
             self.cursor_lista = None;
         }
-        if self.transicion_caratula.is_some() {
-            let generacion = self.generacion_transicion_caratula;
-            cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(340))
-                    .await;
-                this.update(cx, |this, cx| {
-                    if this.generacion_transicion_caratula == generacion
-                        && matches!(this.vista, Vista::Album(actual) if actual == indice)
-                        && this.transicion_caratula.is_some()
-                    {
-                        this.transicion_caratula = None;
-                        cx.notify();
-                    }
-                })
-                .ok();
-            })
-            .detach();
-        }
         cx.notify();
     }
 
+    fn iniciar_transicion_caratula(
+        &mut self,
+        destino: DestinoTransicion,
+        origen: Option<Bounds<Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.generacion_transicion_caratula =
+            self.generacion_transicion_caratula.wrapping_add(1);
+        let generacion = self.generacion_transicion_caratula;
+        self.transicion_caratula = origen
+            .filter(|rect| rect.size.width > px(0.0) && rect.size.height > px(0.0))
+            .map(|origen| TransicionCaratula {
+                destino: destino.clone(),
+                generacion,
+                origen,
+                rect_destino: None,
+            });
+        if self.transicion_caratula.is_none() {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(340))
+                .await;
+            this.update(cx, |this, cx| {
+                let sigue = this.generacion_transicion_caratula == generacion
+                    && this
+                        .transicion_caratula
+                        .as_ref()
+                        .is_some_and(|transicion| transicion.destino == destino);
+                if sigue {
+                    this.transicion_caratula = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub(super) fn abrir_artista(&mut self, artista: String, cx: &mut Context<Self>) {
-        self.vista = Vista::Artista(artista);
+        self.abrir_artista_interno(artista, None, cx);
+    }
+
+    pub(super) fn abrir_artista_animado(
+        &mut self,
+        artista: String,
+        origen: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.abrir_artista_interno(artista, Some(origen), cx);
+    }
+
+    fn abrir_artista_interno(
+        &mut self,
+        artista: String,
+        origen: Option<Bounds<Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.vista = Vista::Artista(artista.clone());
         self.fila_hover = None;
+        self.portada_album_hover = false;
         self.cerrar_buscador_sin_foco(cx);
         self.salida_atras = false;
         self.seleccion_lista = None;
@@ -3599,10 +3782,21 @@ impl Raiz {
             .borrow()
             .base_handle
             .set_offset(gpui::point(px(0.0), px(0.0)));
+        self.olvidar_fundido_rejilla_albumes();
+        let zona_inicial = if self.albumes_de_artista(&artista).is_empty() {
+            ZonaLista::ArtistaCanciones
+        } else {
+            ZonaLista::ArtistaAlbumes
+        };
+        self.iniciar_transicion_caratula(
+            DestinoTransicion::Artista(artista),
+            origen,
+            cx,
+        );
         self.preparar_entrada_acciones();
         if self.modo_teclado && self.foco_accion_contenido_pendiente.is_none() {
             self.cursor_lista = Some(CursorLista {
-                zona: ZonaLista::ArtistaCanciones,
+                zona: zona_inicial,
                 indice: 0,
             });
         } else if !self.modo_teclado {
@@ -3614,6 +3808,7 @@ impl Raiz {
     pub(super) fn abrir_lista(&mut self, id: u64, cx: &mut Context<Self>) {
         self.vista = Vista::Lista(id);
         self.fila_hover = None;
+        self.portada_album_hover = false;
         self.cerrar_buscador_sin_foco(cx);
         self.salida_atras = false;
         self.seleccion_lista = None;
@@ -3661,7 +3856,7 @@ impl Raiz {
                 Some(ZonaLista::Artistas),
                 self.artistas_visibles()
                     .iter()
-                    .position(|(nombre, _)| nombre == artista),
+                    .position(|(nombre, _, _)| nombre == artista),
             ),
             Vista::Lista(id) => (
                 Some(ZonaLista::Listas),
@@ -3673,7 +3868,9 @@ impl Raiz {
             .iter()
             .any(|foco| foco.is_focused(window));
         self.vista = Vista::Principal;
+        self.reiniciar_scroll_categorias_sin_memoria();
         self.fila_hover = None;
+        self.portada_album_hover = false;
         self.sincronizar_busqueda_con_vista(cx);
         self.salida_atras = true;
         self.generacion_salida_atras = self.generacion_salida_atras.wrapping_add(1);
@@ -3761,7 +3958,9 @@ impl Raiz {
             return;
         }
         self.vista = Vista::Principal;
+        self.reiniciar_scroll_categorias_sin_memoria();
         self.fila_hover = None;
+        self.portada_album_hover = false;
         self.sincronizar_busqueda_con_vista(cx);
         self.salida_atras = true;
         self.generacion_salida_atras = self.generacion_salida_atras.wrapping_add(1);
@@ -3798,17 +3997,17 @@ impl Raiz {
     /// el vuelo desde la rejilla.
     pub(super) fn registrar_destino_caratula(
         &mut self,
-        album: usize,
+        destino_vista: DestinoTransicion,
         destino: Bounds<Pixels>,
         cx: &mut Context<Self>,
     ) {
         let Some(transicion) = self.transicion_caratula.as_mut() else {
             return;
         };
-        if transicion.album != album || transicion.destino == Some(destino) {
+        if transicion.destino != destino_vista || transicion.rect_destino == Some(destino) {
             return;
         }
-        transicion.destino = Some(destino);
+        transicion.rect_destino = Some(destino);
         cx.notify();
     }
 
@@ -3823,6 +4022,11 @@ impl Raiz {
         let desde = self.resplandor_album;
         let hasta = if self.reproduciendo { 1.0 } else { 0.0 };
         self.generacion_resplandor = self.generacion_resplandor.wrapping_add(1);
+        if cx.reduce_motion() {
+            self.resplandor_album = hasta;
+            cx.notify();
+            return;
+        }
         let generacion = self.generacion_resplandor;
         let duracion = (crate::tema::MS_RESPLANDOR as f32 / 1000.0).max(0.001);
         cx.spawn(async move |this, cx| {
@@ -3857,11 +4061,12 @@ impl Raiz {
     pub(super) fn preparar_fundido_rejilla_albumes(
         &mut self,
         columnas_deseadas: usize,
+        total: usize,
         cx: &mut Context<Self>,
     ) -> (usize, f32, bool) {
         let iniciar = self
             .fundido_rejilla_albumes
-            .sincronizar(columnas_deseadas, cx.reduce_motion());
+            .sincronizar(columnas_deseadas, total, cx.reduce_motion());
         if iniciar {
             self.generacion_fundido_rejilla_albumes = self
                 .generacion_fundido_rejilla_albumes
@@ -4067,9 +4272,12 @@ impl Raiz {
         self.barra_lateral_contraida = !self.barra_lateral_contraida;
         self.ajustes.barra_lateral_contraida = self.barra_lateral_contraida;
         self.persistir_ajustes(cx);
-        if !self.barra_lateral_contraida {
+        let opacidad_inicio = if self.barra_lateral_contraida {
+            self.opacidad_textos_lateral
+        } else {
             self.opacidad_textos_lateral = 0.0;
-        }
+            0.0
+        };
         self.generacion_lateral = self.generacion_lateral.wrapping_add(1);
         let desde = self.ancho_lateral;
         let hasta = if self.barra_lateral_contraida {
@@ -4084,14 +4292,24 @@ impl Raiz {
             cx.notify();
             return;
         }
-        self.animar_lateral(desde, hasta, generacion, Instant::now(), window, cx);
+        self.animar_lateral(
+            desde,
+            hasta,
+            opacidad_inicio,
+            generacion,
+            Instant::now(),
+            window,
+            cx,
+        );
         cx.notify();
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn animar_lateral(
         &mut self,
         desde: f32,
         hasta: f32,
+        opacidad_inicio: f32,
         generacion: u64,
         inicio: Instant,
         window: &mut Window,
@@ -4104,18 +4322,33 @@ impl Raiz {
             }
             if cx.reduce_motion() {
                 this.ancho_lateral = hasta;
+                this.opacidad_textos_lateral = if this.barra_lateral_contraida { 0.0 } else { 1.0 };
                 cx.notify();
-                if !this.barra_lateral_contraida {
-                    this.opacidad_textos_lateral = 1.0;
-                }
                 return;
             }
             let avance = (inicio.elapsed().as_secs_f32() / duracion).clamp(0.0, 1.0);
             let suave = avance * avance * (3.0 - 2.0 * avance);
-            this.ancho_lateral = (desde + (hasta - desde) * suave).round();
+            let ancho = (desde + (hasta - desde) * suave).round();
+            this.ancho_lateral = ancho;
+            if this.barra_lateral_contraida {
+                let rango = (crate::tema::ANCHO_LATERAL
+                    - crate::ui::sidebar::ANCHO_MIN_TEXTO)
+                    .max(0.001);
+                let factor = ((ancho - crate::ui::sidebar::ANCHO_MIN_TEXTO) / rango)
+                    .clamp(0.0, 1.0);
+                this.opacidad_textos_lateral = opacidad_inicio * factor;
+            }
             cx.notify();
             if avance < 1.0 {
-                this.animar_lateral(desde, hasta, generacion, inicio, window, cx);
+                this.animar_lateral(
+                    desde,
+                    hasta,
+                    opacidad_inicio,
+                    generacion,
+                    inicio,
+                    window,
+                    cx,
+                );
             } else if !this.barra_lateral_contraida {
                 this.fundir_textos_lateral(generacion, Instant::now(), window, cx);
             }
@@ -4456,9 +4689,9 @@ impl Raiz {
                 }
                 if self.permite_ordenar() {
                     handles.push(self.foco_boton_ordenar.clone());
-                    if self.ajustes.carpetas().len() > 1 {
-                        handles.push(self.foco_boton_carpetas.clone());
-                    }
+                }
+                if self.permite_filtrar_carpetas() && self.ajustes.carpetas().len() > 1 {
+                    handles.push(self.foco_boton_carpetas.clone());
                 }
                 if !cfg!(target_os = "linux") {
                     //NoRevisadoLinux: en Linux los controles de ventana son del
@@ -4510,6 +4743,7 @@ impl Raiz {
                 if hay_contenido {
                     handles.push(self.foco_bocina_barra.clone());
                     if self.volumen_popup_abierto {
+                        handles.push(self.foco_porcentaje_volumen.clone());
                         handles.push(self.foco_volumen_carril_barra.clone());
                     }
                     handles.push(self.foco_mini_barra.clone());
@@ -4529,7 +4763,7 @@ impl Raiz {
                 let Some(album) = self.coleccion.albums.get(*indice) else {
                     return 0;
                 };
-                if album.pistas.len() > 2 { 3 } else { 2 }
+                acciones_album_detalle(album.pistas.len(), album.caratula.is_some())
             }
             Vista::Artista(artista) => {
                 if self.canciones_de_artista(artista).is_empty() {
@@ -4553,6 +4787,7 @@ impl Raiz {
                 }
             }
             Vista::Principal => match self.categoria {
+                CategoriaColeccion::Inicio => self.cantidad_acciones_inicio(),
                 CategoriaColeccion::Canciones => {
                     if self.canciones_visibles().is_empty() {
                         0
@@ -4587,6 +4822,27 @@ impl Raiz {
         }
     }
 
+    /// Desplaza el scroll de la vista principal para dejar visible la acción
+    /// enfocada (las cabeceras de Inicio, Canciones, Favoritos y Listas viven
+    /// dentro del contenido desplazable).
+    fn seguir_foco_accion_contenido(&self, window: &mut Window) {
+        if !matches!(self.vista, Vista::Principal) {
+            return;
+        }
+        let handle = match self.categoria {
+            CategoriaColeccion::Inicio => self.handle_inicio.clone(),
+            CategoriaColeccion::Canciones => {
+                self.handle_canciones.0.borrow().base_handle.clone()
+            }
+            CategoriaColeccion::Favoritos => {
+                self.handle_favoritos.0.borrow().base_handle.clone()
+            }
+            CategoriaColeccion::Listas => self.handle_listas.0.borrow().base_handle.clone(),
+            _ => return,
+        };
+        crate::comps::foco::seguir_foco_modal(window, handle);
+    }
+
     /// Enfoca directamente un botón de acción del contenido.
     fn enfocar_accion_contenido(
         &mut self,
@@ -4599,6 +4855,7 @@ impl Raiz {
         }
         let foco = self.focos_accion_contenido[indice].clone();
         window.focus(&foco, cx);
+        self.seguir_foco_accion_contenido(window);
         self.ultima_accion_contenido = indice;
         self.cursor_lista = None;
         self.foco_accion_contenido_pendiente = None;
@@ -4618,6 +4875,7 @@ impl Raiz {
                 let foco = self.focos_accion_contenido[indice].clone();
                 self.ultima_accion_contenido = indice;
                 window.focus(&foco, cx);
+                self.seguir_foco_accion_contenido(window);
             }
         }
         if !self.modo_teclado {
@@ -4635,6 +4893,7 @@ impl Raiz {
                     self.ultima_accion_contenido = 0;
                     self.cursor_lista = None;
                     window.focus(&foco, cx);
+                    self.seguir_foco_accion_contenido(window);
                 } else {
                     let foco = self.foco_area_contenido.clone();
                     window.focus(&foco, cx);
@@ -4648,7 +4907,7 @@ impl Raiz {
     fn mover_foco_contenido(
         &mut self,
         clave: &str,
-        _extremo_total: bool,
+        extremo_total: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -4669,17 +4928,36 @@ impl Raiz {
                 let Some((zona, total, columnas)) = self.contexto_cursor(window) else {
                     return false;
                 };
+                let es_primera_zona = match &self.vista {
+                    Vista::Artista(artista) => {
+                        zona != ZonaLista::ArtistaCanciones
+                            || self.albumes_de_artista(artista).is_empty()
+                    }
+                    _ => true,
+                };
                 if total > 0
+                    && es_primera_zona
                     && self.cursor_lista.as_ref().is_some_and(|cursor| {
                         cursor.zona == zona && cursor.indice < columnas.max(1)
                     })
                 {
+                    if self.vista == Vista::Principal
+                        && self.categoria == CategoriaColeccion::Inicio
+                    {
+                        if let Some(accion) = self.accion_de_zona_inicio(zona) {
+                            return self.enfocar_accion_contenido(accion, window, cx);
+                        }
+                    }
                     let destino = self.ultima_accion_contenido.min(cantidad - 1);
                     return self.enfocar_accion_contenido(destino, window, cx);
                 }
             }
             return false;
         };
+
+        if self.vista == Vista::Principal && self.categoria == CategoriaColeccion::Inicio {
+            return self.mover_foco_inicio(actual, clave, extremo_total, window, cx);
+        }
 
         // La barra de acciones es horizontal: izquierda/derecha la recorren,
         // abajo entra en la lista y arriba no sale de ella.
@@ -4708,6 +4986,129 @@ impl Raiz {
         self.foco_accion_contenido_pendiente = None;
         cx.notify();
         true
+    }
+
+    /// Flechas sobre una acción de Inicio respetando su posición visual: en
+    /// horizontal solo entre botones de la misma fila; arriba/abajo cruzan a la
+    /// parada anterior/siguiente del recorrido.
+    fn mover_foco_inicio(
+        &mut self,
+        actual: usize,
+        clave: &str,
+        _extremo_total: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(accion) = self.acciones_inicio().get(actual).copied() else {
+            return false;
+        };
+        match clave {
+            "left" | "right" => {
+                let ancho_contenido = (crate::comps::tokens::a_diseno(f32::from(
+                    window.viewport_size().width,
+                )) - self.ancho_lateral)
+                    .max(1.0);
+                let ancho_util =
+                    (ancho_contenido - 2.0 * crate::ui::categorias::vistas::MARGEN_GRILLA).max(1.0);
+                let dos_columnas = dos_columnas_inicio(ancho_util);
+                if let Some(vecina) = self.accion_vecina_inicio(accion, clave, dos_columnas)
+                    && let Some(indice) = self.indice_accion_inicio(vecina)
+                {
+                    let _ = self.enfocar_accion_contenido(indice, window, cx);
+                } else {
+                    self.ultima_accion_contenido = actual;
+                }
+                true
+            }
+            "up" | "pageup" => {
+                if let Some(parada) =
+                    self.parada_anterior_inicio(ParadaInicio::Accion(accion))
+                {
+                    self.ir_a_parada_inicio(parada, false, window, cx);
+                } else {
+                    self.ultima_accion_contenido = actual;
+                }
+                true
+            }
+            "down" | "pagedown" => {
+                let mut parada =
+                    self.parada_siguiente_inicio(ParadaInicio::Accion(accion));
+                if accion == AccionInicio::VerTodo
+                    && parada == Some(ParadaInicio::Accion(AccionInicio::PlayCanciones))
+                {
+                    parada = parada
+                        .and_then(|actual| self.parada_siguiente_inicio(actual));
+                }
+                if let Some(parada) = parada {
+                    self.ir_a_parada_inicio(parada, true, window, cx);
+                } else {
+                    self.ultima_accion_contenido = actual;
+                }
+                true
+            }
+            "home" | "end" => {
+                let cantidad = self.acciones_inicio().len();
+                let indice = if clave == "home" {
+                    0
+                } else {
+                    cantidad.saturating_sub(1)
+                };
+                let _ = self.enfocar_accion_contenido(indice, window, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Foco o cursor a una parada del recorrido visual de Inicio.
+    fn ir_a_parada_inicio(
+        &mut self,
+        parada: ParadaInicio,
+        adelante: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match parada {
+            ParadaInicio::Accion(accion) => {
+                if let Some(indice) = self.indice_accion_inicio(accion) {
+                    let _ = self.enfocar_accion_contenido(indice, window, cx);
+                }
+            }
+            ParadaInicio::Zona(zona) => {
+                let Some((total, _)) = self.datos_zona_inicio(zona) else {
+                    return;
+                };
+                if total == 0 {
+                    return;
+                }
+                let indice = if adelante { 0 } else { total - 1 };
+                self.entrar_zona_inicio(zona, indice, window, cx);
+            }
+        }
+    }
+
+    /// Pasa el foco del contenido al cursor de una zona de Inicio.
+    fn entrar_zona_inicio(
+        &mut self,
+        zona: ZonaLista,
+        indice: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((total, columnas)) = self.datos_zona_inicio(zona) else {
+            return;
+        };
+        if total == 0 {
+            return;
+        }
+        let indice = indice.min(total - 1);
+        let foco = self.foco_area_contenido.clone();
+        window.focus(&foco, cx);
+        self.cursor_lista = Some(CursorLista { zona, indice });
+        self.foco_accion_contenido_pendiente = None;
+        self.album_foco_accion = None;
+        self.desplazar_cursor(zona, indice, columnas);
+        cx.notify();
     }
 
     /// `Tab`/`Shift+Tab`: entra por el primer control de la sección siguiente
@@ -4745,6 +5146,7 @@ impl Raiz {
                 self.cursor_lista = None;
                 self.foco_accion_contenido_pendiente = None;
                 window.focus(&foco, cx);
+                self.seguir_foco_accion_contenido(window);
                 cx.notify();
                 return;
             }
@@ -4809,18 +5211,7 @@ impl Raiz {
                 .position(|foco| foco == &self.foco_porcentaje_pantalla);
             (focos, indice)
         } else {
-            let mut focos = self.handles_seccion(SeccionFoco::Reproductor, cx);
-            if let Some(i) = focos
-                .iter()
-                .position(|foco| foco == &self.foco_volumen_carril_barra)
-            {
-                focos.insert(i, self.foco_porcentaje_volumen.clone());
-            } else if let Some(i) = focos
-                .iter()
-                .position(|foco| foco == &self.foco_bocina_barra)
-            {
-                focos.insert(i + 1, self.foco_porcentaje_volumen.clone());
-            }
+            let focos = self.handles_seccion(SeccionFoco::Reproductor, cx);
             let indice = focos
                 .iter()
                 .position(|foco| foco == &self.foco_porcentaje_volumen);
@@ -5538,6 +5929,22 @@ impl Raiz {
             return;
         }
 
+        if clave == "escape"
+            && sin_mods
+            && self.volumen_popup_abierto
+            && !self.volumen_popup_cerrando
+            && self.estado_pantalla != EstadoPantalla::Cerrada
+        {
+            self.cerrar_popup_volumen_animado(cx);
+            self.volumen_popup_teclado = false;
+            self.hover_panel_volumen = false;
+            self.hover_bocina = false;
+            let foco = self.foco_bocina_pantalla.clone();
+            window.focus(&foco, cx);
+            cx.notify();
+            cx.stop_propagation();
+            return;
+        }
         if self.estado_pantalla != EstadoPantalla::Cerrada
             && self.manejar_tecla_pantalla(clave, mods, window, cx)
         {
@@ -5576,6 +5983,7 @@ impl Raiz {
         if clave == "escape"
             && sin_mods
             && self.volumen_popup_abierto
+            && !self.volumen_popup_cerrando
             && self.estado_pantalla == EstadoPantalla::Cerrada
         {
             self.cerrar_popup_volumen_animado(cx);
@@ -5596,7 +6004,7 @@ impl Raiz {
             } else {
                 self.abrir_popup_volumen(cx);
                 self.volumen_popup_teclado = true;
-                let foco = self.foco_volumen_carril_barra.clone();
+                let foco = self.foco_porcentaje_volumen.clone();
                 window.focus(&foco, cx);
             }
             cx.notify();
@@ -5948,7 +6356,7 @@ impl Raiz {
         &mut self,
         clave: &str,
         extremo_total: bool,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some((zona, total, columnas)) = self.contexto_cursor(window) else {
@@ -5956,6 +6364,28 @@ impl Raiz {
         };
         if total == 0 {
             return false;
+        }
+        if matches!(self.vista, Vista::Artista(_)) {
+            return self.mover_cursor_lista_artista(
+                zona,
+                total,
+                columnas,
+                clave,
+                extremo_total,
+                window,
+                cx,
+            );
+        }
+        if self.vista == Vista::Principal && self.categoria == CategoriaColeccion::Inicio {
+            return self.mover_cursor_lista_inicio(
+                zona,
+                total,
+                columnas,
+                clave,
+                extremo_total,
+                window,
+                cx,
+            );
         }
         let actual = self.cursor_de(zona);
         if actual.is_none() {
@@ -5974,52 +6404,17 @@ impl Raiz {
             cx.notify();
             return true;
         }
-        let favoritos_albumes = if zona == ZonaLista::Albumes {
-            self.albumes_favoritos_visibles().len()
-        } else {
-            0
-        };
-        let Some(nuevo) = (if zona == ZonaLista::Albumes {
-            crate::ui::seleccion::mover_cursor_albumes(
-                clave,
-                actual,
-                favoritos_albumes,
-                total,
-                columnas,
-                extremo_total,
-            )
-        } else {
-            crate::ui::seleccion::mover_cursor(
-                clave,
-                actual,
-                total,
-                columnas,
-                extremo_total,
-            )
-        }) else {
+        let Some(nuevo) =
+            crate::ui::seleccion::mover_cursor(clave, actual, total, columnas, extremo_total)
+        else {
             return false;
         };
         if Some(nuevo) == actual {
             return false;
         }
         self.cursor_lista = Some(CursorLista { zona, indice: nuevo });
-        let cambio_fila = if zona == ZonaLista::Albumes {
-            actual.map_or(true, |indice| {
-                crate::ui::seleccion::fila_cursor_albumes(
-                    indice,
-                    favoritos_albumes,
-                    total,
-                    columnas,
-                ) != crate::ui::seleccion::fila_cursor_albumes(
-                    nuevo,
-                    favoritos_albumes,
-                    total,
-                    columnas,
-                )
-            })
-        } else {
-            actual.map_or(true, |indice| indice / columnas.max(1) != nuevo / columnas.max(1))
-        };
+        let cambio_fila =
+            actual.map_or(true, |indice| indice / columnas.max(1) != nuevo / columnas.max(1));
         if cambio_fila {
             self.desplazar_cursor(zona, nuevo, columnas);
             if matches!(zona, ZonaLista::PistasAlbum | ZonaLista::ArtistaCanciones) {
@@ -6035,18 +6430,233 @@ impl Raiz {
         true
     }
 
+    /// Cursor de la página de artista: rejilla de álbumes arriba y lista de
+    /// canciones abajo, con cruce entre ambas zonas.
+    #[allow(clippy::too_many_arguments)]
+    fn mover_cursor_lista_artista(
+        &mut self,
+        zona: ZonaLista,
+        total: usize,
+        columnas: usize,
+        clave: &str,
+        extremo_total: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Vista::Artista(artista) = &self.vista else {
+            return false;
+        };
+        let artista = artista.clone();
+        let albumes = self.albumes_de_artista(&artista).len();
+        let canciones = self.canciones_de_artista(&artista).len();
+        let columnas_album = self.layout_artista(window).columnas_album.max(1);
+        let Some(actual) = self.cursor_de(zona) else {
+            self.cursor_lista = Some(CursorLista { zona, indice: 0 });
+            self.desplazar_cursor(zona, 0, columnas);
+            if zona == ZonaLista::ArtistaCanciones {
+                let debil = cx.entity().downgrade();
+                window.on_next_frame(move |_window, cx| {
+                    debil
+                        .update(cx, |_this, cx| cx.notify())
+                        .ok();
+                });
+            }
+            cx.notify();
+            return true;
+        };
+        let destino = match zona {
+            ZonaLista::ArtistaAlbumes => {
+                match crate::ui::seleccion::mover_cursor(
+                    clave,
+                    Some(actual),
+                    albumes,
+                    columnas_album,
+                    extremo_total,
+                ) {
+                    Some(nuevo) if nuevo != actual => {
+                        Some((ZonaLista::ArtistaAlbumes, nuevo, columnas_album))
+                    }
+                    Some(_)
+                        if matches!(clave, "down" | "pagedown") && canciones > 0 =>
+                    {
+                        Some((ZonaLista::ArtistaCanciones, 0, 1))
+                    }
+                    _ => None,
+                }
+            }
+            ZonaLista::ArtistaCanciones => {
+                if matches!(clave, "up" | "pageup") && actual == 0 && albumes > 0 {
+                    Some((ZonaLista::ArtistaAlbumes, albumes - 1, columnas_album))
+                } else {
+                    crate::ui::seleccion::mover_cursor(
+                        clave,
+                        Some(actual),
+                        total,
+                        1,
+                        extremo_total,
+                    )
+                    .filter(|nuevo| *nuevo != actual)
+                    .map(|nuevo| (ZonaLista::ArtistaCanciones, nuevo, 1))
+                }
+            }
+            _ => None,
+        };
+        let Some((zona_nueva, indice_nuevo, columnas_nueva)) = destino else {
+            return false;
+        };
+        let cambio_zona = zona_nueva != zona;
+        let cambio_fila = cambio_zona
+            || actual / columnas.max(1) != indice_nuevo / columnas_nueva.max(1);
+        self.cursor_lista = Some(CursorLista {
+            zona: zona_nueva,
+            indice: indice_nuevo,
+        });
+        if cambio_fila {
+            self.desplazar_cursor(zona_nueva, indice_nuevo, columnas_nueva);
+            if zona_nueva == ZonaLista::ArtistaCanciones || zona == ZonaLista::ArtistaCanciones
+            {
+                let debil = cx.entity().downgrade();
+                window.on_next_frame(move |_window, cx| {
+                    debil
+                        .update(cx, |_this, cx| cx.notify())
+                        .ok();
+                });
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    /// Cursor de Inicio: la rejilla se recorre por filas y al salir por abajo
+    /// pasa a la siguiente parada; las listas avanzan en orden de lectura y
+    /// cruzan igualmente a la sección siguiente.
+    #[allow(clippy::too_many_arguments)]
+    fn mover_cursor_lista_inicio(
+        &mut self,
+        zona: ZonaLista,
+        total: usize,
+        columnas: usize,
+        clave: &str,
+        extremo_total: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let columnas = columnas.max(1);
+        let Some(actual) = self.cursor_de(zona) else {
+            self.entrar_zona_inicio(zona, 0, window, cx);
+            return true;
+        };
+        match clave {
+            "down" | "pagedown" => {
+                let nuevo = if clave == "pagedown" {
+                    let destino = (actual + columnas.saturating_mul(8)).min(total - 1);
+                    (destino > actual).then_some(destino)
+                } else {
+                    indice_bajada_inicio(zona, actual, total, columnas)
+                };
+                if let Some(nuevo) = nuevo {
+                    self.mover_cursor_inicio_a(zona, nuevo, columnas, cx);
+                    return true;
+                }
+                if let Some(parada) =
+                    self.parada_siguiente_inicio(ParadaInicio::Zona(zona))
+                {
+                    self.ir_a_parada_inicio(parada, true, window, cx);
+                }
+                true
+            }
+            "up" | "pageup" => {
+                let nuevo = if clave == "pageup" {
+                    actual.saturating_sub(columnas.saturating_mul(8))
+                } else if zona == ZonaLista::InicioAlbumes {
+                    actual.saturating_sub(columnas)
+                } else {
+                    actual.saturating_sub(1)
+                };
+                if nuevo < actual {
+                    self.mover_cursor_inicio_a(zona, nuevo, columnas, cx);
+                    return true;
+                }
+                if let Some(indice) = self.accion_de_zona_inicio(zona) {
+                    let _ = self.enfocar_accion_contenido(indice, window, cx);
+                }
+                true
+            }
+            "left" | "right" => {
+                let nuevo = if zona == ZonaLista::InicioAlbumes {
+                    if clave == "left" {
+                        actual.checked_sub(1).filter(|nuevo| {
+                            nuevo / columnas == actual / columnas
+                        })
+                    } else {
+                        let nuevo = actual + 1;
+                        (nuevo < total && nuevo / columnas == actual / columnas)
+                            .then_some(nuevo)
+                    }
+                } else if matches!(
+                    zona,
+                    ZonaLista::InicioCanciones | ZonaLista::InicioSeleccionDia
+                ) {
+                    match (clave, actual) {
+                        ("right", 0) => (total > 1).then_some(1),
+                        ("left", 1) => Some(0),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                if let Some(nuevo) = nuevo
+                    && nuevo < total
+                {
+                    self.mover_cursor_inicio_a(zona, nuevo, columnas, cx);
+                }
+                true
+            }
+            "home" | "end" => {
+                if let Some(nuevo) = crate::ui::seleccion::mover_cursor(
+                    clave,
+                    Some(actual),
+                    total,
+                    columnas,
+                    extremo_total,
+                ) && nuevo != actual
+                {
+                    self.mover_cursor_inicio_a(zona, nuevo, columnas, cx);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn mover_cursor_inicio_a(
+        &mut self,
+        zona: ZonaLista,
+        indice: usize,
+        columnas: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let columnas = columnas.max(1);
+        let anterior = self
+            .cursor_lista
+            .as_ref()
+            .filter(|cursor| cursor.zona == zona)
+            .map(|cursor| cursor.indice);
+        self.cursor_lista = Some(CursorLista { zona, indice });
+        let cambio_fila =
+            anterior.map_or(true, |previo| previo / columnas != indice / columnas);
+        if cambio_fila {
+            self.desplazar_cursor(zona, indice, columnas);
+        }
+        cx.notify();
+    }
+
     fn desplazar_cursor(&self, zona: ZonaLista, indice: usize, columnas: usize) {
         use gpui::ScrollStrategy;
         match zona {
             ZonaLista::Albumes => {
-                let total_favoritos = self.albumes_favoritos_visibles().len();
-                let (inicio, indice_grilla) = if indice < total_favoritos {
-                    (self.inicio_filas_favoritas_albumes, indice)
-                } else {
-                    (self.inicio_filas_grilla_albumes, indice - total_favoritos)
-                };
-                let fila = indice_grilla / columnas.max(1);
-                let y = inicio
+                let fila = indice / columnas.max(1);
+                let y = self.inicio_filas_grilla_albumes
                     + fila as f32 * crate::ui::categorias::vistas::ALTO_FILA_ALBUM;
                 let bounds = self.bounds_lista_albumes.get();
                 let alto = crate::comps::tokens::a_diseno(f32::from(bounds.size.height));
@@ -6062,8 +6672,12 @@ impl Raiz {
                 self.handle_albumes
                     .set_offset(Point::new(px(0.0), px(-destino)));
             }
-            ZonaLista::Artistas | ZonaLista::Listas => {
+            ZonaLista::Artistas => {
                 self.handle_artistas
+                    .scroll_to_item(indice / columnas.max(1), ScrollStrategy::Center);
+            }
+            ZonaLista::Listas => {
+                self.handle_listas
                     .scroll_to_item(indice / columnas.max(1), ScrollStrategy::Center);
             }
             ZonaLista::Canciones => {
@@ -6081,9 +6695,50 @@ impl Raiz {
             ZonaLista::PistasAlbum | ZonaLista::ArtistaCanciones => {
                 self.scroll_unificado.scroll_to_item(indice + 1);
             }
+            ZonaLista::ArtistaAlbumes => {
+                let bounds = self
+                    .bounds_albumes_artista
+                    .borrow()
+                    .get(&indice)
+                    .copied();
+                if let Some(bounds) = bounds {
+                    let vista = self.scroll_unificado.bounds();
+                    if vista.size.width > px(0.0) {
+                        let maximo = self.scroll_unificado.max_offset().y;
+                        let offset = self.scroll_unificado.offset();
+                        if let Some(nuevo) = crate::comps::foco::desplazamiento_a_visible(
+                            vista, bounds, offset, maximo,
+                        ) {
+                            self.scroll_unificado.set_offset(nuevo);
+                        }
+                    }
+                }
+            }
             ZonaLista::Resultados => {
                 self.handle_resultados
                     .scroll_to_item(indice, ScrollStrategy::Top);
+            }
+            ZonaLista::InicioAlbumes
+            | ZonaLista::InicioCanciones
+            | ZonaLista::InicioSeleccionDia
+            | ZonaLista::InicioRecientes => {
+                let bounds = self
+                    .bounds_inicio_items
+                    .borrow()
+                    .get(&(zona, indice))
+                    .copied();
+                if let Some(bounds) = bounds {
+                    let vista = self.handle_inicio.bounds();
+                    if vista.size.width > px(0.0) {
+                        let maximo = self.handle_inicio.max_offset().y;
+                        let offset = self.handle_inicio.offset();
+                        if let Some(nuevo) = crate::comps::foco::desplazamiento_a_visible(
+                            vista, bounds, offset, maximo,
+                        ) {
+                            self.handle_inicio.set_offset(nuevo);
+                        }
+                    }
+                }
             }
         }
     }
@@ -6133,7 +6788,14 @@ impl Raiz {
                 .pistas()
                 .get(indice)
                 .map(|pista| pista.ruta.clone()),
-            ZonaLista::Albumes | ZonaLista::Artistas | ZonaLista::Listas => None,
+            ZonaLista::InicioCanciones
+            | ZonaLista::InicioSeleccionDia
+            | ZonaLista::InicioRecientes => self.pista_en_cursor_inicio(zona, indice),
+            ZonaLista::Albumes
+            | ZonaLista::Artistas
+            | ZonaLista::ArtistaAlbumes
+            | ZonaLista::Listas
+            | ZonaLista::InicioAlbumes => None,
         }
     }
 
@@ -6177,8 +6839,22 @@ impl Raiz {
                 self.abrir_album_sin_transicion(indice, cx);
                 true
             }
+            ZonaLista::ArtistaAlbumes => {
+                let Vista::Artista(artista) = &self.vista else {
+                    return false;
+                };
+                let Some(indice) = self
+                    .albumes_de_artista(artista)
+                    .get(cursor.indice)
+                    .copied()
+                else {
+                    return false;
+                };
+                self.abrir_album_sin_transicion(indice, cx);
+                true
+            }
             ZonaLista::Artistas => {
-                let Some((nombre, _)) = self
+                let Some((nombre, _, _)) = self
                     .artistas_visibles()
                     .get(cursor.indice)
                     .cloned()
@@ -6269,6 +6945,12 @@ impl Raiz {
                 });
                 true
             }
+            ZonaLista::InicioAlbumes
+            | ZonaLista::InicioCanciones
+            | ZonaLista::InicioSeleccionDia
+            | ZonaLista::InicioRecientes => {
+                self.activar_cursor_inicio(cursor.zona, cursor.indice, window, cx)
+            }
             ZonaLista::Resultados => {
                 let Some(fila) = self.filas_resultados_visibles().get(cursor.indice).cloned()
                 else {
@@ -6345,6 +7027,25 @@ impl Raiz {
             cx.notify();
             return true;
         }
+        if zona == ZonaLista::ArtistaAlbumes {
+            let Vista::Artista(artista) = &self.vista else {
+                return false;
+            };
+            let Some(album) = self.albumes_de_artista(artista).get(indice).copied() else {
+                return false;
+            };
+            self.album_foco_accion = Some((album, BotonTarjetaAlbum::Favorito));
+            cx.notify();
+            return true;
+        }
+        if zona == ZonaLista::InicioAlbumes {
+            let Some(album) = self.album_en_cursor_inicio(indice) else {
+                return false;
+            };
+            self.album_foco_accion = Some((album, BotonTarjetaAlbum::Favorito));
+            cx.notify();
+            return true;
+        }
         if matches!(zona, ZonaLista::Artistas | ZonaLista::Listas) {
             return false;
         }
@@ -6358,6 +7059,9 @@ impl Raiz {
             ZonaLista::PistasAlbum
             | ZonaLista::ArtistaCanciones
             | ZonaLista::Canciones
+            | ZonaLista::InicioCanciones
+            | ZonaLista::InicioSeleccionDia
+            | ZonaLista::InicioRecientes
             | ZonaLista::Resultados => {
                 self.abrir_menu_cancion(
                     pista.ruta,
@@ -6415,7 +7119,7 @@ impl Raiz {
         true
     }
 
-    /// Si el puntero está en la sección superior de favoritos y qué posición de
+    /// Si el puntero está en la grilla de favoritos de Inicio y qué posición de
     /// inserción le corresponde en el orden visible.
     fn destino_arrastre_album(
         &self,
@@ -6423,29 +7127,21 @@ impl Raiz {
         plan_previo: &crate::ui::categorias::vistas::PlanHuecosFavoritos,
         posicion: Point<Pixels>,
     ) -> (bool, usize) {
-        let bounds = self.bounds_lista_albumes.get();
-        if bounds.size.width <= px(0.0) || !bounds.contains(&posicion) {
+        if !(self.vista == Vista::Principal && self.categoria == CategoriaColeccion::Inicio) {
+            return (false, 0);
+        }
+        let bounds = self.bounds_inicio_favoritos.get();
+        if bounds.size.width <= px(0.0)
+            || bounds.size.height <= px(0.0)
+            || !bounds.contains(&posicion)
+        {
             return (false, 0);
         }
         let columnas = self.columnas_albumes.max(1);
         let ancho_lista = crate::comps::tokens::a_diseno(f32::from(bounds.size.width));
         let x = crate::comps::tokens::a_diseno(f32::from(posicion.x - bounds.left()));
-        let y_rel = crate::comps::tokens::a_diseno(f32::from(posicion.y - bounds.top()));
+        let y_contenido = crate::comps::tokens::a_diseno(f32::from(posicion.y - bounds.top()));
         if visibles.is_empty() {
-            return (false, 0);
-        }
-        let offset = crate::comps::tokens::a_diseno(f32::from(
-            self.handle_albumes.offset().y,
-        ));
-        let disposicion = crate::ui::categorias::vistas::disposicion_albumes(
-            true,
-            plan_previo.filas,
-            0,
-            columnas,
-            ancho_lista,
-        );
-        let y_contenido = y_rel - offset;
-        if y_contenido < disposicion.inicio_favoritos || y_contenido > disposicion.fin_favoritas {
             return (false, 0);
         }
         let visual = crate::ui::categorias::vistas::indice_insercion_grilla(
@@ -6454,7 +7150,7 @@ impl Raiz {
             ancho_lista,
             columnas,
             plan_previo.slots,
-            disposicion.inicio_filas_favoritas,
+            0.0,
         );
         let total = visibles.len();
         let insercion = if let Some(origen) = plan_previo.hueco_origen {
@@ -6541,6 +7237,9 @@ impl Raiz {
             return;
         };
         self.albumes_sin_fundido_portada.insert(estado.album);
+        for (_, indice) in self.albumes_favoritos_visibles().iter() {
+            self.albumes_sin_fundido_portada.insert(*indice);
+        }
         let mut cambiado = false;
         if estado.sobre_favoritos {
             let visibles = self.albumes_favoritos_visibles();
@@ -6808,8 +7507,27 @@ impl Raiz {
     fn vista(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let debil = cx.entity().downgrade();
         let debil_raiz = debil.clone();
-        let contenido = self.render_vista(window, cx);
+        let transicionando = self
+            .transicion_categoria
+            .as_ref()
+            .is_some_and(|t| t.activa());
+        let principal = matches!(self.vista, Vista::Principal);
+        let contenido = if principal || transicionando {
+            crate::comps::scroll::con_sombra_superior_oculta(|| {
+                self.render_vista(window, cx)
+            })
+        } else {
+            self.render_vista(window, cx)
+        };
         let contenido = self.pagina_con_transicion_categoria(contenido);
+        let sombra_principal = if principal || transicionando {
+            Some(crate::comps::scroll::sombra_superior_principal(
+                color(crate::tema::fondo()),
+                self.sombra_superior_visible_actual(),
+            ))
+        } else {
+            None
+        };
         let paleta = self.paleta_interfaz(cx);
         let usa_mica = cfg!(windows) && self.ajustes.efecto_mica;
         let fondo_cuerpo = if usa_mica {
@@ -6869,6 +7587,7 @@ impl Raiz {
                             .track_focus(&foco_contenido)
                             .child(contenido),
                     )
+                    .when_some(sombra_principal, |el, sombra| el.child(sombra))
                     .child(
                         div()
                             .id("area_barra_titulo")
@@ -6980,7 +7699,11 @@ impl Raiz {
                 .update(cx, |this, cx| {
                     let dentro_orden = this.clic_en_orden;
                     let popup = this.bounds_popup_volumen.get();
-                    let bocina = this.bounds_bocina_barra.get();
+                    let bocina = if this.estado_pantalla != EstadoPantalla::Cerrada {
+                        this.bounds_bocina_pantalla.get()
+                    } else {
+                        this.bounds_bocina_barra.get()
+                    };
                     let dentro_popup = popup.size.width > px(0.0)
                         && popup.size.height > px(0.0)
                         && popup.contains(&posicion);
@@ -6992,6 +7715,7 @@ impl Raiz {
                     this.arrastrando_volumen = dentro_popup;
                     let salir_modo = this.modo_teclado || salia_teclado;
                     this.modo_teclado = false;
+                    this.volumen_popup_teclado = false;
                     if salir_modo {
                         cx.notify();
                     }
@@ -7005,6 +7729,10 @@ impl Raiz {
                             || this.foco_porcentaje_volumen.is_focused(window)
                         {
                             window.focus(&this.foco_bocina_barra, cx);
+                        } else if this.foco_volumen_pantalla.is_focused(window)
+                            || this.foco_porcentaje_pantalla.is_focused(window)
+                        {
+                            window.focus(&this.foco_bocina_pantalla, cx);
                         }
                         cx.notify();
                     }
@@ -7067,7 +7795,11 @@ impl Raiz {
                     if this.arrastrando_volumen {
                         this.arrastrando_volumen = false;
                         let popup = this.bounds_popup_volumen.get();
-                        let bocina = this.bounds_bocina_barra.get();
+                        let bocina = if this.estado_pantalla != EstadoPantalla::Cerrada {
+                            this.bounds_bocina_pantalla.get()
+                        } else {
+                            this.bounds_bocina_barra.get()
+                        };
                         let dentro = popup.contains(&posicion) || bocina.contains(&posicion);
                         if this.volumen_popup_abierto
                             && !dentro
@@ -7129,6 +7861,14 @@ impl Raiz {
             }
         }
         if let Some(dialogo) = self.dialogo_eliminar.clone() {
+            let id = SharedString::from(format!("confirmacion_{}", dialogo.generacion));
+            let escala = crate::comps::overlays::escala_animacion_modal(
+                id.clone(),
+                dialogo.cerrando,
+                window,
+                cx,
+            );
+            raiz = raiz.child(crate::tema::con_escala_uniforme(escala, || {
             let paleta = self.paleta_modal(cx);
             let scroll_confirmacion = window
                 .use_keyed_state(
@@ -7300,13 +8040,14 @@ impl Raiz {
                         .child(cancelar)
                         .child(confirmar),
                 );
-            raiz = raiz.child(crate::comps::overlays::modal_animado(
-                SharedString::from(format!("confirmacion_{}", dialogo.generacion)),
+            crate::comps::overlays::modal_animado(
+                id,
                 dialogo.cerrando,
                 panel,
                 window,
                 cx,
-            ));
+            )
+            }));
         }
         if let Some(form) = self.render_formulario_lista(window, cx) {
             raiz = raiz.child(form);
@@ -7519,8 +8260,13 @@ fn mover_indice_seccion(actual: Option<usize>, total: usize, atras: bool) -> usi
     }
 }
 
-/// Movimiento horizontal dentro de la barra de acciones de la cabecera del
-/// contenido. `None` si la tecla no pertenece a la barra (p. ej. `down`).
+/// Botones de acción del detalle de álbum: la estrella sobre la carátula solo
+/// cuenta cuando hay carátula.
+fn acciones_album_detalle(pistas: usize, tiene_caratula: bool) -> usize {
+    let base = if pistas > 2 { 3 } else { 2 };
+    base + usize::from(tiene_caratula)
+}
+
 fn mover_indice_accion(actual: usize, cantidad: usize, clave: &str) -> Option<usize> {
     if cantidad == 0 {
         return None;
@@ -7646,11 +8392,13 @@ mod pruebas {
             1.0,
             t0,
             tema,
+            true,
         );
         let mitad = t0 + Duration::from_millis(MS_SALIDA_CATEGORIA / 2);
         assert_eq!(t.avanzar(mitad, false), None);
         assert!(t.en_salida());
         assert!(t.velo > 0.0 && t.velo < 1.0);
+        assert!(t.offset < 0.0 && t.offset > -DESPLAZAMIENTO_CATEGORIA);
         assert_eq!(t.destino, Some(CategoriaColeccion::Canciones));
         assert_eq!(t.mezcla_paleta, 0.0);
 
@@ -7664,6 +8412,7 @@ mod pruebas {
         let media_entrada = fin + Duration::from_millis(MS_ENTRADA_CATEGORIA / 2);
         assert_eq!(t.avanzar(media_entrada, false), None);
         assert!(t.mezcla_paleta > 0.0 && t.mezcla_paleta < 1.0);
+        assert!(t.offset > 0.0 && t.offset < DESPLAZAMIENTO_CATEGORIA);
 
         let fin_entrada = fin + Duration::from_millis(MS_ENTRADA_CATEGORIA);
         assert_eq!(t.avanzar(fin_entrada, false), None);
@@ -7683,6 +8432,7 @@ mod pruebas {
             1.0,
             t0,
             tema,
+            true,
         );
         let mitad = t0 + Duration::from_millis(MS_SALIDA_CATEGORIA / 2);
         t.avanzar(mitad, false);
@@ -7693,15 +8443,18 @@ mod pruebas {
             -1.0,
             mitad,
             tema,
+            true,
         );
         assert_eq!(inversa.velo, velo);
         assert_eq!(inversa.offset, offset);
+        assert!(inversa.sombra_desde);
         assert_eq!(
             inversa.avanzar(mitad, true),
             Some(CategoriaColeccion::Artistas)
         );
         assert!(!inversa.activa());
         assert_eq!(inversa.velo, 0.0);
+        assert_eq!(inversa.offset, 0.0);
     }
 
     #[test]
@@ -7717,12 +8470,12 @@ mod pruebas {
         let salida = crate::tema::MS_FUNDIDO_REJILLA_SALIDA as f32 / 1000.0;
         let entrada = crate::tema::MS_FUNDIDO_REJILLA_ENTRADA as f32 / 1000.0;
         let mut fundido = FundidoRejillaAlbumes::nueva();
-        assert!(!fundido.sincronizar(3, false));
+        assert!(!fundido.sincronizar(3, 100, false));
         assert_eq!(fundido.columnas_pintadas(), 3);
         assert!(fundido.interactiva());
         assert_eq!(fundido.opacidad, 1.0);
 
-        assert!(fundido.sincronizar(4, false));
+        assert!(fundido.sincronizar(4, 100, false));
         assert!(!fundido.interactiva());
         assert_eq!(fundido.columnas_pintadas(), 3);
         assert!(fundido.avanzar(salida * 0.5));
@@ -7744,10 +8497,10 @@ mod pruebas {
     fn el_fundido_de_albumes_coalesce_resize_rapido() {
         let salida = crate::tema::MS_FUNDIDO_REJILLA_SALIDA as f32 / 1000.0;
         let mut fundido = FundidoRejillaAlbumes::nueva();
-        assert!(!fundido.sincronizar(3, false));
-        assert!(fundido.sincronizar(4, false));
+        assert!(!fundido.sincronizar(3, 100, false));
+        assert!(fundido.sincronizar(4, 100, false));
         assert!(fundido.avanzar(salida * 0.25));
-        assert!(!fundido.sincronizar(5, false));
+        assert!(!fundido.sincronizar(5, 100, false));
         assert_eq!(fundido.columnas_pintadas(), 3);
         assert!(fundido.avanzar(salida));
         assert_eq!(fundido.columnas_pintadas(), 5);
@@ -7759,13 +8512,13 @@ mod pruebas {
         let salida = crate::tema::MS_FUNDIDO_REJILLA_SALIDA as f32 / 1000.0;
         let entrada = crate::tema::MS_FUNDIDO_REJILLA_ENTRADA as f32 / 1000.0;
         let mut fundido = FundidoRejillaAlbumes::nueva();
-        assert!(!fundido.sincronizar(3, false));
-        assert!(fundido.sincronizar(4, false));
+        assert!(!fundido.sincronizar(3, 100, false));
+        assert!(fundido.sincronizar(4, 100, false));
         assert!(fundido.avanzar(salida));
         assert!(fundido.avanzar(entrada * 0.5));
         let opacidad_media = fundido.opacidad;
         assert!(opacidad_media > 0.0);
-        assert!(fundido.sincronizar(5, false));
+        assert!(fundido.sincronizar(5, 100, false));
         assert_eq!(fundido.fase, FaseFundidoRejillaAlbumes::Saliendo);
         assert_eq!(fundido.columnas_pintadas(), 4);
         assert_eq!(fundido.opacidad, opacidad_media);
@@ -7777,11 +8530,25 @@ mod pruebas {
     #[test]
     fn el_fundido_de_albumes_respeta_movimiento_reducido() {
         let mut fundido = FundidoRejillaAlbumes::nueva();
-        assert!(!fundido.sincronizar(3, false));
-        assert!(!fundido.sincronizar(4, true));
+        assert!(!fundido.sincronizar(3, 100, false));
+        assert!(!fundido.sincronizar(4, 100, true));
         assert_eq!(fundido.columnas_pintadas(), 4);
         assert_eq!(fundido.opacidad, 1.0);
         assert!(fundido.interactiva());
+    }
+
+    #[test]
+    fn el_fundido_de_albumes_no_parpadea_si_no_cambian_las_filas() {
+        let mut fundido = FundidoRejillaAlbumes::nueva();
+        assert!(!fundido.sincronizar(3, 3, false));
+        assert!(!fundido.sincronizar(4, 3, false));
+        assert_eq!(fundido.columnas_pintadas(), 4);
+        assert_eq!(fundido.opacidad, 1.0);
+        assert!(fundido.interactiva());
+        assert!(!fundido.sincronizar(6, 3, false));
+        assert_eq!(fundido.columnas_pintadas(), 6);
+        assert!(fundido.sincronizar(2, 5, false));
+        assert!(!fundido.interactiva());
     }
 
     #[test]
@@ -7850,6 +8617,14 @@ mod pruebas {
         assert_eq!(mover_indice_seccion(Some(3), 4, false), 0);
         assert_eq!(mover_indice_seccion(Some(0), 4, true), 3);
         assert_eq!(mover_indice_seccion(Some(0), 0, false), 0);
+    }
+
+    #[test]
+    fn el_detalle_de_album_suma_la_estrella_solo_con_caratula() {
+        assert_eq!(acciones_album_detalle(5, true), 4);
+        assert_eq!(acciones_album_detalle(2, true), 3);
+        assert_eq!(acciones_album_detalle(5, false), 3);
+        assert_eq!(acciones_album_detalle(2, false), 2);
     }
 
     #[test]

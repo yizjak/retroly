@@ -41,6 +41,7 @@ macro_rules! claves {
 
 claves! {
     // Categorías del sidebar y títulos de página.
+    CategoriaInicio => "categoria.inicio",
     CategoriaAlbumes => "categoria.albumes",
     CategoriaCanciones => "categoria.canciones",
     CategoriaArtistas => "categoria.artistas",
@@ -113,7 +114,6 @@ claves! {
     CancionPlural => "plural.cancion.plural",
 
     // Estados vacíos.
-    AlbumesTodos => "albumes.todos",
     AlbumesVacios => "albumes.vacios",
     AlbumesVaciosDetalle => "albumes.vacios_detalle",
     AlbumesSinMusica => "albumes.sin_musica",
@@ -128,6 +128,14 @@ claves! {
     ListaNoEncontrada => "listas.no_encontrada",
     ListaSinCancionesDetalle => "listas.sin_canciones",
     AlbumNoEncontrado => "album.no_encontrado",
+
+    // Página de inicio.
+    InicioSeleccionDia => "inicio.seleccion_dia",
+    InicioRecienAnadido => "inicio.recien_anadido",
+    InicioCanciones => "inicio.canciones",
+    InicioReproducirTodo => "inicio.reproducir_todo",
+    InicioVerAlbumes => "inicio.ver_albumes",
+    InicioVerTodo => "inicio.ver_todo",
 
     // Búsqueda de la barra de título.
     BuscarAqui => "buscar.aqui",

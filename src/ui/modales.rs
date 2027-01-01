@@ -248,6 +248,14 @@ impl Raiz {
                 modal.foco_previo.clone(),
             )
         };
+        let id = SharedString::from(format!("atajos_{generacion}"));
+        let escala = crate::comps::overlays::escala_animacion_modal(
+            id.clone(),
+            cerrando,
+            window,
+            cx,
+        );
+        crate::tema::con_escala_uniforme(escala, || {
         let paleta = self.paleta_modal(cx);
         let acento = color(paleta.acento);
         let tenue_c = color(texto_tenue());
@@ -336,14 +344,9 @@ impl Raiz {
                     ))
                     .child(muestreo),
             );
-        let overlay = modal_animado(
-            SharedString::from(format!("atajos_{generacion}")),
-            cerrando,
-            panel,
-            window,
-            cx,
-        );
+        let overlay = modal_animado(id, cerrando, panel, window, cx);
         Some(overlay.into_any_element())
+        })
     }
 
     fn registrar_scroll_modal_atajos(&mut self, offset_y: gpui::Pixels, cx: &mut Context<Self>) {
@@ -439,6 +442,14 @@ impl Raiz {
             }
             modal.propiedades_info
         };
+        let id = SharedString::from(format!("info_pista_{generacion}"));
+        let escala = crate::comps::overlays::escala_animacion_modal(
+            id.clone(),
+            cerrando,
+            window,
+            cx,
+        );
+        crate::tema::con_escala_uniforme(escala, || {
         let paleta = if self.estado_pantalla
             == crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada
         {
@@ -708,14 +719,9 @@ impl Raiz {
                         acento,
                     )),
             );
-        let overlay = modal_animado(
-            SharedString::from(format!("info_pista_{generacion}")),
-            cerrando,
-            panel,
-            window,
-            cx,
-        );
+        let overlay = modal_animado(id, cerrando, panel, window, cx);
         Some(overlay.into_any_element())
+        })
     }
 
     // -----------------------------------------------------------------
