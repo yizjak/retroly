@@ -19,7 +19,7 @@ use crate::comps::foco::modo_teclado;
 use crate::comps::overlays::{
     CajaDespliegue, EsquinaDespliegue, espera_cierre_menu, panel_desplegable,
 };
-use crate::comps::tokens::{ALTO_BARRA_TITULO, ICONO_M, familia_ui, sombra_menu};
+use crate::comps::tokens::{ALTO_BARRA_TITULO, ICONO_M, familia_ui, peligro_hover, sombra_menu};
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
 use crate::idioma::Clave;
@@ -580,9 +580,9 @@ impl Raiz {
         let boton_reset = boton_encabezado_orden(
             "reset_orden",
             RUTA_ICONO_RESTABLECER,
-            color(peligro()).opacity(0.14),
+            Hsla::transparent_black(),
             color(peligro()),
-            color(peligro()).opacity(0.24),
+            peligro_hover(),
             hay_cambios,
             hay_cambios && enfocado == Some(opciones_n + 1),
             cadena(Clave::AjustesResetear),

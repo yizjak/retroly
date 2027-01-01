@@ -467,11 +467,6 @@ impl Instalador {
         } else {
             Clave::InstaladorInstalar
         };
-        let clave_subtitulo = if self.instalado_previo {
-            Clave::InstaladorYaInstalado
-        } else {
-            Clave::InstaladorSubtitulo
-        };
         let boton_instalar = BotonRetro::nuevo("instalador_instalar", cadena(clave_instalar))
             .colores(ColoresBoton::primario_paleta(paleta))
             .tamano(TamanoBoton::Md)
@@ -519,34 +514,37 @@ impl Instalador {
             botones = botones.child(boton_desinstalar);
         }
 
-        base.child(
+        let mut pagina = base.child(
             div()
                 .font_family(familia_titulo())
                 .text_size(px(TEXTO_L))
                 .text_color(acento)
                 .text_center()
                 .child(cadena(Clave::InstaladorTitulo)),
-        )
-        .child(
-            div()
-                .max_w(px(380.0))
-                .font_family(familia_ui())
-                .text_size(px(TEXTO_M))
-                .text_color(tenue)
-                .text_center()
-                .child(cadena(clave_subtitulo)),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(px(ESPACIO_S))
-                .mt(px(ESPACIO_S))
-                .child(check_escritorio)
-                .child(check_inicio),
-        )
-        .child(botones)
+        );
+        if self.instalado_previo {
+            pagina = pagina.child(
+                div()
+                    .max_w(px(380.0))
+                    .font_family(familia_ui())
+                    .text_size(px(TEXTO_M))
+                    .text_color(tenue)
+                    .text_center()
+                    .child(cadena(Clave::InstaladorYaInstalado)),
+            );
+        }
+        pagina
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(ESPACIO_S))
+                    .mt(px(ESPACIO_S))
+                    .child(check_escritorio)
+                    .child(check_inicio),
+            )
+            .child(botones)
     }
 
     fn pagina_instalando(&self, paleta: &PaletaAlbum) -> Div {

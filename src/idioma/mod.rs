@@ -10,7 +10,7 @@ mod cadenas;
 mod deteccion;
 
 #[allow(unused_imports)]
-pub use cadenas::{Clave, texto, texto_con, texto_en};
+pub use cadenas::{Clave, texto, texto_con, texto_con_en, texto_en};
 
 use std::sync::atomic::{AtomicU8, Ordering};
 

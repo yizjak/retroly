@@ -182,7 +182,10 @@ fn lado_portada_casetera(
 
 /// Anchos de los grupos laterales de la barra inferior (transporte y acciones).
 fn anchos_barra_inferior() -> (f32, f32) {
-    let izquierdo = 3.0 * (LADO_BOTON_ICONO_GRANDE + AUMENTO_BOTON_PLAY) + 2.0 * ESPACIO_S;
+    let izquierdo = LADO_BOTON_ICONO_GRANDE
+        + AUMENTO_BOTON_PLAY
+        + 2.0 * LADO_BOTON_ICONO_GRANDE
+        + 2.0 * ESPACIO_S;
     let derecho = 4.0 * LADO_BOTON_ICONO + 3.0 * ESPACIO_S;
     (izquierdo, derecho)
 }
@@ -863,7 +866,7 @@ impl Raiz {
         } else if self.vista_casete_suelto {
             focos.push(self.foco_etiqueta_casete.clone());
         } else {
-            if self.cola.actual().is_some() && self.ajustes.movimiento_sonidos {
+            if self.cola.actual().is_some() && self.ajustes.pildora_casetera {
                 focos.push(self.foco_monitor_casetera.clone());
             }
             focos.push(self.foco_casetera.clone());
@@ -943,7 +946,7 @@ impl Raiz {
                 true
             }
             "enter" if sin_mods => {
-                if self.ajustes.movimiento_sonidos
+                if self.ajustes.pildora_casetera
                     && self.foco_monitor_casetera.is_focused(window)
                 {
                     self.ciclar_monitor_onda(cx);
@@ -1008,6 +1011,7 @@ impl Raiz {
                             (i + 1) % focos.len()
                         };
                         window.focus(&focos[siguiente], cx);
+                        cx.notify();
                     }
                 }
                 true
@@ -1214,7 +1218,7 @@ impl Raiz {
         )
         .paleta(paleta)
         .glifo(ICONO_M)
-        .etiqueta(cadena(Clave::TituloColaSingular))
+        .etiqueta(cadena(Clave::CategoriaCola))
         .foco(self.foco_cola_pantalla.clone());
         let bounds_menu = Rc::new(Cell::new(Bounds::<gpui::Pixels>::default()));
         let bounds_menu_pintura = Rc::clone(&bounds_menu);
@@ -1473,7 +1477,6 @@ impl Raiz {
             },
         )
         .grande()
-        .ampliar(AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(cadena(Clave::SistemaAnterior))
         .foco(self.foco_anterior_pantalla.clone())
@@ -1519,7 +1522,6 @@ impl Raiz {
             },
         )
         .grande()
-        .ampliar(AUMENTO_BOTON_PLAY)
         .paleta(paleta)
         .etiqueta(cadena(Clave::SistemaSiguiente))
         .foco(self.foco_siguiente_pantalla.clone())
@@ -1790,7 +1792,7 @@ impl Raiz {
                             ))
                             .child(con_tooltip(
                                 SharedString::from("tip-pantalla-cola"),
-                                cadena(Clave::TituloColaSingular),
+                                cadena(Clave::CategoriaCola),
                                 boton_cola,
                             ))
                             .child(bloque_bocina)
@@ -2218,7 +2220,7 @@ impl Raiz {
         let margen_superior = ESPACIO_M;
         let margen_lateral = 2.0 * ESPACIO_L;
         let alto_info = alto_info_casetera();
-        let hay_monitor = pista.is_some() && self.ajustes.movimiento_sonidos;
+        let hay_monitor = pista.is_some() && self.ajustes.pildora_casetera;
         let alto_monitor = LADO_BOTON_ICONO + EXTRA_ALTO_MONITOR_CASETERA;
         let ancho_casetera = ancho_casete + 2.0 * relleno_h;
         let ancho_max_portada = (ancho_casetera - 2.0 * margen_lateral).max(40.0);
@@ -2413,7 +2415,7 @@ impl Raiz {
             .w_full()
             .child(textos);
         let top_carretes = ((alto_panel - lado_carrete) / 2.0).max(0.0);
-        let contenido = div()
+        let mut contenido = div()
             .relative()
             .w_full()
             .h_full()
@@ -2432,22 +2434,25 @@ impl Raiz {
                     .when(hay_monitor, |el| el.child(monitor))
                     .child(portada)
                     .child(fila_info),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(margen_lateral))
-                    .top(px(top_carretes))
-                    .child(carrete_izq),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .right(px(margen_lateral))
-                    .top(px(top_carretes))
-                    .child(carrete_der),
-            )
-            .into_any_element();
+            );
+        if self.ajustes.bobinas {
+            contenido = contenido
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(margen_lateral))
+                        .top(px(top_carretes))
+                        .child(carrete_izq),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .right(px(margen_lateral))
+                        .top(px(top_carretes))
+                        .child(carrete_der),
+                );
+        }
+        let contenido = contenido.into_any_element();
 
         // Suavizado del resplandor sin cambiar la estructura del árbol: así
         // pausar/reproducir no desmonta la casetera ni reinicia animaciones

@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
 
 use crate::ajustes::{EscalaInterfaz, TemaAplicacion};
 
@@ -39,7 +40,7 @@ pub const ESPACIO_L: f32 = 16.0;
 pub const TEXTO_S: f32 = 12.0;
 /// Texto base de filas, tarjetas, opciones, cuerpo, etiquetas, campos y botones.
 pub const TEXTO_M: f32 = 14.0;
-/// Nombre de artista en las tarjetas circulares de la categoría Artistas.
+/// Nombre en las tarjetas de las categorías Artistas y Listas.
 pub const TEXTO_NOMBRE_ARTISTA: f32 = 16.0;
 /// Cabeceras de modal, rótulos parallax, título de mini/casete y énfasis.
 pub const TEXTO_L: f32 = 18.0;
@@ -50,10 +51,12 @@ pub const TEXTO_TITULO: f32 = 26.0;
 pub const INTERLINEADO_TITULO: f32 = 1.05;
 /// Interlineado normal del texto base (20 px a 14 px).
 pub const INTERLINEADO_TEXTO: f32 = 1.4286;
+/// Interlineado compacto de filas de dos líneas (título y subtítulo).
+pub const INTERLINEADO_FILA: f32 = 1.15;
+/// Hueco entre el título y el subtítulo de filas y tarjetas.
+pub const GAP_TITULO_SUBTITULO: f32 = 2.0;
 /// Interlineado más cerrado del título dot-matrix de la etiqueta del casete.
 pub const INTERLINEADO_ETIQUETA_CASETE: f32 = 1.15;
-/// Interlineado de las insignias de contador (18 px sobre `TEXTO_M`).
-pub const INTERLINEADO_INSIGNIA: f32 = 18.0 / 14.0;
 /// Alto de línea en píxeles a partir de un tamaño y un interlineado en em.
 /// GPUI redondea `line_height` a píxeles enteros; la maqueta usa el mismo
 /// valor redondeado para que las cajas y el texto queden alineados.
@@ -120,7 +123,7 @@ pub const ALTO_SEEK: f32 = LADO_BOTON_ICONO_PEQUENO;
 pub const LADO_BOTON_QUITAR: f32 = 30.0;
 /// Caja de las acciones de fila (estrella, casilla y play).
 pub const CAJA_ACCION_FILA: f32 = 30.0;
-/// Alto de las insignias de contador (la línea sale de `INTERLINEADO_INSIGNIA`).
+/// Alto de las insignias de contador.
 pub const ALTO_INSIGNIA: f32 = 22.0;
 /// Portada de una lista sin carátula en la cuadrícula.
 pub const LADO_PORTADA_LISTA: f32 = 32.0;
@@ -136,8 +139,6 @@ pub const ALTO_BARRA_TITULO: f32 = LADO_BOTON_ICONO + PADDING_BARRA_TITULO * 2.0
 pub const ALTO_BUSCADOR: f32 = ALTO_BARRA_TITULO - 2.0 * MARGEN_ICONO;
 /// Texto del buscador compacto de la barra de título.
 pub const TEXTO_BUSCADOR: f32 = TEXTO_M;
-/// Alto de los disparadores de desplegables de Ajustes y Bienvenida.
-pub const ALTO_DESPLEGABLE: f32 = LADO_BOTON_ICONO;
 /// Isotipo de la app (barra de título y topbar de la mini) y de créditos.
 pub const RELACION_ISO: f32 = 956.0 / 657.25;
 pub const ALTO_ISO: f32 = 17.0;
@@ -188,6 +189,20 @@ pub const ANCHO_LATERAL: f32 = 210.0;
 pub const ANCHO_LATERAL_CONTRAIDO: f32 = 50.0;
 /// Radio de las esquinas izquierdas de la tarjeta de contenido (topbar + vista).
 pub const RADIO_TARJETA: f32 = 12.0;
+/// Radio de las cajas de texto de los formularios.
+pub const RADIO_CAMPO: f32 = 8.0;
+/// Radio de las tarjetas agrupadas de Ajustes.
+pub const RADIO_GRUPO_AJUSTES: f32 = 14.0;
+/// Radio de un segmento o tarjeta de nivel inactiva.
+pub const RADIO_SEGMENTO: f32 = 8.0;
+/// Radio de un segmento o tarjeta de nivel activa.
+pub const RADIO_SEGMENTO_ACTIVO: f32 = 11.0;
+/// Ancho del campo largo de los formularios (editores y nombre de lista).
+pub const ANCHO_CAMPO_FORMULARIO: f32 = 300.0;
+/// Ancho de los campos cortos (número de pista y año).
+pub const ANCHO_CAMPO_CORTO: f32 = 110.0;
+/// Ancho del panel de los formularios.
+pub const ANCHO_PANEL_FORMULARIO: f32 = 540.0;
 /// Ventana fija del instalador propio.
 #[cfg(windows)]
 pub const INSTALADOR_ANCHO: f32 = 520.0;
@@ -206,10 +221,16 @@ pub const MS_LATERAL: u64 = 300;
 pub const MS_TEXTO_LATERAL: u64 = 120;
 /// Duración del fundido del resplandor de la tarjeta del álbum en curso.
 pub const MS_RESPLANDOR: u64 = 250;
-/// Duración de la salida del pestañeo de la rejilla de álbumes al cambiar columnas.
-pub const MS_FUNDIDO_REJILLA_SALIDA: u64 = 110;
-/// Duración de la entrada del pestañeo de la rejilla de álbumes tras cambiar columnas.
-pub const MS_FUNDIDO_REJILLA_ENTRADA: u64 = 180;
+/// Duración del fundido de color del texto de la fila/pestaña recién activada,
+/// a la par que el resalte (muelle crítico `987/62,8`).
+pub const MS_RESALTE_TEXTO: u64 = 160;
+
+/// Avance suave `0..=1` del fundido de color del texto del resalte.
+pub fn avance_resalte_texto(transcurrido: Duration) -> f32 {
+    let duracion = MS_RESALTE_TEXTO as f32 / 1000.0;
+    let t = (transcurrido.as_secs_f32() / duracion).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 /// Opacidad de los paneles con efecto de vidrio (barra y sidebar). Baja para
 /// que Mica Alt se vea: menos alfa = fondo más presente y tinte más saturado.
 pub const ALFA_VIDRIO: u8 = 0x30;
@@ -220,6 +241,8 @@ pub const ALFA_BARRA_TITULO: u8 = 0xD2;
 pub const ANCHO_MAX_BARRA_FLOTANTE: f32 = 4.0 * LADO_PORTADA + 3.0 * ESPACIO_L;
 /// Opacidad de la barra del reproductor flotante (deja ver el contenido detrás).
 pub const ALFA_BARRA_FLOTANTE: u8 = 0xCC;
+/// Opacidad de la barra del reproductor sin desenfoque: 95 % visible.
+pub const ALFA_BARRA_FLOTANTE_SIN_DESENFOQUE: u8 = 0xF2;
 /// Opacidad de la lupa del buscador (blanco/negro del tema, sin ser opaco).
 pub const ALFA_ICONO_BUSQUEDA: u8 = 0xB8;
 /// Caja de búsqueda centrada en la barra de título.
@@ -445,10 +468,10 @@ pub fn aplicar_tema(variante: TemaAplicacion, apariencia_os_oscura: bool) -> boo
 mod pruebas {
     use super::{
         ALTO_BOTON_MD, ALTO_BOTON_SM, ALTO_BUSCADOR, ALTO_CAMPO, ALTO_CAMPO_COMPACTO,
-        ALTO_DESPLEGABLE, ALTO_INSIGNIA, ALTO_ISO, ALTO_ISO_CREDITOS, ALTO_SEEK,
+        ALTO_INSIGNIA, ALTO_ISO, ALTO_ISO_CREDITOS, ALTO_SEEK,
         ALTO_TITULO_PARALLAX, ANCHO_CARACTER_TIEMPO, ANCHO_ISO, ANCHO_ISO_CREDITOS,
         ANCHO_TIEMPO_MINIMO, AUMENTO_TITULO_PARALLAX, CAJA_ACCION_FILA,
-        ICONO_L, ICONO_M, ICONO_S, INTERLINEADO_INSIGNIA, INTERLINEADO_TEXTO,
+        ICONO_L, ICONO_M, ICONO_S, INTERLINEADO_TEXTO,
         INTERLINEADO_TITULO, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE,
         LADO_BOTON_ICONO_PEQUENO, LADO_BOTON_QUITAR, LADO_PORTADA_LISTA,
         MARGEN_ICONO, MARGEN_ICONO_GRANDE, MARGEN_ICONO_PEQUENO, RELACION_ISO, RELLENO_BOTON_MD,
@@ -473,7 +496,6 @@ mod pruebas {
             CAJA_ACCION_FILA,
             ALTO_INSIGNIA,
             LADO_PORTADA_LISTA,
-            ALTO_DESPLEGABLE,
             ALTO_BUSCADOR,
             ALTO_BOTON_SM,
             ALTO_BOTON_MD,
@@ -496,10 +518,8 @@ mod pruebas {
             ICONO_L + MARGEN_ICONO_GRANDE * 2.0
         );
         assert_eq!(ALTO_SEEK, LADO_BOTON_ICONO_PEQUENO);
-        assert_eq!(ALTO_DESPLEGABLE, LADO_BOTON_ICONO);
         assert_eq!(ALTO_BUSCADOR, 32.0);
         assert_eq!(ALTO_INSIGNIA, 22.0);
-        assert_eq!(alto_linea(TEXTO_M, INTERLINEADO_INSIGNIA), 18.0);
     }
 
     #[test]

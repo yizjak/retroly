@@ -126,7 +126,7 @@ impl Raiz {
             return;
         }
 
-        // Con una descarga pendiente, «Instalación inmediata» la instala al
+        // Con una descarga pendiente, «Instalar al abrir la app» la instala al
         // arrancar; desactivado, espera a que el usuario pulse Instalar.
         if self.actualizacion.fase.lista() {
             if instalar_pendiente_al_arrancar(
@@ -502,14 +502,7 @@ impl Raiz {
                     .text_color(acento)
                     .child(SharedString::from(encabezado)),
             );
-        if bloques.is_empty() {
-            cuerpo = cuerpo.child(
-                div()
-                    .text_size(px(TEXTO_M))
-                    .text_color(tenue_c)
-                    .child(cadena(Clave::ActualizadoGracias)),
-            );
-        } else {
+        if !bloques.is_empty() {
             for bloque in bloques {
                 cuerpo = match bloque {
                     BloqueNotas::Titulo(titulo) => cuerpo.child(
@@ -632,7 +625,7 @@ mod pruebas {
         assert!(instalar_tras_descarga(true, true, false));
         // Búsqueda manual o ajuste apagado al iniciar la comprobación.
         assert!(!instalar_tras_descarga(false, true, false));
-        // Se apagó «Instalación inmediata» durante la descarga.
+        // Se apagó «Instalar al abrir la app» durante la descarga.
         assert!(!instalar_tras_descarga(true, false, false));
         // «Detener actualizaciones» activo.
         assert!(!instalar_tras_descarga(true, true, true));

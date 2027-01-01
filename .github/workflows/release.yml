@@ -2,10 +2,8 @@ name: Release
 
 # Publica un release al empujar un tag vX.Y.Z (debe coincidir con Cargo.toml):
 #   retroly_<versión>.exe      instalador Windows (GPUI propio, por usuario, sin firmar)
-#   retroly.exe                copia genérica del mismo instalador
 #   retroly_<versión>.appimage Linux x86_64 versionado (linuxdeploy + appimagetool)
-#   retroly.appimage           copia genérica del AppImage
-#   SHA256SUMS.txt             hashes SHA-256 de los assets publicados
+#   SHA256SUMS.txt             hashes SHA-256 de los assets versionados
 # Detalles de assets y actualizador en release.md. El instalador es el propio
 # Retroly.exe versionado: al ejecutarse con otro nombre abre el asistente GPUI
 # propio (sin MSI) y al instalarse queda como Retroly.exe.
@@ -50,7 +48,6 @@ jobs:
           $dir = "target/release/entrega"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Copy-Item "target/release/Retroly.exe" "$dir/retroly_$env:VERSION.exe"
-          Copy-Item "target/release/Retroly.exe" "$dir/retroly.exe"
           Get-ChildItem $dir | Select-Object Name, Length
 
       - name: Subir artefactos Windows
@@ -99,7 +96,6 @@ jobs:
           set -euo pipefail
           mkdir -p target/release/entrega
           cp target/release/retroly.appimage "target/release/entrega/retroly_${VERSION}.appimage"
-          cp target/release/retroly.appimage "target/release/entrega/retroly.appimage"
           ls -l target/release/entrega
 
       - name: Subir artefacto Linux

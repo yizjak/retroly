@@ -26,7 +26,8 @@ use crate::comps::overlays::{
 use crate::comps::pintura::{marco_pixelado, silueta_pixelada};
 use crate::comps::scroll::{BarraScroll, RuedaSuave, sombras_scroll_dinamicas_inset};
 use crate::comps::tokens::{
-    a_diseno, con_alfa, familia_ui, panel_traslucido, px, sombra_menu,
+    GAP_TITULO_SUBTITULO, INTERLINEADO_FILA, a_diseno, alto_linea, con_alfa, familia_ui,
+    panel_traslucido, px, sombra_menu,
 };
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
@@ -91,10 +92,10 @@ pub(super) enum CategoriaResultado {
 impl CategoriaResultado {
     fn etiqueta(self) -> &'static str {
         match self {
-            Self::Albumes => cadena(Clave::TituloAlbumPlural),
-            Self::Canciones => cadena(Clave::TituloCancionPlural),
-            Self::Artistas => cadena(Clave::TituloArtistaPlural),
-            Self::Listas => cadena(Clave::TituloListaPlural),
+            Self::Albumes => cadena(Clave::CategoriaAlbumes),
+            Self::Canciones => cadena(Clave::CategoriaCanciones),
+            Self::Artistas => cadena(Clave::CategoriaArtistas),
+            Self::Listas => cadena(Clave::CategoriaListas),
         }
     }
 
@@ -1084,7 +1085,6 @@ impl Raiz {
         let acento = color(paleta.acento);
         let color_texto = color(paleta.texto);
         let hover = color(paleta.hover());
-        let enfocado = self.indice_selector_busqueda;
         let debil = cx.entity().downgrade();
         let filas: Vec<AnyElement> = opciones
             .iter()
@@ -1104,10 +1104,10 @@ impl Raiz {
                     .h(px(ALTO_OPCION_SELECTOR_BUSQUEDA))
                     .px(px(ESPACIO_S))
                     .gap(px(ESPACIO_S))
+                    .rounded(px(4.0))
                     .text_size(px(TEXTO_M))
                     .font_family(familia_ui())
                     .text_color(if activa { acento } else { color_texto })
-                    .when(indice == enfocado, |el| el.bg(hover))
                     .hover(move |estilo| estilo.bg(hover))
                     .child(div().min_w(px(0.0)).truncate().child(etiqueta));
                 if activa {
@@ -1140,6 +1140,7 @@ impl Raiz {
             .flex()
             .flex_col()
             .w(px(ANCHO_SELECTOR_BUSQUEDA - 2.0))
+            .px(px(ESPACIO_S))
             .py(px(ESPACIO_S))
             .children(filas);
         let bounds_selector = Rc::clone(&self.bounds_selector_busqueda);
@@ -1220,12 +1221,11 @@ impl Raiz {
             .h(px(ALTO_INSIGNIA))
             .px(px(ESPACIO_S))
             .gap(px(ESPACIO_S / 2.0))
-            .rounded(px(RECORTE_BOTON))
-            .bg(color(paleta.acento))
             .text_color(color(paleta.sobre_acento))
             .text_size(px(TEXTO_S))
             .font_family(familia_ui())
             .font_weight(FontWeight::MEDIUM)
+            .child(silueta_pixelada(color(paleta.acento), RECORTE_BOTON))
             .child(self.etiqueta_alcance())
             .child(
                 svg()
@@ -1243,17 +1243,7 @@ impl Raiz {
                 }
             });
         if chip_enfocado {
-            chip = chip.child(
-                div()
-                    .absolute()
-                    .top(px(-2.0))
-                    .left(px(-2.0))
-                    .right(px(-2.0))
-                    .bottom(px(-2.0))
-                    .rounded(px(RECORTE_BOTON + 1.0))
-                    .border_1()
-                    .border_color(color(crate::tema::anillo_foco())),
-            );
+            chip = chip.child(crate::comps::pintura::anillo_foco_pixelado(RECORTE_BOTON));
         }
 
         let mut campo = div()
@@ -1548,11 +1538,12 @@ impl Raiz {
                                                 .flex_col()
                                                 .flex_1()
                                                 .min_w(px(0.0))
-                                                .gap(px(2.0))
+                                                .gap(px(GAP_TITULO_SUBTITULO))
                                                 .child(
                                                     div()
                                                         .truncate()
                                                         .text_size(px(TEXTO_M))
+                                                        .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_FILA)))
                                                         .text_color(color_texto)
                                                         .font_family(familia_ui())
                                                         .child(titulo.clone()),
@@ -1561,6 +1552,7 @@ impl Raiz {
                                                     div()
                                                         .truncate()
                                                         .text_size(px(TEXTO_S))
+                                                        .line_height(px(alto_linea(TEXTO_S, INTERLINEADO_FILA)))
                                                         .text_color(color_tenue)
                                                         .font_family(familia_ui())
                                                         .child(artista_visible(artista).to_string()),
@@ -1616,11 +1608,12 @@ impl Raiz {
                                                 .flex_col()
                                                 .flex_1()
                                                 .min_w(px(0.0))
-                                                .gap(px(2.0))
+                                                .gap(px(GAP_TITULO_SUBTITULO))
                                                 .child(
                                                     div()
                                                         .truncate()
                                                         .text_size(px(TEXTO_M))
+                                                        .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_FILA)))
                                                         .text_color(color_texto)
                                                         .font_family(familia_ui())
                                                         .child(artista_visible(nombre).to_string()),
@@ -1629,12 +1622,13 @@ impl Raiz {
                                                     div()
                                                         .truncate()
                                                         .text_size(px(TEXTO_S))
+                                                        .line_height(px(alto_linea(TEXTO_S, INTERLINEADO_FILA)))
                                                         .text_color(color_tenue)
                                                         .font_family(familia_ui())
                                                         .child(texto_categoria(
                                                             *albumes,
                                                             cadena(Clave::TituloAlbumSingular),
-                                                            cadena(Clave::TituloAlbumPlural),
+                                                            cadena(Clave::CategoriaAlbumes),
                                                         )),
                                                 ),
                                         )
@@ -1703,11 +1697,12 @@ impl Raiz {
                                                 .flex_col()
                                                 .flex_1()
                                                 .min_w(px(0.0))
-                                                .gap(px(2.0))
+                                                .gap(px(GAP_TITULO_SUBTITULO))
                                                 .child(
                                                     div()
                                                         .truncate()
                                                         .text_size(px(TEXTO_M))
+                                                        .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_FILA)))
                                                         .text_color(color_texto)
                                                         .font_family(familia_ui())
                                                         .child(nombre.clone()),
@@ -1716,12 +1711,13 @@ impl Raiz {
                                                     div()
                                                         .truncate()
                                                         .text_size(px(TEXTO_S))
+                                                        .line_height(px(alto_linea(TEXTO_S, INTERLINEADO_FILA)))
                                                         .text_color(color_tenue)
                                                         .font_family(familia_ui())
                                                         .child(texto_categoria(
                                                             *cantidad,
-                                                            cadena(Clave::TituloCancionSingular),
-                                                            cadena(Clave::TituloCancionPlural),
+                                                            cadena(Clave::TituloPistaSingular),
+                                                            cadena(Clave::TituloPistaPlural),
                                                         )),
                                                 ),
                                         )
@@ -2116,11 +2112,11 @@ fn envolver_fila(fila: impl IntoElement) -> AnyElement {
 fn etiqueta_para_alcance(alcance: Option<&AlcanceBusqueda>) -> &'static str {
     match alcance {
         None => cadena(Clave::ComunTodo),
-        Some(AlcanceBusqueda::Albumes) => cadena(Clave::TituloAlbumPlural),
-        Some(AlcanceBusqueda::Canciones) => cadena(Clave::TituloCancionPlural),
-        Some(AlcanceBusqueda::Artistas) => cadena(Clave::TituloArtistaPlural),
-        Some(AlcanceBusqueda::Listas) => cadena(Clave::TituloListaPlural),
-        Some(AlcanceBusqueda::Favoritos) => cadena(Clave::TituloFavoritoPlural),
+        Some(AlcanceBusqueda::Albumes) => cadena(Clave::CategoriaAlbumes),
+        Some(AlcanceBusqueda::Canciones) => cadena(Clave::CategoriaCanciones),
+        Some(AlcanceBusqueda::Artistas) => cadena(Clave::CategoriaArtistas),
+        Some(AlcanceBusqueda::Listas) => cadena(Clave::CategoriaListas),
+        Some(AlcanceBusqueda::Favoritos) => cadena(Clave::CategoriaFavoritos),
         Some(AlcanceBusqueda::Album(_)) => cadena(Clave::TituloAlbumSingular),
         Some(AlcanceBusqueda::Artista(_)) => cadena(Clave::TituloArtistaSingular),
         Some(AlcanceBusqueda::Lista(_)) => cadena(Clave::TituloListaSingular),

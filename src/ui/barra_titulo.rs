@@ -19,7 +19,7 @@ use crate::comps::tokens::{
     ALTO_BARRA_TITULO, ALTO_ISO, ANCHO_ISO, ICONO_M,
     LADO_BOTON_ICONO, PADDING_BARRA_TITULO, con_alfa, familia_ui,
 };
-use crate::ui::raiz::{Raiz, Vista};
+use crate::ui::raiz::{FaseTituloBarra, Raiz, Vista};
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
@@ -41,6 +41,35 @@ pub(crate) const SEPARACION_BARRA_TITULO: f32 = ESPACIO_S;
 pub(super) const MS_ABRIR_ATRAS: u64 = 220;
 /// Duración del fundido de opacidad del botón de buscar al abrir/cerrar.
 pub(super) const MS_OCULTAR_BOTON_BUSCAR: u64 = 120;
+/// Duración del fundido del título al aparecer o desaparecer.
+const MS_FUNDIDO_TITULO_BARRA: u64 = 220;
+fn decidir_transicion_titulo(
+    nuevo_objetivo: Option<&str>,
+    texto_actual: Option<&str>,
+    fase: FaseTituloBarra,
+) -> (Option<String>, FaseTituloBarra, bool) {
+    let visible = texto_actual.is_some() && fase != FaseTituloBarra::Saliendo;
+    match nuevo_objetivo {
+        Some(nuevo) => {
+            if visible {
+                (Some(nuevo.to_string()), fase, false)
+            } else {
+                (Some(nuevo.to_string()), FaseTituloBarra::Entrando, true)
+            }
+        }
+        None => {
+            if visible {
+                (
+                    texto_actual.map(str::to_string),
+                    FaseTituloBarra::Saliendo,
+                    true,
+                )
+            } else {
+                (None, FaseTituloBarra::Estable, false)
+            }
+        }
+    }
+}
 /// Ancho que ocupa el botón de volver y su separación con el isotipo.
 const ANCHO_ATRAS_BARRA: f32 = LADO_BOTON_ICONO + SEPARACION_BARRA_TITULO;
 const SEPARACION_ISO: f32 = ESPACIO_S;
@@ -137,6 +166,23 @@ fn recortar_titulo_barra(texto: &str, ancho: f32, window: &Window) -> String {
 }
 
 impl Raiz {
+    fn actualizar_titulo_barra(&mut self, objetivo: Option<String>) {
+        if self.titulo_barra_objetivo == objetivo {
+            return;
+        }
+        let (texto, fase, avanzar) = decidir_transicion_titulo(
+            objetivo.as_deref(),
+            self.titulo_barra_texto.as_deref(),
+            self.titulo_barra_fase,
+        );
+        self.titulo_barra_texto = texto;
+        self.titulo_barra_fase = fase;
+        if avanzar {
+            self.titulo_barra_generacion = self.titulo_barra_generacion.wrapping_add(1);
+        }
+        self.titulo_barra_objetivo = objetivo;
+    }
+
     pub(super) fn render_barra_titulo(
         &mut self,
         paleta: PaletaAlbum,
@@ -215,13 +261,11 @@ impl Raiz {
         let ancho_titulo_barra =
             (espacio_izquierdo - ancho_atras - ANCHO_ISO - SEPARACION_ISO - 2.0).max(0.0);
 
-        let titulo = if bloqueado {
+        let titulo_objetivo = if bloqueado {
             None
         } else {
             let texto_titulo = match resumen_categoria {
-                Some((cantidad, singular, plural)) => {
-                    texto_categoria(cantidad, singular, plural)
-                }
+                Some(titulo) => titulo.to_string(),
                 None => match &self.vista {
                     Vista::Album(indice) => {
                         let album = self.coleccion.albums.get(*indice);
@@ -238,9 +282,9 @@ impl Raiz {
                         if mostrar_nombre {
                             album
                                 .map(|album| album.titulo.clone())
-                                .unwrap_or_else(|| cadena(Clave::VistaAlbum).to_string())
+                                .unwrap_or_else(|| cadena(Clave::TituloAlbumSingular).to_string())
                         } else {
-                            cadena(Clave::VistaAlbum).to_string()
+                            cadena(Clave::TituloAlbumSingular).to_string()
                         }
                     }
                     Vista::Artista(artista) => {
@@ -254,7 +298,7 @@ impl Raiz {
                         ) {
                             artista_visible(artista).to_string()
                         } else {
-                            cadena(Clave::VistaArtista).to_string()
+                            cadena(Clave::TituloArtistaSingular).to_string()
                         }
                     }
                     Vista::Lista(id) => {
@@ -271,33 +315,52 @@ impl Raiz {
                         ) {
                             lista
                                 .map(|lista| lista.nombre.clone())
-                                .unwrap_or_else(|| cadena(Clave::VistaLista).to_string())
+                                .unwrap_or_else(|| cadena(Clave::TituloListaSingular).to_string())
                         } else {
-                            cadena(Clave::VistaLista).to_string()
+                            cadena(Clave::TituloListaSingular).to_string()
                         }
                     }
-                    Vista::Principal => match self.categoria {
-                        crate::ajustes::CategoriaColeccion::Inicio => {
-                            cadena(Clave::CategoriaInicio).to_string()
-                        }
-                        _ => String::new(),
-                    },
+                    Vista::Principal => String::new(),
                 },
             };
-            let titulo_recortado =
-                recortar_titulo_barra(&texto_titulo, ancho_titulo_barra, window);
-            if !titulo_recortado.is_empty() {
-                Some(titulo_recortado)
-            } else if let Some((cantidad, _, _)) = resumen_categoria {
-                // Si no cabe ni el recorte, la categoría deja solo su número.
-                let numero = cantidad.to_string();
-                (ancho_texto_titulo(&numero, window) <= ancho_titulo_barra)
-                    .then_some(numero)
-            } else {
-                // En los detalles, el hueco mínimo se queda en el isotipo.
-                None
-            }
+            (!texto_titulo.is_empty()).then_some(texto_titulo)
         };
+        self.actualizar_titulo_barra(titulo_objetivo);
+        let titulo_texto = self.titulo_barra_texto.as_deref().and_then(|texto| {
+            let recortado = recortar_titulo_barra(texto, ancho_titulo_barra, window);
+            (!recortado.is_empty()).then_some(recortado)
+        });
+        let titulo: Option<AnyElement> = titulo_texto.map(|texto| {
+            let base = div()
+                .flex_1()
+                .min_w(px(0.0))
+                .pl(px(SEPARACION_ISO))
+                .overflow_hidden()
+                .font_family(familia_ui())
+                .text_size(px(TEXTO_M))
+                .text_color(color(paleta.acento))
+                .child(texto);
+            let generacion = self.titulo_barra_generacion;
+            match self.titulo_barra_fase {
+                FaseTituloBarra::Estable => base.into_any_element(),
+                FaseTituloBarra::Entrando => base
+                    .with_animation(
+                        SharedString::from(format!("titulo_barra_entra_{generacion}")),
+                        Animation::new(Duration::from_millis(MS_FUNDIDO_TITULO_BARRA))
+                            .with_easing(ease_out_quint()),
+                        |el, progreso| el.opacity(progreso),
+                    )
+                    .into_any_element(),
+                FaseTituloBarra::Saliendo => base
+                    .with_animation(
+                        SharedString::from(format!("titulo_barra_sale_{generacion}")),
+                        Animation::new(Duration::from_millis(MS_FUNDIDO_TITULO_BARRA))
+                            .with_easing(ease_out_quint()),
+                        |el, progreso| el.opacity(1.0 - progreso),
+                    )
+                    .into_any_element(),
+            }
+        });
 
         // Atrás: solo en vistas de detalle; al volver sigue montado hasta
         // terminar la animación inversa de 220 ms.
@@ -377,17 +440,7 @@ impl Raiz {
             .window_control_area(WindowControlArea::Drag)
             .child(isotipo);
         if let Some(titulo) = titulo {
-            zona_arrastre = zona_arrastre.child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .pl(px(SEPARACION_ISO))
-                    .overflow_hidden()
-                    .font_family(familia_ui())
-                    .text_size(px(TEXTO_M))
-                    .text_color(color(paleta.acento))
-                    .child(titulo),
-            );
+            zona_arrastre = zona_arrastre.child(titulo);
         }
         zona_izquierda = zona_izquierda.child(zona_arrastre);
 
@@ -604,7 +657,9 @@ impl Raiz {
             .px(px(PADDING_BARRA_TITULO))
             .bg(fondo_barra)
             .rounded_tl(px(radio_tarjeta))
-            .occlude()
+            // La rueda sobre la barra (incluida su zona de arrastre) desplaza el
+            // contenido de debajo; clics y hover siguen bloqueados.
+            .block_mouse_except_scroll()
             .child(zona_izquierda)
             .child(acciones)
             .into_any_element()
@@ -680,7 +735,10 @@ pub(super) fn oscurecido(valor: u32) -> u32 {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{oscurecido, recortar_titulo_barra_con, texto_categoria};
+    use super::{
+        decidir_transicion_titulo, oscurecido, recortar_titulo_barra_con, texto_categoria,
+    };
+    use crate::ui::raiz::FaseTituloBarra;
 
     fn diez_por_caracter(texto: &str) -> f32 {
         texto.chars().count() as f32 * 10.0
@@ -730,4 +788,48 @@ mod pruebas {
         assert_eq!(texto_categoria(2, "Álbum", "Álbumes"), "2 Álbumes");
     }
 
+    #[test]
+    fn el_titulo_de_la_barra_transiciona_al_aparecer_cambiar_y_salir() {
+        let (texto, fase, avanza) = decidir_transicion_titulo(
+            Some("Álbumes"),
+            None,
+            FaseTituloBarra::Estable,
+        );
+        assert_eq!(texto.as_deref(), Some("Álbumes"));
+        assert_eq!(fase, FaseTituloBarra::Entrando);
+        assert!(avanza);
+
+        let (texto, fase, avanza) = decidir_transicion_titulo(
+            Some("Canciones"),
+            Some("Álbumes"),
+            FaseTituloBarra::Estable,
+        );
+        assert_eq!(texto.as_deref(), Some("Canciones"));
+        assert_eq!(fase, FaseTituloBarra::Estable);
+        assert!(!avanza);
+
+        let (texto, fase, avanza) = decidir_transicion_titulo(
+            None,
+            Some("Canciones"),
+            FaseTituloBarra::Estable,
+        );
+        assert_eq!(texto.as_deref(), Some("Canciones"));
+        assert_eq!(fase, FaseTituloBarra::Saliendo);
+        assert!(avanza);
+
+        let (texto, fase, avanza) =
+            decidir_transicion_titulo(Some("Listas"), Some("Canciones"), FaseTituloBarra::Saliendo);
+        assert_eq!(texto.as_deref(), Some("Listas"));
+        assert_eq!(fase, FaseTituloBarra::Entrando);
+        assert!(avanza);
+
+        let (texto, fase, avanza) = decidir_transicion_titulo(
+            Some("Álbumes"),
+            Some("Álbumes"),
+            FaseTituloBarra::Estable,
+        );
+        assert_eq!(texto.as_deref(), Some("Álbumes"));
+        assert_eq!(fase, FaseTituloBarra::Estable);
+        assert!(!avanza);
+    }
 }

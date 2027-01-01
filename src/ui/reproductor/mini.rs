@@ -38,8 +38,8 @@ use crate::recursos::{
     RUTA_ISO_CINTA, RUTA_ISO_FONDO,
 };
 use crate::tema::{
-    ALTO_BARRA_TITULO, ALTO_ISO, ANCHO_CAMPO_PORCENTAJE, ANCHO_ISO, FAMILIA_UI, ICONO_M, ICONO_S,
-    LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE, PADDING_BARRA_TITULO, panel,
+    ALTO_BARRA_TITULO, ALTO_ISO, ANCHO_CAMPO_PORCENTAJE, ANCHO_ISO, AUMENTO_BOTON_PLAY, FAMILIA_UI,
+    ICONO_M, ICONO_S, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE, PADDING_BARRA_TITULO, panel,
 };
 
 pub const ANCHO_MINI: f32 = 360.0;
@@ -47,15 +47,17 @@ pub const ALTO_MINI: f32 = 160.0;
 /// Relleno del carril izquierdo (izquierda, derecha, arriba y abajo
 /// simétricos): fija su ancho junto al del botón más ancho.
 const RELLENO_COLUMNA_MINI: f32 = ESPACIO_S;
-/// Iconos y cajas del carril de la mini, agrupados con la escala general:
-/// transporte algo mayor que el de la barra grande y bocina en el estándar.
-const GAP_TRANSPORTE_MINI: f32 = 4.0;
-const LADO_TRANSPORTE_MINI: f32 = 36.0;
+/// Iconos y cajas del carril de la mini: transporte (anterior, siguiente y
+/// play/pausa) con la caja grande; bocina estándar.
+const GAP_TRANSPORTE_MINI: f32 = 2.0;
+const LADO_TRANSPORTE_MINI: f32 = LADO_BOTON_ICONO_GRANDE + AUMENTO_BOTON_PLAY;
 const EXTRA_TRANSPORTE_MINI: f32 = LADO_TRANSPORTE_MINI - LADO_BOTON_ICONO_GRANDE;
 const ANCHO_COLUMNA_VOLUMEN: f32 = LADO_TRANSPORTE_MINI + RELLENO_COLUMNA_MINI * 2.0;
+/// Relleno vertical del carril: deja sitio a tres transportes de 40 en 160.
+const RELLENO_VERTICAL_COLUMNA_MINI: f32 = 4.0;
 /// Altura de la capa de volumen bajo la bocina: llega hasta el borde inferior
 /// de la mini (incluye el relleno inferior, que se descuenta en el contenido).
-const ALTO_VOLUMEN_MINI: f32 = ALTO_MINI - RELLENO_COLUMNA_MINI - LADO_BOTON_ICONO;
+const ALTO_VOLUMEN_MINI: f32 = ALTO_MINI - RELLENO_VERTICAL_COLUMNA_MINI - LADO_BOTON_ICONO;
 /// Carril vertical de la mini 8 px más corto para que el thumb no toque el
 /// recorte del panel en los extremos.
 const LARGO_CARRIL_VOLUMEN_MINI: f32 =
@@ -1200,7 +1202,7 @@ impl Render for Mini {
             .flex_col()
             .items_center()
             .justify_between()
-            .py(px(RELLENO_COLUMNA_MINI))
+            .py(px(RELLENO_VERTICAL_COLUMNA_MINI))
             .flex_shrink_0()
             .child(
                 canvas(
@@ -1426,6 +1428,7 @@ impl Raiz {
                 return;
             }
             self.mini_handle = None;
+            self.dueno_mini = None;
         }
         if self.mini_abriendo {
             return;
@@ -1587,12 +1590,17 @@ impl Raiz {
                         }
                         // Refuerzo del tamaño compacto si el backend descartó las
                         // bounds por un cambio de monitor.
-                        let _ = manejador.update(cx, |_, window, _| {
-                            window.resize(tamano);
-                            crate::utils::ventana::fijar_tamano_fijo(window, ancho, alto);
-                            crate::utils::ventana::mostrar_ventana(window);
-                        });
+                        let dueno = manejador
+                            .update(cx, |_, window, _| {
+                                window.resize(tamano);
+                                crate::utils::ventana::fijar_tamano_fijo(window, ancho, alto);
+                                crate::utils::ventana::mostrar_ventana(window);
+                                crate::utils::ventana::identificador_nativo(window)
+                            })
+                            .ok()
+                            .flatten();
                         this.mini_handle = Some(manejador);
+                        this.dueno_mini = dueno;
                         // Algunos WM/WSLg ignoran el primer `_NET_WM_STATE_ABOVE`.
                         #[cfg(target_os = "linux")]
                         if pin {
@@ -1672,6 +1680,7 @@ impl Raiz {
         self.generacion_mini = self.generacion_mini.wrapping_add(1);
         self.mini_abriendo = false;
         self.mini_entity = None;
+        self.dueno_mini = None;
         self.ventana_visible = true;
         let foco = self.foco_raiz.clone();
         let _ = self.ventana_principal.update(cx, |_, window, cx| {
@@ -1748,7 +1757,7 @@ const _: fn() -> Ajustes = Ajustes::default;
 mod pruebas {
     use super::{
         ALTO_MINI, ANCHO_COLUMNA_VOLUMEN, ANCHO_MINI, GAP_TRANSPORTE_MINI, LADO_TRANSPORTE_MINI,
-        RELLENO_COLUMNA_MINI, origen_mini_en_area,
+        RELLENO_COLUMNA_MINI, RELLENO_VERTICAL_COLUMNA_MINI, origen_mini_en_area,
     };
     use crate::tema::LADO_BOTON_ICONO;
     use gpui::{Bounds, point, px, size};
@@ -1761,14 +1770,14 @@ mod pruebas {
 
     #[test]
     fn el_carril_de_la_mini_tiene_relleno_simetrico_y_cabe_en_alto() {
-        assert_eq!(LADO_TRANSPORTE_MINI, 36.0);
+        assert_eq!(LADO_TRANSPORTE_MINI, 40.0);
         assert_eq!(
             ANCHO_COLUMNA_VOLUMEN,
             LADO_TRANSPORTE_MINI + RELLENO_COLUMNA_MINI * 2.0
         );
         let bocina = LADO_BOTON_ICONO;
         let transportes = LADO_TRANSPORTE_MINI * 3.0 + GAP_TRANSPORTE_MINI * 2.0;
-        assert!(bocina + transportes <= ALTO_MINI - RELLENO_COLUMNA_MINI * 2.0);
+        assert!(bocina + transportes <= ALTO_MINI - RELLENO_VERTICAL_COLUMNA_MINI * 2.0);
     }
 
     #[test]

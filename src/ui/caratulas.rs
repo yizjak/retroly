@@ -344,6 +344,54 @@ pub fn portada_circular(caratula: &PathBuf, lado: f32, fondo: Hsla) -> Div {
         )
 }
 
+/// Portada cuadrada con esquinas pixeladas. Sin carátula pinta `icono` sobre
+/// `fondo`; con carátula recorta las esquinas con `fondo_pagina` al pintar.
+pub fn portada_pixelada(
+    caratula: Option<&PathBuf>,
+    lado: f32,
+    fondo: Hsla,
+    fondo_pagina: Hsla,
+    icono: &'static str,
+    color_icono: Hsla,
+) -> Div {
+    use crate::comps::pintura::recorte_esquinas_pixeladas;
+
+    let paso = crate::tema::RECORTE_BOTON_GRANDE;
+    let base = div()
+        .relative()
+        .size(px(lado))
+        .flex_shrink_0()
+        .bg(fondo);
+    let Some(ruta) = caratula else {
+        return base
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        svg()
+                            .path(icono)
+                            .size(px((lado * 0.25).clamp(24.0, 48.0)))
+                            .text_color(color_icono),
+                    ),
+            )
+            .child(recorte_esquinas_pixeladas(fondo_pagina, paso));
+    };
+
+    base.child(
+        img(ruta.clone())
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+            .with_animation(id_fundido(ruta), animacion_fundido(), |el, progreso| {
+                el.opacity(progreso)
+            }),
+    )
+    .child(recorte_esquinas_pixeladas(fondo_pagina, paso))
+}
+
 /// Portada con marco de 2 px del acento dibujado por fuera, sin cambiar el
 /// tamaño de maquetación de la portada.
 pub fn portada_con_marco(

@@ -30,6 +30,26 @@ pub(crate) fn franjas_silueta(
     ]
 }
 
+/// Rectángulos de las esquinas que quedan fuera de `franjas_silueta`.
+pub(crate) fn rects_esquinas_fuera(
+    ancho: f32,
+    alto: f32,
+    paso: f32,
+    mitad: f32,
+) -> Vec<(f32, f32, f32, f32)> {
+    let escalon = paso - mitad;
+    vec![
+        (0.0, 0.0, paso, mitad),
+        (0.0, mitad, mitad, escalon),
+        (ancho - paso, 0.0, paso, mitad),
+        (ancho - mitad, mitad, mitad, escalon),
+        (0.0, alto - paso, mitad, escalon),
+        (0.0, alto - mitad, paso, mitad),
+        (ancho - mitad, alto - paso, mitad, escalon),
+        (ancho - paso, alto - mitad, paso, mitad),
+    ]
+}
+
 /// Rectángulos del contorno pixelado de `silueta_pixelada`.
 pub(crate) fn bordes_marco(
     ancho: f32,
@@ -140,6 +160,36 @@ pub fn silueta_pixelada(color: Hsla, paso: f32) -> Div {
             canvas(
                 |_, _, _| {},
                 move |bounds, _, window, _| pintar_silueta(window, bounds, paso, color),
+            )
+            .absolute()
+            .top(px(0.0))
+            .left(px(0.0))
+            .w_full()
+            .h_full(),
+        )
+}
+
+/// Recorta las esquinas pixeladas de una caja pintando `color` en lo que queda
+/// fuera de `silueta_pixelada` (p. ej. para una carátula cuadrada).
+pub fn recorte_esquinas_pixeladas(color: Hsla, paso: f32) -> Div {
+    div()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .w_full()
+        .h_full()
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let (paso, mitad, _) = medidas_pixeladas(window, paso, 1.0);
+                    let ancho = f32::from(bounds.size.width);
+                    let alto = f32::from(bounds.size.height);
+                    let origen = origen_dispositivo(window, bounds.origin);
+                    for (x, y, w, h) in rects_esquinas_fuera(ancho, alto, paso, mitad) {
+                        pintar_rect(window, origen, x, y, w, h, color);
+                    }
+                },
             )
             .absolute()
             .top(px(0.0))
@@ -483,6 +533,7 @@ pub fn pintar_brillo_redondeado(
 mod pruebas {
     use super::{
         bordes_marco, franjas_silueta, puntos_brillo_redondeado, puntos_forma_boton,
+        rects_esquinas_fuera,
     };
 
     #[test]
@@ -499,6 +550,25 @@ mod pruebas {
                 }
             }
         }
+    }
+
+    #[test]
+    fn las_esquinas_fuera_cubren_solo_el_recorte() {
+        let (paso, mitad, _) = crate::tema::medidas_pixeladas_en_escala(4.0, 1.0, 1.5);
+        let ancho = 120.0;
+        let alto = 120.0;
+        let afuera = rects_esquinas_fuera(ancho, alto, paso, mitad);
+        for &(x, y, w, h) in &afuera {
+            assert!(x >= 0.0 && y >= 0.0);
+            assert!(x + w <= ancho + 1e-3 && y + h <= alto + 1e-3);
+        }
+        // (0, 0) queda fuera de la silueta y el centro dentro.
+        assert!(afuera.iter().any(|&(x, y, _, _)| x == 0.0 && y == 0.0));
+        let centro_x = ancho / 2.0;
+        let centro_y = alto / 2.0;
+        assert!(!afuera.iter().any(|&(x, y, w, h)| {
+            centro_x >= x && centro_x < x + w && centro_y >= y && centro_y < y + h
+        }));
     }
 
     #[test]

@@ -105,12 +105,12 @@ Latest [Releases](https://github.com/yizjak/retroly/releases/latest):
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows 10/11 x64 | [retroly.exe](https://github.com/yizjak/retroly/releases/latest/download/retroly.exe) | Per-user installer, no admin (`%LOCALAPPDATA%\Programs\Retroly`). |
-| Linux x86_64 | [retroly.appimage](https://github.com/yizjak/retroly/releases/latest/download/retroly.appimage) | `chmod +x retroly.appimage` and run it. |
-| Checksums | [SHA256SUMS.txt](https://github.com/yizjak/retroly/releases/latest/download/SHA256SUMS.txt) | `sha256sum -c SHA256SUMS.txt` or `certutil -hashfile retroly.exe SHA256`. |
+| Windows 10/11 x64 | `retroly_<version>.exe` | Per-user installer, no admin (`%LOCALAPPDATA%\Programs\Retroly`). |
+| Linux x86_64 | `retroly_<version>.appimage` | `chmod +x retroly_<version>.appimage` and run it. |
+| Checksums | [SHA256SUMS.txt](https://github.com/yizjak/retroly/releases/latest/download/SHA256SUMS.txt) | `sha256sum -c SHA256SUMS.txt` or `certutil -hashfile retroly_<version>.exe SHA256`. |
 
 - Binaries are **not signed**: Windows may show the SmartScreen warning ("More info → Run anyway").
-- **Linux**: requires X11/XWayland, `libvulkan1` with a Vulkan driver and glibc ≥ 2.35. If FUSE is missing (`libfuse2`/`libfuse2t64`), run `./retroly.appimage --appimage-extract-and-run`.
+- **Linux**: requires X11/XWayland, `libvulkan1` with a Vulkan driver and glibc ≥ 2.35. If FUSE is missing (`libfuse2`/`libfuse2t64`), run `./retroly_<version>.appimage --appimage-extract-and-run`.
 - The **Microsoft Store** version updates through the Store, not from inside the app.
 
 ## Running from source

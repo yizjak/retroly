@@ -128,11 +128,6 @@ impl TamanoBoton {
     }
 }
 
-/// Ancho aproximado de un texto con Kode Mono (monoespaciada).
-fn ancho_texto_estimado(tamano_fuente: f32, etiqueta: &str) -> f32 {
-    etiqueta.chars().count() as f32 * tamano_fuente * 0.62
-}
-
 /// Desfase óptico vertical del texto: GPUI centra la caja de línea
 /// (ascendente + descendente), pero la altura de mayúscula de Kode Mono
 /// sobresale ~0,05 em por arriba. Este desfase la baja al centro exacto.
@@ -174,11 +169,13 @@ pub struct BotonRetro {
     etiqueta: SharedString,
     icono: Option<&'static str>,
     icono_derecha: Option<&'static str>,
+    icono_derecha_girado: bool,
     colores: ColoresBoton,
     tamano: TamanoBoton,
+    ancho: Option<f32>,
+    justificar_entre: bool,
     deshabilitado: bool,
     etiqueta_accesible: Option<SharedString>,
-    ancho_reservado: Option<SharedString>,
     foco: Option<FocusHandle>,
     mano: bool,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
@@ -191,11 +188,13 @@ impl BotonRetro {
             etiqueta: etiqueta.into(),
             icono: None,
             icono_derecha: None,
+            icono_derecha_girado: false,
             colores: ColoresBoton::secundario(),
             tamano: TamanoBoton::Md,
+            ancho: None,
+            justificar_entre: false,
             deshabilitado: false,
             etiqueta_accesible: None,
-            ancho_reservado: None,
             foco: None,
             mano: false,
             on_click: None,
@@ -210,6 +209,24 @@ impl BotonRetro {
     /// Icono decorativo a la derecha del texto (enlaces externos).
     pub fn icono_derecha(mut self, ruta: &'static str) -> Self {
         self.icono_derecha = Some(ruta);
+        self
+    }
+
+    /// Gira 180° el icono derecho (flecha de desplegable abierto).
+    pub fn icono_derecha_girado(mut self, girado: bool) -> Self {
+        self.icono_derecha_girado = girado;
+        self
+    }
+
+    /// Ancho fijo del botón; sin él se ajusta al contenido.
+    pub fn ancho(mut self, ancho: f32) -> Self {
+        self.ancho = Some(ancho);
+        self
+    }
+
+    /// Separa la etiqueta a la izquierda y el icono a la derecha.
+    pub fn justificar_entre(mut self, justificar_entre: bool) -> Self {
+        self.justificar_entre = justificar_entre;
         self
     }
 
@@ -231,11 +248,6 @@ impl BotonRetro {
     /// Etiqueta accesible o tooltip sin cambiar el texto visible.
     pub fn etiqueta_accesible(mut self, etiqueta: impl Into<SharedString>) -> Self {
         self.etiqueta_accesible = Some(etiqueta.into());
-        self
-    }
-
-    pub fn reservar_ancho(mut self, etiqueta: impl Into<SharedString>) -> Self {
-        self.ancho_reservado = Some(etiqueta.into());
         self
     }
 
@@ -273,16 +285,6 @@ impl RenderOnce for BotonRetro {
         } else {
             padding_base
         };
-        let ancho_minimo = self.ancho_reservado.as_ref().map(|reservada| {
-            let ancho = ancho_texto_estimado(tamano_fuente, reservada)
-                .max(ancho_texto_estimado(tamano_fuente, &self.etiqueta));
-            let ancho_icono = if con_icono {
-                self.tamano.lado_icono() + SEPARACION_ICONO_TEXTO
-            } else {
-                0.0
-            };
-            px(ancho + ancho_icono + padding_base * 2.0)
-        });
 
         let paso = RECORTE_BOTON_GRANDE;
         let alfa = if self.deshabilitado { 0.5 } else { 1.0 };
@@ -351,7 +353,8 @@ impl RenderOnce for BotonRetro {
             .relative()
             .flex()
             .items_center()
-            .justify_center()
+            .when(self.justificar_entre, |el| el.w_full().justify_between())
+            .when(!self.justificar_entre, |el| el.justify_center())
             .when(separacion, |el| el.gap(px(SEPARACION_ICONO_TEXTO)))
             .text_size(px(tamano_fuente))
             .text_color(color_texto)
@@ -376,12 +379,22 @@ impl RenderOnce for BotonRetro {
             );
         }
         if let Some(icono) = self.icono_derecha {
+            let giro = transition(
+                format!("boton:{}:icono_derecha", self.id),
+                if self.icono_derecha_girado { 1.0_f32 } else { 0.0_f32 },
+                Transition::new(Duration::from_millis(MS_GIRO_ICONO)),
+                window,
+                cx,
+            );
             contenido = contenido.child(
                 svg()
                     .path(icono)
                     .size(lado_icono)
                     .flex_shrink_0()
-                    .text_color(color_texto),
+                    .text_color(color_texto)
+                    .with_transformation(gpui::Transformation::rotate(gpui::radians(
+                        std::f32::consts::PI * giro,
+                    ))),
             );
         }
 
@@ -393,15 +406,13 @@ impl RenderOnce for BotonRetro {
             .items_center()
             .justify_center()
             .h(px(alto))
+            .when_some(self.ancho, |el, ancho| el.w(px(ancho)))
             .px(px(padding_h))
             .flex_shrink_0()
             .when(self.mano, |el| el.cursor(CursorStyle::PointingHand))
             .when(self.deshabilitado, |el| el.opacity(0.5))
             .children(capas)
             .child(contenido);
-        if let Some(ancho) = ancho_minimo {
-            cont = cont.min_w(ancho);
-        }
         if let Some(foco) = self.foco.as_ref() {
             cont = cont.track_focus(foco);
             cont = cont.child(crate::comps::foco::observar_foco(foco.clone()));
@@ -457,6 +468,9 @@ impl RenderOnce for BotonRetro {
     }
 }
 
+/// Giro rápido de la flecha de un desplegable al abrir o cerrar.
+const MS_GIRO_ICONO: u64 = 160;
+
 /// Duración del cambio entre botón cuadrado y redondo del play/pausa.
 const MS_REDONDEZ_BOTON: u64 = 260;
 
@@ -480,6 +494,7 @@ pub struct BotonPixelado {
     giro: f32,
     recorte: f32,
     etiqueta: Option<SharedString>,
+    con_tooltip: bool,
     icono_hover: Option<u32>,
     fondo_hover: Option<u32>,
     fondo_persistente: bool,
@@ -509,6 +524,7 @@ impl BotonPixelado {
             giro: 0.0,
             recorte: RECORTE_BOTON,
             etiqueta: None,
+            con_tooltip: false,
             icono_hover: None,
             fondo_hover: None,
             fondo_persistente: false,
@@ -561,6 +577,12 @@ impl BotonPixelado {
 
     pub fn etiqueta(mut self, etiqueta: impl Into<SharedString>) -> Self {
         self.etiqueta = Some(etiqueta.into());
+        self
+    }
+
+    /// Muestra la etiqueta como tooltip al pasar el ratón.
+    pub fn tooltip(mut self) -> Self {
+        self.con_tooltip = true;
         self
     }
 
@@ -881,6 +903,9 @@ impl RenderOnce for BotonPixelado {
             boton = boton.child(crate::comps::foco::observar_foco(foco.clone()));
         }
         if let Some(etiqueta) = self.etiqueta.clone() {
+            if self.con_tooltip {
+                boton = boton.tooltip_anclado(etiqueta.clone());
+            }
             boton = boton.aria_label(etiqueta);
         }
         if self.deshabilitado {
@@ -930,29 +955,58 @@ impl RenderOnce for BotonPixelado {
 }
 
 // Medidas del interruptor.
-const ANCHO_INTERRUPTOR: f32 = 30.0;
-const ALTO_INTERRUPTOR: f32 = 15.0;
-const THUMB: f32 = 9.0;
+const ANCHO_INTERRUPTOR: f32 = 34.0;
+const ALTO_INTERRUPTOR: f32 = 18.0;
+const THUMB: f32 = 10.0;
 const MARGEN_INTERRUPTOR: f32 = 4.0;
+const ANCHO_INTERRUPTOR_PEQUENO: f32 = 30.0;
+const ALTO_INTERRUPTOR_PEQUENO: f32 = 15.0;
+const THUMB_PEQUENO: f32 = 9.0;
 const RECORTE_ESCALON: f32 = 4.0;
 const RECORTE_THUMB: f32 = 2.0;
 const MS_DESLIZAR: u64 = 150;
 
-/// Posición y tamaño del thumb del interruptor para un avance `0..=1`.
-pub(crate) fn thumb_en(avance: f32) -> (f32, f32, f32) {
-    let t = avance.clamp(0.0, 1.0);
-    let x_final = ANCHO_INTERRUPTOR - THUMB - MARGEN_INTERRUPTOR;
-    let x = MARGEN_INTERRUPTOR + (x_final - MARGEN_INTERRUPTOR) * t;
-    ((ALTO_INTERRUPTOR - THUMB) / 2.0, x, THUMB)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TamanoInterruptor {
+    Normal,
+    Pequeno,
 }
 
-/// Interruptor retro de 30 × 15 px con thumb deslizante animado.
+impl TamanoInterruptor {
+    fn medidas(self) -> (f32, f32, f32, f32) {
+        match self {
+            Self::Normal => (
+                ANCHO_INTERRUPTOR,
+                ALTO_INTERRUPTOR,
+                THUMB,
+                MARGEN_INTERRUPTOR,
+            ),
+            Self::Pequeno => (
+                ANCHO_INTERRUPTOR_PEQUENO,
+                ALTO_INTERRUPTOR_PEQUENO,
+                THUMB_PEQUENO,
+                MARGEN_INTERRUPTOR,
+            ),
+        }
+    }
+
+    fn thumb_en(self, avance: f32) -> (f32, f32, f32) {
+        let (ancho, alto, thumb, margen) = self.medidas();
+        let t = avance.clamp(0.0, 1.0);
+        let x_final = ancho - thumb - margen;
+        let x = margen + (x_final - margen) * t;
+        ((alto - thumb) / 2.0, x, thumb)
+    }
+}
+
+/// Interruptor retro con thumb deslizante animado.
 #[derive(IntoElement)]
 pub struct Interruptor {
     id: SharedString,
     etiqueta: Option<SharedString>,
     activo: bool,
     enfocable: bool,
+    tamano: TamanoInterruptor,
     foco: Option<FocusHandle>,
     pista_activa: u32,
     pista_apagada: u32,
@@ -967,6 +1021,7 @@ impl Interruptor {
             etiqueta: None,
             activo,
             enfocable: true,
+            tamano: TamanoInterruptor::Normal,
             foco: None,
             pista_activa: crate::tema::acento(),
             pista_apagada: crate::tema::borde(),
@@ -982,13 +1037,14 @@ impl Interruptor {
         self
     }
 
-    pub fn enfocable(mut self, enfocable: bool) -> Self {
-        self.enfocable = enfocable;
+    pub fn foco(mut self, foco: FocusHandle) -> Self {
+        self.foco = Some(foco);
         self
     }
 
-    pub fn foco(mut self, foco: FocusHandle) -> Self {
-        self.foco = Some(foco);
+    /// Tamaño compacto original (BUCLE de la cola).
+    pub fn pequeno(mut self) -> Self {
+        self.tamano = TamanoInterruptor::Pequeno;
         self
     }
 
@@ -1017,7 +1073,8 @@ impl RenderOnce for Interruptor {
             window,
             cx,
         );
-        let (arriba, x, lado) = thumb_en(avance);
+        let (ancho, alto, _, _) = self.tamano.medidas();
+        let (arriba, x, lado) = self.tamano.thumb_en(avance);
         let pista = if self.activo {
             self.pista_activa
         } else {
@@ -1032,8 +1089,8 @@ impl RenderOnce for Interruptor {
         let mut cont = div()
             .id(self.id.clone())
             .relative()
-            .w(px(ANCHO_INTERRUPTOR))
-            .h(px(ALTO_INTERRUPTOR))
+            .w(px(ancho))
+            .h(px(alto))
             .flex_shrink_0()
             .child(silueta_pixelada(crate::ui::tema::color(pista), RECORTE_ESCALON))
             .child(marco_pixelado(
@@ -1246,7 +1303,8 @@ pub fn con_tooltip_div(
 #[cfg(test)]
 mod pruebas {
     use super::{
-        MARGEN_INTERRUPTOR, THUMB, desfase_vertical_optico, radio_redondez, thumb_en,
+        ALTO_INTERRUPTOR, ANCHO_INTERRUPTOR, MARGEN_INTERRUPTOR, THUMB, TamanoInterruptor,
+        desfase_vertical_optico, radio_redondez,
     };
 
     #[test]
@@ -1267,17 +1325,24 @@ mod pruebas {
 
     #[test]
     fn el_thumb_del_interruptor_llega_a_los_dos_extremos() {
-        let (y_off, x_off, lado_off) = thumb_en(0.0);
+        let normal = TamanoInterruptor::Normal;
+        let (y_off, x_off, lado_off) = normal.thumb_en(0.0);
         assert_eq!(lado_off, THUMB);
         assert_eq!(x_off, MARGEN_INTERRUPTOR);
-        assert!((y_off - (15.0 - THUMB) / 2.0).abs() < 1e-4);
+        assert!((y_off - (ALTO_INTERRUPTOR - THUMB) / 2.0).abs() < 1e-4);
 
-        let (y_on, x_on, lado_on) = thumb_en(1.0);
+        let (y_on, x_on, lado_on) = normal.thumb_en(1.0);
         assert_eq!(lado_on, THUMB);
-        assert_eq!(x_on, 30.0 - THUMB - MARGEN_INTERRUPTOR);
-        assert!((y_on - (15.0 - THUMB) / 2.0).abs() < 1e-4);
+        assert_eq!(x_on, ANCHO_INTERRUPTOR - THUMB - MARGEN_INTERRUPTOR);
+        assert!((y_on - (ALTO_INTERRUPTOR - THUMB) / 2.0).abs() < 1e-4);
 
-        assert_eq!(thumb_en(-2.0), thumb_en(0.0));
-        assert_eq!(thumb_en(4.0), thumb_en(1.0));
+        assert_eq!(normal.thumb_en(-2.0), normal.thumb_en(0.0));
+        assert_eq!(normal.thumb_en(4.0), normal.thumb_en(1.0));
+
+        // El BUCLE de la cola conserva el tamaño compacto original (30×15).
+        let pequeno = TamanoInterruptor::Pequeno;
+        assert_eq!(pequeno.medidas(), (30.0, 15.0, 9.0, 4.0));
+        assert_eq!(pequeno.thumb_en(0.0), (3.0, 4.0, 9.0));
+        assert_eq!(pequeno.thumb_en(1.0), (3.0, 17.0, 9.0));
     }
 }

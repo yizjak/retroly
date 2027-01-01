@@ -4,15 +4,15 @@
 //! solo se pinta el marco del tema y se ofrece el helper para abrir un editor
 //! con el caret al final.
 
-use crate::tema::{ALTO_CAMPO, TEXTO_M};
-use crate::tema::{ESPACIO_M};
-use gpui::{App, Entity, Hsla, IntoElement, Window};
+use crate::tema::{ALTO_CAMPO, RADIO_CAMPO, TEXTO_M};
+use crate::tema::{ESPACIO_M, ESPACIO_S};
+use gpui::{App, Div, Entity, FocusHandle, Hsla, IntoElement, Window, div};
 use crate::comps::tokens::px;
 use gpui::prelude::*;
 use gpui_base::input::{Input, InputBase, InputEditorStyle, InputState};
 pub use gpui_base::input::Position;
 
-use crate::comps::tokens::{borde, familia_ui, panel_alt, texto};
+use crate::comps::tokens::{borde, familia_ui, panel, panel_alt, texto};
 
 /// Crea un estado de entrada de una línea con valor y placeholder.
 pub fn nuevo_estado(
@@ -97,10 +97,54 @@ pub fn campo_texto(
 ) -> impl IntoElement {
     campo_base(id, estado, acento, cx)
         .px(px(ESPACIO_M))
-        .rounded(px(6.0))
-        .border_1()
+        .rounded(px(RADIO_CAMPO))
+        .border_2()
         .border_color(borde())
         .bg(panel_alt())
+}
+
+/// Campo de texto de formulario: fondo del panel y borde de 2 px que se tiñe
+/// con el acento al recibir el foco.
+pub fn campo_formulario(
+    id: impl Into<gpui::ElementId>,
+    estado: &Entity<InputState>,
+    foco: FocusHandle,
+    enfocado: bool,
+    acento: Hsla,
+    cx: &mut App,
+) -> impl IntoElement {
+    div()
+        .relative()
+        .w_full()
+        .px(px(ESPACIO_M))
+        .rounded(px(RADIO_CAMPO))
+        .border_2()
+        .border_color(if enfocado { acento } else { borde() })
+        .bg(panel())
+        .child(campo_base(id, estado, acento, cx))
+        .child(crate::comps::foco::observar_foco(foco))
+}
+
+/// Fila de formulario al estilo de Ajustes: etiqueta a la izquierda y control
+/// a la derecha dentro de una tarjeta agrupada.
+pub fn fila_campo(etiqueta: impl IntoElement, control: impl IntoElement) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(ESPACIO_M))
+        .px(px(ESPACIO_S))
+        .py(px(ESPACIO_S))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(px(TEXTO_M))
+                .text_color(texto())
+                .child(etiqueta),
+        )
+        .child(control)
 }
 
 #[cfg(test)]

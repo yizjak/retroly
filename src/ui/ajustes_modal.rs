@@ -1,8 +1,9 @@
 //! Modal de ajustes.
 
 use crate::tema::{
-    ALTO_DESPLEGABLE, ALTO_ISO_CREDITOS, ALTO_TITULO_PARALLAX, ANCHO_ISO_CREDITOS, ICONO_L,
-    ICONO_M, ICONO_S, LADO_BOTON_QUITAR, TEXTO_L, TEXTO_M, TEXTO_S,
+    ALTO_ISO_CREDITOS, ALTO_TITULO_PARALLAX, ANCHO_ISO_CREDITOS, ANCHO_SELECTOR_BUSQUEDA,
+    ICONO_L, ICONO_M, ICONO_S, LADO_BOTON_QUITAR, RADIO_GRUPO_AJUSTES, RADIO_SEGMENTO,
+    RADIO_SEGMENTO_ACTIVO, TEXTO_L, TEXTO_M, TEXTO_S,
 };
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, CursorStyle, Div,
+    Animation, AnimationExt as _, AnyElement, App, Bounds, ClickEvent, Context, Div,
     FocusHandle, Font, FontStyle, Hsla, IntoElement, MouseButton, ParentElement, Pixels,
     SharedString, Stateful, Styled, TextRun, Window, canvas, div, ease_out_quint, svg,
 };
@@ -23,6 +24,8 @@ use crate::ajustes::{
 };
 use crate::coleccion::escaner;
 use crate::comps::controles::{BotonRetro, ColoresBoton, Interruptor, TamanoBoton};
+use crate::comps::deslizador::Deslizador;
+use crate::comps::pestanas::{BarraPestanas, Pestana};
 use crate::ui::actualizacion::FaseActualizacion;
 use crate::comps::overlays::{
     CajaDespliegue, EsquinaDespliegue, acciones_modal, alto_modal, boton_cancelar,
@@ -42,18 +45,19 @@ use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{
     RUTA_ICONO_CARPETA, RUTA_ICONO_CORA, RUTA_ICONO_ENLACE,
     RUTA_ICONO_FLECHA_ABAJO, RUTA_ICONO_GUARDAR, RUTA_ICONO_MAS, RUTA_ICONO_QUITAR,
-    RUTA_ICONO_TRADUCIR, RUTA_ISO_BRILLO, RUTA_ISO_CINTA, RUTA_ISO_FONDO,
+    RUTA_ICONO_SELECCIONAR_LLENO, RUTA_ICONO_TRADUCIR, RUTA_ISO_BRILLO, RUTA_ISO_CINTA,
+    RUTA_ISO_FONDO,
 };
 use crate::tema::{
     acento as acento_tema, borde as borde_tema, panel as panel_tema, panel_alt as panel_alt_tema,
     peligro as peligro_tema, texto as texto_tema, texto_tenue as texto_tenue_tema,
 };
 
-/// Alto de cada tarjeta del grupo de áreas de color y separación entre ellas
-/// para que el despliegue mida su alto.
-const ALTO_TARJETA_COLOR: f32 = 84.0;
-const SEPARACION_TARJETAS: f32 = ESPACIO_S;
-const ALTO_TARJETAS: f32 = 4.0 * ALTO_TARJETA_COLOR + 3.0 * SEPARACION_TARJETAS;
+/// Alto de cada fila del grupo de áreas de color (el despliegue mide su alto).
+const ALTO_FILA_AREA: f32 = 36.0;
+/// Relleno interior de los grupos segmentados de Ajustes.
+const RELLENO_GRUPO_AJUSTES: f32 = 3.0;
+const ALTO_TARJETAS: f32 = 4.0 * ALTO_FILA_AREA + 4.0;
 /// Duración del despliegue y la contracción del grupo de tarjetas.
 const MS_TARJETAS: u64 = 200;
 
@@ -61,14 +65,14 @@ const ENLACE_WEB: &str = "https://yizjak.com";
 const ENLACE_PRIVACIDAD: &str = "http://yizjak.com/retroly_doc";
 
 /// Medidas de los desplegables de Ajustes.
-const ALTO_OPCION_DESPLEGABLE: f32 = 28.0;
 const MARGEN_PANEL_DESPLEGABLE: f32 = ESPACIO_S;
 const PADDING_LATERAL_OPCION: f32 = ESPACIO_S;
 const PADDING_PANEL_DESPLEGABLE: f32 = ESPACIO_S;
+const PADDING_TRIGGER_DESPLEGABLE: f32 = ESPACIO_M;
 const ANCHO_FLECHA_DESPLEGABLE: f32 = ICONO_M;
 const SEPARACION_TRIGGER_DESPLEGABLE: f32 = ESPACIO_S;
 const BORDE_DESPLEGABLE: f32 = 2.0;
-pub(super) const ETIQUETAS_IDIOMA: [&str; 4] = ["AUTO", "ESPAÑOL", "ENGLISH", "中文"];
+pub(super) const ETIQUETAS_IDIOMA: [&str; 4] = ["Auto", "Español", "English", "中文"];
 
 /// Ancho real del texto de una opción del desplegable (fuente UI, `TEXTO_M`).
 fn ancho_texto_desplegable(texto: &str, window: &Window) -> f32 {
@@ -104,26 +108,37 @@ fn ancho_maximo_opciones(campo: DesplegableAjustes, window: &Window) -> f32 {
         .fold(0.0f32, f32::max)
 }
 
-/// Ancho del disparador: cabe la opción más larga, la flecha y los rellenos.
-pub(super) fn ancho_trigger_desplegable(campo: DesplegableAjustes, window: &Window) -> f32 {
-    ancho_maximo_opciones(campo, window)
-        + PADDING_LATERAL_OPCION * 2.0
+/// Ancho común de los disparadores: cabe la opción más larga de cualquiera
+/// de los desplegables, la flecha y los rellenos.
+pub(super) fn ancho_trigger_desplegable(window: &Window) -> f32 {
+    let texto = [DesplegableAjustes::Idioma, DesplegableAjustes::Categoria]
+        .into_iter()
+        .map(|campo| ancho_maximo_opciones(campo, window))
+        .fold(0.0f32, f32::max);
+    texto
+        + PADDING_TRIGGER_DESPLEGABLE * 2.0
         + ANCHO_FLECHA_DESPLEGABLE
         + SEPARACION_TRIGGER_DESPLEGABLE
         + BORDE_DESPLEGABLE
 }
 
-/// Ancho del panel abierto: el texto más largo más los rellenos de opción y panel.
+/// Ancho del panel abierto: lo que necesita el texto más largo más el check,
+/// con el mínimo de la caja de búsqueda.
 fn ancho_panel_desplegable(campo: DesplegableAjustes, window: &Window) -> f32 {
-    ancho_maximo_opciones(campo, window)
+    let necesario = ancho_maximo_opciones(campo, window)
         + PADDING_LATERAL_OPCION * 2.0
+        + ANCHO_FLECHA_DESPLEGABLE
+        + SEPARACION_TRIGGER_DESPLEGABLE
         + PADDING_PANEL_DESPLEGABLE * 2.0
-        + BORDE_DESPLEGABLE
+        + BORDE_DESPLEGABLE * 3.0
+        + ESPACIO_S;
+    necesario.max(ANCHO_SELECTOR_BUSQUEDA)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PestanaAjustes {
     General,
+    Reproductor,
     Carpetas,
     App,
 }
@@ -183,7 +198,6 @@ pub(super) fn siguiente_fase_cinta_iso(
 pub(super) enum DesplegableAjustes {
     Idioma,
     Categoria,
-    Escala,
 }
 
 impl DesplegableAjustes {
@@ -192,7 +206,6 @@ impl DesplegableAjustes {
         match self {
             Self::Idioma => ETIQUETAS_IDIOMA.len(),
             Self::Categoria => 6,
-            Self::Escala => EscalaInterfaz::TODAS.len(),
         }
     }
 
@@ -214,10 +227,6 @@ impl DesplegableAjustes {
             .into_iter()
             .map(|clave| SharedString::from(cadena(clave)))
             .collect(),
-            Self::Escala => EscalaInterfaz::TODAS
-                .into_iter()
-                .map(|escala| SharedString::from(format!("{}%", escala.porcentaje())))
-                .collect(),
         }
     }
 }
@@ -278,26 +287,32 @@ fn aplicar_opcion_desplegable(
         DesplegableAjustes::Categoria => {
             ajustes.categoria_inicial = categoria_desde_indice(indice)
         }
-        DesplegableAjustes::Escala => {
-            ajustes.escala_ui = EscalaInterfaz::desde_indice(indice)
-        }
     }
+}
+
+/// Escala correspondiente al paso más cercano a una fracción `0..=1`.
+fn escala_desde_fraccion(fraccion: f32) -> EscalaInterfaz {
+    let pasos = EscalaInterfaz::TODAS.len();
+    let indice = (fraccion.clamp(0.0, 1.0) * (pasos - 1) as f32).round() as usize;
+    EscalaInterfaz::desde_indice(indice)
 }
 
 pub(super) struct EstadoAjustes {
     pub pestana: PestanaAjustes,
     pub carpetas_borrador: Vec<PathBuf>,
     pub nivel_colores: ModoColores,
+    pub escala_previa: Option<EscalaInterfaz>,
     pub dialogo: Option<DialogoAjustes>,
     pub scroll: gpui::ScrollHandle,
+    pub scroll_pestanas: gpui::ScrollHandle,
     pub foco_panel: FocusHandle,
     pub foco_cerrar: FocusHandle,
     pub foco_general: FocusHandle,
+    pub foco_reproductor: FocusHandle,
     pub foco_carpetas: FocusHandle,
     pub foco_app: FocusHandle,
     pub focos_tema: [FocusHandle; 3],
     pub foco_escala: FocusHandle,
-    pub focos_escala_opcion: [FocusHandle; 5],
     pub foco_idioma: FocusHandle,
     pub focos_idioma_opcion: [FocusHandle; 4],
     pub foco_categoria: FocusHandle,
@@ -312,12 +327,17 @@ pub(super) struct EstadoAjustes {
     pub foco_detectar: FocusHandle,
     pub foco_reindexar: FocusHandle,
     pub foco_resplandor: FocusHandle,
-    pub foco_movimiento: FocusHandle,
+    pub foco_pildora_barra: FocusHandle,
+    pub foco_pildora_casetera: FocusHandle,
+    pub foco_desenfoque: FocusHandle,
+    pub foco_bobinas: FocusHandle,
     pub foco_mica: FocusHandle,
     pub foco_asociar_interruptor: FocusHandle,
     pub foco_asociar: FocusHandle,
     pub focos_nivel: [FocusHandle; 3],
     pub focos_areas: [FocusHandle; 4],
+    pub focos_carpetas: [FocusHandle; ajustes::MAX_CARPETAS],
+    pub focos_carpeta_quitar: [FocusHandle; ajustes::MAX_CARPETAS],
     pub foco_cache: FocusHandle,
     pub foco_restablecer: FocusHandle,
     pub foco_resetear: FocusHandle,
@@ -349,16 +369,18 @@ impl EstadoAjustes {
             pestana: PestanaAjustes::General,
             carpetas_borrador: ajustes.carpetas(),
             nivel_colores: ajustes.modo_colores(),
+            escala_previa: None,
             dialogo: None,
             scroll: gpui::ScrollHandle::new(),
+            scroll_pestanas: gpui::ScrollHandle::new(),
             foco_panel: cx.focus_handle(),
             foco_cerrar: tab(),
             foco_general: tab(),
+            foco_reproductor: tab(),
             foco_carpetas: tab(),
             foco_app: tab(),
             focos_tema: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             foco_escala: tab(),
-            focos_escala_opcion: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             foco_idioma: tab(),
             focos_idioma_opcion: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             foco_categoria: tab(),
@@ -373,12 +395,17 @@ impl EstadoAjustes {
             foco_detectar: tab(),
             foco_reindexar: tab(),
             foco_resplandor: tab(),
-            foco_movimiento: tab(),
+            foco_pildora_barra: tab(),
+            foco_pildora_casetera: tab(),
+            foco_desenfoque: tab(),
+            foco_bobinas: tab(),
             foco_mica: tab(),
             foco_asociar_interruptor: tab(),
             foco_asociar: tab(),
             focos_nivel: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             focos_areas: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            focos_carpetas: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            focos_carpeta_quitar: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             foco_cache: tab(),
             foco_restablecer: tab(),
             foco_resetear: tab(),
@@ -478,6 +505,9 @@ impl Raiz {
         escala: EscalaInterfaz,
         cx: &mut Context<Self>,
     ) {
+        if let Some(modal) = self.ajustes_modal.as_mut() {
+            modal.escala_previa = None;
+        }
         if self.ajustes.escala_ui == escala {
             return;
         }
@@ -519,7 +549,7 @@ impl Raiz {
             return;
         }
         let actual = self.ajustes.carpeta_musica.clone();
-        let dueno = self.dueno_dialogos(cx);
+        let dueno = self.dueno_dialogos();
         self.eligiendo_carpeta = true;
         cx.spawn(async move |this, cx| {
             let elegida = cx
@@ -1002,7 +1032,7 @@ impl Raiz {
         self.ultima_paleta_interfaz = None;
         self.ultima_paleta_pantalla = None;
         crate::utils::persistencia::limpiar_cache();
-        self.volcar_ajustes_ahora();
+        self.volcar_datos_ahora();
         self.ajustes_modal = None;
         cx.restart();
     }
@@ -1039,7 +1069,7 @@ impl Raiz {
                 siguiente,
             } => {
                 let carpeta = self.ajustes.carpeta_musica.clone();
-                let dueno = self.dueno_dialogos(cx);
+                let dueno = self.dueno_dialogos();
                 let respaldos_dialogo = respaldos.clone();
                 let siguiente_dialogo = siguiente.clone();
                 cx.spawn(async move |this, cx| {
@@ -1164,10 +1194,6 @@ impl Raiz {
                             modal.foco_categoria.clone(),
                             modal.focos_categoria_opcion.to_vec(),
                         ),
-                        DesplegableAjustes::Escala => (
-                            modal.foco_escala.clone(),
-                            modal.focos_escala_opcion.to_vec(),
-                        ),
                     };
                     (
                         campo,
@@ -1253,6 +1279,25 @@ impl Raiz {
             self.mover_foco_ajustes(mods.shift, window, cx);
             return;
         }
+        if sin_mods
+            && matches!(clave, "left" | "right" | "home" | "end")
+            && self
+                .ajustes_modal
+                .as_ref()
+                .is_some_and(|modal| modal.foco_escala.is_focused(window))
+        {
+            let escala = match clave {
+                "left" => self.ajustes.escala_ui.anterior(),
+                "right" => self.ajustes.escala_ui.siguiente(),
+                "home" => EscalaInterfaz::desde_indice(0),
+                _ => EscalaInterfaz::desde_indice(EscalaInterfaz::TODAS.len() - 1),
+            };
+            if let Some(modal) = self.ajustes_modal.as_mut() {
+                modal.escala_previa = None;
+            }
+            self.aplicar_escala_ui(escala, cx);
+            return;
+        }
         if matches!(clave, "up" | "down" | "left" | "right") && sin_mods {
             self.mover_foco_ajustes(matches!(clave, "up" | "left"), window, cx);
             return;
@@ -1282,6 +1327,8 @@ impl Raiz {
         // Activa el control enfocado.
         if modal.foco_general.is_focused(window) {
             self.cambiar_pestana_ajustes(PestanaAjustes::General, cx);
+        } else if modal.foco_reproductor.is_focused(window) {
+            self.cambiar_pestana_ajustes(PestanaAjustes::Reproductor, cx);
         } else if modal.foco_carpetas.is_focused(window) {
             self.cambiar_pestana_ajustes(PestanaAjustes::Carpetas, cx);
         } else if modal.foco_app.is_focused(window) {
@@ -1309,16 +1356,27 @@ impl Raiz {
             if let Some(foco) = foco {
                 window.focus(&foco, cx);
             }
-        } else if modal.foco_escala.is_focused(window) {
-            let indice = self.ajustes.escala_ui.indice();
-            self.abrir_desplegable_ajustes(DesplegableAjustes::Escala, cx);
-            let foco = self
-                .ajustes_modal
-                .as_ref()
-                .and_then(|m| m.focos_escala_opcion.get(indice).cloned());
-            if let Some(foco) = foco {
-                window.focus(&foco, cx);
+        } else if let Some(indice) = modal.focos_carpetas.iter().position(|f| f.is_focused(window)) {
+            self.anadir_carpeta_ajustes(Some(indice), cx);
+        } else if let Some(indice) = modal
+            .focos_carpeta_quitar
+            .iter()
+            .position(|f| f.is_focused(window))
+        {
+            let mut quitada = false;
+            if let Some(modal) = self.ajustes_modal.as_mut() {
+                quitada = ajustes::quitar_carpeta_borrador(&mut modal.carpetas_borrador, indice);
             }
+            if quitada {
+                let foco = self
+                    .ajustes_modal
+                    .as_ref()
+                    .map(|modal| modal.foco_agregar.clone());
+                if let Some(foco) = foco {
+                    window.focus(&foco, cx);
+                }
+            }
+            cx.notify();
         } else if modal.foco_detectar.is_focused(window) {
             let activo = !self.ajustes.detectar_cambios;
             self.alternar_deteccion(activo, cx);
@@ -1328,8 +1386,20 @@ impl Raiz {
             self.ajustes.efecto_resplandor = !self.ajustes.efecto_resplandor;
             self.persistir_ajustes(cx);
             cx.notify();
-        } else if modal.foco_movimiento.is_focused(window) {
-            self.ajustes.movimiento_sonidos = !self.ajustes.movimiento_sonidos;
+        } else if modal.foco_pildora_barra.is_focused(window) {
+            self.ajustes.pildora_barra = !self.ajustes.pildora_barra;
+            self.persistir_ajustes(cx);
+            cx.notify();
+        } else if modal.foco_pildora_casetera.is_focused(window) {
+            self.ajustes.pildora_casetera = !self.ajustes.pildora_casetera;
+            self.persistir_ajustes(cx);
+            cx.notify();
+        } else if modal.foco_desenfoque.is_focused(window) {
+            self.ajustes.desenfoque_barra = !self.ajustes.desenfoque_barra;
+            self.persistir_ajustes(cx);
+            cx.notify();
+        } else if modal.foco_bobinas.is_focused(window) {
+            self.ajustes.bobinas = !self.ajustes.bobinas;
             self.persistir_ajustes(cx);
             cx.notify();
         } else if modal.foco_mica.is_focused(window) {
@@ -1417,6 +1487,7 @@ impl Raiz {
             focos.push(modal.foco_dialogo_cerrar.clone());
         } else {
             focos.push(modal.foco_general.clone());
+            focos.push(modal.foco_reproductor.clone());
             focos.push(modal.foco_carpetas.clone());
             focos.push(modal.foco_app.clone());
             if modal.pestana == PestanaAjustes::General {
@@ -1428,8 +1499,6 @@ impl Raiz {
                 if modal.nivel_colores == ModoColores::Personalizado {
                     focos.extend(modal.focos_areas.iter().cloned());
                 }
-                focos.push(modal.foco_resplandor.clone());
-                focos.push(modal.foco_movimiento.clone());
                 if cfg!(windows) {
                     focos.push(modal.foco_mica.clone());
                 }
@@ -1440,13 +1509,42 @@ impl Raiz {
                 focos.push(modal.foco_cache.clone());
                 focos.push(modal.foco_restablecer.clone());
                 focos.push(modal.foco_resetear.clone());
+            } else if modal.pestana == PestanaAjustes::Reproductor {
+                focos.push(modal.foco_pildora_barra.clone());
+                focos.push(modal.foco_desenfoque.clone());
+                focos.push(modal.foco_pildora_casetera.clone());
+                focos.push(modal.foco_resplandor.clone());
+                focos.push(modal.foco_bobinas.clone());
             } else if modal.pestana == PestanaAjustes::Carpetas {
-                focos.push(modal.foco_agregar.clone());
-                focos.push(modal.foco_defecto.clone());
-                focos.push(modal.foco_cancelar.clone());
-                focos.push(modal.foco_aplicar.clone());
+                let carpetas = &modal.carpetas_borrador;
+                let eligiendo = self.eligiendo_carpeta;
+                let hay_cambios = *carpetas != self.ajustes.carpetas();
+                let puede_agregar = carpetas.len() < ajustes::MAX_CARPETAS;
+                let por_defecto = ajustes::carpeta_musica_por_defecto();
+                let por_defecto_disponible =
+                    por_defecto.is_dir() && !carpetas.contains(&por_defecto) && puede_agregar;
+                for indice in 0..carpetas.len() {
+                    if let Some(foco) = modal.focos_carpetas.get(indice) {
+                        focos.push(foco.clone());
+                    }
+                    if let Some(foco) = modal.focos_carpeta_quitar.get(indice) {
+                        focos.push(foco.clone());
+                    }
+                }
+                if puede_agregar && !eligiendo {
+                    focos.push(modal.foco_agregar.clone());
+                }
+                if por_defecto_disponible && !eligiendo {
+                    focos.push(modal.foco_defecto.clone());
+                }
+                if hay_cambios && !eligiendo {
+                    focos.push(modal.foco_cancelar.clone());
+                    focos.push(modal.foco_aplicar.clone());
+                }
                 focos.push(modal.foco_detectar.clone());
-                focos.push(modal.foco_reindexar.clone());
+                if !modal.escaneando && !hay_cambios {
+                    focos.push(modal.foco_reindexar.clone());
+                }
             } else {
                 focos.extend(modal.foco_enlaces.iter().cloned());
                 if !crate::utils::actualizacion::es_tienda() {
@@ -1497,8 +1595,10 @@ impl Raiz {
             foco_panel,
             foco_cerrar,
             foco_general,
+            foco_reproductor,
             foco_carpetas,
             foco_app,
+            scroll_pestanas,
             scroll_handle,
             dialogo_actual,
             foco_dialogo_cancelar,
@@ -1515,8 +1615,10 @@ impl Raiz {
                 modal.foco_panel.clone(),
                 modal.foco_cerrar.clone(),
                 modal.foco_general.clone(),
+                modal.foco_reproductor.clone(),
                 modal.foco_carpetas.clone(),
                 modal.foco_app.clone(),
+                modal.scroll_pestanas.clone(),
                 modal.scroll.clone(),
                 modal.dialogo.clone(),
                 modal.foco_dialogo_cancelar.clone(),
@@ -1545,7 +1647,6 @@ impl Raiz {
         crate::tema::con_escala_uniforme(escala, || {
         let paleta = self.paleta_modal(cx);
         let acento = color(paleta.acento);
-        let borde_c = color(borde_tema());
         let panel_c = color(panel_tema());
         let texto_c = color(texto_tema());
         let tenue_c = color(texto_tenue_tema());
@@ -1566,82 +1667,81 @@ impl Raiz {
                 window.focus(destino, cx);
             },
         );
-        let debil_tab_general = debil.clone();
-        let debil_tab_carpetas = debil.clone();
-        let debil_tab_app = debil.clone();
         let hover_tab = color(paleta.hover());
-        let pestana_boton = |id: &'static str,
+        let pestana_boton = |id: SharedString,
                              etiqueta: SharedString,
                              activa: bool,
                              foco: FocusHandle,
                              debil: gpui::WeakEntity<Raiz>,
                              destino: PestanaAjustes| {
-            let enfocada =
-                crate::comps::foco::anillo_visible(Some(&foco), window) && !activa;
-            let mut el = div()
-                .id(id)
-                .track_focus(&foco)
-                .relative()
-                .px(px(ESPACIO_M))
-                .py(px(ESPACIO_S / 2.0))
-                .border_b_2()
-                .border_color(if activa { acento } else { borde_c })
-                .text_size(px(TEXTO_M))
-                .text_color(if activa { acento } else { tenue_c })
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .when(!activa, move |el| {
-                    el.hover(move |estilo| estilo.bg(hover_tab))
-                })
-                .when(enfocada, |el| el.bg(hover_tab))
-                .on_click(move |_, _, cx| {
+            Pestana::nueva(
+                id,
+                etiqueta,
+                activa,
+                true,
+                foco,
+                Rc::new(move |_, cx| {
                     debil
                         .update(cx, |this, cx| this.cambiar_pestana_ajustes(destino, cx))
                         .ok();
-                })
-                .child(div().child(etiqueta));
-            if enfocada {
-                el = el.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
-            }
-            el
+                }),
+            )
         };
-
-        let fila_pestanas = div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(ESPACIO_S))
-            .w_full()
-            .pb(px(ESPACIO_S))
-            .child(pestana_boton(
-                "ajustes_tab_general",
+        let pestanas = vec![
+            pestana_boton(
+                "ajustes_tab_general".into(),
                 cadena(Clave::AjustesPestanaGeneral).into(),
                 pestana == PestanaAjustes::General,
                 foco_general,
-                debil_tab_general,
+                debil.clone(),
                 PestanaAjustes::General,
-            ))
-            .child(pestana_boton(
-                "ajustes_tab_carpetas",
+            ),
+            pestana_boton(
+                "ajustes_tab_reproductor".into(),
+                cadena(Clave::AjustesPestanaReproductor).into(),
+                pestana == PestanaAjustes::Reproductor,
+                foco_reproductor,
+                debil.clone(),
+                PestanaAjustes::Reproductor,
+            ),
+            pestana_boton(
+                "ajustes_tab_carpetas".into(),
                 cadena(Clave::AjustesPestanaCarpetas).into(),
                 pestana == PestanaAjustes::Carpetas,
                 foco_carpetas,
-                debil_tab_carpetas,
+                debil.clone(),
                 PestanaAjustes::Carpetas,
-            ))
-            .child(pestana_boton(
-                "ajustes_tab_app",
+            ),
+            pestana_boton(
+                "ajustes_tab_app".into(),
                 cadena(Clave::AjustesPestanaApp).into(),
                 pestana == PestanaAjustes::App,
                 foco_app,
-                debil_tab_app,
+                debil.clone(),
                 PestanaAjustes::App,
-            ));
+            ),
+        ];
+        let fila_pestanas = BarraPestanas::nueva(
+            format!("ajustes_{generacion}"),
+            scroll_pestanas,
+            acento,
+            color(paleta.sobre_acento),
+            hover_tab,
+            tenue_c,
+            panel_c,
+            color(panel_alt_tema()),
+            color(borde_tema()),
+        )
+        .pestanas(pestanas);
 
         let mut cuerpo: AnyElement = match pestana {
             PestanaAjustes::General => {
                 self.render_ajustes_general(&debil, window, cx, paleta)
             }
-            PestanaAjustes::Carpetas => self.render_ajustes_carpetas(&debil, cx, paleta),
+            PestanaAjustes::Reproductor => {
+                self.render_ajustes_reproductor(&debil, cx, paleta)
+            }
+            PestanaAjustes::Carpetas => self.render_ajustes_carpetas(&debil, cx, window, paleta),
             PestanaAjustes::App => self.render_ajustes_app(&debil, cx, paleta),
         };
         let _ = &mut cuerpo;
@@ -1760,7 +1860,7 @@ impl Raiz {
                     cadena(Clave::AjustesRespaldoTitulo).to_string(),
                     Some(cadena(Clave::AjustesRespaldoDetalle).to_string()),
                     cadena(Clave::AjustesRespaldoQuitar).to_string(),
-                    cadena(Clave::AjustesRespaldoGuardar).to_string(),
+                    cadena(Clave::ComunGuardar).to_string(),
                 ),
                 DialogoAjustes::ConfirmarReset { con_riesgo } => (
                     cadena(Clave::AjustesConfirmarReset).to_string(),
@@ -1872,7 +1972,6 @@ impl Raiz {
                     DesplegableAjustes::Categoria => {
                         indice_categoria(self.ajustes.categoria_inicial)
                     }
-                    DesplegableAjustes::Escala => self.ajustes.escala_ui.indice(),
                 };
                 let resaltado = modal.desplegable_resaltado;
                 let cerrando = modal.desplegable_cerrando;
@@ -1880,12 +1979,10 @@ impl Raiz {
                 let bounds = match campo {
                     DesplegableAjustes::Idioma => Rc::clone(&modal.bounds_idioma),
                     DesplegableAjustes::Categoria => Rc::clone(&modal.bounds_categoria),
-                    DesplegableAjustes::Escala => Rc::clone(&modal.bounds_escala),
                 };
                 let trigger = match campo {
                     DesplegableAjustes::Idioma => modal.foco_idioma.clone(),
                     DesplegableAjustes::Categoria => modal.foco_categoria.clone(),
-                    DesplegableAjustes::Escala => modal.foco_escala.clone(),
                 };
                 let focos_opcion: Vec<FocusHandle> = match campo {
                     DesplegableAjustes::Idioma => {
@@ -1893,9 +1990,6 @@ impl Raiz {
                     }
                     DesplegableAjustes::Categoria => {
                         modal.focos_categoria_opcion.iter().cloned().collect()
-                    }
-                    DesplegableAjustes::Escala => {
-                        modal.focos_escala_opcion.iter().cloned().collect()
                     }
                 };
                 let rect = bounds.get();
@@ -1905,7 +1999,9 @@ impl Raiz {
                 let derecha = a_diseno(f32::from(rect.right()));
                 let ancho_panel = ancho_panel_desplegable(campo, window)
                     .min((ancho_viewport - 16.0).max(80.0));
-                let alto_panel = opciones.len() as f32 * ALTO_OPCION_DESPLEGABLE + 8.0;
+                let alto_panel = opciones.len() as f32 * crate::ui::menus::ALTO_ITEM_MENU
+                    + PADDING_PANEL_DESPLEGABLE * 2.0
+                    + BORDE_DESPLEGABLE;
                 let izquierda = if f32::from(rect.size.width) > 0.5 {
                     (derecha - ancho_panel)
                         .min(ancho_viewport - ancho_panel - 8.0)
@@ -1942,7 +2038,6 @@ impl Raiz {
                 let letra_campo = match campo {
                     DesplegableAjustes::Idioma => "idioma",
                     DesplegableAjustes::Categoria => "categoria",
-                    DesplegableAjustes::Escala => "escala",
                 };
                 let mut contenido = div()
                     .id(SharedString::from(format!(
@@ -1968,26 +2063,26 @@ impl Raiz {
                         "desplegable_ajustes_opcion_{}_{}_{}",
                         letra_campo, generacion, indice
                     ));
-                    let mut fila = div()
-                        .id(id_fila.clone())
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(ESPACIO_S))
-                        .h(px(ALTO_OPCION_DESPLEGABLE))
-                        .px(px(ESPACIO_S))
-                        .rounded(px(4.0))
-                        .text_size(px(TEXTO_M))
-                        .font_weight(if resaltada || seleccionada {
-                            gpui::FontWeight::MEDIUM
-                        } else {
-                            gpui::FontWeight::NORMAL
-                        })
-                        .text_color(if seleccionada { acento } else { texto_c })
-                        .cursor(CursorStyle::PointingHand)
-                        .on_hover(move |hovered, _window, cx| {
-                            if *hovered {
+                    contenido = contenido.child(opcion_desplegable(
+                        id_fila,
+                        etiqueta,
+                        seleccionada,
+                        resaltada,
+                        enfocada,
+                        foco,
+                        acento,
+                        texto_c,
+                        color(paleta.hover()),
+                        move |_, window, cx| {
+                            debil_op
+                                .update(cx, |this, cx| {
+                                    this.elegir_opcion_desplegable(campo, indice, cx)
+                                })
+                                .ok();
+                            window.focus(&foco_trigger_op, cx);
+                        },
+                        move |hovered, _window, cx| {
+                            if hovered {
                                 debil_hover_op
                                     .update(cx, |this, cx| {
                                         if let Some(modal) = this.ajustes_modal.as_mut()
@@ -1999,39 +2094,16 @@ impl Raiz {
                                     })
                                     .ok();
                             }
-                        })
-                        .on_click(move |_, window, cx| {
-                            debil_op
-                                .update(cx, |this, cx| {
-                                    this.elegir_opcion_desplegable(campo, indice, cx)
-                                })
-                                .ok();
-                            window.focus(&foco_trigger_op, cx);
-                        })
-                        .child(etiqueta);
-                    if let Some(foco) = foco {
-                        fila = fila.track_focus(&foco);
-                    }
-                    if enfocada {
-                        fila = fila.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
-                    }
-                    contenido = contenido.child(
-                        crate::ui::menus::fondo_hover_menu(
-                            fila,
-                            id_fila,
-                            resaltada || seleccionada,
-                            enfocada,
-                            color(paleta.hover()),
-                        ),
-                    );
+                        },
+                    ));
                 }
                 let panel = div()
                     .occlude()
                     .absolute()
                     .rounded(px(6.0))
-                    .bg(panel_c)
+                    .bg(color(paleta.panel_menu()))
                     .border_1()
-                    .border_color(borde_c)
+                    .border_color(color(paleta.borde))
                     .shadow(sombra_menu())
                     .font_family(familia_ui())
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -2117,7 +2189,6 @@ impl Raiz {
             let resaltado = match campo {
                 DesplegableAjustes::Idioma => indice_idioma(self.ajustes.idioma),
                 DesplegableAjustes::Categoria => indice_categoria(self.ajustes.categoria_inicial),
-                DesplegableAjustes::Escala => self.ajustes.escala_ui.indice(),
             };
             modal.desplegable_abierto = Some(campo);
             modal.desplegable_resaltado = resaltado;
@@ -2174,10 +2245,6 @@ impl Raiz {
                 let idioma = idioma_desde_indice(indice);
                 self.cambiar_idioma(idioma, cx);
             }
-            DesplegableAjustes::Escala => {
-                let escala = EscalaInterfaz::desde_indice(indice);
-                self.aplicar_escala_ui(escala, cx);
-            }
             DesplegableAjustes::Categoria => {
                 aplicar_opcion_desplegable(&mut self.ajustes, campo, indice);
                 self.persistir_ajustes(cx);
@@ -2203,39 +2270,46 @@ impl Raiz {
         let panel_alt_c = color(panel_alt_tema());
         let texto_c = color(texto_tema());
         let tenue_c = color(texto_tenue_tema());
+        let hover_c = color(paleta.hover());
         let tema_actual = self.ajustes.tema;
         let idioma_actual = self.ajustes.idioma;
         let categoria_actual = self.ajustes.categoria_inicial;
         let nivel = modal.nivel_colores;
-        let mut tarjetas = Vec::<AnyElement>::new();
+        let mut secciones = Vec::<AnyElement>::new();
 
-        // Tema
-        tarjetas.push(render_tarjeta_tema(
-            tema_actual,
-            modal.focos_tema.clone(),
-            debil.clone(),
-            false,
-            &paleta,
-        ));
+        // Interfaz: tema, idioma, categoría inicial y escala.
+        let fila_tema_el = fila_ajuste(
+            fila_tema(
+                tema_actual,
+                modal.focos_tema.clone(),
+                debil.clone(),
+                false,
+                &paleta,
+                window,
+            )
+            .into_any_element(),
+        )
+        .into_any_element();
 
-        let ancho_idioma = ancho_trigger_desplegable(DesplegableAjustes::Idioma, window);
-        let ancho_categoria = ancho_trigger_desplegable(DesplegableAjustes::Categoria, window);
-
-        // Idioma
+        let ancho_idioma = ancho_trigger_desplegable(window);
+        let ancho_categoria = ancho_trigger_desplegable(window);
         let abierto_idioma = modal.desplegable_abierto == Some(DesplegableAjustes::Idioma);
-        tarjetas.push(render_tarjeta_idioma(
-            idioma_actual,
-            abierto_idioma,
-            ancho_idioma,
-            modal.foco_idioma.clone(),
-            Rc::clone(&modal.bounds_idioma),
-            debil.clone(),
-            false,
-            window,
-            &paleta,
-        ));
+        let fila_idioma_el = fila_ajuste(
+            fila_idioma(
+                idioma_actual,
+                abierto_idioma,
+                ancho_idioma,
+                modal.foco_idioma.clone(),
+                Rc::clone(&modal.bounds_idioma),
+                debil.clone(),
+                false,
+                window,
+                &paleta,
+            )
+            .into_any_element(),
+        )
+        .into_any_element();
 
-        // Categoría inicial
         let claves_categoria = [
             Clave::CategoriaInicio,
             Clave::CategoriaAlbumes,
@@ -2276,63 +2350,38 @@ impl Raiz {
             window,
             &paleta,
         );
-        tarjetas.push(
-            tarjeta_ajuste(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(ESPACIO_S))
-                    .w_full()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .w_full()
-                            .gap(px(ESPACIO_L))
-                            .child(
-                                div()
-                                    .text_size(px(TEXTO_M))
-                                    .text_color(texto_c)
-                                    .child(cadena(Clave::AjustesCategoria)),
-                            )
-                            .child(boton_categoria),
-                    )
-                    .into_any_element(),
-                false,
-                borde_c,
-                panel_c,
+        let fila_categoria_el = fila_ajuste(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .gap(px(ESPACIO_L))
+                .child(
+                    div()
+                        .text_size(px(TEXTO_M))
+                        .text_color(texto_c)
+                        .child(cadena(Clave::AjustesCategoria)),
+                )
+                .child(boton_categoria)
+                .into_any_element(),
+        )
+        .into_any_element();
+
+        let escala_visible = modal.escala_previa.unwrap_or(self.ajustes.escala_ui);
+        let fila_escala_el = fila_ajuste(
+            render_fila_escala(
+                escala_visible,
+                modal.foco_escala.clone(),
+                Rc::clone(&modal.bounds_escala),
+                debil.clone(),
+                &paleta,
             )
             .into_any_element(),
-        );
+        )
+        .into_any_element();
 
-        let ancho_escala = ancho_trigger_desplegable(DesplegableAjustes::Escala, window);
-        let abierto_escala = modal.desplegable_abierto == Some(DesplegableAjustes::Escala);
-        tarjetas.push(render_tarjeta_escala(
-            self.ajustes.escala_ui,
-            abierto_escala,
-            ancho_escala,
-            modal.foco_escala.clone(),
-            Rc::clone(&modal.bounds_escala),
-            debil.clone(),
-            window,
-            &paleta,
-        ));
-
-        // Colores de la interfaz: tres tarjetas con
-        // check arriba y nombre centrado; la descripción del nivel activo va
-        // debajo, centrada en una sola línea.
-        let mut bloque_colores = div()
-            .flex()
-            .flex_col()
-            .gap(px(ESPACIO_S))
-            .w_full()
-            .child(
-                div()
-                    .text_size(px(TEXTO_M))
-                    .text_color(tenue_c)
-                    .child(cadena(Clave::AjustesColoresInterfaz)),
-            );
+        // Niveles de color: tres tarjetas con check arriba y nombre centrado.
         let niveles = [
             (
                 ModoColores::Neutro,
@@ -2354,7 +2403,15 @@ impl Raiz {
             ),
         ];
         let tinte_modos = color(paleta.hover());
-        let mut fila_niveles = div().flex().gap(px(ESPACIO_S)).w_full();
+        let mut fila_niveles = div()
+            .flex()
+            .gap(px(2.0))
+            .p(px(RELLENO_GRUPO_AJUSTES))
+            .w_full()
+            .rounded(px(RADIO_GRUPO_AJUSTES))
+            .bg(panel_c)
+            .border_1()
+            .border_color(borde_c);
         for (indice, (valor, id, titulo, _ayuda)) in niveles.iter().enumerate() {
             let activo = nivel == *valor;
             let debil_nivel = debil.clone();
@@ -2373,12 +2430,24 @@ impl Raiz {
                 .p(px(ESPACIO_S))
                 .flex_1()
                 .min_w(px(0.0))
-                .rounded(px(crate::tema::RADIO_TARJETA))
+                .rounded(px(if activo { RADIO_SEGMENTO_ACTIVO } else { RADIO_SEGMENTO }))
                 .border_2()
-                .border_color(if activo { acento } else { borde_c })
-                .bg(if activo { tinte_modos } else { panel_c })
+                .border_color(if activo {
+                    acento
+                } else {
+                    Hsla { a: 0.0, ..borde_c }
+                })
+                .bg(if activo {
+                    tinte_modos
+                } else {
+                    Hsla { a: 0.0, ..panel_c }
+                })
                 .hover(move |estilo| {
-                    estilo.bg(if activo { tinte_modos } else { panel_alt_c })
+                    estilo.bg(if activo {
+                        tinte_modos
+                    } else {
+                        hover_c
+                    })
                 })
                 .track_focus(&foco_nivel)
                 .focusable()
@@ -2410,22 +2479,22 @@ impl Raiz {
             tarjeta = tarjeta.child(crate::comps::foco::observar_foco(foco_nivel));
             fila_niveles = fila_niveles.child(tarjeta);
         }
-        let descripcion_nivel = match nivel {
-            ModoColores::Neutro => Clave::AjustesColoresNeutroAyuda,
-            ModoColores::Colorido => Clave::AjustesColoresColoridoAyuda,
-            ModoColores::Personalizado => Clave::AjustesColoresPersonalizadoAyuda,
-        };
-        bloque_colores = bloque_colores
-            .child(fila_niveles)
-            .child(
-                div().w_full().flex().justify_center().child(
+        let fila_colores = fila_ajuste(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(ESPACIO_S))
+                .w_full()
+                .child(
                     div()
-                        .text_center()
                         .text_size(px(TEXTO_M))
-                        .text_color(tenue_c)
-                        .child(cadena(descripcion_nivel)),
-                ),
-            );
+                        .text_color(texto_c)
+                        .child(cadena(Clave::AjustesColoresInterfaz)),
+                )
+                .child(fila_niveles)
+                .into_any_element(),
+        )
+        .into_any_element();
         let personalizado = nivel == ModoColores::Personalizado;
         let areas = [
             (
@@ -2453,85 +2522,57 @@ impl Raiz {
                 self.ajustes.fondos_color,
             ),
         ];
-        let mut areas_col = div()
-            .flex()
-            .flex_col()
-            .gap(px(SEPARACION_TARJETAS))
-            .w_full();
-        for (indice, (id, titulo, ayuda, activo)) in areas.iter().enumerate() {
+        let mut filas_areas = Vec::<AnyElement>::new();
+        for (indice, (id, titulo, _ayuda, activo)) in areas.iter().enumerate() {
             let debil_area = debil.clone();
             let foco = modal.focos_areas[indice].clone();
-            let aplicar: Rc<dyn Fn(bool, &mut App)> = Rc::new(move |valor, cx| {
-                debil_area
-                    .update(cx, |this, cx| {
-                        match indice {
-                            0 => this.ajustes.interfaz_colorida = valor,
-                            1 => this.ajustes.colores_reproduccion = valor,
-                            2 => this.ajustes.colores_album = valor,
-                            3 => this.ajustes.fondos_color = valor,
-                            _ => {}
-                        }
-                        this.persistir_ajustes(cx);
-                        cx.notify();
-                    })
-                    .ok();
-            });
-            let aplicar_interruptor = aplicar.clone();
-            let aplicar_tarjeta = aplicar;
-            let foco_interruptor = foco.clone();
-            let foco_tarjeta = foco;
-            let activo_actual = *activo;
-            let tarjeta = tarjeta_ajuste(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(ESPACIO_M))
-                    .w_full()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(ESPACIO_S))
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .child(
-                                div()
-                                    .text_size(px(TEXTO_M))
-                                    .text_color(texto_c)
-                                    .child(cadena(*titulo)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TEXTO_S))
-                                    .text_color(tenue_c)
-                                    .child(cadena(*ayuda)),
-                            ),
-                    )
-                    .child(
-                        Interruptor::nuevo(*id, activo_actual)
-                            .colores(paleta.acento, borde_tema(), panel_tema())
-                            .etiqueta(cadena(*titulo))
-                            .enfocable(personalizado)
-                            .foco(foco_interruptor)
-                            .on_change(move |valor, _, cx| {
-                                aplicar_interruptor(valor, cx);
-                            }),
-                    )
-                    .into_any_element(),
-                true,
-                borde_c,
-                panel_alt_c,
-            )
-            .id(SharedString::from(format!("tarjeta_{}", id)))
-            .h(px(ALTO_TARJETA_COLOR))
+            let aplicar: Rc<dyn Fn(bool, &mut Window, &mut App)> =
+                Rc::new(move |valor, _window, cx| {
+                    debil_area
+                        .update(cx, |this, cx| {
+                            match indice {
+                                0 => this.ajustes.interfaz_colorida = valor,
+                                1 => this.ajustes.colores_reproduccion = valor,
+                                2 => this.ajustes.colores_album = valor,
+                                3 => this.ajustes.fondos_color = valor,
+                                _ => {}
+                            }
+                            this.persistir_ajustes(cx);
+                            cx.notify();
+                        })
+                        .ok();
+                });
+            filas_areas.push(
+                esquinas_grupo(
+                    fila_interruptor_ajuste(
+                        *id,
+                        SharedString::from(cadena(*titulo)),
+                        None,
+                        *activo,
+                        foco,
+                        paleta.acento,
+                        texto_c,
+                        tenue_c,
+                        hover_c,
+                        Some(ALTO_FILA_AREA),
+                        aplicar,
+                    ),
+                    false,
+                    indice + 1 == areas.len(),
+                )
+                .into_any_element(),
+            );
+        }
+        let mut bloque_areas = div()
+            .w_full()
             .flex()
-            .items_center()
-            .on_click(move |_, window, cx| {
-                foco_tarjeta.focus(window, cx);
-                aplicar_tarjeta(!activo_actual, cx);
-            });
-            areas_col = areas_col.child(tarjeta.into_any_element());
+            .flex_col()
+            .child(div().w_full().h(px(1.0)).bg(borde_c));
+        for (indice, fila) in filas_areas.into_iter().enumerate() {
+            if indice > 0 {
+                bloque_areas = bloque_areas.child(div().w_full().h(px(1.0)).bg(borde_c));
+            }
+            bloque_areas = bloque_areas.child(fila);
         }
         // El grupo de áreas siempre está montado: al entrar o salir de
         // Personalizado se despliega con la animación de alto de 200 ms;
@@ -2543,7 +2584,7 @@ impl Raiz {
                 .w_full()
                 .overflow_hidden()
                 .h(px(alto))
-                .child(areas_col)
+                .child(bloque_areas)
                 .into_any_element()
         } else {
             let (desde, hasta) = if personalizado {
@@ -2554,7 +2595,7 @@ impl Raiz {
             div()
                 .w_full()
                 .overflow_hidden()
-                .child(areas_col)
+                .child(bloque_areas)
                 .with_animation(
                     SharedString::from(format!("tarjetas_colores_{generacion}")),
                     Animation::new(std::time::Duration::from_millis(MS_TARJETAS))
@@ -2563,151 +2604,73 @@ impl Raiz {
                 )
                 .into_any_element()
         };
-        bloque_colores = bloque_colores.child(tarjetas_areas);
-        tarjetas.push(bloque_colores.into_any_element());
+        let divisor = || div().w_full().h(px(1.0)).bg(borde_c);
+        let grupo_interfaz = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .rounded(px(RADIO_GRUPO_AJUSTES))
+            .border_1()
+            .border_color(borde_c)
+            .bg(panel_alt_c)
+            .overflow_hidden()
+            .child(fila_tema_el)
+            .child(divisor())
+            .child(fila_idioma_el)
+            .child(divisor())
+            .child(fila_categoria_el)
+            .child(divisor())
+            .child(fila_escala_el)
+            .child(divisor())
+            .child(fila_colores)
+            .child(tarjetas_areas);
+        secciones.push(
+            seccion_ajustes(
+                Clave::AjustesSeccionInterfaz,
+                grupo_interfaz.into_any_element(),
+                acento,
+            )
+            .into_any_element(),
+        );
 
-        // Interruptores generales
-        let interruptor_fila = |id: &'static str,
-                                titulo: &'static str,
-                                ayuda: Option<&'static str>,
-                                activo: bool,
-                                foco: FocusHandle,
-                                debil: gpui::WeakEntity<Raiz>,
-                                accion: usize,
-                                borde_c: Hsla,
-                                panel_alt_c: Hsla,
-                                texto_c: Hsla,
-                                tenue_c: Hsla| {
-            let debil_c = debil.clone();
-            let aplicar: Rc<dyn Fn(bool, &mut Window, &mut App)> = Rc::new(
-                move |valor, window, cx| {
-                    debil_c
+        // Sistema: vidrio, asociar archivos y aplicación predeterminada.
+        let mut filas_sistema = Vec::<AnyElement>::new();
+        if cfg!(windows) {
+            let debil_mica = debil.clone();
+            let aplicar_mica: Rc<dyn Fn(bool, &mut Window, &mut App)> =
+                Rc::new(move |valor, window, cx| {
+                    debil_mica
                         .update(cx, |this, cx| {
-                            match accion {
-                                1 => this.alternar_deteccion(valor, cx),
-                                2 => {
-                                    this.ajustes.efecto_resplandor = valor;
-                                    this.persistir_ajustes(cx);
-                                    cx.notify();
-                                }
-                                3 => {
-                                    this.ajustes.efecto_mica = valor;
-                                    crate::ui::arranque::fijar_mica_ventana(
-                                        window, valor,
-                                    );
-                                    cx.refresh_windows();
-                                    this.persistir_ajustes(cx);
-                                    cx.notify();
-                                }
-                                4 => {
-                                    this.ajustes.movimiento_sonidos = valor;
-                                    this.persistir_ajustes(cx);
-                                    cx.notify();
-                                }
-                                _ => {}
-                            }
+                            this.ajustes.efecto_mica = valor;
+                            crate::ui::arranque::fijar_mica_ventana(window, valor);
+                            cx.refresh_windows();
+                            this.persistir_ajustes(cx);
+                            cx.notify();
                         })
                         .ok();
-                },
+                });
+            filas_sistema.push(
+                esquinas_grupo(
+                    fila_interruptor_ajuste(
+                        "toggle_mica",
+                        SharedString::from(cadena(Clave::AjustesEfectoVidrio)),
+                        Some(SharedString::from(cadena(Clave::AjustesEfectoVidrioAyuda))),
+                        self.ajustes.efecto_mica,
+                        modal.foco_mica.clone(),
+                        paleta.acento,
+                        texto_c,
+                        tenue_c,
+                        hover_c,
+                        None,
+                        aplicar_mica,
+                    ),
+                    true,
+                    false,
+                )
+                .into_any_element(),
             );
-            let aplicar_interruptor = aplicar.clone();
-            let aplicar_tarjeta = aplicar;
-            let foco_interruptor = foco.clone();
-            let foco_tarjeta = foco;
-            let alternar = !activo;
-            let texto = div()
-                .flex()
-                .flex_col()
-                .gap(px(ESPACIO_S))
-                .flex_1()
-                .min_w(px(0.0))
-                .child(
-                    div()
-                        .text_size(px(TEXTO_M))
-                        .text_color(texto_c)
-                        .child(titulo),
-                );
-            let texto = match ayuda {
-                Some(ayuda) => texto.child(
-                    div()
-                        .text_size(px(TEXTO_S))
-                        .text_color(tenue_c)
-                        .child(ayuda),
-                ),
-                None => texto,
-            };
-            tarjeta_ajuste(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(ESPACIO_M))
-                    .w_full()
-                    .child(texto)
-                    .child(
-                        Interruptor::nuevo(id, activo)
-                            .colores(paleta.acento, borde_tema(), panel_tema())
-                            .etiqueta(titulo)
-                            .foco(foco_interruptor)
-                            .on_change(move |valor, window, cx| {
-                                aplicar_interruptor(valor, window, cx);
-                            }),
-                    )
-                    .into_any_element(),
-                true,
-                borde_c,
-                panel_alt_c,
-            )
-            .id(SharedString::from(format!("tarjeta_{id}")))
-            .on_click(move |_, window, cx| {
-                foco_tarjeta.focus(window, cx);
-                aplicar_tarjeta(alternar, window, cx);
-            })
-            .into_any_element()
-        };
-        tarjetas.push(interruptor_fila(
-            "toggle_resplandor",
-            cadena(Clave::AjustesResplandor),
-            Some(cadena(Clave::AjustesResplandorAyuda)),
-            self.ajustes.efecto_resplandor,
-            modal.foco_resplandor.clone(),
-            debil.clone(),
-            2,
-            borde_c,
-            panel_alt_c,
-            texto_c,
-            tenue_c,
-        ));
-        tarjetas.push(interruptor_fila(
-            "toggle_movimiento_sonidos",
-            cadena(Clave::AjustesPildoraMovimiento),
-            None,
-            self.ajustes.movimiento_sonidos,
-            modal.foco_movimiento.clone(),
-            debil.clone(),
-            4,
-            borde_c,
-            panel_alt_c,
-            texto_c,
-            tenue_c,
-        ));
-        if cfg!(windows) {
-            tarjetas.push(interruptor_fila(
-                "toggle_mica",
-                cadena(Clave::AjustesEfectoVidrio),
-                Some(cadena(Clave::AjustesEfectoVidrioAyuda)),
-                self.ajustes.efecto_mica,
-                modal.foco_mica.clone(),
-                debil.clone(),
-                3,
-                borde_c,
-                panel_alt_c,
-                texto_c,
-                tenue_c,
-            ));
         }
 
-        // Asociaciones
         let debil_asoc = debil.clone();
         let asociar = BotonRetro::nuevo("ajustes_asociar", cadena(Clave::AjustesHacerPredeterminada))
             .tamano(TamanoBoton::Sm)
@@ -2724,112 +2687,86 @@ impl Raiz {
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(asociar);
         let empaquetado = crate::utils::asociaciones::empaquetado();
-        let mut aplicar_asociar: Option<Rc<dyn Fn(bool, &mut App)>> = None;
-        let mut tarjeta_asociaciones = div()
-            .flex()
-            .flex_col()
-            .gap(px(ESPACIO_S))
-            .w_full();
         if empaquetado {
-            tarjeta_asociaciones = tarjeta_asociaciones.child(
-                div()
-                    .text_size(px(TEXTO_M))
-                    .text_color(texto_c)
-                    .child(cadena(Clave::AjustesAsociar)),
+            filas_sistema.push(
+                fila_ajuste(
+                    div()
+                        .text_size(px(TEXTO_M))
+                        .text_color(texto_c)
+                        .child(cadena(Clave::AjustesAsociar))
+                        .into_any_element(),
+                )
+                .into_any_element(),
+            );
+        } else {
+            let debil_aplicar = debil.clone();
+            let aplicar: Rc<dyn Fn(bool, &mut Window, &mut App)> =
+                Rc::new(move |valor, _window, cx| {
+                    debil_aplicar
+                        .update(cx, |this, cx| {
+                            this.alternar_asociar_archivos(valor, cx)
+                        })
+                        .ok();
+                });
+            filas_sistema.push(
+                esquinas_grupo(
+                    fila_interruptor_ajuste(
+                        "toggle_asociar_archivos",
+                        SharedString::from(cadena(Clave::AjustesAsociar)),
+                        Some(SharedString::from(cadena(Clave::AjustesAsociarAyuda))),
+                        self.ajustes.asociar_archivos,
+                        modal.foco_asociar_interruptor.clone(),
+                        paleta.acento,
+                        texto_c,
+                        tenue_c,
+                        hover_c,
+                        None,
+                        aplicar,
+                    ),
+                    !cfg!(windows),
+                    false,
+                )
+                .into_any_element(),
             );
         }
-        if !empaquetado {
-            let debil_aplicar = debil.clone();
-            let aplicar: Rc<dyn Fn(bool, &mut App)> = Rc::new(move |valor, cx| {
-                debil_aplicar
-                    .update(cx, |this, cx| {
-                        this.alternar_asociar_archivos(valor, cx)
-                    })
-                    .ok();
-            });
-            let aplicar_interruptor = aplicar.clone();
-            aplicar_asociar = Some(aplicar);
-            let foco_asoc_toggle = modal.foco_asociar_interruptor.clone();
-            tarjeta_asociaciones = tarjeta_asociaciones.child(
+        filas_sistema.push(
+            fila_ajuste(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(ESPACIO_M))
+                    .gap(px(ESPACIO_L))
                     .w_full()
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(ESPACIO_S))
                             .flex_1()
                             .min_w(px(0.0))
-                            .child(
-                                div()
-                                    .text_size(px(TEXTO_M))
-                                    .text_color(texto_c)
-                                    .child(cadena(Clave::AjustesAsociar)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TEXTO_S))
-                                    .text_color(tenue_c)
-                                    .child(cadena(Clave::AjustesAsociarAyuda)),
-                            ),
+                            .text_size(px(TEXTO_S))
+                            .text_color(tenue_c)
+                            .child(if cfg!(windows) {
+                                cadena(Clave::AjustesPredeterminadaAyuda)
+                            } else {
+                                cadena(Clave::AjustesPredeterminadaAyudaLinux)
+                            }),
                     )
-                    .child(
-                        Interruptor::nuevo(
-                            "toggle_asociar_archivos",
-                            self.ajustes.asociar_archivos,
-                        )
-                        .colores(paleta.acento, borde_tema(), panel_tema())
-                        .etiqueta(cadena(Clave::AjustesAsociar))
-                        .foco(foco_asoc_toggle)
-                        .on_change(move |valor, _, cx| {
-                            aplicar_interruptor(valor, cx);
-                        }),
-                    ),
+                    .child(asociar)
+                    .into_any_element(),
+            )
+            .into_any_element(),
+        );
+        if !filas_sistema.is_empty() {
+            secciones.push(
+                seccion_ajustes(
+                    Clave::AjustesSeccionSistema,
+                    grupo_ajustes(filas_sistema, borde_c, panel_alt_c)
+                        .into_any_element(),
+                    acento,
+                )
+                .into_any_element(),
             );
         }
-        tarjeta_asociaciones = tarjeta_asociaciones.child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(ESPACIO_L))
-                .w_full()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .text_size(px(TEXTO_S))
-                        .text_color(tenue_c)
-                        .child(if cfg!(windows) {
-                            cadena(Clave::AjustesPredeterminadaAyuda)
-                        } else {
-                            cadena(Clave::AjustesPredeterminadaAyudaLinux)
-                        }),
-                )
-                .child(asociar),
-        );
-        let mut tarjeta = tarjeta_ajuste(
-            tarjeta_asociaciones.into_any_element(),
-            false,
-            borde_c,
-            panel_c,
-        )
-        .id("tarjeta_asociaciones");
-        if let Some(aplicar) = aplicar_asociar {
-            let foco_card = modal.foco_asociar_interruptor.clone();
-            let alternar = !self.ajustes.asociar_archivos;
-            tarjeta = tarjeta.on_click(move |_, window, cx| {
-                foco_card.focus(window, cx);
-                aplicar(alternar, cx);
-            });
-        }
-        tarjetas.push(tarjeta.into_any_element());
 
-        // Zona de peligro
+        // Zona de peligro.
         let debil_cache = debil.clone();
         let debil_rest = debil.clone();
         let debil_reset = debil.clone();
@@ -2867,7 +2804,7 @@ impl Raiz {
                     .ok();
             });
         let fila_peligro = |titulo: Clave, boton: AnyElement| {
-            tarjeta_ajuste(
+            fila_ajuste(
                 div()
                     .flex()
                     .items_center()
@@ -2884,35 +2821,168 @@ impl Raiz {
                     )
                     .child(boton)
                     .into_any_element(),
-                false,
-                borde_c,
-                panel_c,
             )
             .into_any_element()
         };
-        let zona = div()
+        secciones.push(
+            seccion_ajustes(
+                Clave::AjustesZonaPeligro,
+                grupo_ajustes(
+                    vec![
+                        fila_peligro(Clave::AjustesCache, cache.into_any_element()),
+                        fila_peligro(
+                            Clave::AjustesRestablecerTitulo,
+                            restablecer.into_any_element(),
+                        ),
+                        fila_peligro(
+                            Clave::AjustesResetearTitulo,
+                            resetear.into_any_element(),
+                        ),
+                    ],
+                    borde_c,
+                    panel_alt_c,
+                )
+                .into_any_element(),
+                acento,
+            )
+            .into_any_element(),
+        );
+
+        div()
             .flex()
             .flex_col()
-            .gap(px(ESPACIO_M))
+            .gap(px(ESPACIO_L))
             .w_full()
-            .child(
-                div()
-                    .text_size(px(TEXTO_S))
-                    .text_color(tenue_c)
-                    .child(cadena(Clave::AjustesZonaPeligro)),
+            .children(secciones)
+            .into_any_element()
+    }
+
+    fn render_ajustes_reproductor(
+        &mut self,
+        debil: &gpui::WeakEntity<Raiz>,
+        _cx: &mut Context<Self>,
+        paleta: PaletaAlbum,
+    ) -> AnyElement {
+        let Some(modal) = self.ajustes_modal.as_ref() else {
+            return div().into_any_element();
+        };
+        let borde_c = color(borde_tema());
+        let panel_alt_c = color(panel_alt_tema());
+        let texto_c = color(texto_tema());
+        let tenue_c = color(texto_tenue_tema());
+        let acento_c = color(paleta.acento);
+        let hover_c = color(paleta.hover());
+        let acento = paleta.acento;
+        let mut secciones = Vec::<AnyElement>::new();
+
+        let interruptor = |id: &'static str,
+                           titulo: Clave,
+                           activo: bool,
+                           foco: FocusHandle,
+                           aplicar_campo: fn(&mut Ajustes, bool),
+                           primera: bool,
+                           ultima: bool| {
+            let debil_c = debil.clone();
+            let aplicar: Rc<dyn Fn(bool, &mut Window, &mut App)> =
+                Rc::new(move |valor, _window, cx| {
+                    debil_c
+                        .update(cx, |this, cx| {
+                            aplicar_campo(&mut this.ajustes, valor);
+                            this.persistir_ajustes(cx);
+                            cx.notify();
+                        })
+                        .ok();
+                });
+            esquinas_grupo(
+                fila_interruptor_ajuste(
+                    id,
+                    SharedString::from(cadena(titulo)),
+                    None,
+                    activo,
+                    foco,
+                    acento,
+                    texto_c,
+                    tenue_c,
+                    hover_c,
+                    None,
+                    aplicar,
+                ),
+                primera,
+                ultima,
             )
-            .child(fila_peligro(Clave::AjustesCache, cache.into_any_element()))
-            .child(fila_peligro(
-                Clave::AjustesRestablecerTitulo,
-                restablecer.into_any_element(),
-            ))
-            .child(fila_peligro(
-                Clave::AjustesResetearTitulo,
-                resetear.into_any_element(),
-            ))
-            .into_any_element();
-        tarjetas.push(zona);
-        div().flex().flex_col().gap(px(ESPACIO_M)).w_full().children(tarjetas).into_any_element()
+            .into_any_element()
+        };
+        let seccion = |titulo: Clave, filas: Vec<AnyElement>| {
+            seccion_ajustes(
+                titulo,
+                grupo_ajustes(filas, borde_c, panel_alt_c).into_any_element(),
+                acento_c,
+            )
+            .into_any_element()
+        };
+
+        secciones.push(seccion(
+            Clave::AjustesBarraReproduccion,
+            vec![
+                interruptor(
+                    "toggle_pildora_barra",
+                    Clave::AjustesPildoraSonora,
+                    self.ajustes.pildora_barra,
+                    modal.foco_pildora_barra.clone(),
+                    |ajustes, valor| ajustes.pildora_barra = valor,
+                    true,
+                    false,
+                ),
+                interruptor(
+                    "toggle_desenfoque_barra",
+                    Clave::AjustesDesenfoqueBarra,
+                    self.ajustes.desenfoque_barra,
+                    modal.foco_desenfoque.clone(),
+                    |ajustes, valor| ajustes.desenfoque_barra = valor,
+                    false,
+                    true,
+                ),
+            ],
+        ));
+        secciones.push(seccion(
+            Clave::AjustesCasetera,
+            vec![
+                interruptor(
+                    "toggle_pildora_casetera",
+                    Clave::AjustesPildoraSonora,
+                    self.ajustes.pildora_casetera,
+                    modal.foco_pildora_casetera.clone(),
+                    |ajustes, valor| ajustes.pildora_casetera = valor,
+                    true,
+                    false,
+                ),
+                interruptor(
+                    "toggle_resplandor",
+                    Clave::AjustesResplandor,
+                    self.ajustes.efecto_resplandor,
+                    modal.foco_resplandor.clone(),
+                    |ajustes, valor| ajustes.efecto_resplandor = valor,
+                    false,
+                    false,
+                ),
+                interruptor(
+                    "toggle_bobinas",
+                    Clave::AjustesBobinas,
+                    self.ajustes.bobinas,
+                    modal.foco_bobinas.clone(),
+                    |ajustes, valor| ajustes.bobinas = valor,
+                    false,
+                    true,
+                ),
+            ],
+        ));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(ESPACIO_L))
+            .w_full()
+            .children(secciones)
+            .into_any_element()
     }
 
     fn render_ajustes_app(
@@ -2926,11 +2996,11 @@ impl Raiz {
         };
         let acento_creditos = color(acento_tema());
         let borde_c = color(borde_tema());
-        let panel_c = color(panel_tema());
         let panel_alt_c = color(panel_alt_tema());
         let texto_c = color(texto_tema());
         let tenue_c = color(texto_tenue_tema());
         let peligro_c = color(peligro_tema());
+        let hover_c = color(paleta.hover());
         let mut tarjetas = Vec::<AnyElement>::new();
 
         // Créditos
@@ -3123,143 +3193,23 @@ impl Raiz {
                         .text_color(tenue_c)
                         .child(cadena(Clave::AjustesActualizacionesTienda))
                         .into_any_element(),
-                    false,
                     borde_c,
-                    panel_c,
+                    panel_alt_c,
                 )
                 .into_any_element(),
             );
         } else {
-            // «Detener actualizaciones» oculta la tarjeta de actualizaciones;
-            // solo queda visible su propio interruptor.
-            if !self.ajustes.actualizaciones_detenidas {
-            let debil_auto = debil.clone();
-            let debil_buscar = debil.clone();
-            let fase = self.actualizacion.fase.clone();
-            let (etiqueta_boton, boton_deshabilitado): (SharedString, bool) = match &fase {
-                FaseActualizacion::Buscando => {
-                    (cadena(Clave::AjustesActualizacionBuscando).into(), true)
-                }
-                FaseActualizacion::Descargando => {
-                    (cadena(Clave::AjustesActualizacionDescargando).into(), true)
-                }
-                FaseActualizacion::Lista { .. } => {
-                    (cadena(Clave::AjustesActualizacionInstalar).into(), false)
-                }
-                FaseActualizacion::Instalando => {
-                    (cadena(Clave::AjustesActualizacionInstalando).into(), true)
-                }
-                _ => (cadena(Clave::AjustesBuscarActualizacion).into(), false),
-            };
-            let estado_texto: SharedString = match &fase {
-                FaseActualizacion::AlDia => {
-                    cadena(Clave::AjustesActualizacionAlDia).into()
-                }
-                FaseActualizacion::Error => {
-                    cadena(Clave::AjustesActualizacionError).into()
-                }
-                FaseActualizacion::Lista { version, .. } => texto_con(
-                    Clave::AjustesActualizacionDisponible,
-                    &[("{version}", version)],
-                )
-                .into(),
-                _ => SharedString::from(""),
-            };
-            let interruptor = Interruptor::nuevo(
-                "toggle_actualizacion_automatica",
-                self.ajustes.actualizacion_automatica,
-            )
-            .colores(paleta.acento, borde_tema(), panel_tema())
-            .etiqueta(cadena(Clave::AjustesInstalacionInmediata))
-            .foco(modal.foco_autoactualizar.clone())
-            .on_change(move |valor, _, cx| {
-                debil_auto
-                    .update(cx, |this, cx| {
-                        this.ajustes.actualizacion_automatica = valor;
-                        this.persistir_ajustes(cx);
-                        cx.notify();
-                    })
-                    .ok();
-            });
-            let boton = BotonRetro::nuevo("buscar_actualizacion", etiqueta_boton)
-                .tamano(TamanoBoton::Sm)
-                .foco(modal.foco_buscar_actualizacion.clone())
-                .deshabilitado(boton_deshabilitado)
-                .on_click(move |_, _, cx| {
-                    debil_buscar
-                        .update(cx, |this, cx| this.activar_actualizacion_manual(cx))
-                        .ok();
-                });
-            let boton = div()
-                .id("buscar_actualizacion_wrap")
-                .flex()
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .child(boton);
-            // Excepción a las tarjetas que alternan al pulsarse: aquí solo el
-            // interruptor cambia el ajuste.
-            tarjetas.push(
-                tarjeta_ajuste(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(ESPACIO_M))
-                        .w_full()
-                        .child(
-                            div()
-                                .text_size(px(TEXTO_S))
-                                .text_color(tenue_c)
-                                .child(cadena(Clave::AjustesActualizacionesTitulo)),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(ESPACIO_M))
-                                .w_full()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .text_size(px(TEXTO_M))
-                                        .text_color(texto_c)
-                                        .child(cadena(
-                                            Clave::AjustesInstalacionInmediata,
-                                        )),
-                                )
-                                .child(interruptor),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(ESPACIO_M))
-                                .w_full()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .text_size(px(TEXTO_S))
-                                        .text_color(tenue_c)
-                                        .child(estado_texto),
-                                )
-                                .child(boton),
-                        )
-                        .into_any_element(),
-                    false,
-                    borde_c,
-                    panel_c,
-                )
-                .into_any_element(),
-            );
-            }
+            let detenidas = self.ajustes.actualizaciones_detenidas;
+            let mut filas_actualizacion = Vec::<AnyElement>::new();
 
+            // «Detener actualizaciones» va primero; al activarlo solo queda su
+            // fila.
             let debil_detener = debil.clone();
             let interruptor_detener = Interruptor::nuevo(
                 "toggle_detener_actualizaciones",
-                self.ajustes.actualizaciones_detenidas,
+                detenidas,
             )
-            .colores(paleta.acento, borde_tema(), panel_tema())
+            .colores(peligro_tema(), borde_tema(), panel_tema())
             .etiqueta(cadena(Clave::AjustesDetenerActualizaciones))
             .foco(modal.foco_detener_actualizaciones.clone())
             .on_change(move |valor, _, cx| {
@@ -3271,31 +3221,184 @@ impl Raiz {
                     })
                     .ok();
             });
-            // Igual que el automático: solo alterna su interruptor, no la
-            // tarjeta.
-            tarjetas.push(
-                tarjeta_ajuste(
+            let debil_fila_detener = debil.clone();
+            let foco_detener_clic = modal.foco_detener_actualizaciones.clone();
+            let alternar_detener = !detenidas;
+            let hover_rojo = crate::comps::tokens::peligro_hover();
+            let fila_detener = div()
+                .id("fila_detener_actualizaciones")
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(ESPACIO_S))
+                .px(px(ESPACIO_L))
+                .py(px(ESPACIO_M))
+                .text_size(px(TEXTO_M))
+                .text_color(peligro_c)
+                .hover(move |estilo| estilo.bg(hover_rojo))
+                .on_click(move |_, window, cx| {
+                    foco_detener_clic.focus(window, cx);
+                    debil_fila_detener
+                        .update(cx, |this, cx| {
+                            this.ajustes.actualizaciones_detenidas = alternar_detener;
+                            this.persistir_ajustes(cx);
+                            cx.notify();
+                        })
+                        .ok();
+                })
+                .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(ESPACIO_M))
-                        .w_full()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(px(TEXTO_M))
-                                .text_color(peligro_c)
-                                .child(cadena(Clave::AjustesDetenerActualizaciones)),
-                        )
-                        .child(interruptor_detener)
-                        .into_any_element(),
-                    false,
-                    borde_c,
-                    panel_c,
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(cadena(Clave::AjustesDetenerActualizaciones)),
                 )
-                .into_any_element(),
+                .child(interruptor_detener);
+            filas_actualizacion.push(
+                esquinas_grupo(fila_detener, false, detenidas).into_any_element(),
             );
+
+            if !detenidas {
+                let debil_auto = debil.clone();
+                let debil_buscar = debil.clone();
+                let fase = self.actualizacion.fase.clone();
+                let (etiqueta_boton, boton_deshabilitado): (SharedString, bool) = match &fase {
+                    FaseActualizacion::Buscando => {
+                        (cadena(Clave::AjustesActualizacionBuscando).into(), true)
+                    }
+                    FaseActualizacion::Descargando => {
+                        (cadena(Clave::AjustesActualizacionDescargando).into(), true)
+                    }
+                    FaseActualizacion::Lista { .. } => {
+                        (cadena(Clave::AjustesActualizacionInstalar).into(), false)
+                    }
+                    FaseActualizacion::Instalando => {
+                        (cadena(Clave::AjustesActualizacionInstalando).into(), true)
+                    }
+                    _ => (cadena(Clave::AjustesBuscarActualizacion).into(), false),
+                };
+                let estado_texto: SharedString = match &fase {
+                    FaseActualizacion::AlDia => {
+                        cadena(Clave::AjustesActualizacionAlDia).into()
+                    }
+                    FaseActualizacion::Error => {
+                        cadena(Clave::AjustesActualizacionError).into()
+                    }
+                    FaseActualizacion::Lista { version, .. } => texto_con(
+                        Clave::AjustesActualizacionDisponible,
+                        &[("{version}", version)],
+                    )
+                    .into(),
+                    _ => SharedString::from(""),
+                };
+                let interruptor = Interruptor::nuevo(
+                    "toggle_actualizacion_automatica",
+                    self.ajustes.actualizacion_automatica,
+                )
+                .colores(paleta.acento, borde_tema(), panel_tema())
+                .etiqueta(cadena(Clave::AjustesInstalacionInmediata))
+                .foco(modal.foco_autoactualizar.clone())
+                .on_change(move |valor, _, cx| {
+                    debil_auto
+                        .update(cx, |this, cx| {
+                            this.ajustes.actualizacion_automatica = valor;
+                            this.persistir_ajustes(cx);
+                            cx.notify();
+                        })
+                        .ok();
+                });
+                let boton = BotonRetro::nuevo("buscar_actualizacion", etiqueta_boton)
+                    .tamano(TamanoBoton::Sm)
+                    .foco(modal.foco_buscar_actualizacion.clone())
+                    .deshabilitado(boton_deshabilitado)
+                    .on_click(move |_, _, cx| {
+                        debil_buscar
+                            .update(cx, |this, cx| this.activar_actualizacion_manual(cx))
+                            .ok();
+                    });
+                let boton = div()
+                    .id("buscar_actualizacion_wrap")
+                    .flex()
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(boton);
+                let debil_fila_auto = debil.clone();
+                let foco_auto_clic = modal.foco_autoactualizar.clone();
+                let alternar_auto = !self.ajustes.actualizacion_automatica;
+                let fila_interruptor = div()
+                    .id("fila_actualizacion_automatica")
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(ESPACIO_S))
+                    .px(px(ESPACIO_L))
+                    .py(px(ESPACIO_S))
+                    .hover(move |estilo| estilo.bg(hover_c))
+                    .on_click(move |_, window, cx| {
+                        foco_auto_clic.focus(window, cx);
+                        debil_fila_auto
+                            .update(cx, |this, cx| {
+                                this.ajustes.actualizacion_automatica = alternar_auto;
+                                this.persistir_ajustes(cx);
+                                cx.notify();
+                            })
+                            .ok();
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(TEXTO_M))
+                            .text_color(texto_c)
+                            .child(cadena(Clave::AjustesInstalacionInmediata)),
+                    )
+                    .child(interruptor);
+                let fila_estado = div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(ESPACIO_M))
+                    .w_full()
+                    .px(px(ESPACIO_L))
+                    .py(px(ESPACIO_M))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(TEXTO_S))
+                            .text_color(tenue_c)
+                            .child(estado_texto),
+                    )
+                    .child(boton);
+                filas_actualizacion.push(fila_interruptor.into_any_element());
+                filas_actualizacion.push(fila_estado.into_any_element());
+            }
+
+            let mut tarjeta = div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .rounded(px(RADIO_GRUPO_AJUSTES))
+                .border_1()
+                .border_color(borde_c)
+                .bg(panel_alt_c)
+                .overflow_hidden()
+                .child(
+                    div()
+                        .px(px(ESPACIO_L))
+                        .pt(px(ESPACIO_M))
+                        .pb(px(ESPACIO_S))
+                        .text_size(px(TEXTO_S))
+                        .text_color(tenue_c)
+                        .child(cadena(Clave::AjustesActualizacionesTitulo)),
+                );
+            for (indice, fila) in filas_actualizacion.into_iter().enumerate() {
+                if indice > 0 {
+                    tarjeta = tarjeta.child(div().w_full().h(px(1.0)).bg(borde_c));
+                }
+                tarjeta = tarjeta.child(fila);
+            }
+            tarjetas.push(tarjeta.into_any_element());
         }
 
         div().flex().flex_col().gap(px(ESPACIO_M)).w_full().children(tarjetas).into_any_element()
@@ -3305,6 +3408,7 @@ impl Raiz {
         &mut self,
         debil: &gpui::WeakEntity<Raiz>,
         _cx: &mut Context<Self>,
+        window: &Window,
         paleta: PaletaAlbum,
     ) -> AnyElement {
         let Some(modal) = self.ajustes_modal.as_ref() else {
@@ -3322,81 +3426,108 @@ impl Raiz {
         let por_defecto = ajustes::carpeta_musica_por_defecto();
         let por_defecto_disponible =
             por_defecto.is_dir() && !carpetas.contains(&por_defecto) && puede_agregar;
-        let pestana_carpetas = modal.pestana == PestanaAjustes::Carpetas;
 
         let mut lista = div().flex().flex_col().gap(px(ESPACIO_S)).w_full();
         for (indice, ruta) in carpetas.iter().enumerate() {
             let debil_fila = debil.clone();
             let debil_x = debil.clone();
-            lista = lista.child(
-                div()
-                    .id(SharedString::from(format!("ajustes_carpeta_{indice}")))
-                    .flex()
-                    .items_center()
-                    .gap(px(ESPACIO_S))
-                    .w_full()
-                    .h(px(36.0))
-                    .px(px(ESPACIO_M))
-                    .rounded(px(6.0))
-                    .bg(panel_alt_c)
-                    .child(
-                        svg()
-                            .path(RUTA_ICONO_CARPETA)
-                            .size(px(ICONO_M))
-                            .flex_shrink_0()
-                            .text_color(tenue_c),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .truncate()
-                            .text_size(px(TEXTO_M))
-                            .text_color(acento_c)
-                            .child(ruta.display().to_string()),
-                    )
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("ajustes_carpeta_x_{indice}")))
-                            .size(px(LADO_BOTON_QUITAR))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .on_click(move |_, _, cx| {
-                                cx.stop_propagation();
-                                debil_x
-                                    .update(cx, |this, cx| {
-                                        if let Some(modal) = this.ajustes_modal.as_mut() {
-                                            ajustes::quitar_carpeta_borrador(
-                                                &mut modal.carpetas_borrador,
-                                                indice,
-                                            );
-                                        }
-                                        cx.notify();
-                                    })
-                                    .ok();
+            let foco_fila = modal
+                .focos_carpetas
+                .get(indice)
+                .cloned()
+                .unwrap_or_else(|| modal.foco_panel.clone());
+            let foco_quitar = modal
+                .focos_carpeta_quitar
+                .get(indice)
+                .cloned()
+                .unwrap_or_else(|| modal.foco_panel.clone());
+            let foco_fila_clic = foco_fila.clone();
+            let foco_quitar_clic = foco_quitar.clone();
+            let enfocado_fila = crate::comps::foco::anillo_visible(Some(&foco_fila), window);
+            let enfocado_x = crate::comps::foco::anillo_visible(Some(&foco_quitar), window);
+            let mut boton_x = div()
+                .id(SharedString::from(format!("ajustes_carpeta_x_{indice}")))
+                .relative()
+                .size(px(LADO_BOTON_QUITAR))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(crate::comps::foco::observar_foco(foco_quitar.clone()))
+                .track_focus(&foco_quitar)
+                .focusable()
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    foco_quitar_clic.focus(window, cx);
+                    debil_x
+                        .update(cx, |this, cx| {
+                            if let Some(modal) = this.ajustes_modal.as_mut() {
+                                ajustes::quitar_carpeta_borrador(
+                                    &mut modal.carpetas_borrador,
+                                    indice,
+                                );
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                })
+                .child(
+                    svg()
+                        .path(RUTA_ICONO_QUITAR)
+                        .size(px(ICONO_S))
+                        .text_color(tenue_c),
+                );
+            if enfocado_x {
+                boton_x = boton_x.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
+            }
+            let fila = div()
+                .id(SharedString::from(format!("ajustes_carpeta_{indice}")))
+                .relative()
+                .flex()
+                .items_center()
+                .gap(px(ESPACIO_S))
+                .w_full()
+                .h(px(40.0))
+                .px(px(ESPACIO_M))
+                .rounded(px(10.0))
+                .bg(panel_c)
+                .when(enfocado_fila, |el| {
+                    el.child(crate::comps::pintura::anillo_foco_pixelado(2.0))
+                })
+                .child(crate::comps::foco::observar_foco(foco_fila.clone()))
+                .track_focus(&foco_fila)
+                .focusable()
+                .on_click(move |evento, window, cx| {
+                    foco_fila_clic.focus(window, cx);
+                    let doble = matches!(
+                        evento,
+                        gpui::ClickEvent::Mouse(mouse) if mouse.down.click_count >= 2
+                    );
+                    if doble {
+                        debil_fila
+                            .update(cx, |this, cx| {
+                                this.anadir_carpeta_ajustes(Some(indice), cx)
                             })
-                            .child(
-                                svg()
-                                    .path(RUTA_ICONO_QUITAR)
-                                    .size(px(ICONO_S))
-                                    .text_color(tenue_c),
-                            ),
-                    )
-                    .on_click(move |evento, _, cx| {
-                        let doble = matches!(
-                            evento,
-                            gpui::ClickEvent::Mouse(mouse) if mouse.down.click_count >= 2
-                        );
-                        if doble {
-                            debil_fila
-                                .update(cx, |this, cx| {
-                                    this.anadir_carpeta_ajustes(Some(indice), cx)
-                                })
-                                .ok();
-                        }
-                    }),
-            );
+                            .ok();
+                    }
+                })
+                .child(
+                    svg()
+                        .path(RUTA_ICONO_CARPETA)
+                        .size(px(ICONO_M))
+                        .flex_shrink_0()
+                        .text_color(tenue_c),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_size(px(TEXTO_M))
+                        .text_color(acento_c)
+                        .child(ruta.display().to_string()),
+                )
+                .child(boton_x);
+            lista = lista.child(fila);
         }
         if carpetas.is_empty() {
             lista = lista.child(
@@ -3534,19 +3665,6 @@ impl Raiz {
                 .ok();
         });
         let debil_detectar = debil.clone();
-        let debil_detectar_card = debil.clone();
-        let detectar = Interruptor::nuevo("toggle_detectar_cambios_carpetas", self.ajustes.detectar_cambios)
-            .colores(paleta.acento, borde_tema(), panel_tema())
-            .etiqueta(cadena(Clave::AjustesDeteccion))
-            .foco(modal.foco_detectar.clone())
-            .on_change(move |valor, _, cx| {
-                debil_detectar
-                    .update(cx, |this, cx| this.alternar_deteccion(valor, cx))
-                    .ok();
-            });
-        let foco_detectar_card = modal.foco_detectar.clone();
-        let alternar_detectar = !self.ajustes.detectar_cambios;
-        let _ = pestana_carpetas;
 
         div()
             .flex()
@@ -3577,84 +3695,58 @@ impl Raiz {
                         )
                         .child(seccion_carpetas)
                         .into_any_element(),
-                    false,
-                    borde_c,
-                    panel_c,
-                )
-                .into_any_element(),
-            )
-            .child(
-                tarjeta_ajuste(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(ESPACIO_M))
-                        .w_full()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(ESPACIO_S))
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .child(
-                                    div()
-                                        .text_size(px(TEXTO_M))
-                                        .text_color(texto_c)
-                                        .child(cadena(Clave::AjustesDeteccion)),
-                                ),
-                        )
-                        .child(detectar)
-                        .into_any_element(),
-                    true,
                     borde_c,
                     panel_alt_c,
                 )
-                .id("tarjeta_detectar")
-                .on_click(move |_, window, cx| {
-                    foco_detectar_card.focus(window, cx);
-                    debil_detectar_card
-                        .update(cx, |this, cx| {
-                            this.alternar_deteccion(alternar_detectar, cx)
-                        })
-                        .ok();
-                })
                 .into_any_element(),
             )
             .child(
-                tarjeta_ajuste(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(ESPACIO_M))
-                        .w_full()
-                        .child(
+                grupo_ajustes(
+                    vec![
+                        esquinas_grupo(
+                            fila_interruptor_ajuste(
+                                "toggle_detectar_cambios_carpetas",
+                                SharedString::from(cadena(Clave::AjustesDeteccion)),
+                                None,
+                                self.ajustes.detectar_cambios,
+                                modal.foco_detectar.clone(),
+                                paleta.acento,
+                                texto_c,
+                                tenue_c,
+                                color(paleta.hover()),
+                                None,
+                                Rc::new(move |valor, _window, cx| {
+                                    debil_detectar
+                                        .update(cx, |this, cx| this.alternar_deteccion(valor, cx))
+                                        .ok();
+                                }),
+                            ),
+                            true,
+                            false,
+                        )
+                        .into_any_element(),
+                        fila_ajuste(
                             div()
                                 .flex()
-                                .flex_col()
-                                .gap(px(ESPACIO_S))
-                                .flex_1()
-                                .min_w(px(0.0))
+                                .items_center()
+                                .justify_between()
+                                .gap(px(ESPACIO_M))
+                                .w_full()
                                 .child(
                                     div()
+                                        .flex_1()
+                                        .min_w(px(0.0))
                                         .text_size(px(TEXTO_M))
                                         .text_color(texto_c)
                                         .child(cadena(Clave::AjustesReindexar)),
                                 )
-                                .child(
-                                    div()
-                                        .text_size(px(TEXTO_S))
-                                        .text_color(tenue_c)
-                                        .child(cadena(Clave::AjustesReindexarAyuda)),
-                                ),
+                                .child(reindexar)
+                                .into_any_element(),
                         )
-                        .child(reindexar)
                         .into_any_element(),
-                    false,
+                    ],
                     borde_c,
-                    panel_c,
+                    panel_alt_c,
                 )
                 .into_any_element(),
             )
@@ -3662,34 +3754,75 @@ impl Raiz {
     }
 }
 
-/// Tarjeta de tema idéntica en Ajustes y en la bienvenida.
-pub(super) fn render_tarjeta_tema(
+/// Contenido de la fila de tema: etiqueta y selector segmentado unido.
+pub(super) fn fila_tema(
     tema_actual: TemaAplicacion,
     focos: [FocusHandle; 3],
     debil: gpui::WeakEntity<Raiz>,
     en_bienvenida: bool,
     paleta: &PaletaAlbum,
-) -> AnyElement {
-    let borde_c = color(borde_tema());
+    window: &Window,
+) -> Div {
     let panel_c = color(panel_tema());
+    let borde_c = color(borde_tema());
     let texto_c = color(texto_tema());
-
-    let chip = |id: &'static str,
-                etiqueta: &'static str,
-                valor: TemaAplicacion,
-                foco: FocusHandle,
-                debil: gpui::WeakEntity<Raiz>| {
+    let acento = color(paleta.acento);
+    let tinte = color(paleta.hover());
+    let hover_c = color(paleta.hover());
+    let opciones = [
+        ("tema_claro", Clave::AjustesTemaClaro, TemaAplicacion::Claro),
+        ("tema_oscuro", Clave::AjustesTemaOscuro, TemaAplicacion::Oscuro),
+        ("tema_sistema", Clave::AjustesTemaSistema, TemaAplicacion::Sistema),
+    ];
+    let mut grupo = div()
+        .flex()
+        .items_center()
+        .gap(px(2.0))
+        .p(px(RELLENO_GRUPO_AJUSTES))
+        .rounded(px(RADIO_GRUPO_AJUSTES))
+        .bg(panel_c)
+        .border_1()
+        .border_color(borde_c);
+    for (indice, (id, etiqueta, valor)) in opciones.into_iter().enumerate() {
         let activo = valor == tema_actual;
-        BotonRetro::nuevo(id, etiqueta)
-            .tamano(TamanoBoton::Sm)
-            .colores(if activo {
-                ColoresBoton::primario_paleta(paleta)
+        let foco = focos[indice].clone();
+        let foco_clic = foco.clone();
+        let debil_chip = debil.clone();
+        let mut segmento = div()
+            .id(SharedString::from(id))
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(px(28.0))
+            .min_w(px(72.0))
+            .px(px(ESPACIO_S))
+            .rounded(px(if activo { RADIO_SEGMENTO_ACTIVO } else { RADIO_SEGMENTO }))
+            .border_2()
+            .border_color(if activo {
+                acento
             } else {
-                ColoresBoton::secundario()
+                Hsla { a: 0.0, ..borde_c }
             })
-            .foco(foco)
+            .bg(if activo {
+                tinte
+            } else {
+                Hsla { a: 0.0, ..panel_c }
+            })
+            .text_size(px(TEXTO_M))
+            .text_color(if activo { acento } else { texto_c })
+            .hover(move |estilo| {
+                if activo {
+                    estilo
+                } else {
+                    estilo.bg(hover_c).text_color(acento)
+                }
+            })
+            .track_focus(&foco)
+            .focusable()
             .on_click(move |_, window, cx| {
-                debil
+                foco_clic.focus(window, cx);
+                debil_chip
                     .update(cx, |this, cx| {
                         if en_bienvenida {
                             this.fijar_tema_bienvenida(valor, window, cx);
@@ -3699,131 +3832,159 @@ pub(super) fn render_tarjeta_tema(
                     })
                     .ok();
             })
-    };
+            .child(cadena(etiqueta));
+        if crate::comps::foco::anillo_visible(Some(&foco), window) {
+            segmento = segmento.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
+        }
+        segmento = segmento.child(crate::comps::foco::observar_foco(foco));
+        grupo = grupo.child(segmento);
+    }
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .gap(px(ESPACIO_L))
+        .child(
+            div()
+                .text_size(px(TEXTO_M))
+                .text_color(texto_c)
+                .child(cadena(Clave::AjustesTema)),
+        )
+        .child(grupo)
+}
 
+/// Tarjeta de tema idéntica en Ajustes y en la bienvenida.
+pub(super) fn render_tarjeta_tema(
+    tema_actual: TemaAplicacion,
+    focos: [FocusHandle; 3],
+    debil: gpui::WeakEntity<Raiz>,
+    en_bienvenida: bool,
+    paleta: &PaletaAlbum,
+    window: &Window,
+) -> AnyElement {
+    let borde_c = color(borde_tema());
+    let fondo_c = color(panel_alt_tema());
     tarjeta_ajuste(
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .gap(px(ESPACIO_L))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(ESPACIO_S))
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .child(
-                        div()
-                            .text_size(px(TEXTO_M))
-                            .text_color(texto_c)
-                            .child(cadena(Clave::AjustesTema)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(ESPACIO_S))
-                    .child(chip(
-                        "tema_claro",
-                        cadena(Clave::AjustesTemaClaro),
-                        TemaAplicacion::Claro,
-                        focos[0].clone(),
-                        debil.clone(),
-                    ))
-                    .child(chip(
-                        "tema_oscuro",
-                        cadena(Clave::AjustesTemaOscuro),
-                        TemaAplicacion::Oscuro,
-                        focos[1].clone(),
-                        debil.clone(),
-                    ))
-                    .child(chip(
-                        "tema_sistema",
-                        cadena(Clave::AjustesTemaSistema),
-                        TemaAplicacion::Sistema,
-                        focos[2].clone(),
-                        debil,
-                    )),
-            )
-            .into_any_element(),
-        false,
+        fila_tema(tema_actual, focos, debil, en_bienvenida, paleta, window).into_any_element(),
         borde_c,
-        panel_c,
+        fondo_c,
     )
     .into_any_element()
 }
 
-/// Tarjeta del tamaño global de la interfaz con desplegable de porcentajes.
-#[allow(clippy::too_many_arguments)]
-fn render_tarjeta_escala(
+/// Fila del tamaño global de la interfaz: porcentaje y deslizador de pasos.
+fn render_fila_escala(
     escala_actual: EscalaInterfaz,
-    abierto: bool,
-    ancho: f32,
     foco: FocusHandle,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     debil: gpui::WeakEntity<Raiz>,
-    window: &Window,
     paleta: &PaletaAlbum,
-) -> AnyElement {
-    let borde_c = color(borde_tema());
-    let panel_c = color(panel_tema());
+) -> Div {
     let texto_c = color(texto_tema());
-    let debil_clic = debil.clone();
-    let foco_clic = foco.clone();
-    let boton = trigger_desplegable(
-        "desplegable_escala",
-        SharedString::from(format!("{}%", escala_actual.porcentaje())),
-        ancho,
-        abierto,
-        foco,
-        bounds,
-        move |_, window, cx| {
-            let foco_trigger = foco_clic.clone();
-            debil_clic
-                .update(cx, |this, cx| {
-                    let ya_abierto = this.ajustes_modal.as_ref().is_some_and(|m| {
-                        m.desplegable_abierto == Some(DesplegableAjustes::Escala)
-                            && !m.desplegable_cerrando
-                    });
-                    if ya_abierto {
-                        this.cerrar_desplegable_ajustes(cx);
-                    } else {
-                        this.abrir_desplegable_ajustes(DesplegableAjustes::Escala, cx);
-                    }
-                })
-                .ok();
-            window.focus(&foco_trigger, cx);
-        },
-        window,
-        paleta,
-    );
-    tarjeta_ajuste(
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .w_full()
-            .gap(px(ESPACIO_L))
-            .child(
-                div()
-                    .text_size(px(TEXTO_M))
-                    .text_color(texto_c)
-                    .child(cadena(Clave::AjustesZoom)),
-            )
-            .child(boton)
-            .into_any_element(),
-        false,
-        borde_c,
-        panel_c,
-    )
-    .into_any_element()
+    let tenue_c = color(texto_tenue_tema());
+    let acento = color(paleta.acento);
+    let tinte = color(paleta.hover());
+    let panel_c = color(panel_tema());
+    let pasos = EscalaInterfaz::TODAS.len();
+    let fraccion = escala_actual.indice() as f32 / (pasos - 1) as f32;
+    let foco_inicio = foco.clone();
+    let foco_observado = foco.clone();
+    let debil_cambio = debil.clone();
+    let debil_soltar = debil;
+    let deslizador = Deslizador::nuevo("escala_interfaz", fraccion, bounds, move |valor, _, cx| {
+        let escala = escala_desde_fraccion(valor);
+        debil_cambio
+            .update(cx, |this, cx| {
+                if let Some(modal) = this.ajustes_modal.as_mut()
+                    && modal.escala_previa != Some(escala)
+                {
+                    modal.escala_previa = Some(escala);
+                    cx.notify();
+                }
+            })
+            .ok();
+    })
+    .foco(foco)
+    .mediano()
+    .pasos(pasos)
+    .centrado()
+    .marcas_colores(color(paleta.sobre_acento), tenue_c)
+    .relleno(acento)
+    .carril_paleta(panel_c)
+    .resalte_foco(tinte)
+    .al_iniciar(move |window, cx| {
+        foco_inicio.focus(window, cx);
+    })
+    .al_soltar(move |_window, cx| {
+        debil_soltar
+            .update(cx, |this, cx| {
+                let escala = this
+                    .ajustes_modal
+                    .as_mut()
+                    .and_then(|modal| modal.escala_previa.take());
+                if let Some(escala) = escala {
+                    this.aplicar_escala_ui(escala, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+    });
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .gap(px(ESPACIO_M))
+        .w_full()
+        .child(crate::comps::foco::observar_foco(foco_observado))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(ESPACIO_L))
+                .w_full()
+                .child(
+                    div()
+                        .text_size(px(TEXTO_M))
+                        .text_color(texto_c)
+                        .child(cadena(Clave::AjustesZoom)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .h(px(28.0))
+                        .px(px(ESPACIO_M))
+                        .rounded(px(RADIO_GRUPO_AJUSTES))
+                        .bg(tinte)
+                        .text_size(px(TEXTO_M))
+                        .text_color(acento)
+                        .child(format!("{}%", escala_actual.porcentaje())),
+                ),
+        )
+        .child(
+            div()
+                .w_full()
+                .px(px(ESPACIO_M))
+                .child(deslizador),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .text_size(px(TEXTO_S))
+                .text_color(tenue_c)
+                .child(cadena(Clave::AjustesEscalaMenor))
+                .child(cadena(Clave::AjustesEscalaMayor)),
+        )
 }
 
-/// Disparador de desplegable de Ajustes y Bienvenida: caja con etiqueta,
-/// flecha que gira, foco y canvas de anclaje.
+/// Disparador de desplegable de Ajustes y Bienvenida: botón pixelado con
+/// flecha giratoria y canvas de anclaje.
 #[allow(clippy::too_many_arguments)]
 fn trigger_desplegable(
     id: &'static str,
@@ -3833,61 +3994,31 @@ fn trigger_desplegable(
     foco: FocusHandle,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     al_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    window: &Window,
+    _window: &Window,
     paleta: &PaletaAlbum,
-) -> Stateful<Div> {
-    let acento = color(paleta.acento);
-    let borde_c = color(borde_tema());
-    let panel_alt_c = color(panel_alt_tema());
-    let hover_desplegable = color(paleta.hover());
-    let texto_c = color(texto_tema());
-    let tenue_c = color(texto_tenue_tema());
-    let enfocado = crate::comps::foco::anillo_visible(Some(&foco), window);
-    let mut boton = div()
-        .id(id)
-        .relative()
-        .track_focus(&foco)
-        .focusable()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(ESPACIO_S))
-        .h(px(ALTO_DESPLEGABLE))
-        .w(px(ancho))
-        .px(px(ESPACIO_S))
-        .rounded(px(6.0))
-        .bg(panel_alt_c)
-        .border_1()
-        .border_color(if abierto { acento } else { borde_c })
-        .text_size(px(TEXTO_M))
-        .text_color(texto_c)
-        .cursor(CursorStyle::PointingHand)
-        .hover(|estilo| estilo.bg(hover_desplegable))
-        .on_click(al_click)
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.0))
-                .truncate()
-                .child(etiqueta),
-        );
-    let flecha = svg()
-        .path(RUTA_ICONO_FLECHA_ABAJO)
-        .size(px(ICONO_M))
-        .text_color(tenue_c);
-    boton = boton.child(if abierto {
-        flecha
-            .with_transformation(gpui::Transformation::rotate(gpui::radians(
-                std::f32::consts::PI,
-            )))
-            .into_any_element()
+) -> Div {
+    let colores = if abierto {
+        ColoresBoton {
+            background: color(paleta.hover()),
+            foreground: color(paleta.acento),
+            hover_background: color(paleta.hover()),
+            border: None,
+        }
     } else {
-        flecha.into_any_element()
-    });
-    if enfocado {
-        boton = boton.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
-    }
-    boton
+        ColoresBoton::secundario()
+    };
+    let boton = BotonRetro::nuevo(id, etiqueta)
+        .tamano(TamanoBoton::Sm)
+        .icono_derecha(RUTA_ICONO_FLECHA_ABAJO)
+        .icono_derecha_girado(abierto)
+        .ancho(ancho)
+        .justificar_entre(true)
+        .colores(colores)
+        .foco(foco)
+        .on_click(al_click);
+    div()
+        .relative()
+        .w(px(ancho))
         .child(
             canvas(move |rect, _, _| bounds.set(rect), |_, _, _, _| {})
                 .absolute()
@@ -3895,12 +4026,74 @@ fn trigger_desplegable(
                 .left_0()
                 .size_full(),
         )
-        .child(crate::comps::foco::observar_foco(foco))
+        .child(boton)
 }
 
-/// Tarjeta de idioma idéntica en Ajustes y en la bienvenida.
+/// Opción de desplegable con la apariencia de los menús contextuales: check
+/// para la activa, borde de foco y hover animado.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn render_tarjeta_idioma(
+fn opcion_desplegable(
+    id_fila: SharedString,
+    etiqueta: SharedString,
+    seleccionada: bool,
+    resaltada: bool,
+    enfocada: bool,
+    foco: Option<FocusHandle>,
+    acento: Hsla,
+    texto_c: Hsla,
+    hover_c: Hsla,
+    al_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    al_hover: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let borde_item = if enfocada {
+        color(crate::tema::anillo_foco())
+    } else {
+        Hsla { a: 0.0, ..texto_c }
+    };
+    let mut fila = div()
+        .id(id_fila.clone())
+        .relative()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(SEPARACION_TRIGGER_DESPLEGABLE))
+        .h(px(crate::ui::menus::ALTO_ITEM_MENU))
+        .w_full()
+        .flex_shrink_0()
+        .px(px(ESPACIO_S))
+        .border_2()
+        .border_color(borde_item)
+        .rounded(px(4.0))
+        .text_size(px(TEXTO_M))
+        .text_color(if seleccionada { acento } else { texto_c })
+        .child(div().min_w(px(0.0)).truncate().child(etiqueta));
+    if seleccionada {
+        fila = fila.child(
+            svg()
+                .path(RUTA_ICONO_SELECCIONAR_LLENO)
+                .size(px(ICONO_M))
+                .flex_shrink_0()
+                .text_color(acento),
+        );
+    }
+    fila = fila
+        .on_hover(move |hovered, window, cx| al_hover(*hovered, window, cx))
+        .on_click(move |evento, window, cx| al_click(evento, window, cx));
+    if let Some(foco) = foco {
+        fila = fila.track_focus(&foco);
+    }
+    crate::ui::menus::fondo_hover_menu(
+        fila,
+        id_fila,
+        (resaltada && !seleccionada) || enfocada,
+        enfocada,
+        hover_c,
+    )
+}
+
+/// Contenido de la fila de idioma.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fila_idioma(
     idioma_actual: IdiomaPreferido,
     abierto: bool,
     ancho: f32,
@@ -3910,9 +4103,7 @@ pub(super) fn render_tarjeta_idioma(
     en_bienvenida: bool,
     window: &Window,
     paleta: &PaletaAlbum,
-) -> AnyElement {
-    let borde_c = color(borde_tema());
-    let panel_c = color(panel_tema());
+) -> Div {
     let texto_c = color(texto_tema());
     let tenue_c = color(texto_tenue_tema());
     let idioma_indice = indice_idioma(idioma_actual);
@@ -3935,41 +4126,60 @@ pub(super) fn render_tarjeta_idioma(
         window,
         paleta,
     );
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .w_full()
+        .gap(px(ESPACIO_L))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(ESPACIO_S))
+                .text_size(px(TEXTO_M))
+                .text_color(texto_c)
+                .child(
+                    svg()
+                        .path(RUTA_ICONO_TRADUCIR)
+                        .size(px(ICONO_M))
+                        .text_color(tenue_c),
+                )
+                .child(cadena(Clave::AjustesIdioma)),
+        )
+        .child(boton)
+}
 
+/// Tarjeta de idioma idéntica en Ajustes y en la bienvenida.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_tarjeta_idioma(
+    idioma_actual: IdiomaPreferido,
+    abierto: bool,
+    ancho: f32,
+    foco: FocusHandle,
+    bounds: Rc<Cell<Bounds<Pixels>>>,
+    debil: gpui::WeakEntity<Raiz>,
+    en_bienvenida: bool,
+    window: &Window,
+    paleta: &PaletaAlbum,
+) -> AnyElement {
+    let borde_c = color(borde_tema());
+    let fondo_c = color(panel_alt_tema());
     tarjeta_ajuste(
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(ESPACIO_S))
-            .w_full()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .w_full()
-                    .gap(px(ESPACIO_L))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(ESPACIO_S))
-                            .text_size(px(TEXTO_M))
-                            .text_color(texto_c)
-                            .child(
-                                svg()
-                                    .path(RUTA_ICONO_TRADUCIR)
-                                    .size(px(ICONO_M))
-                                    .text_color(tenue_c),
-                            )
-                            .child(cadena(Clave::AjustesIdioma)),
-                    )
-                    .child(boton),
-            )
-            .into_any_element(),
-        false,
+        fila_idioma(
+            idioma_actual,
+            abierto,
+            ancho,
+            foco,
+            bounds,
+            debil,
+            en_bienvenida,
+            window,
+            paleta,
+        )
+        .into_any_element(),
         borde_c,
-        panel_c,
+        fondo_c,
     )
     .into_any_element()
 }
@@ -4117,8 +4327,6 @@ impl Raiz {
             )
         };
         let acento = color(paleta.acento);
-        let borde_c = color(borde_tema());
-        let panel_c = color(panel_tema());
         let texto_c = color(texto_tema());
         let opciones: Vec<SharedString> = ETIQUETAS_IDIOMA
             .into_iter()
@@ -4137,7 +4345,9 @@ impl Raiz {
         let derecha = a_diseno(f32::from(rect.right()));
         let ancho_panel = ancho_panel_desplegable(DesplegableAjustes::Idioma, window)
             .min((ancho_viewport - 16.0).max(80.0));
-        let alto_panel = opciones.len() as f32 * ALTO_OPCION_DESPLEGABLE + 8.0;
+        let alto_panel = opciones.len() as f32 * crate::ui::menus::ALTO_ITEM_MENU
+            + PADDING_PANEL_DESPLEGABLE * 2.0
+            + BORDE_DESPLEGABLE;
         let izquierda = if f32::from(rect.size.width) > 0.5 {
             (derecha - ancho_panel)
                 .min(ancho_viewport - ancho_panel - 8.0)
@@ -4194,63 +4404,42 @@ impl Raiz {
             let id_fila = SharedString::from(format!(
                 "desplegable_ajustes_opcion_idioma_{generacion}_{indice}"
             ));
-            let mut fila = div()
-                .id(id_fila.clone())
-                .relative()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(ESPACIO_S))
-                .h(px(ALTO_OPCION_DESPLEGABLE))
-                .px(px(ESPACIO_S))
-                .rounded(px(4.0))
-                .text_size(px(TEXTO_M))
-                .font_weight(if resaltada || seleccionada {
-                    gpui::FontWeight::MEDIUM
-                } else {
-                    gpui::FontWeight::NORMAL
-                })
-                .text_color(if seleccionada { acento } else { texto_c })
-                .cursor(CursorStyle::PointingHand)
-                .on_hover(move |hovered, _window, cx| {
-                    if *hovered {
-                        debil_hover_op
-                            .update(cx, |this, cx| {
-                                this.fijar_resaltado_idioma_contexto(en_bienvenida, indice, cx);
-                            })
-                            .ok();
-                    }
-                })
-                .on_click(move |_, window, cx| {
+            contenido = contenido.child(opcion_desplegable(
+                id_fila,
+                etiqueta,
+                seleccionada,
+                resaltada,
+                enfocada,
+                foco,
+                acento,
+                texto_c,
+                color(paleta.hover()),
+                move |_, window, cx| {
                     debil_op
                         .update(cx, |this, cx| {
                             this.elegir_idioma_contexto(en_bienvenida, indice, cx)
                         })
                         .ok();
                     window.focus(&foco_trigger_op, cx);
-                })
-                .child(etiqueta);
-            if let Some(foco) = foco {
-                fila = fila.track_focus(&foco);
-            }
-            if enfocada {
-                fila = fila.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
-            }
-            contenido = contenido.child(crate::ui::menus::fondo_hover_menu(
-                fila,
-                id_fila,
-                resaltada || seleccionada,
-                enfocada,
-                color(paleta.hover()),
+                },
+                move |hovered, _window, cx| {
+                    if hovered {
+                        debil_hover_op
+                            .update(cx, |this, cx| {
+                                this.fijar_resaltado_idioma_contexto(en_bienvenida, indice, cx);
+                            })
+                            .ok();
+                    }
+                },
             ));
         }
         let panel = div()
             .occlude()
             .absolute()
             .rounded(px(6.0))
-            .bg(panel_c)
+            .bg(color(paleta.panel_menu()))
             .border_1()
-            .border_color(borde_c)
+            .border_color(color(paleta.borde))
             .shadow(sombra_menu())
             .font_family(familia_ui())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -4293,31 +4482,159 @@ impl Raiz {
     }
 }
 
-pub(super) fn tarjeta_ajuste(
-    contenido: AnyElement,
-    con_fondo_alt: bool,
-    borde_c: Hsla,
-    panel_c: Hsla,
-) -> Div {
-    let _ = panel_c;
+/// Fila de ajuste con interruptor: toda la fila alterna y enfoca el control.
+#[allow(clippy::too_many_arguments)]
+fn fila_interruptor_ajuste(
+    id: &'static str,
+    titulo: SharedString,
+    ayuda: Option<SharedString>,
+    activo: bool,
+    foco: FocusHandle,
+    acento: u32,
+    texto_c: Hsla,
+    tenue_c: Hsla,
+    hover_c: Hsla,
+    alto: Option<f32>,
+    aplicar: Rc<dyn Fn(bool, &mut Window, &mut App)>,
+) -> Stateful<Div> {
+    let aplicar_interruptor = Rc::clone(&aplicar);
+    let foco_interruptor = foco.clone();
+    let foco_tarjeta = foco;
+    let alternar = !activo;
+    let etiqueta_interruptor = titulo.clone();
+    let texto = div()
+        .flex()
+        .flex_col()
+        .gap(px(ESPACIO_S))
+        .flex_1()
+        .min_w(px(0.0))
+        .child(
+            div()
+                .text_size(px(TEXTO_M))
+                .text_color(texto_c)
+                .child(titulo),
+        );
+    let texto = match ayuda {
+        Some(ayuda) => texto.child(
+            div()
+                .w_full()
+                .text_size(px(TEXTO_S))
+                .text_color(tenue_c)
+                .child(ayuda),
+        ),
+        None => texto,
+    };
+    let fila = div()
+        .id(SharedString::from(format!("tarjeta_{id}")))
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(ESPACIO_S))
+        .px(px(ESPACIO_S))
+        .hover(move |estilo| estilo.bg(hover_c))
+        .on_click(move |_, window, cx| {
+            foco_tarjeta.focus(window, cx);
+            aplicar(alternar, window, cx);
+        })
+        .child(texto)
+        .child(
+            Interruptor::nuevo(id, activo)
+                .colores(acento, borde_tema(), panel_tema())
+                .etiqueta(etiqueta_interruptor)
+                .foco(foco_interruptor)
+                .on_change(move |valor, window, cx| {
+                    aplicar_interruptor(valor, window, cx);
+                }),
+        );
+    match alto {
+        Some(alto) => fila.h(px(alto)),
+        None => fila.py(px(ESPACIO_S)),
+    }
+}
+
+/// Ajusta el hover de una fila a las esquinas del grupo cuando toca su borde.
+fn esquinas_grupo(mut fila: Stateful<Div>, primera: bool, ultima: bool) -> Stateful<Div> {
+    let radio = px(RADIO_GRUPO_AJUSTES - 1.0);
+    if primera {
+        fila = fila.rounded_tl(radio).rounded_tr(radio);
+    }
+    if ultima {
+        fila = fila.rounded_bl(radio).rounded_br(radio);
+    }
+    fila
+}
+
+fn fila_ajuste(contenido: AnyElement) -> Div {
     div()
         .w_full()
-        .px(px(ESPACIO_M))
+        .px(px(ESPACIO_S))
         .py(px(ESPACIO_S))
-        .rounded(px(6.0))
+        .child(contenido)
+}
+
+/// Tarjeta redondeada que agrupa filas separadas por líneas divisorias.
+pub(super) fn grupo_ajustes(filas: Vec<AnyElement>, borde_c: Hsla, fondo_c: Hsla) -> Div {
+    let mut grupo = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded(px(RADIO_GRUPO_AJUSTES))
         .border_1()
         .border_color(borde_c)
-        .when(con_fondo_alt, |el| el.bg(panel_c))
+        .bg(fondo_c)
+        .overflow_hidden();
+    for (indice, fila) in filas.into_iter().enumerate() {
+        if indice > 0 {
+            grupo = grupo.child(div().w_full().h(px(1.0)).bg(borde_c));
+        }
+        grupo = grupo.child(fila);
+    }
+    grupo
+}
+
+fn seccion_ajustes(titulo: Clave, contenido: AnyElement, acento_c: Hsla) -> Div {
+    seccion_con_titulo(cadena(titulo).into(), contenido, acento_c)
+}
+
+pub(super) fn seccion_con_titulo(
+    titulo: SharedString,
+    contenido: AnyElement,
+    acento_c: Hsla,
+) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(ESPACIO_S))
+        .child(
+            div()
+                .text_size(px(TEXTO_M))
+                .text_color(acento_c)
+                .child(titulo),
+        )
+        .child(contenido)
+}
+
+pub(super) fn tarjeta_ajuste(contenido: AnyElement, borde_c: Hsla, fondo_c: Hsla) -> Div {
+    div()
+        .w_full()
+        .px(px(ESPACIO_L))
+        .py(px(ESPACIO_M))
+        .rounded(px(RADIO_GRUPO_AJUSTES))
+        .border_1()
+        .border_color(borde_c)
+        .bg(fondo_c)
         .child(contenido)
 }
 
 #[cfg(test)]
 mod pruebas {
     use super::{
-        aplicar_opcion_desplegable, categoria_desde_indice, idioma_desde_indice,
-        indice_categoria, indice_idioma, DesplegableAjustes, FaseCintaIso,
-        MS_CINTA_ISO_OCULTA, MS_FUNDIDO_CINTA_ISO, MS_MARGEN_FASE_CINTA_ISO,
-        siguiente_fase_cinta_iso,
+        aplicar_opcion_desplegable, categoria_desde_indice, escala_desde_fraccion,
+        idioma_desde_indice, indice_categoria, indice_idioma, DesplegableAjustes,
+        FaseCintaIso, MS_CINTA_ISO_OCULTA, MS_FUNDIDO_CINTA_ISO,
+        MS_MARGEN_FASE_CINTA_ISO, siguiente_fase_cinta_iso,
     };
     use crate::ajustes::{Ajustes, CategoriaColeccion, EscalaInterfaz, IdiomaPreferido};
     use crate::comps::overlays::mover_seleccion;
@@ -4326,7 +4643,6 @@ mod pruebas {
     fn los_desplegables_de_ajustes_mapean_opciones_y_persisten() {
         assert_eq!(DesplegableAjustes::Idioma.opciones(), 4);
         assert_eq!(DesplegableAjustes::Categoria.opciones(), 6);
-        assert_eq!(DesplegableAjustes::Escala.opciones(), 5);
 
         // Navegación con envoltura y límites del índice resaltado.
         assert_eq!(mover_seleccion(0, 4, -1), 3);
@@ -4351,10 +4667,16 @@ mod pruebas {
         let mut ajustes = Ajustes::default();
         aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Idioma, 2);
         aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Categoria, 4);
-        aplicar_opcion_desplegable(&mut ajustes, DesplegableAjustes::Escala, 3);
         assert_eq!(ajustes.idioma, IdiomaPreferido::Ingles);
         assert_eq!(ajustes.categoria_inicial, CategoriaColeccion::Favoritos);
-        assert_eq!(ajustes.escala_ui, EscalaInterfaz::P110);
+
+        // El deslizador de escala elige siempre el paso más cercano.
+        assert_eq!(escala_desde_fraccion(0.0), EscalaInterfaz::P80);
+        assert_eq!(escala_desde_fraccion(0.24), EscalaInterfaz::P90);
+        assert_eq!(escala_desde_fraccion(0.5), EscalaInterfaz::P100);
+        assert_eq!(escala_desde_fraccion(0.76), EscalaInterfaz::P110);
+        assert_eq!(escala_desde_fraccion(1.0), EscalaInterfaz::P125);
+        assert_eq!(escala_desde_fraccion(2.0), EscalaInterfaz::P125);
 
         let json = serde_json::to_string(&ajustes).expect("serializa los ajustes");
         let leido: Ajustes = serde_json::from_str(&json).expect("lee los ajustes");

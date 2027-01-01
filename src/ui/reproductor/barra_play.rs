@@ -46,7 +46,8 @@ use crate::recursos::{
     RUTA_ICONO_VOLUMEN,
 };
 use crate::tema::{
-    ALFA_BARRA_FLOTANTE, ALTO_CAMPO_COMPACTO, ALTO_ONDA_BARRA, ALTO_SEEK,
+    ALFA_BARRA_FLOTANTE, ALFA_BARRA_FLOTANTE_SIN_DESENFOQUE, ALTO_CAMPO_COMPACTO,
+    ALTO_ONDA_BARRA, ALTO_SEEK,
     ANCHO_CARACTER_TIEMPO, ANCHO_MAX_BARRA_FLOTANTE,
     ANCHO_ONDA_BARRA, ANCHO_TIEMPO_MINIMO, LADO_BOTON_ICONO, MARGEN_ICONO, MS_CAIDA_ONDA,
     MS_SUAVIZADO_BARRAS_ONDA, MS_SUBIDA_ONDA, RADIO_TARJETA,
@@ -833,7 +834,6 @@ impl Raiz {
         .etiqueta(cadena(Clave::SistemaAnterior))
         .foco(self.foco_anterior_barra.clone())
         .grande()
-        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
         .atenuar_deshabilitado()
         .deshabilitado(!puede_anterior);
         let boton_play = BotonPixelado::nuevo(
@@ -866,7 +866,6 @@ impl Raiz {
         .etiqueta(cadena(Clave::SistemaSiguiente))
         .foco(self.foco_siguiente_barra.clone())
         .grande()
-        .ampliar(crate::tema::AUMENTO_BOTON_PLAY)
         .atenuar_deshabilitado()
         .deshabilitado(!puede_siguiente);
         let transporte = div()
@@ -891,7 +890,7 @@ impl Raiz {
                     .h(px(LADO_BOTON_ICONO))
                     .into_any_element(),
             )
-        } else if hay_pista && self.ajustes.movimiento_sonidos {
+        } else if hay_pista && self.ajustes.pildora_barra {
             let foco_monitor = self.foco_monitor_barra.clone();
             Some(self.render_monitor_onda(
                 "monitor-barra",
@@ -922,11 +921,11 @@ impl Raiz {
             },
         )
         .paleta(paleta)
-        .etiqueta(cadena(Clave::TituloColaSingular))
+        .etiqueta(cadena(Clave::CategoriaCola))
         .foco(self.foco_cola_barra.clone());
         let boton_cola = con_tooltip(
             SharedString::from("tip-cola-barra"),
-            cadena(Clave::TituloColaSingular),
+            cadena(Clave::CategoriaCola),
             boton_cola,
         )
         .into_any_element();
@@ -1376,7 +1375,13 @@ impl Raiz {
             )
             .into_any_element();
 
-        let fondo_barra_normal = crate::comps::tokens::panel_traslucido(ALFA_BARRA_FLOTANTE);
+        let alfa_barra = if self.ajustes.desenfoque_barra {
+            ALFA_BARRA_FLOTANTE
+        } else {
+            ALFA_BARRA_FLOTANTE_SIN_DESENFOQUE
+        };
+        let desenfoque_barra = self.ajustes.desenfoque_barra;
+        let fondo_barra_normal = crate::comps::tokens::panel_traslucido(alfa_barra);
         let fondo_barra = if cola_en_barra {
             mezclar_hsla(fondo_barra_normal, color(panel()), progreso_cola)
         } else {
@@ -1463,9 +1468,10 @@ impl Raiz {
             .border_1()
             .border_color(borde_c)
             .bg(fondo_barra)
-            .when(!(cola_en_barra && progreso_cola >= 0.999), |el| {
-                el.backdrop_blur(px(crate::tema::DESENFOQUE_BARRA_FLOTANTE))
-            })
+            .when(
+                desenfoque_barra && !(cola_en_barra && progreso_cola >= 0.999),
+                |el| el.backdrop_blur(px(crate::tema::DESENFOQUE_BARRA_FLOTANTE)),
+            )
             .opacity(opacidad_barra)
             .on_hover(move |hovered, _window, cx| {
                 if !*hovered {
@@ -1569,7 +1575,7 @@ impl Raiz {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.cola.actual().is_none() || !self.ajustes.movimiento_sonidos {
+        if self.cola.actual().is_none() {
             self.hover_monitor_barra = false;
             return div().into_any_element();
         }

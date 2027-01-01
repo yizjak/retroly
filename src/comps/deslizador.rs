@@ -220,6 +220,9 @@ pub struct Deslizador {
     panel_alt: Option<Hsla>,
     resalte_foco: Option<Hsla>,
     tamano: TamanoDeslizador,
+    pasos: usize,
+    centrado: bool,
+    marcas_colores: Option<(Hsla, Hsla)>,
     etiqueta: Option<&'static str>,
     ayuda_derecha: bool,
 }
@@ -245,6 +248,9 @@ impl Deslizador {
             panel_alt: None,
             resalte_foco: None,
             tamano: TamanoDeslizador::Sm,
+            pasos: 0,
+            centrado: false,
+            marcas_colores: None,
             etiqueta: None,
             ayuda_derecha: false,
         }
@@ -298,6 +304,25 @@ impl Deslizador {
     /// Carril mediano (seek inmersivo): 4 px de pista y thumb 24×15.
     pub fn mediano(mut self) -> Self {
         self.tamano = TamanoDeslizador::Md;
+        self
+    }
+
+    /// Convierte el carril en un deslizador de pasos discretos con marcas.
+    pub fn pasos(mut self, pasos: usize) -> Self {
+        self.pasos = pasos;
+        self
+    }
+
+    /// Rellena desde el centro (valor neutro) hacia el thumb, en ambos sentidos.
+    pub fn centrado(mut self) -> Self {
+        self.centrado = true;
+        self
+    }
+
+    /// Colores de las marcas de pasos: `(rellenas, vacías)`. Sin ellos usa
+    /// `sobre_acento()` y `texto_tenue()` del tema.
+    pub fn marcas_colores(mut self, rellenas: Hsla, vacias: Hsla) -> Self {
+        self.marcas_colores = Some((rellenas, vacias));
         self
     }
 
@@ -477,13 +502,25 @@ impl RenderOnce for Deslizador {
                     alto_thumb,
                 ))
         } else {
-            div()
+            let mut pista_h = div()
                 .relative()
                 .w_full()
                 .h(px(alto_pista))
                 .rounded(px(alto_pista / 2.0))
-                .bg(carril_vacio)
-                .child(
+                .bg(carril_vacio);
+            if self.centrado {
+                let (desde, largo) = rango_relleno_centrado(fraccion);
+                pista_h = pista_h.child(
+                    div()
+                        .absolute()
+                        .left(relative(desde))
+                        .h_full()
+                        .w(relative(largo))
+                        .rounded(px(alto_pista / 2.0))
+                        .bg(relleno),
+                );
+            } else {
+                pista_h = pista_h.child(
                     div()
                         .h_full()
                         .w(relative(fraccion))
@@ -493,7 +530,23 @@ impl RenderOnce for Deslizador {
                             linear_color_stop(inicio, 0.0),
                             linear_color_stop(relleno, 1.0),
                         )),
+                );
+            }
+            let (marca_rellena, marca_vacia) = self.marcas_colores.unwrap_or_else(|| {
+                (
+                    crate::comps::tokens::sobre_acento(),
+                    crate::comps::tokens::texto_tenue(),
                 )
+            });
+            pista_h
+                .children(marcas_pasos(
+                    self.pasos,
+                    fraccion,
+                    alto_pista,
+                    self.centrado,
+                    marca_rellena,
+                    marca_vacia,
+                ))
                 .child(thumb_pixelado(
                     self.id,
                     false,
@@ -561,6 +614,61 @@ impl RenderOnce for Deslizador {
     }
 }
 
+/// Tramo `(inicio, largo)` del relleno que nace en el centro (0.5) y llega al
+/// thumb, hacia cualquiera de los dos lados.
+fn rango_relleno_centrado(fraccion: f32) -> (f32, f32) {
+    let fraccion = fraccion.clamp(0.0, 1.0);
+    if fraccion >= 0.5 {
+        (0.5, fraccion - 0.5)
+    } else {
+        (fraccion, 0.5 - fraccion)
+    }
+}
+
+/// Puntos de los pasos de un deslizador discreto, centrados sobre el carril.
+fn marcas_pasos(
+    pasos: usize,
+    fraccion: f32,
+    alto_pista: f32,
+    centrado: bool,
+    color_rellena: Hsla,
+    color_vacia: Hsla,
+) -> Vec<gpui::Div> {
+    if pasos < 2 {
+        return Vec::new();
+    }
+    const DIAMETRO: f32 = 4.0;
+    let fraccion = fraccion.clamp(0.0, 1.0);
+    let actual = (fraccion * (pasos - 1) as f32).round() as usize;
+    (0..pasos)
+        .map(|indice| {
+            let posicion = indice as f32 / (pasos - 1) as f32;
+            let relleno = if centrado {
+                if fraccion > 0.5 {
+                    posicion > 0.5 && posicion <= fraccion
+                } else if fraccion < 0.5 {
+                    posicion < 0.5 && posicion >= fraccion
+                } else {
+                    false
+                }
+            } else {
+                indice <= actual
+            };
+            let color = if relleno { color_rellena } else { color_vacia };
+            div()
+                .absolute()
+                .left(relative(posicion))
+                .ml(px(-DIAMETRO / 2.0))
+                .top(px((alto_pista - DIAMETRO) / 2.0))
+                .w(px(DIAMETRO))
+                .h(px(DIAMETRO))
+                .rounded(px(DIAMETRO / 2.0))
+                .bg(color)
+                .opacity(0.7)
+        })
+        .collect()
+}
+
 /// Thumb del deslizador: tecla achatada y alargada en el acento, silueta
 /// pixelada y brillo superior (sin borde ni sombra), con
 /// crecimiento al hover centrado sobre el carril sin mover el layout.
@@ -624,9 +732,18 @@ mod pruebas {
     use super::{
         TamanoDeslizador, colores_carril, delta_progreso_rueda, fraccion_desde_x,
         fraccion_desde_y, lineas_desde_delta, lineas_rueda, mezclar_rgb,
-        pasos_rueda_acumulados, volumen_al_paso,
+        pasos_rueda_acumulados, rango_relleno_centrado, volumen_al_paso,
     };
     use gpui::{Hsla, ScrollDelta, ScrollEvent, point, px};
+
+    #[test]
+    fn el_relleno_centrado_sale_del_centro_en_ambos_sentidos() {
+        assert_eq!(rango_relleno_centrado(0.5), (0.5, 0.0));
+        assert_eq!(rango_relleno_centrado(0.75), (0.5, 0.25));
+        assert_eq!(rango_relleno_centrado(0.25), (0.25, 0.25));
+        assert_eq!(rango_relleno_centrado(0.0), (0.0, 0.5));
+        assert_eq!(rango_relleno_centrado(2.0), (0.5, 0.5));
+    }
 
     #[test]
     fn el_carril_usa_la_paleta_y_el_relleno_nace_mezclado() {

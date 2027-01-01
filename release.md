@@ -23,7 +23,7 @@ Jobs:
      `patchelf`, `file`, `libfontconfig1-dev`, `libfreetype-dev`,
      `libasound2-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`).
    - `bash scripts/linux.sh linux appimage` → `target/release/retroly.appimage`.
-   - Sube el AppImage como artefacto.
+   - Se publica versionado como `retroly_<versión>.appimage`.
 3. **`release`** (necesita los dos anteriores)
    - Descarga artefactos y genera `SHA256SUMS.txt` con `sha256sum`.
    - `gh release create "$TAG" ... --generate-notes --latest` con los assets.
@@ -33,16 +33,15 @@ Assets publicados:
 | Asset | Contenido |
 |---|---|
 | `retroly_<versión>.exe` | Instalador Windows x64 versionado (mismo binario que la app, por usuario y sin administrador) |
-| `retroly.exe` | Copia genérica del mismo instalador para enlaces fijos |
 | `retroly_<versión>.appimage` | Linux x86_64 versionado |
-| `retroly.appimage` | Copia genérica para enlaces fijos |
-| `SHA256SUMS.txt` | SHA-256 de los anteriores |
+| `SHA256SUMS.txt` | SHA-256 de los dos assets versionados anteriores |
 
 El instalador es un `.exe` y no un `.msi` porque Windows Explorer siempre pinta
 el icono genérico de Windows Installer para los `.msi`, y además así la
-instalación usa la interfaz GPUI de Retroly. El nombre versionado sirve para el
-actualizador y los genéricos (`retroly.exe`, `retroly.appimage`) para los enlaces
-`releases/latest/download/<nombre>`. No se publica versión portable oficial.
+instalación usa la interfaz GPUI de Retroly. Solo se publican assets con la
+versión en el nombre (no hay `retroly.exe` ni `retroly.appimage` genéricos); el
+actualizador encuentra el asset versionado por el `tag_name` del release. No se
+publica versión portable oficial.
 No se firma ningún binario (ver `README.md`). Las notas del release
 (`--generate-notes`, o las que edites en GitHub) son el texto que sale en el
 modal «Actualizado» de la app.
@@ -73,8 +72,8 @@ el actualizador consulta `releases/latest`, que ignora borradores y pre-releases
 Código: `src/actualizacion/` (sin UI), `src/utils/actualizacion.rs` (frontera de
 SO) y `src/ui/actualizacion.rs` (UI y estado).
 
-1. **Comprobación**: al arrancar, una vez cada 12 h, tanto con «Instalación
-   inmediata» activo como apagado; es silenciosa y un fallo no reintenta en
+1. **Comprobación**: al arrancar, una vez cada 12 h, tanto con «Instalar al
+   abrir la app» activo como apagado; es silenciosa y un fallo no reintenta en
    bucle. También desde el botón «Buscar actualización» en la tarjeta
    «ACTUALIZACIONES» de Ajustes (pestaña App, debajo de Créditos). Con «Detener
    actualizaciones» activo no se comprueba nada, igual que en la versión MSIX
@@ -82,23 +81,23 @@ SO) y `src/ui/actualizacion.rs` (UI y estado).
    `CARGO_PKG_VERSION` (`X.Y.Z`), hay actualización.
 2. **Descarga**: al encontrar versión nueva sale el aviso «Descargando
    actualización» y se descarga el asset del SO:
-   - **Windows**: `retroly_<versión>.exe` → `retroly.exe` (el primero que exista).
-   - **Linux**: `retroly_<versión>.appimage` → `retroly.appimage`.
+   - **Windows**: `retroly_<versión>.exe` (si falta, cae a `retroly.exe` de releases antiguas).
+   - **Linux**: `retroly_<versión>.appimage` (si falta, cae a `retroly.appimage` de releases antiguas).
    - Las versiones antiguas con MSI (hasta 0.3.9) conservan su propio orden
      (`retroly_<versión>.msi` → `retroly_<versión>.exe` → `retroly.msi`) en el
      cliente ya instalado; el código actual ya no busca `.msi`. La 0.3.8 publica
      MSI y nombres genéricos/versionados para clientes viejos; desde la 0.3.9 no
-     hay MSI y se publican versionados y genéricos (ver assets arriba).
+     hay MSI y los assets actuales son solo versionados (ver assets arriba).
    Se verifica el SHA-256 contra `SHA256SUMS.txt`; si no coincide se borra y se
    marca error. Queda en caché con su `lista.json` (SHA verificado); al arrancar
    se restaura sin red y se re-verifica. Detalles internos en `documentado.md
    §Release y actualizador`.
 3. **Instalar**:
-   - Con «Instalación inmediata» activo, la comprobación de arranque instala en
+   - Con «Instalar al abrir la app» activo, la comprobación de arranque instala en
      cuanto termina la descarga/verificación; también instala al arrancar si
      había una pendiente. La búsqueda manual y activar el interruptor con una
      pendiente no instalan solas.
-   - Sin «Instalación inmediata» (o tras búsqueda manual), queda pendiente:
+   - Sin «Instalar al abrir la app» (o tras búsqueda manual), queda pendiente:
      fila «Actualizar» en el sidebar (encima de ATAJOS) y Ajustes con «Instalar»
      y línea de estado («al día», error o «Nueva versión X lista»).
    - El botón pasa a «Buscando…» → «Descargando…» → «Instalar». Con «Detener
@@ -191,12 +190,12 @@ bash scripts/linux.sh linux appimage
 Con los dos archivos en la misma carpeta (Git Bash o WSL):
 
 ```bash
-sha256sum retroly.exe retroly.appimage > SHA256SUMS.txt
+sha256sum retroly_<versión>.exe retroly_<versión>.appimage > SHA256SUMS.txt
 ```
 
 Formato estándar (`hash  nombre`), el mismo que verifica la app y que puede
 comprobar el usuario con `sha256sum -c SHA256SUMS.txt` o
-`certutil -hashfile retroly.exe SHA256`.
+`certutil -hashfile retroly_<versión>.exe SHA256`.
 
 ### Limpieza de `target/`
 

@@ -21,9 +21,9 @@ use crate::comps::scroll::{
     BarraScroll, RuedaSuave, muestreo_scroll, sombra_superior_bajo_barra,
 };
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, ESPACIO_L, ESPACIO_M, ESPACIO_S, ICONO_M, ICONO_S,
-    LADO_BOTON_ICONO_PEQUENO, LADO_PORTADA_LISTA, TEXTO_L, TEXTO_M, TEXTO_S, TEXTO_TITULO,
-    a_diseno, alto_titulo_h4, familia_titulo, familia_ui, px,
+    ALTO_BARRA_TITULO, AUMENTO_BOTON_PLAY, ESPACIO_L, ESPACIO_M, ESPACIO_S, GAP_TITULO_SUBTITULO,
+    ICONO_M, INTERLINEADO_FILA, LADO_PORTADA_LISTA, TEXTO_L, TEXTO_M, TEXTO_S, TEXTO_TITULO,
+    a_diseno, alto_linea, alto_titulo_h4, familia_titulo, familia_ui, px,
 };
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
@@ -32,20 +32,20 @@ use crate::sesion::OrigenCola;
 use crate::tema::LADO_PORTADA;
 use crate::ui::caratulas::portada;
 use crate::ui::categorias::vistas::{
-    ALTO_CABECERA_SECCION_ALBUMES, ALTO_FILA_ALBUM, ALTO_FILA_LISTA, ALTO_TARJETA_ALBUM,
-    EstiloTarjetaAlbum, MARGEN_GRILLA, MUELLE_HOVER_ACCIONES_ALBUM, PlanHuecosFavoritos,
-    SEPARACION_GRILLA, construir_tarjeta_album, envolver_muelle_album, estado_vacio,
-    hueco_album, plan_huecos_favoritos,
+    ALTO_FILA_ALBUM, ALTO_FILA_LISTA, ALTO_TARJETA_ALBUM, EstiloTarjetaAlbum, MARGEN_GRILLA,
+    MUELLE_HOVER_ACCIONES_ALBUM, PlanHuecosFavoritos, SEPARACION_GRILLA,
+    construir_tarjeta_album, envolver_muelle_album, estado_vacio, hueco_album,
+    plan_huecos_favoritos, umbral_titulo_categoria_barra,
 };
 use crate::ui::indicador::{
-    duracion_fila, indicador_o_reproducir, resalte_fila, titulo_fila,
+    duracion_fila, indicador_o_reproducir, resalte_fila, subtitulo_fila, titulo_fila,
 };
 use crate::ui::menus::OrigenCancion;
 use crate::ui::raiz::Raiz;
 use crate::ui::seleccion::{CursorLista, ZonaLista};
 use crate::ui::reproductor::barra_play::espacio_barra_play;
 use crate::ui::tema::color;
-use crate::utils::formatear::{dia_local, duracion};
+use crate::utils::formatear::duracion;
 
 const INICIO_MAX_DIA: usize = 10;
 const INICIO_MIN_DIA: usize = 5;
@@ -269,21 +269,15 @@ fn seleccion_del_dia(
     azar.mezclar(&mut orden);
     let (individuales, albumes): (Vec<usize>, Vec<usize>) =
         orden.into_iter().partition(|&i| grupos[i].len() == 1);
-    let mut usadas: Vec<Vec<bool>> = grupos
-        .iter()
-        .map(|pistas| vec![false; pistas.len()])
-        .collect();
+    let mut usadas: Vec<Option<usize>> = vec![None; grupos.len()];
     let mut elegidas: Vec<&Pista> = Vec::with_capacity(INICIO_MAX_DIA);
 
     for grupo in individuales.into_iter().chain(albumes) {
-        let disponibles = (0..grupos[grupo].len())
-            .filter(|&pista| !usadas[grupo][pista])
-            .collect::<Vec<_>>();
-        if disponibles.is_empty() {
+        if grupos[grupo].is_empty() {
             continue;
         }
-        let pista = disponibles[azar.indice(disponibles.len())];
-        usadas[grupo][pista] = true;
+        let pista = azar.indice(grupos[grupo].len());
+        usadas[grupo] = Some(pista);
         elegidas.push(grupos[grupo][pista]);
         if elegidas.len() == INICIO_MAX_DIA {
             break;
@@ -294,11 +288,11 @@ fn seleccion_del_dia(
         let mut restantes: Vec<(usize, usize)> = usadas
             .iter()
             .enumerate()
-            .flat_map(|(grupo, marcas)| {
-                marcas
-                    .iter()
-                    .enumerate()
-                    .filter_map(move |(pista, usada)| (!*usada).then_some((grupo, pista)))
+            .flat_map(|(grupo, elegida)| {
+                let elegida = *elegida;
+                (0..grupos[grupo].len())
+                    .filter(move |pista| Some(*pista) != elegida)
+                    .map(move |pista| (grupo, pista))
             })
             .collect();
         azar.mezclar(&mut restantes);
@@ -318,33 +312,54 @@ fn seleccion_del_dia(
     pistas
 }
 
+fn comparar_reciente(a: &Pista, b: &Pista) -> std::cmp::Ordering {
+    b.agregado
+        .cmp(&a.agregado)
+        .then_with(|| a.titulo.to_lowercase().cmp(&b.titulo.to_lowercase()))
+        .then_with(|| a.ruta.cmp(&b.ruta))
+}
+
 fn seleccionar_recientes(albums: &[Album], incluir: impl Fn(&Path) -> bool) -> Vec<Pista> {
-    let mut pistas: Vec<&Pista> = albums
+    let mut elegidas: Vec<&Pista> = Vec::with_capacity(INICIO_MAX_RECIENTES);
+    for pista in albums
         .iter()
         .flat_map(|album| album.pistas.iter())
         .filter(|pista| incluir(&pista.ruta))
-        .collect();
-    pistas.sort_by(|a, b| {
-        b.agregado
-            .cmp(&a.agregado)
-            .then_with(|| a.titulo.to_lowercase().cmp(&b.titulo.to_lowercase()))
-            .then_with(|| a.ruta.cmp(&b.ruta))
-    });
-    pistas.truncate(INICIO_MAX_RECIENTES);
-    pistas.into_iter().cloned().collect()
+    {
+        if elegidas.len() < INICIO_MAX_RECIENTES {
+            elegidas.push(pista);
+            elegidas.sort_by(|a, b| comparar_reciente(a, b));
+        } else if comparar_reciente(pista, elegidas[INICIO_MAX_RECIENTES - 1])
+            == std::cmp::Ordering::Less
+        {
+            elegidas[INICIO_MAX_RECIENTES - 1] = pista;
+            elegidas.sort_by(|a, b| comparar_reciente(a, b));
+        }
+    }
+    elegidas.into_iter().cloned().collect()
 }
 
 impl Raiz {
     pub(super) fn datos_inicio(&self) -> DatosInicio {
-        let dia_actual = dia_local();
+        let dia_actual = self.dia_local_actual;
         let carpeta = self.carpeta_filtro.clone();
+        // Durante el escaneo progresivo la revisión cambia cada lote; clave
+        // estable para no reordenar toda la colección varias veces por segundo.
+        let revision = if self.estado == crate::ui::raiz::EstadoCarga::Escaneando {
+            0
+        } else {
+            self.revision_coleccion
+        };
 
         let clave_dia = ClaveDia {
-            revision: self.revision_coleccion,
+            revision,
             dia: dia_actual,
             carpeta: carpeta.clone(),
         };
-        let dia = {
+        // Ocultar mientras se escanea evita que la selección cambie con cada lote.
+        let dia = if self.estado == crate::ui::raiz::EstadoCarga::Escaneando {
+            Rc::new(Vec::new())
+        } else {
             let mut cache = self.cache_inicio.borrow_mut();
             match &cache.dia {
                 Some((guardada, datos)) if *guardada == clave_dia => Rc::clone(datos),
@@ -362,7 +377,7 @@ impl Raiz {
         };
 
         let clave_recientes = ClaveRecientes {
-            revision: self.revision_coleccion,
+            revision,
             carpeta: carpeta.clone(),
         };
         let recientes = {
@@ -380,7 +395,7 @@ impl Raiz {
         };
 
         let clave_favoritos = ClaveFavoritos {
-            revision: self.revision_coleccion,
+            revision,
             favoritos: self.favoritos.version(),
             orden: self.ajustes.orden_favoritos,
             invertir: self.ajustes.invertir_favoritos,
@@ -414,8 +429,7 @@ impl Raiz {
         }
     }
 
-    pub(crate) fn acciones_inicio(&self) -> Vec<AccionInicio> {
-        let datos = self.datos_inicio();
+    fn acciones_inicio_con(&self, datos: &DatosInicio) -> Vec<AccionInicio> {
         let albumes = !self.albumes_favoritos_visibles().is_empty();
         let canciones = !datos.favoritos.is_empty();
         let mut acciones = Vec::with_capacity(5);
@@ -435,6 +449,10 @@ impl Raiz {
         acciones
     }
 
+    pub(crate) fn acciones_inicio(&self) -> Vec<AccionInicio> {
+        self.acciones_inicio_con(&self.datos_inicio())
+    }
+
     pub(crate) fn cantidad_acciones_inicio(&self) -> usize {
         self.acciones_inicio().len()
     }
@@ -448,7 +466,7 @@ impl Raiz {
     fn paradas_inicio(&self) -> Vec<ParadaInicio> {
         let datos = self.datos_inicio();
         construir_paradas_inicio(
-            &self.acciones_inicio(),
+            &self.acciones_inicio_con(&datos),
             !self.albumes_favoritos_visibles().is_empty(),
             !datos.favoritos.is_empty(),
             !datos.dia.is_empty(),
@@ -676,7 +694,7 @@ impl Raiz {
             bounds: Rc::clone(&self.bounds_inicio_items),
             bounds_fila: Rc::clone(&self.bounds_fila_cursor),
         };
-        let acciones = self.acciones_inicio();
+        let acciones = self.acciones_inicio_con(&datos);
         let foco_accion = |accion: AccionInicio| -> FocusHandle {
             acciones
                 .iter()
@@ -703,7 +721,14 @@ impl Raiz {
         let mut caratulas_visibles: Vec<PathBuf> = Vec::new();
         let mut bloques: Vec<AnyElement> = Vec::new();
 
-        let ancho_util = (ancho_contenido - 2.0 * MARGEN_GRILLA).max(1.0);
+        let ancho_util = ancho_contenido;
+        bloques.push(
+            div()
+                .w_full()
+                .px(px(ESPACIO_M))
+                .child(titulo_seccion(cadena(Clave::CategoriaInicio), acento))
+                .into_any_element(),
+        );
         if !albumes_favoritos.is_empty() || !datos.favoritos.is_empty() {
             let mut ver_albumes = Some(enlace_categoria_inicio(
                 "inicio_ver_albumes",
@@ -714,32 +739,24 @@ impl Raiz {
                 window,
                 debil.clone(),
             ));
-            let mut cabecera_favoritos = div()
+            let mut hijos_favoritos: Vec<AnyElement> = Vec::new();
+            let mut fila_subtitulo = div()
                 .w_full()
-                .h(px(ALTO_CABECERA_SECCION_ALBUMES))
                 .px(px(ESPACIO_M))
                 .flex()
                 .items_center()
                 .justify_between()
                 .gap(px(ESPACIO_M))
-                .child(titulo_seccion(cadena(Clave::CategoriaFavoritos), acento));
-            if albumes_favoritos.is_empty()
-                && let Some(enlace) = ver_albumes.take()
-            {
-                cabecera_favoritos = cabecera_favoritos.child(enlace);
+                .child(subtitulo_seccion(cadena(Clave::InicioMisAlbumes), acento));
+            if let Some(enlace) = ver_albumes.take() {
+                fila_subtitulo = fila_subtitulo.child(enlace);
             }
-            let mut hijos_favoritos: Vec<AnyElement> = vec![cabecera_favoritos.into_any_element()];
+            hijos_favoritos.push(fila_subtitulo.into_any_element());
             if !albumes_favoritos.is_empty() {
-            let ancho_grid = (ancho_contenido - ESPACIO_M).max(1.0);
-            let columnas_deseadas =
-                crate::ui::categorias::vistas::columnas_albumes(ancho_grid).max(1);
-            let (columnas, opacidad_rejilla, interactiva) =
-                self.preparar_fundido_rejilla_albumes(
-                    columnas_deseadas,
-                    albumes_favoritos.len(),
-                    cx,
-                );
-            let columnas = columnas.max(1);
+            let ancho_grid =
+                (ancho_contenido + 2.0 * MARGEN_GRILLA - 2.0 * ESPACIO_M).max(1.0);
+            let columnas =
+                crate::ui::categorias::vistas::columnas_albumes_sin_tope(ancho_grid).max(1);
             self.columnas_albumes = columnas;
             let ancho_fila = columnas as f32 * LADO_PORTADA
                 + columnas.saturating_sub(1) as f32 * SEPARACION_GRILLA;
@@ -772,7 +789,6 @@ impl Raiz {
                 hover: self.album_tarjeta_hover,
                 cursor: self.cursor_lista.clone(),
                 modo_teclado: self.modo_teclado,
-                interactiva,
                 debil: debil.clone(),
                 recien_soltado: self.album_soltado,
                 portada_sin_fundido: self.albumes_sin_fundido_portada.clone(),
@@ -816,11 +832,26 @@ impl Raiz {
                     *posicion = Some(slot);
                 }
             }
+            let desplazamiento_inicio =
+                a_diseno(f32::from(-self.handle_inicio.offset().y).max(0.0));
+            let alto_vista = a_diseno(f32::from(window.viewport_size().height));
+            let inicio_grid = self.inicio_favoritos_top.get();
+            let virtualizar = !animar_muelles && inicio_grid.is_finite() && plan.filas > 8;
+            let (fila_ini, fila_fin) = if virtualizar {
+                let primera =
+                    ((desplazamiento_inicio - inicio_grid).max(0.0) / ALTO_FILA_ALBUM).floor()
+                        as usize;
+                let ultima =
+                    ((desplazamiento_inicio + alto_vista - inicio_grid).max(0.0) / ALTO_FILA_ALBUM)
+                        .ceil() as usize;
+                (primera.saturating_sub(2), (ultima + 3).min(plan.filas))
+            } else {
+                (0, plan.filas)
+            };
             let mut grid = div()
                 .relative()
                 .w(px(ancho_fila))
-                .h(px(plan.filas as f32 * ALTO_FILA_ALBUM))
-                .opacity(opacidad_rejilla);
+                .h(px(plan.filas as f32 * ALTO_FILA_ALBUM));
             for (indice_visible, (posicion_guardada, album_indice)) in
                 albumes_favoritos.iter().enumerate()
             {
@@ -837,7 +868,17 @@ impl Raiz {
                 };
                 let izquierda =
                     (slot % columnas) as f32 * (LADO_PORTADA + SEPARACION_GRILLA);
-                let arriba = (slot / columnas) as f32 * ALTO_FILA_ALBUM;
+                let fila = slot / columnas;
+                let arriba = fila as f32 * ALTO_FILA_ALBUM;
+                let es_cursor =
+                    estado_cursor.es_cursor(ZonaLista::InicioAlbumes, indice_visible);
+                if virtualizar
+                    && (fila < fila_ini || fila >= fila_fin)
+                    && !es_cursor
+                    && self.album_tarjeta_hover != Some(*album_indice)
+                {
+                    continue;
+                }
                 let Some(album) = self.coleccion.albums.get(*album_indice) else {
                     continue;
                 };
@@ -859,8 +900,6 @@ impl Raiz {
                     animar_muelles,
                     tarjeta,
                 ));
-                let es_cursor =
-                    estado_cursor.es_cursor(ZonaLista::InicioAlbumes, indice_visible);
                 let bounds_map = Rc::clone(&self.bounds_inicio_items);
                 let bounds_fila = Rc::clone(&self.bounds_fila_cursor);
                 grid = grid.child(
@@ -901,9 +940,22 @@ impl Raiz {
                 ));
             }
             let bounds_grid = self.bounds_inicio_favoritos.clone();
+            let inicio_cell = self.inicio_favoritos_top.clone();
+            let handle_canvas = self.handle_inicio.clone();
             grid = grid.child(
                 canvas(
-                    move |rect, _, _| bounds_grid.set(rect),
+                    move |rect, _, _| {
+                        bounds_grid.set(rect);
+                        let vista = handle_canvas.bounds();
+                        if vista.size.width > px(0.0) {
+                            let offset_y = f32::from(handle_canvas.offset().y);
+                            inicio_cell.set(a_diseno(
+                                f32::from(rect.origin.y)
+                                    - f32::from(vista.origin.y)
+                                    - offset_y,
+                            ));
+                        }
+                    },
                     |_, _, _, _| {},
                 )
                 .absolute()
@@ -911,18 +963,6 @@ impl Raiz {
                 .left_0()
                 .size_full(),
             );
-            let mut fila_subtitulo = div()
-                .w_full()
-                .px(px(ESPACIO_M))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(ESPACIO_M))
-                .child(subtitulo_seccion(cadena(Clave::CategoriaAlbumes), acento));
-            if let Some(enlace) = ver_albumes.take() {
-                fila_subtitulo = fila_subtitulo.child(enlace);
-            }
-            hijos_favoritos.push(fila_subtitulo.into_any_element());
             hijos_favoritos.push(
                 div()
                     .w_full()
@@ -944,7 +984,7 @@ impl Raiz {
                     self.inicio_principal_hover == Some(("inicio_favoritos", 0));
                 let seccion = seccion_inicio(
                     "inicio_favoritos",
-                    cadena(Clave::InicioCanciones),
+                    cadena(Clave::InicioCancionesFavoritas),
                     Rc::clone(&datos.favoritos),
                     OrigenCola::InicioFavoritos,
                     paleta,
@@ -982,7 +1022,6 @@ impl Raiz {
                     .items_center()
                     .gap(px(ESPACIO_S))
                     .w_full()
-                    .px(px(MARGEN_GRILLA))
                     .children(hijos_favoritos)
                     .into_any_element(),
             );
@@ -1083,7 +1122,6 @@ impl Raiz {
                 .flex_col()
                 .gap(px(ESPACIO_L))
                 .w_full()
-                .px(px(MARGEN_GRILLA))
                 .children(filas_secciones);
             bloques.push(rejilla.into_any_element());
         }
@@ -1105,6 +1143,9 @@ impl Raiz {
             .into_any_element();
 
         let offset = self.handle_inicio.offset();
+        let desplazamiento = a_diseno(f32::from(-offset.y).max(0.0));
+        self.titulo_categoria_barra =
+            Some(desplazamiento >= umbral_titulo_categoria_barra());
         let sombra_sup = offset.y < px(-0.5);
         let handle_scroll = self.handle_inicio.clone();
         let handle_rueda = self.handle_inicio.clone();
@@ -1170,7 +1211,7 @@ fn titulo_seccion(texto: &'static str, color_texto: Hsla) -> Div {
 
 fn subtitulo_seccion(texto: &'static str, color_texto: Hsla) -> Div {
     div()
-        .font_family(familia_ui())
+        .font_family(familia_titulo())
         .text_size(px(TEXTO_L))
         .font_weight(FontWeight::MEDIUM)
         .text_color(color_texto)
@@ -1298,6 +1339,7 @@ fn fila_cancion_inicio(
                 .flex_col()
                 .flex_1()
                 .min_w(px(0.0))
+                .gap(px(GAP_TITULO_SUBTITULO))
                 .child(div().flex().min_w(px(0.0)).child(titulo_fila(
                     titulo_pista,
                     es_actual,
@@ -1305,14 +1347,7 @@ fn fila_cancion_inicio(
                     acento,
                     sobre_acento,
                 )))
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(TEXTO_S))
-                        .text_color(color_tenue)
-                        .font_family(familia_ui())
-                        .child(artista),
-                ),
+                .child(subtitulo_fila(artista, color_tenue)),
         )
         .child(indicador)
         .when_some(duracion_pista, |elemento, duracion_pista| {
@@ -1393,7 +1428,7 @@ fn tarjeta_primera_inicio(
     let id_boton = SharedString::from(format!("inicio-{id}-primera-play-{indice}"));
     let mut boton_play = div()
         .id(id_boton)
-        .size(px(LADO_BOTON_ICONO_PEQUENO))
+        .size(px(crate::tema::LADO_BOTON_ICONO))
         .rounded_full()
         .flex()
         .items_center()
@@ -1409,7 +1444,7 @@ fn tarjeta_primera_inicio(
         .child(
             svg()
                 .path(icono_play)
-                .size(px(ICONO_S))
+                .size(px(ICONO_M))
                 .text_color(color(crate::tema::texto())),
         );
     if mostrar_boton {
@@ -1488,7 +1523,7 @@ fn tarjeta_primera_inicio(
         .flex_col()
         .items_center()
         .flex_shrink_0()
-        .gap(px(ESPACIO_S / 2.0))
+        .gap(px(GAP_TITULO_SUBTITULO))
         .w(px(LADO_PORTADA))
         .child(cubierta)
         .child(
@@ -1498,6 +1533,7 @@ fn tarjeta_primera_inicio(
                 .text_center()
                 .truncate()
                 .text_size(px(TEXTO_M))
+                .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_FILA)))
                 .font_family(familia_ui())
                 .text_color(if es_actual { acento } else { color_texto })
                 .child(titulo_pista),
@@ -1509,6 +1545,7 @@ fn tarjeta_primera_inicio(
                 .text_center()
                 .truncate()
                 .text_size(px(TEXTO_S))
+                .line_height(px(alto_linea(TEXTO_S, INTERLINEADO_FILA)))
                 .font_family(familia_ui())
                 .text_color(color_tenue)
                 .child(artista),
@@ -1587,6 +1624,8 @@ fn seccion_inicio(
             })
             .ok();
     })
+    .grande()
+    .ampliar(AUMENTO_BOTON_PLAY)
     .redondo(true)
     .paleta(paleta)
     .foco(foco)

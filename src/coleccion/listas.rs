@@ -100,6 +100,9 @@ pub struct Listas {
     /// Siguiente identificador disponible; nunca se reutiliza.
     #[serde(default)]
     next_id: u64,
+    /// Cambia con cada alta, baja, edición o reordenación para invalidar cachés.
+    #[serde(skip)]
+    version: u64,
 }
 
 impl Listas {
@@ -125,6 +128,15 @@ impl Listas {
         persistencia::escribir_json(NOMBRE_ARCHIVO, self)
     }
 
+    /// Versión de las listas para invalidar listados y recuentos cacheados.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    fn cambio(&mut self) {
+        self.version = self.version.wrapping_add(1);
+    }
+
     /// Crea una lista vacía y devuelve su identificador.
     pub fn crear(&mut self, nombre: String) -> u64 {
         let id = self.next_id;
@@ -136,6 +148,7 @@ impl Listas {
             creada: fecha_hoy(),
             pistas: Vec::new(),
         });
+        self.cambio();
         id
     }
 
@@ -149,6 +162,7 @@ impl Listas {
             return false;
         };
         lista.nombre = nombre;
+        self.cambio();
         true
     }
 
@@ -174,6 +188,7 @@ impl Listas {
                 borrar_caratula(&anterior);
             }
         }
+        self.cambio();
 
         true
     }
@@ -194,6 +209,7 @@ impl Listas {
                 borrar_caratula(&nombre);
             }
         }
+        self.cambio();
 
         true
     }
@@ -217,7 +233,11 @@ impl Listas {
         let claves: HashSet<String> = rutas.iter().map(|ruta| clave_ruta(ruta)).collect();
         let antes = lista.pistas.len();
         lista.pistas.retain(|pista| !claves.contains(&clave_ruta(pista)));
-        antes - lista.pistas.len()
+        let quitadas = antes - lista.pistas.len();
+        if quitadas > 0 {
+            self.cambio();
+        }
+        quitadas
     }
 
     /// Añade varias pistas sin duplicar (ni entre ellas ni con las que ya
@@ -239,8 +259,12 @@ impl Listas {
                 lista.pistas.push(ruta.clone());
             }
         }
+        let anadidas = lista.pistas.len() - antes;
+        if anadidas > 0 {
+            self.cambio();
+        }
 
-        Some(lista.pistas.len() - antes)
+        Some(anadidas)
     }
 
     /// Identificador de la lista con ese nombre (sin distinguir mayúsculas ni
@@ -297,6 +321,7 @@ impl Listas {
 
         let pista = lista.pistas.remove(desde);
         lista.pistas.insert(hacia, pista);
+        self.cambio();
         true
     }
 
@@ -310,6 +335,9 @@ impl Listas {
             let antes = lista.pistas.len();
             lista.pistas.retain(|pista| clave_ruta(pista) != clave);
             cambio |= lista.pistas.len() != antes;
+        }
+        if cambio {
+            self.cambio();
         }
 
         cambio
@@ -481,6 +509,27 @@ mod pruebas {
         assert_eq!(lista_de(&listas, primera), [otra]);
         assert!(lista_de(&listas, segunda).is_empty());
         assert!(!listas.quitar_ruta(&ruta));
+    }
+
+    #[test]
+    fn la_version_cambia_con_cada_edicion() {
+        let mut listas = Listas::default();
+        let ruta = PathBuf::from("Musica/tema.mp3");
+        let inicial = listas.version();
+        let id = listas.crear("A".to_string());
+        let tras_crear = listas.version();
+        assert_ne!(tras_crear, inicial);
+
+        listas.anadir_muchas(id, std::slice::from_ref(&ruta));
+        let tras_anadir = listas.version();
+        assert_ne!(tras_anadir, tras_crear);
+
+        listas.renombrar(id, "B".to_string());
+        let tras_renombrar = listas.version();
+        assert_ne!(tras_renombrar, tras_anadir);
+
+        assert!(listas.borrar(id));
+        assert_ne!(listas.version(), tras_renombrar);
     }
 
     #[test]

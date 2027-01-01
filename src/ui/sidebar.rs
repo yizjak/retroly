@@ -8,7 +8,7 @@ use gpui::{
     SharedString, SpringAnimation, SpringConfig, Stateful, Styled, Window, WindowControlArea,
     div, svg,
 };
-use crate::comps::tokens::px;
+use crate::comps::tokens::{fu, px};
 
 use crate::ajustes::CategoriaColeccion;
 use crate::comps::controles::TooltipAnclado;
@@ -16,7 +16,7 @@ use crate::comps::foco::anillo_visible;
 use crate::comps::pintura::silueta_pixelada;
 use crate::comps::tokens::{
     ALTO_BARRA_TITULO, ICONO_M, ICONO_S, LADO_BOTON_ICONO, PADDING_BARRA_TITULO,
-    SEPARACION_ICONO_TEXTO, familia_ui,
+    SEPARACION_ICONO_TEXTO, familia_ui, mezclar_hsla,
 };
 use crate::ui::raiz::{CATEGORIAS_SIDEBAR, Raiz};
 use crate::ui::tema::color;
@@ -44,6 +44,17 @@ fn alto_fila() -> f32 {
     crate::tema::alto_linea(TEXTO_M, crate::tema::INTERLINEADO_TEXTO) + RELLENO_FILA_V * 2.0
 }
 
+/// Paso vertical entre filas tal como lo coloca el layout: GPUI redondea alto y
+/// hueco a píxeles de dispositivo por separado; sin ese redondeo el resalte
+/// acumula deriva con zoom fraccionario.
+fn paso_filas(alto: f32, hueco: f32, escala_dispositivo: f32) -> f32 {
+    let redondear = |valor: f32| {
+        let dev = valor * escala_dispositivo;
+        (dev.abs() - 0.5).ceil().copysign(dev) / escala_dispositivo
+    };
+    redondear(alto) + redondear(hueco)
+}
+
 /// Anillo de foco de 2 px fuera de la fila (no desplaza ni la recorta).
 fn anillo_fila() -> Div {
     div()
@@ -58,20 +69,6 @@ fn anillo_fila() -> Div {
 }
 
 impl Raiz {
-    fn fijar_hover_sidebar(&mut self, id: &'static str, dentro: bool, cx: &mut Context<Self>) {
-        let nuevo = if dentro {
-            Some(id)
-        } else if self.sidebar_hover == Some(id) {
-            None
-        } else {
-            self.sidebar_hover
-        };
-        if self.sidebar_hover != nuevo {
-            self.sidebar_hover = nuevo;
-            cx.notify();
-        }
-    }
-
     pub(super) fn render_sidebar(
         &mut self,
         window: &mut Window,
@@ -84,6 +81,9 @@ impl Raiz {
             .as_ref()
             .and_then(|t| t.destino)
             .unwrap_or(self.categoria);
+        let avance_resalte = self
+            .resalte_texto_desde
+            .map_or(1.0, |desde| crate::tema::avance_resalte_texto(desde.elapsed()));
         let contraida = self.barra_lateral_contraida;
         let mostrar_textos = self.ancho_lateral >= ANCHO_MIN_TEXTO;
         let opacidad_textos = self.opacidad_textos_lateral;
@@ -225,7 +225,8 @@ impl Raiz {
             .filter(|categoria| self.categoria_visible(**categoria))
             .position(|categoria| *categoria == actual);
         if let Some(posicion) = posicion_resalte {
-            let y = posicion as f32 * (alto_fila + ESPACIO_S);
+            let paso = paso_filas(fu(alto_fila), fu(ESPACIO_S), window.scale_factor());
+            let y = posicion as f32 * paso;
             cuerpo = cuerpo.child(
                 div()
                     .absolute()
@@ -237,7 +238,7 @@ impl Raiz {
                     .with_spring(
                         SharedString::from("resalte_categoria_sidebar"),
                         SpringAnimation::new(MUELLE_RESALTE).to(y).with_epsilon(0.1),
-                        |el, y| el.top(px(y)),
+                        |el, y| el.top(gpui::px(y)),
                     ),
             );
         }
@@ -249,9 +250,7 @@ impl Raiz {
             }
             let seleccionada = categoria == actual;
             let id = id_categoria(categoria);
-            let hovered = mostrar_textos && self.sidebar_hover == Some(id);
             let debil = debil.clone();
-            let debil_hover = debil.clone();
             let foco = self.focos_categoria[posicion].clone();
             let etiqueta = categoria.etiqueta().to_string();
             let fila = fila_categoria(
@@ -260,7 +259,7 @@ impl Raiz {
                 etiqueta.clone(),
                 cantidad,
                 seleccionada,
-                hovered,
+                avance_resalte,
                 mostrar_textos,
                 opacidad_textos,
                 ancho_fila,
@@ -276,15 +275,6 @@ impl Raiz {
                     SharedString::from(etiqueta),
                     gpui_base::Placement::Right,
                 )
-            } else {
-                fila
-            };
-            let fila = if mostrar_textos {
-                fila.on_hover(move |dentro, _window, cx| {
-                    debil_hover
-                        .update(cx, |this, cx| this.fijar_hover_sidebar(id, *dentro, cx))
-                        .ok();
-                })
             } else {
                 fila
             };
@@ -306,16 +296,12 @@ impl Raiz {
             && !self.ajustes.actualizaciones_detenidas
         {
             let debil_actualizar = debil.clone();
-            let debil_hover_actualizar = debil.clone();
             let foco_actualizar = self.foco_sidebar_actualizar.clone();
-            let hovered_actualizar =
-                mostrar_textos && self.sidebar_hover == Some("sidebar_actualizar");
             let fila_actualizar = fila_accion(
                 "sidebar_actualizar",
                 RUTA_ICONO_PLAY,
                 cadena(Clave::SidebarActualizar).to_string(),
                 None,
-                hovered_actualizar,
                 mostrar_textos,
                 opacidad_textos,
                 ancho_fila,
@@ -332,17 +318,6 @@ impl Raiz {
             } else {
                 fila_actualizar
             };
-            let fila_actualizar = if mostrar_textos {
-                fila_actualizar.on_hover(move |dentro, _window, cx| {
-                    debil_hover_actualizar
-                        .update(cx, |this, cx| {
-                            this.fijar_hover_sidebar("sidebar_actualizar", *dentro, cx)
-                        })
-                        .ok();
-                })
-            } else {
-                fila_actualizar
-            };
             let foco_clic = foco_actualizar.clone();
             cuerpo = cuerpo.child(fila_actualizar.on_click(move |_, window, cx| {
                 foco_clic.focus(window, cx);
@@ -354,16 +329,12 @@ impl Raiz {
 
         // Acciones pegadas al fondo: ATAJOS (F1) y AJUSTES (F2).
         let debil_atajos = debil.clone();
-        let debil_hover_atajos = debil.clone();
         let foco_atajos = self.foco_sidebar_atajos.clone();
-        let hovered_atajos =
-            mostrar_textos && self.sidebar_hover == Some("abrir_atajos");
         let fila_atajos = fila_accion(
             "abrir_atajos",
             RUTA_ICONO_TECLADO,
             cadena(Clave::AtajosAbrev).to_string(),
             Some("f1"),
-            hovered_atajos,
             mostrar_textos,
             opacidad_textos,
             ancho_fila,
@@ -380,17 +351,6 @@ impl Raiz {
         } else {
             fila_atajos
         };
-        let fila_atajos = if mostrar_textos {
-            fila_atajos.on_hover(move |dentro, _window, cx| {
-                debil_hover_atajos
-                    .update(cx, |this, cx| {
-                        this.fijar_hover_sidebar("abrir_atajos", *dentro, cx)
-                    })
-                    .ok();
-            })
-        } else {
-            fila_atajos
-        };
         let foco_clic = foco_atajos.clone();
         cuerpo = cuerpo.child(fila_atajos.on_click(move |_, window, cx| {
             foco_clic.focus(window, cx);
@@ -400,16 +360,12 @@ impl Raiz {
         }));
 
         let debil_ajustes = debil.clone();
-        let debil_hover_ajustes = debil.clone();
         let foco_ajustes = self.foco_sidebar_ajustes.clone();
-        let hovered_ajustes =
-            mostrar_textos && self.sidebar_hover == Some("abrir_ajustes");
         let fila_ajustes = fila_accion(
             "abrir_ajustes",
             RUTA_ICONO_AJUSTES,
             cadena(Clave::SidebarAjustes).to_string(),
             Some("f2"),
-            hovered_ajustes,
             mostrar_textos,
             opacidad_textos,
             ancho_fila,
@@ -423,17 +379,6 @@ impl Raiz {
                 SharedString::from(cadena(Clave::SidebarAjustes)),
                 gpui_base::Placement::Right,
             )
-        } else {
-            fila_ajustes
-        };
-        let fila_ajustes = if mostrar_textos {
-            fila_ajustes.on_hover(move |dentro, _window, cx| {
-                debil_hover_ajustes
-                    .update(cx, |this, cx| {
-                        this.fijar_hover_sidebar("abrir_ajustes", *dentro, cx)
-                    })
-                    .ok();
-            })
         } else {
             fila_ajustes
         };
@@ -481,7 +426,7 @@ fn fila_categoria(
     etiqueta: String,
     cantidad: Option<usize>,
     seleccionada: bool,
-    hovered: bool,
+    avance_resalte: f32,
     mostrar_textos: bool,
     opacidad_textos: f32,
     ancho_fila: f32,
@@ -492,34 +437,27 @@ fn fila_categoria(
     foco: &FocusHandle,
     window: &Window,
 ) -> Stateful<Div> {
-    let color_icono = if seleccionada {
-        texto_resalte
-    } else if hovered {
-        texto_hover
+    let color_icono_base = color(crate::tema::texto());
+    let color_texto_base = color(crate::tema::texto_tenue());
+    // El `group_hover` va siempre colgado (también en la fila seleccionada) para
+    // que GPUI mantenga actualizado su estado de hover al cambiar de selección.
+    let (color_icono, color_texto, matiz_hover, opacidad_hover_recuento) = if seleccionada {
+        (
+            mezclar_hsla(color_icono_base, texto_resalte, avance_resalte),
+            mezclar_hsla(color_texto_base, texto_resalte, avance_resalte),
+            mezclar_hsla(texto_hover, texto_resalte, avance_resalte),
+            1.0 - 0.4 * avance_resalte,
+        )
     } else {
-        color(crate::tema::texto())
+        (color_icono_base, color_texto_base, texto_hover, 1.0)
     };
-    let color_texto = if seleccionada {
-        texto_resalte
-    } else if hovered {
-        texto_hover
-    } else {
-        color(crate::tema::texto_tenue())
-    };
-    let opacidad_cantidad = if !seleccionada && hovered { 1.0 } else { 0.6 };
 
     let icono_el = svg()
         .path(icono)
         .size(px(ICONO_M))
         .flex_shrink_0()
-        .text_color(color_icono);
-    let icono_el = if seleccionada || mostrar_textos {
-        icono_el
-    } else {
-        icono_el.group_hover(id, move |estilo| {
-            estilo.text_color(texto_hover)
-        })
-    };
+        .text_color(color_icono)
+        .group_hover(id, move |estilo| estilo.text_color(matiz_hover));
 
     let contenido = div()
         .relative()
@@ -533,19 +471,27 @@ fn fila_categoria(
         .child(icono_el)
         .when(mostrar_textos, |el| {
             let etiqueta_el = div()
+                .id(SharedString::from(format!("{id}:etiqueta")))
                 .flex_1()
                 .min_w(px(0.0))
                 .truncate()
                 .font_family(familia_ui())
                 .text_size(px(TEXTO_M))
                 .text_color(color_texto)
+                .group_hover(id, move |estilo| estilo.text_color(matiz_hover))
                 .child(etiqueta);
             let cantidad_el = cantidad.map(|cantidad| {
                 div()
+                    .id(SharedString::from(format!("{id}:recuento")))
                     .flex_shrink_0()
                     .text_size(px(TEXTO_S))
                     .text_color(color_texto)
-                    .opacity(opacidad_cantidad)
+                    .opacity(0.6)
+                    .group_hover(id, move |estilo| {
+                        estilo
+                            .text_color(matiz_hover)
+                            .opacity(opacidad_hover_recuento)
+                    })
                     .child(crate::utils::formatear::recuento(cantidad))
             });
             el.child(
@@ -594,7 +540,6 @@ fn fila_accion(
     icono: &'static str,
     etiqueta: String,
     pista: Option<&'static str>,
-    hovered: bool,
     mostrar_textos: bool,
     opacidad_textos: f32,
     ancho_fila: f32,
@@ -603,29 +548,13 @@ fn fila_accion(
     foco: &FocusHandle,
     window: &Window,
 ) -> Stateful<Div> {
-    let color_icono = if hovered {
-        texto_hover
-    } else {
-        color(crate::tema::texto())
-    };
-    let color_base = if hovered {
-        texto_hover
-    } else {
-        color(crate::tema::texto_tenue())
-    };
-    let opacidad_pista = if hovered { 1.0 } else { 0.6 };
+    let color_base = color(crate::tema::texto_tenue());
     let icono_el = svg()
         .path(icono)
         .size(px(ICONO_M))
         .flex_shrink_0()
-        .text_color(color_icono);
-    let icono_el = if mostrar_textos {
-        icono_el
-    } else {
-        icono_el.group_hover(id, move |estilo| {
-            estilo.text_color(texto_hover)
-        })
-    };
+        .text_color(color(crate::tema::texto()))
+        .group_hover(id, move |estilo| estilo.text_color(texto_hover));
 
     let contenido = div()
         .relative()
@@ -639,12 +568,14 @@ fn fila_accion(
         .child(icono_el)
         .when(mostrar_textos, |el| {
             let etiqueta_el = div()
+                .id(SharedString::from(format!("{id}:etiqueta")))
                 .flex_1()
                 .min_w(px(0.0))
                 .truncate()
                 .font_family(familia_ui())
                 .text_size(px(TEXTO_M))
                 .text_color(color_base)
+                .group_hover(id, move |estilo| estilo.text_color(texto_hover))
                 .child(etiqueta);
             el.child(
                 div()
@@ -658,10 +589,14 @@ fn fila_accion(
                     .when_some(pista, |el, pista| {
                         el.child(
                             div()
+                                .id(SharedString::from(format!("{id}:pista")))
                                 .flex_shrink_0()
                                 .text_size(px(TEXTO_S))
                                 .text_color(color_base)
-                                .opacity(opacidad_pista)
+                                .opacity(0.6)
+                                .group_hover(id, move |estilo| {
+                                    estilo.text_color(texto_hover).opacity(1.0)
+                                })
                                 .child(pista),
                         )
                     }),
@@ -687,4 +622,17 @@ fn fila_accion(
         fila = fila.child(anillo_fila());
     }
     fila
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::paso_filas;
+
+    #[test]
+    fn el_paso_del_resalte_cuadra_con_el_layout_a_cualquier_zoom() {
+        assert_eq!(paso_filas(28.0, 8.0, 1.0), 36.0);
+        assert_eq!(paso_filas(28.0 * 0.9, 8.0 * 0.9, 1.0), 32.0);
+        assert_eq!(paso_filas(28.0 * 0.8, 8.0 * 0.8, 1.0), 28.0);
+        assert_eq!(paso_filas(28.0 * 1.25, 8.0 * 1.25, 1.0), 45.0);
+    }
 }

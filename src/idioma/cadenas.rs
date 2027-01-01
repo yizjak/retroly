@@ -48,22 +48,19 @@ claves! {
     CategoriaFavoritos => "categoria.favoritos",
     CategoriaListas => "categoria.listas",
     CategoriaCola => "categoria.cola",
+    CategoriaInfoTotal => "categoria.info.total",
+    CategoriaInfoReproduccion => "categoria.info.reproduccion",
+    DuracionHora => "duracion.hora",
+    DuracionHoras => "duracion.horas",
+    DuracionHoraMinuto => "duracion.hora_minuto",
+    DuracionHorasMinuto => "duracion.horas_minuto",
+    DuracionMinuto => "duracion.minuto",
     TituloAlbumSingular => "titulo.album.singular",
-    TituloAlbumPlural => "titulo.album.plural",
-    TituloCancionSingular => "titulo.cancion.singular",
-    TituloCancionPlural => "titulo.cancion.plural",
+    TituloPistaSingular => "titulo.pista.singular",
+    TituloPistaPlural => "titulo.pista.plural",
     TituloArtistaSingular => "titulo.artista.singular",
-    TituloArtistaPlural => "titulo.artista.plural",
-    TituloFavoritoSingular => "titulo.favorito.singular",
-    TituloFavoritoPlural => "titulo.favorito.plural",
     TituloListaSingular => "titulo.lista.singular",
-    TituloListaPlural => "titulo.lista.plural",
-    TituloColaSingular => "titulo.cola.singular",
     TituloColaPlural => "titulo.cola.plural",
-    TituloColaTemporal => "titulo.cola.temporal",
-    VistaAlbum => "vista.album",
-    VistaArtista => "vista.artista",
-    VistaLista => "vista.lista",
     ArtistaDesconocido => "artista.desconocido",
     SidebarMarca => "sidebar.marca",
     SidebarAjustes => "sidebar.ajustes",
@@ -110,8 +107,8 @@ claves! {
     // Recuentos con singular y plural.
     PistaSingular => "plural.pista.singular",
     PistaPlural => "plural.pista.plural",
-    CancionSingular => "plural.cancion.singular",
-    CancionPlural => "plural.cancion.plural",
+    ItemSingular => "plural.item.singular",
+    ItemPlural => "plural.item.plural",
 
     // Estados vacíos.
     AlbumesVacios => "albumes.vacios",
@@ -132,10 +129,11 @@ claves! {
     // Página de inicio.
     InicioSeleccionDia => "inicio.seleccion_dia",
     InicioRecienAnadido => "inicio.recien_anadido",
-    InicioCanciones => "inicio.canciones",
     InicioReproducirTodo => "inicio.reproducir_todo",
     InicioVerAlbumes => "inicio.ver_albumes",
     InicioVerTodo => "inicio.ver_todo",
+    InicioMisAlbumes => "inicio.mis_albumes",
+    InicioCancionesFavoritas => "inicio.canciones_favoritas",
 
     // Búsqueda de la barra de título.
     BuscarAqui => "buscar.aqui",
@@ -156,6 +154,7 @@ claves! {
     // Ajustes.
     AjustesTitulo => "ajustes.titulo",
     AjustesPestanaGeneral => "ajustes.pestana.general",
+    AjustesPestanaReproductor => "ajustes.pestana.reproductor",
     AjustesPestanaCarpetas => "ajustes.pestana.carpetas",
     AjustesPestanaApp => "ajustes.pestana.app",
     AjustesIdioma => "ajustes.idioma",
@@ -165,6 +164,10 @@ claves! {
     AjustesTemaSistema => "ajustes.tema.sistema",
     AjustesCategoria => "ajustes.categoria",
     AjustesZoom => "ajustes.zoom",
+    AjustesEscalaMenor => "ajustes.escala.menor",
+    AjustesEscalaMayor => "ajustes.escala.mayor",
+    AjustesSeccionInterfaz => "ajustes.seccion.interfaz",
+    AjustesSeccionSistema => "ajustes.seccion.sistema",
     AjustesEfectoVidrio => "ajustes.vidrio",
     AjustesEfectoVidrioAyuda => "ajustes.vidrio.ayuda",
     AjustesColoresInterfaz => "ajustes.colores_interfaz",
@@ -182,9 +185,12 @@ claves! {
     AjustesColoresAlbumActualAyuda => "ajustes.album_actual.ayuda",
     AjustesFondosColor => "ajustes.fondos_color",
     AjustesFondosColorAyuda => "ajustes.fondos_color.ayuda",
+    AjustesBarraReproduccion => "ajustes.barra_reproduccion",
+    AjustesCasetera => "ajustes.casetera",
     AjustesResplandor => "ajustes.resplandor",
-    AjustesResplandorAyuda => "ajustes.resplandor.ayuda",
-    AjustesPildoraMovimiento => "ajustes.pildora_movimiento",
+    AjustesPildoraSonora => "ajustes.pildora_sonora",
+    AjustesDesenfoqueBarra => "ajustes.desenfoque_barra",
+    AjustesBobinas => "ajustes.bobinas",
     AjustesAsociar => "ajustes.asociar",
     AjustesAsociarAyuda => "ajustes.asociar.ayuda",
     AjustesPredeterminadaAyuda => "ajustes.predeterminada.ayuda",
@@ -196,7 +202,6 @@ claves! {
     AjustesDobleClicRuta => "ajustes.doble_clic",
     AjustesDeteccion => "ajustes.deteccion",
     AjustesReindexar => "ajustes.reindexar",
-    AjustesReindexarAyuda => "ajustes.reindexar.ayuda",
     AjustesReescaneando => "ajustes.reescaneando",
     AjustesReescanear => "ajustes.reescanear",
     AjustesResetearTitulo => "ajustes.resetear.titulo",
@@ -205,7 +210,6 @@ claves! {
     AjustesRespaldoTitulo => "ajustes.respaldo.titulo",
     AjustesRespaldoDetalle => "ajustes.respaldo.detalle",
     AjustesRespaldoQuitar => "ajustes.respaldo.quitar",
-    AjustesRespaldoGuardar => "ajustes.respaldo.guardar",
     AjustesRespaldoError => "ajustes.respaldo.error",
     AjustesRestablecerTitulo => "ajustes.restablecer.titulo",
     AjustesRestablecer => "ajustes.restablecer",
@@ -226,7 +230,6 @@ claves! {
     AjustesDetenerActualizaciones => "ajustes.detener_actualizaciones",
     ActualizadoTitulo => "actualizado.titulo",
     ActualizadoVersion => "actualizado.version",
-    ActualizadoGracias => "actualizado.gracias",
     ActualizadoVerCambios => "actualizado.ver_cambios",
     AjustesBorrarCache => "ajustes.borrar_cache",
     AjustesZonaPeligro => "ajustes.zona_peligro",
@@ -314,6 +317,14 @@ claves! {
     EtiquetaGenero => "etiqueta.genero",
     EtiquetaNumeroPista => "etiqueta.numero_pista",
     EditorNumeroPista => "editor.numero_pista",
+    CampoCaratula => "campo.caratula",
+    CampoTitulo => "campo.titulo",
+    CampoArtista => "campo.artista",
+    CampoAlbum => "campo.album",
+    CampoArtistaAlbum => "campo.artista_album",
+    CampoGenero => "campo.genero",
+    CampoAnio => "campo.anio",
+    CampoNombre => "campo.nombre",
     LetrasRecentrar => "letras.recentrar",
     MiniSiempreVisible => "mini.siempre_visible",
     MiniVolver => "mini.volver",
@@ -326,7 +337,6 @@ claves! {
     LetrasPestanaCasete => "letras.pestana_casete",
     LetrasBuscando => "letras.buscando",
     LetrasBuscandoPuntos => "letras.buscando_puntos",
-    LetrasConsultandoDetalle => "letras.consultando_detalle",
     LetrasSinConexion => "letras.sin_conexion",
     LetrasConexionDetalle => "letras.conexion_detalle",
     LetrasSinResultados => "letras.sin_resultados",
@@ -383,7 +393,6 @@ claves! {
     ListaRenombrada => "lista.renombrada",
     ListaFecha => "lista.fecha",
     ListaFechaCorta => "lista.fecha_corta",
-    FormularioNombre => "formulario.nombre",
     FormularioPlaceholder => "formulario.placeholder",
     FormularioEditar => "formulario.editar",
     FormularioNueva => "formulario.nueva",
@@ -408,7 +417,6 @@ claves! {
 
     // Fusión de álbumes.
     FusionTitulo => "fusion.titulo",
-    FusionSubtitulo => "fusion.subtitulo",
     FusionCaratulaTitulo => "fusion.caratula_titulo",
     FusionBuscar => "fusion.buscar",
     FusionSinDestino => "fusion.sin_destino",
@@ -427,7 +435,6 @@ claves! {
     ConfirmarPapelera => "confirmar.papelera",
     ConfirmarPapeleraDetalle => "confirmar.papelera_detalle",
     ConfirmarPapeleraVarias => "confirmar.papelera_varias",
-    ConfirmarPapeleraVariasDetalle => "confirmar.papelera_varias_detalle",
     ConfirmarPapeleraAlbum => "confirmar.papelera_album",
     ConfirmarPapeleraAlbumDetalle => "confirmar.papelera_album_detalle",
     ConfirmarBorrar => "confirmar.borrar",
@@ -466,7 +473,6 @@ claves! {
 
     // Pantalla de bienvenida sin carpetas de colección.
     BienvenidaTitulo => "bienvenida.titulo",
-    BienvenidaMensaje => "bienvenida.mensaje",
     BienvenidaSinCarpetas => "bienvenida.sin_carpetas",
     BienvenidaUsarPorDefecto => "bienvenida.usar_por_defecto",
     BienvenidaAceptar => "bienvenida.aceptar",
@@ -474,7 +480,6 @@ claves! {
 
     // Instalador y desinstalador propios de Windows.
     InstaladorTitulo => "instalador.titulo",
-    InstaladorSubtitulo => "instalador.subtitulo",
     InstaladorIconoEscritorio => "instalador.icono_escritorio",
     InstaladorIconoInicio => "instalador.icono_inicio",
     InstaladorInstalar => "instalador.instalar",
@@ -495,7 +500,12 @@ claves! {
 
 /// Cadena con marcas sustituidas, p. ej. `{nombre}`.
 pub fn texto_con(clave: Clave, valores: &[(&str, &str)]) -> String {
-    let mut salida = texto(clave).to_string();
+    texto_con_en(clave, valores, actual())
+}
+
+/// Variante de [`texto_con`] con el idioma explícito, para pruebas.
+pub fn texto_con_en(clave: Clave, valores: &[(&str, &str)], idioma: Idioma) -> String {
+    let mut salida = texto_en(clave, idioma).to_string();
 
     for (marca, valor) in valores {
         salida = salida.replace(marca, valor);

@@ -105,14 +105,8 @@ impl Raiz {
 
     /// Ventana dueña de los diálogos nativos (la mini si está abierta; si no,
     /// la principal).
-    pub(super) fn dueno_dialogos(&self, cx: &mut Context<Self>) -> Option<isize> {
-        let manejador = self.mini_handle.unwrap_or(self.ventana_principal);
-        manejador
-            .update(cx, |_, window, _| {
-                crate::utils::ventana::identificador_nativo(window)
-            })
-            .ok()
-            .flatten()
+    pub(super) fn dueno_dialogos(&self) -> Option<isize> {
+        self.dueno_mini.or(self.dueno_principal)
     }
 
     pub(super) fn activar_ventana_adecuada(&mut self, cx: &mut Context<Self>) {

@@ -179,7 +179,7 @@ pub fn iniciar(cx: &mut App, proceso: Proceso) {
             let raiz_cierre = raiz.clone();
             let raiz_mini = raiz.clone();
             window.on_window_should_close(cx, move |_window, cx| {
-                raiz_cierre.update(cx, |raiz, _cx| raiz.volcar_ajustes_ahora());
+                raiz_cierre.update(cx, |raiz, _cx| raiz.volcar_datos_ahora());
                 true
             });
             let root = cx.new(|cx| gpui_base::Root::new(raiz, window, cx));

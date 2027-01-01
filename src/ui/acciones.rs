@@ -3,7 +3,8 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::prelude::*;
@@ -11,7 +12,7 @@ use gpui::{Context, FocusHandle, SharedString};
 
 use crate::coleccion::models::Pista;
 use crate::coleccion::{escaner, favoritos, metadata};
-use crate::ui::raiz::Raiz;
+use crate::ui::raiz::{MS_GUARDADO, Raiz};
 use crate::idioma::{Clave, texto, texto_con};
 use crate::letras::cache as cache_letras;
 use crate::letras::modelo::Consulta;
@@ -22,6 +23,47 @@ const MS_AVISO_CORTO: u64 = 3000;
 const MS_AVISO_LARGO: u64 = 5000;
 /// Ancho estimado a partir del cual el aviso dura 5 s en vez de 3 s.
 const ANCHO_AVISO_LARGO: f32 = 260.0;
+
+static TURNO_LISTAS: AtomicU64 = AtomicU64::new(0);
+static CERROJO_LISTAS: Mutex<()> = Mutex::new(());
+static TURNO_FAVORITOS: AtomicU64 = AtomicU64::new(0);
+static CERROJO_FAVORITOS: Mutex<()> = Mutex::new(());
+
+pub(super) fn reservar_turno_listas() -> u64 {
+    TURNO_LISTAS.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// Serializa las escrituras de listas y descarta una instantánea vieja si ya
+/// hay otra más reciente esperando el cerrojo.
+pub(super) fn escribir_listas_ultimo(
+    turno: u64,
+    listas: crate::coleccion::listas::Listas,
+) -> anyhow::Result<()> {
+    let _guarda = CERROJO_LISTAS
+        .lock()
+        .unwrap_or_else(|envenenado| envenenado.into_inner());
+    if TURNO_LISTAS.load(Ordering::SeqCst) != turno {
+        return Ok(());
+    }
+    listas.guardar()
+}
+
+pub(super) fn reservar_turno_favoritos() -> u64 {
+    TURNO_FAVORITOS.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+pub(super) fn escribir_favoritos_ultimo(
+    turno: u64,
+    datos: favoritos::Favoritos,
+) -> anyhow::Result<()> {
+    let _guarda = CERROJO_FAVORITOS
+        .lock()
+        .unwrap_or_else(|envenenado| envenenado.into_inner());
+    if TURNO_FAVORITOS.load(Ordering::SeqCst) != turno {
+        return Ok(());
+    }
+    datos.guardar()
+}
 
 /// Datos de una fusión de álbumes en el shell GPUI.
 #[derive(Debug, Clone)]
@@ -163,17 +205,57 @@ impl Raiz {
     }
 
     pub(super) fn guardar_favoritos(&mut self, cx: &mut Context<Self>) -> bool {
-        match self.favoritos.guardar() {
-            Ok(()) => true,
-            Err(error) => {
-                let aviso = texto_con(
-                    Clave::AvisoGuardadoError,
-                    &[("{error}", &format!("{error:#}"))],
-                );
-                self.mostrar_aviso(aviso, true, cx);
-                false
-            }
+        self.favoritos_sucios = true;
+        if !self.guardado_favoritos_programado {
+            self.guardado_favoritos_programado = true;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(MS_GUARDADO))
+                    .await;
+                let Some((copia, version, turno)) = this
+                    .update(cx, |this, _cx| {
+                        if !this.favoritos_sucios {
+                            this.guardado_favoritos_programado = false;
+                            return None;
+                        }
+                        let turno = reservar_turno_favoritos();
+                        Some((this.favoritos.clone(), this.favoritos.version(), turno))
+                    })
+                    .ok()
+                    .flatten()
+                else {
+                    return;
+                };
+                let resultado = cx
+                    .background_spawn(async move {
+                        escribir_favoritos_ultimo(turno, copia)
+                    })
+                    .await;
+                this.update(cx, |this, cx| {
+                    this.guardado_favoritos_programado = false;
+                    match resultado {
+                        Ok(()) => {
+                            if this.favoritos.version() == version {
+                                this.favoritos_sucios = false;
+                            }
+                            if this.favoritos_sucios {
+                                this.guardar_favoritos(cx);
+                            }
+                        }
+                        Err(error) => {
+                            let aviso = texto_con(
+                                Clave::AvisoGuardadoError,
+                                &[("{error}", &format!("{error:#}"))],
+                            );
+                            this.mostrar_aviso(aviso, true, cx);
+                        }
+                    }
+                })
+                .ok();
+            })
+            .detach();
         }
+        true
     }
 
     pub(super) fn guardar_favoritos_albumes(&mut self, cx: &mut Context<Self>) -> bool {
@@ -234,17 +316,55 @@ impl Raiz {
     pub(super) fn guardar_listas(&mut self, cx: &mut Context<Self>) -> bool {
         // La búsqueda cachea las listas; cualquier cambio invalida el resultado.
         self.cache_resultados.borrow_mut().take();
-        match self.listas.guardar() {
-            Ok(()) => true,
-            Err(error) => {
-                let aviso = texto_con(
-                    Clave::AvisoGuardadoError,
-                    &[("{error}", &format!("{error:#}"))],
-                );
-                self.mostrar_aviso(aviso, true, cx);
-                false
-            }
+        self.listas_sucias = true;
+        if !self.guardado_listas_programado {
+            self.guardado_listas_programado = true;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(MS_GUARDADO))
+                    .await;
+                let Some((copia, version, turno)) = this
+                    .update(cx, |this, _cx| {
+                        if !this.listas_sucias {
+                            this.guardado_listas_programado = false;
+                            return None;
+                        }
+                        let turno = reservar_turno_listas();
+                        Some((this.listas.clone(), this.listas.version(), turno))
+                    })
+                    .ok()
+                    .flatten()
+                else {
+                    return;
+                };
+                let resultado = cx
+                    .background_spawn(async move { escribir_listas_ultimo(turno, copia) })
+                    .await;
+                this.update(cx, |this, cx| {
+                    this.guardado_listas_programado = false;
+                    match resultado {
+                        Ok(()) => {
+                            if this.listas.version() == version {
+                                this.listas_sucias = false;
+                            }
+                            if this.listas_sucias {
+                                this.guardar_listas(cx);
+                            }
+                        }
+                        Err(error) => {
+                            let aviso = texto_con(
+                                Clave::AvisoGuardadoError,
+                                &[("{error}", &format!("{error:#}"))],
+                            );
+                            this.mostrar_aviso(aviso, true, cx);
+                        }
+                    }
+                })
+                .ok();
+            })
+            .detach();
         }
+        true
     }
 
     pub(super) fn alternar_favorito(&mut self, ruta: &std::path::Path, cx: &mut Context<Self>) {
@@ -294,7 +414,7 @@ impl Raiz {
             return;
         }
         let carpeta = self.ajustes.carpeta_musica.clone();
-        let dueno = self.dueno_dialogos(cx);
+        let dueno = self.dueno_dialogos();
         self.eligiendo_archivo = true;
         cx.spawn(async move |this, cx| {
             let destino = cx
@@ -336,7 +456,7 @@ impl Raiz {
             return;
         }
         let carpeta = self.ajustes.carpeta_musica.clone();
-        let dueno = self.dueno_dialogos(cx);
+        let dueno = self.dueno_dialogos();
         self.eligiendo_archivo = true;
         cx.spawn(async move |this, cx| {
             let seleccion = cx
@@ -463,13 +583,10 @@ impl Raiz {
 
     /// Pistas válidas de una lista en su orden manual.
     pub(super) fn pistas_de_lista(&self, id: u64) -> Vec<Pista> {
-        let Some(lista) = self.listas.obtener(id) else {
-            return Vec::new();
-        };
-        lista
-            .pistas
+        self.lista_resuelta(id)
+            .entradas
             .iter()
-            .filter_map(|ruta| self.pista_por_ruta_ref(ruta).cloned())
+            .map(|(_, pista)| pista.clone())
             .collect()
     }
 
@@ -508,7 +625,7 @@ impl Raiz {
             crate::coleccion::listas::nombre_archivo(&nombre)
         );
         let carpeta = self.ajustes.carpeta_musica.clone();
-        let dueno = self.dueno_dialogos(cx);
+        let dueno = self.dueno_dialogos();
         self.eligiendo_archivo = true;
         cx.spawn(async move |this, cx| {
             let destino = cx
@@ -544,7 +661,7 @@ impl Raiz {
             return;
         }
         let carpeta = self.ajustes.carpeta_musica.clone();
-        let dueno = self.dueno_dialogos(cx);
+        let dueno = self.dueno_dialogos();
         self.eligiendo_archivo = true;
         cx.spawn(async move |this, cx| {
             let seleccion = cx
@@ -560,12 +677,17 @@ impl Raiz {
             if seleccion.is_empty() {
                 return;
             }
-            let leidas: Vec<(String, Vec<PathBuf>)> = cx
+            let (leidas, archivos): (Vec<(String, Vec<PathBuf>)>, usize) = cx
                 .background_spawn(async move {
                     let mut leidas = Vec::new();
+                    let mut archivos = 0usize;
                     for archivo in &seleccion {
                         match favoritos::leer_m3u8(archivo) {
                             Ok(rutas) => {
+                                archivos += 1;
+                                if rutas.is_empty() {
+                                    continue;
+                                }
                                 let nombre = archivo
                                     .file_stem()
                                     .map(|n| n.to_string_lossy().trim().to_string())
@@ -579,24 +701,26 @@ impl Raiz {
                             )),
                         }
                     }
-                    leidas
+                    (leidas, archivos)
                 })
                 .await;
             this.update(cx, |this, cx| {
-                if leidas.is_empty() {
+                if archivos == 0 {
                     this.mostrar_aviso(texto(Clave::AvisoImportarError), true, cx);
                     cx.notify();
                     return;
                 }
                 let mut importadas: Vec<u64> = Vec::new();
                 for (nombre, rutas) in &leidas {
-                    let (id, _, _) = this.listas.importar_nombrada(nombre, rutas);
-                    if !importadas.contains(&id) {
+                    let (id, anadidas, _) = this.listas.importar_nombrada(nombre, rutas);
+                    if anadidas > 0 && !importadas.contains(&id) {
                         importadas.push(id);
                     }
                 }
                 let total = importadas.len();
-                if this.guardar_listas(cx) {
+                if total == 0 {
+                    this.mostrar_aviso(texto(Clave::AvisoImportadoSinCambios), false, cx);
+                } else if this.guardar_listas(cx) {
                     let aviso = texto_con(
                         Clave::AvisoListasImportadas,
                         &[("{cantidad}", &total.to_string())],
@@ -615,7 +739,7 @@ impl Raiz {
             return;
         }
         let carpeta = self.ajustes.carpeta_musica.clone();
-        let dueno = self.dueno_dialogos(cx);
+        let dueno = self.dueno_dialogos();
         self.eligiendo_archivo = true;
         cx.spawn(async move |this, cx| {
             let seleccion = cx
@@ -1129,11 +1253,7 @@ impl Raiz {
                 &[("{cantidad}", &cantidad)],
             )
             .into(),
-            descripcion: texto_con(
-                Clave::ConfirmarPapeleraVariasDetalle,
-                &[("{cantidad}", &cantidad)],
-            )
-            .into(),
+            descripcion: "".into(),
             extra: None,
             cancelar: texto(Clave::ComunNo).into(),
             destructivo: false,

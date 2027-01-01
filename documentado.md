@@ -58,16 +58,19 @@ ni procedimientos.
   (`TEXTO_S/M/L/TITULO`: 12/14/18/24 px; karaoke 17/22 redondeado y parallax
   24→36 con tokens propios; excepciones compactas `TEXTO_BUSCADOR`/`ALTO_BUSCADOR`
   28 y `ALTO_CAMPO_COMPACTO` 20); iconos enteros `ICONO_S` 14, `ICONO_M` 16 (por
-  defecto), `ICONO_L` 18; cajas de botón 22/26/30 y transporte de barra e
-  inmersiva 40 (`LADO_BOTON_ICONO_GRANDE + AUMENTO_BOTON_PLAY`); mini:
-  transporte 18 en caja 36, bocina 16 en caja 26, columna 48;
+  defecto), `ICONO_L` 18; cajas de botón 22/26/30/40: el play/pausa es siempre
+  la mayor, 40 (`LADO_BOTON_ICONO_GRANDE + AUMENTO_BOTON_PLAY`), y los botones
+  redondos a su lado usan 30 (`LADO_BOTON_ICONO_GRANDE`); los `BotonRetro`
+  primarios de texto usan `TamanoBoton::Md` (32 de alto) y los secundarios
+  `TamanoBoton::Sm` (28); mini: transportes 40, bocina 16
+  en caja 26, columna 56;
   ojo, curvas de portada y cinta del casete relativos a su contenedor. Medidas de
   la tabla (campos, botones de texto, insignias 22/18, portada de lista 32, X y
   acciones 30, desplegables 28, isotipo y créditos, times y aviso derivados de
   `TEXTO_M`) en `tema.rs`; interlineados en em (`INTERLINEADO_TITULO` 1,05; texto
-  base 1,4286; casete 1,15; insignia 18/14) con `alto_linea` redondeado
-  (`alto_titulo_h4()` = 27 px) y hueco título-artista de la tarjeta de álbum a
-  2 px.
+  base 1,4286; fila de dos líneas `INTERLINEADO_FILA` 1,15; casete 1,15; insignia
+  18/14) con `alto_linea` redondeado (`alto_titulo_h4()` = 27 px) y hueco
+  título-subtítulo (`GAP_TITULO_SUBTITULO`) a 2 px.
 - **Root de `gpui-base`**: `ui/arranque.rs` monta `gpui_base::Root::new(raiz,
   window, cx)` como vista de ventana para que `Tab`/`Shift+Tab` recorran los tab
   stops y funcionen las capas base. En GPUI 0.3 un `FocusHandle` explícito debe
@@ -224,7 +227,7 @@ ni procedimientos.
 #### Álbumes y artistas
 
 - **Rejilla de álbumes**: `ui/categorias/vistas.rs` virtualiza por filas y calcula las
-  columnas con el ancho del contenido menos el sidebar (bloque centrado, última
+  columnas con el ancho del contenido menos el sidebar, con tope de 8 solo en la categoría Álbumes; los favoritos de Inicio usan el ancho completo sin tope (bloque centrado, última
   fila alineada a la izquierda); las portadas se piden al montar las filas
   visibles y el icono de curvas queda centrado si no hay carátula.
   `album_tarjeta_hover`
@@ -237,10 +240,9 @@ ni procedimientos.
   grande del detalle, solo si suena esa pista, el resplandor es doble sombra de
   4 px al 65 % + 8 px al 32 %, sin ampliar el alcance y sin sombra en el fondo de
   la tarjeta). El cursor de teclado pinta un anillo de acento con
-  `anillo_cursor`. Al cambiar el número de columnas, la rejilla hace un pestañeo
-  de opacidad (110 ms de salida + 180 ms de entrada, intercambio en opacidad 0,
-  espera sin tocar la rejilla mientras se redimensiona hasta que cambian las
-  columnas y respeta `reduce_motion`).
+  `anillo_cursor`. Al cambiar el número de columnas la rejilla se reacomoda al
+  instante, sin fundido ni pestañeo (también en favoritos de Inicio y en el
+  detalle de artista).
 - **Álbumes y favoritos**: `ui/categorias/vistas.rs` pinta la grilla de Álbumes
   con un `ScrollHandle` propio (`Raiz::handle_albumes`, `RuedaSuave`,
   `BarraScroll`, sombras y `muestreo_scroll` que re-renderiza la ventana visible
@@ -301,7 +303,8 @@ ni procedimientos.
   `alto_titulo_detalle` alimenta el umbral de `titulo_detalle_en_barra` que
   `render_barra_titulo` consulta para mostrar «Álbum» o el nombre. Las acciones
   van en una fila `flex_wrap` centrada (Aleatorio solo con más de 2 pistas,
-  Reproducir/Pausa con ancho reservado y Opciones con captura de bounds); las
+  Reproducir/Pausa grande de 40 en el centro y Aleatorio/Opciones menores de 30
+  a los lados, con captura de bounds); las
   filas muestran número real, estrella si procede, casilla en selección, título
   resaltado ceñido al texto, el indicador animado de tres puntos si es la pista
   actual o el glifo de reproducir (que solo se ve con la fila en hover o con el
@@ -327,7 +330,8 @@ ni procedimientos.
   circular del primer álbum con carátula o inicial, nombre y recuento; el
   círculo vuela al abrir el detalle (`DestinoTransicion::Artista`). El detalle
   es de dos columnas (`render_artista`): izquierda con nombre, meta, acciones
-  Reproducir/Pausa y Aleatorio; derecha con los álbumes del artista
+  Aleatorio y Reproducir/Pausa (ambas grandes de 40, Play a la derecha);
+  derecha con los álbumes del artista
   (`albumes_de_artista`, tarjetas con favorito y play al hover y vuelo de
   carátula) y las canciones con el mismo scroll unificado,
   umbral de nombre en la barra, estrella, selección, cursor, menú General y
@@ -337,15 +341,38 @@ ni procedimientos.
   a 12 px, relleno de la topbar de 6 px simétrico (alto 38 px), listas de pistas
   de álbum/artista/lista/canciones/favoritos/cola centradas con ancho máximo de
   800 px (`ANCHO_MAX_LISTA_PISTAS`, `PADDING_BARRA_TITULO`, `RADIO_TARJETA`) y
-  rejillas principales de artistas y listas centradas a 800 px con 2 columnas
-  por debajo de 600 px de contenido.
+  rejillas principales de artistas y listas centradas a 800 px con
+  `columnas_artistas` (3–6 columnas) y tarjetas de `LADO_ARTISTA`.
 
 #### Canciones y favoritos
 
-- **Canciones**: la fila de acciones compactas (Reproducir/Pausa con ancho
-  reservado y Aleatorio) o «Quitar búsqueda» vive dentro del scroll, como
-  encabezado de `lista_virtual_con_encabezado`, y se desplaza con las filas;
-  filas con
+- **Cabeceras de categoría** (`vistas.rs`): Álbumes, Canciones, Artistas,
+  Favoritos y Listas comparten `textos_cabecera_categoria` (Dot Matrix
+  `TEXTO_TITULO`, resumen en `TEXTO_S` con `info_categoria` y
+  `duracion_resumen`). Álbumes y Artistas usan `seccion_cabecera_categoria_ancho`
+  con el ancho exacto de su grilla; Listas, Canciones y Favoritos usan
+  `cabecera_categoria_con_acciones` con las acciones a la derecha del título
+  (alto `alto_cabecera_categoria()`); Álbumes la posiciona en absoluto en su
+  contenido (`inicio_filas` = `ALTO_BARRA_TITULO` + `alto_cabecera_categoria()`).
+  En las acciones de categoría solo `Importar` es `BotonRetro` con texto e
+  icono (`TamanoBoton::Sm`); `Exportar`, `Crear` y el transporte usan
+  `BotonPixelado` redondo con tooltip: Play/Pausa de 40 y los redondos laterales
+  de 30 (`.grande()` sin `ampliar`), y sus `FocusHandle` siguen el orden visual
+  de `focos_accion_contenido`.
+  `Raiz::titulo_categoria_barra` decide si `titulo_categoria_actual()` devuelve
+  el título de la categoría (sin contador): el título grande queda bajo la barra
+  al superar `umbral_titulo_categoria_barra()` (`ESPACIO_L` + `alto_titulo_h4()`);
+  `observador_titulo_categoria` vigila el umbral con `muestreo_scroll` en las
+  listas virtuales. El título de la barra guarda `FaseTituloBarra`
+  (`Entrando`/`Saliendo`), generación y último texto para animar con
+  `with_animation` su opacidad al aparecer/desaparecer
+  (`MS_FUNDIDO_TITULO_BARRA`); si solo cambia el texto, se sustituye al instante
+  sin animación. `decidir_transicion_titulo` concentra las transiciones con
+  prueba.
+- **Canciones**: la fila de acciones compactas (Reproducir/Pausa redondo grande,
+  Aleatorio y, si hay búsqueda, «Quitar búsqueda») va a la derecha
+  del título dentro del encabezado de `lista_virtual_con_encabezado` y se
+  desplaza con las filas; filas con
   posición visible, estrella, título con resaltado ceñido, artista a la derecha
   (`ANCHO_ARTISTA_CANCION = 200`), el indicador/glifo de reproducción y la
   duración al final (glifo solo en hover o cursor). La
@@ -354,8 +381,9 @@ ni procedimientos.
   vacío distingue escaneo, colección vacía y sin resultados con «Quitar
   búsqueda». `ajustar_cursor_valido` mantiene el cursor dentro del total visible
   al filtrar u ordenar.
-- **Favoritos**: acciones Reproducir/Pausa, Aleatorio, Exportar e
-  Importar; con búsqueda activa se sustituyen por «Quitar búsqueda». Estados
+- **Favoritos**: acciones Reproducir/Pausa, Aleatorio (redondos), Exportar
+  (redondo con tooltip) e Importar (texto e icono) a la derecha del título; con
+  búsqueda activa se sustituyen por «Quitar búsqueda». Estados
   vacíos con Importar cuando la lista está vacía y «Quitar búsqueda» si no hay
   resultados. `exportar_favoritos` usa `favoritos_ordenados(false)` (lista
   completa, no los resultados filtrados) y `favoritos::exportar_m3u8`;
@@ -423,7 +451,7 @@ ni procedimientos.
   `bounds_lista_arrastre` capturado por `canvas`; la fila original queda con
   `opacity(0)` mientras `cx.has_active_drag()`. La cola reordena con
   `Cola::mover` y persiste la sesión; las listas traducen índice visible a
-  índice guardado con `pistas_lista_con_indices` antes de `Listas::mover` y
+  índice guardado con `Raiz::lista_resuelta` antes de `Listas::mover` y
   `guardar_listas`. El asa muestra `OpenHand`/`ClosedHand`, corta el clic de
   reproducción y se deshabilita con búsqueda activa o menos de dos pistas. Al
   soltar, la raíz limpia `arrastre_fila`/`fantasma_fila`; un arrastre huérfano no
@@ -445,19 +473,31 @@ ni procedimientos.
   estado vacío con «Quitar búsqueda» al no quedar resultados.
 #### Listas, cola y modales
 
-- **Listas**: `vistas.rs` pinta la rejilla virtualizada de listas
-  (`uniform_list` con `handle_listas`, hasta 3 columnas, tarjeta con portada
-  de 32 px o icono `lista_rep.svg` en gris, badge de recuento), subbarra
-  centrada `Crear`/`Importar` y estados vacíos con los dos botones; el cursor
-  de teclado `ZonaLista::Listas` se suma a `seleccion.rs` y `raiz.rs`.
+- **Listas**: `vistas.rs` pinta la rejilla virtualizada de listas con la
+  retícula de Artistas (`uniform_list` con `handle_listas`,
+  `columnas_artistas`, tarjeta de `LADO_ARTISTA` con portada cuadrada
+  pixelada de `portada_pixelada` —carátula o icono `lista_rep.svg` en gris—
+  y nombre + recuento debajo), `Crear`/`Importar` en la cabecera a la derecha
+  del título y estados vacíos con los dos botones centrados; las carátulas
+  visibles se marcan en `CacheCaratulas` y el cursor de teclado
+  `ZonaLista::Listas` usa las mismas columnas en `seleccion.rs` y `raiz.rs`.
   Canciones, Favoritos y Listas ocupan todo el alto con scroll bajo la barra:
-  sus acciones son un encabezado que viaja dentro del contenido (`lista_virtual_con_encabezado`
-  + `UniformListDecoration`, alto `ALTO_ACCIONES_LISTA`, tope `ALTO_BARRA_TITULO`)
+  su cabecera de categoría y sus acciones viajan dentro del contenido
+  (`lista_virtual_con_encabezado` + `UniformListDecoration`, alto
+  `alto_cabecera_categoria()` en Listas, Canciones y Favoritos, tope
+  `ALTO_BARRA_TITULO`)
   y `reiniciar_scroll_categorias_sin_memoria` pone sus handles a cero al
   cambiar de categoría o volver de un detalle. El
   detalle usa scroll unificado (`scroll_unificado` + `observador_scroll_detalle`)
-  con portada 187→93,5 px, título multilínea, fecha/recuento, acciones
-  Aleatorio/Reproducir/Pausa/Opciones y «Quitar búsqueda», filas con asa,
+  y pinta solo la ventana visible de filas cuando hay más de 80 (posición
+  superior del contenedor en `inicio_filas_lista`, alto `ALTO_FILA_LISTA`, con
+  relleno superior/inferior para conservar el scroll); la rejilla de listas
+  cachea recuentos y portadas en `Raiz::resumen_listas` por versión de `Listas`
+  y revisión de la colección, y el detalle reutiliza `Raiz::lista_resuelta`
+  (pistas válidas e índices guardados) hasta que cambia la lista o la colección.
+  Con portada 187→93,5 px, título multilínea, fecha/recuento, acciones
+  Aleatorio / Reproducir-Pausa / Opciones (play de 40 al centro y laterales de
+  30) y «Quitar búsqueda», filas con asa,
   selección, menú y búsqueda por título/artista/álbum; el arrastre traduce
   índices visibles a guardados y persiste con `Listas::mover`. El formulario
   (`ui/formulario.rs`) crea/renombra con `InputState`, foco al final, Enter
@@ -581,9 +621,13 @@ ni procedimientos.
   sección de Ajustes ordena lista, fila de acciones (Agregar/Usar por defecto),
   ayuda y pie (Cancelar/Aplicar) a la derecha, sin compartir fila entre acciones
   y pie. `ui/ajustes_modal.rs` (`EstadoAjustes`) monta el
-  modal de ajustes con pestañas General/Carpetas, tema/idioma/categoría en vivo,
-  detección, reindexado completo en segundo plano, resplandor/Mica/píldora de
-  movimiento de sonidos, asociaciones
+  modal de ajustes con pestañas General/Reproductor/Carpetas/App,
+  tema/idioma/categoría en vivo, detección, reindexado completo en segundo
+  plano, secciones «Barra de reproducción» y «Casetera» en Reproductor:
+  `pildora_barra` + `desenfoque_barra` en la primera y `pildora_casetera` +
+  `efecto_resplandor` + `bobinas` en la segunda, sin ayudas ni descripciones; el
+  desenfoque entra activo y desactivado quita el `backdrop_blur` de la barra y
+  usa `ALFA_BARRA_FLOTANTE_SIN_DESENFOQUE`), Mica en General, asociaciones
   (`registrar` + `notificar_cambio` + `abrir_predeterminadas`), niveles y
   cuatro interruptores de color (nivel fijado al abrir hasta reabrir), zona de
   peligro (`Restablecer` inmediato, `Resetear` con respaldo M3U8 y confirmación
@@ -694,10 +738,11 @@ ni procedimientos.
   de `Puntitos` se centran algo menores que el área interna; el de la barra no
   se calcula con la vista inmersiva abierta (`EstadoPantalla != Cerrada`), solo
   se reserva su caja; ambas leen el mismo
-  `Ajustes::monitor_barra`; con `Ajustes::movimiento_sonidos` apagado (ajuste
-  «Píldora de movimiento de sonidos», sin ayuda, bajo el resplandor) el monitor
-  no se monta en ninguno de los dos, no ocupa hueco ni es parada de foco, y su
-  `Enter` no cicla. El clic cicla la opción compartida
+  `Ajustes::monitor_barra`; con `Ajustes::pildora_barra` o
+  `Ajustes::pildora_casetera` apagados (sendos interruptores «Píldora sonora»,
+  uno por sección de la pestaña Reproductor) el monitor no se monta en esa
+  vista, no ocupa hueco ni es parada de foco, y su `Enter` no cicla. El clic
+  cicla la opción compartida
   (`Raiz::ciclar_monitor_onda`). `Raiz::iniciar_vigilancia_energia` crea
   `utils::energia::VigilanciaEnergia`, que envía el estado inicial y cada
   cambio al canal: en Windows usa el evento WinRT
@@ -723,10 +768,11 @@ ni procedimientos.
   cicla `Ajustes::monitor_barra`: `MonitorBarra::HiloFrecuenciador`
   (`hilo_frecuenciador`, por defecto) → `OndaAmplitud` (`onda_amplitud`) →
   `BarrasOnda` (`barras_onda`) → vuelta; se persiste con
-  `Raiz::persistir_ajustes`. El antiguo `onda_barra` booleano se migra en
-  `cargar` (`false` → `movimiento_sonidos = false`, `true` → se conserva el
-  hilo) y deja de escribirse; un `monitor_barra` guardado como `puntitos` se
-  migra a `hilo_frecuenciador`. Medidas y curvas en
+  `Raiz::persistir_ajustes`. Los antiguos `onda_barra` booleano y
+  `movimiento_sonidos` único se migran en `cargar` (`false` →
+  `pildora_barra = pildora_casetera = false`, `true` → se conserva el hilo) y
+  dejan de escribirse; un `monitor_barra` guardado como `puntitos` se migra a
+  `hilo_frecuenciador`. Medidas y curvas en
   `tema.rs` (`ANCHO_ONDA_BARRA`, `ALTO_ONDA_BARRA`, `GROSOR_HILO_ONDA`,
   `RADIO_PUNTO_ONDA`, `ALTURA_ONDA`, `PISO_ONDA`, `CURVA_ONDA`, `SESGO_ONDA`,
   `BARRAS_ONDA_BARRA`, `BARRAS_ONDA_BARRA_BASE`, `BARRAS_ONDA_CASETERA`,
@@ -823,10 +869,9 @@ ni procedimientos.
   insets ni `respetar_bloqueo`, para listas dentro de modales que ya bloquean la
   rueda del fondo; `lista_virtual_con_encabezado` añade un encabezado que se
   desplaza con las filas mediante `UniformListDecoration` (se pinta por encima
-  de las filas y por debajo del `tope_superior`); `lista_virtual_con_tope`
-  aplica el relleno superior de `ALTO_BARRA_TITULO` dentro del `uniform_list`
-  (GPUI descuenta el padding del `max_offset`) y la reserva inferior con
-  `UniformList::with_bottom_inset`
+  de las filas y por debajo del `tope_superior`); el `tope_superior` aplica el
+  relleno superior dentro del `uniform_list` (GPUI descuenta el padding del
+  `max_offset`) y la reserva inferior con `UniformList::with_bottom_inset`
   (suma altura al contenido y al `max_offset` sin encoger el viewport, así el
   contenido pasa bajo la barra y al final deja la última fila justo encima);
   los detalles (álbum, artista y lista) y la rejilla de álbumes usan un
@@ -849,10 +894,16 @@ ni procedimientos.
   rodillo y su zona de arrastre justo encima de la barra flotante; ambos son 0
   por defecto (modales, menús y desplegables no cambian).
 - `RuedaSuave` tiene hitbox propio y solo atiende si `should_handle_scroll` lo da
-  por visible (las capas `.occlude()` de detrás no roban la rueda); los deltas
+  por visible (las capas `.occlude()` de detrás no roban la rueda; la barra de
+  título usa `block_mouse_except_scroll()` para dejar pasar la rueda al
+  contenido); los deltas
   `Pixels` y fraccionarios de trackpad se aplican al instante y cancelan la
-  animación. `muestreo_scroll(handle, callback)` entrega el offset en prepaint con
-  `window.defer` para repintar solo cuando el cuerpo se mueve.
+  animación. `horizontal()` mueve el offset `x` (rueda vertical o trackpad
+  horizontal) y lo usan las barras de pestañas; `sombras_scroll_horizontales`
+  pinta los fundidos laterales con `alfa_sombra` y `ALTO_DEGRADADO_SCROLL`.
+  `muestreo_scroll(handle, callback)`
+  entrega el offset en prepaint con `window.defer` para repintar solo cuando el
+  cuerpo se mueve.
 - `sombras_scroll_dinamicas_inset(handle, fondo, inset)` pinta dos gradientes de
   `ALTO_DEGRADADO_SCROLL` con opacidad `restante / ALTO_DEGRADADO_SCROLL`; va
   después del contenido y antes de la barra. Los modales pasan
@@ -870,8 +921,7 @@ ni procedimientos.
 - `comps/overlays.rs` centraliza `MS_ANIMACION_MODAL` (160 ms), `MARGEN_MODAL`
   (24 px), `modal_animado(id, cerrando, panel, window, cx)` (velo fundido,
   opacidad y escala uniforme 0.94↔1 con `ease_out_cubic`),
-  `espera_animacion_modal(reduce)` y `caja_cierre_modal(cierre)` (pista «Esc» +
-  X). `escala_animacion_modal(id, cerrando, window, cx)` mantiene un reloj por
+  `espera_animacion_modal(reduce)` y `caja_cierre_modal(cierre)` (X). `escala_animacion_modal(id, cerrando, window, cx)` mantiene un reloj por
   id/generación en estado de ventana; cada `render_*` de modal construye su
   panel dentro de `tema::con_escala_uniforme(escala, ..)` y `modal_animado`
   envuelve el panel en `EscalaUniforme` para escalar también prepaint/paint
@@ -893,8 +943,26 @@ ni procedimientos.
   Información, editores, formulario y confirmaciones; 560 Fusión; 580 letras)
   con scroll interno (`RuedaSuave` + `BarraScroll` + sombras). `cabecera_modal` y
   `titulo_modal` (`line_clamp(2)`) unifican título/Esc/X con contenido
-  `flex_1().min_w(0)`; Ajustes y Atajos no llevan borde bajo la cabecera y
+  `flex_1().min_w(0)`; `cabecera_modal_formulario(titulo, subtitulo, acento, cierre)`
+  es la de los formularios: título dot-matrix en acento a la izquierda, subtítulo
+  opcional debajo y X centrada verticalmente contra el bloque de título. Ajustes
+  y Atajos no llevan borde bajo la cabecera y
   `acciones_modal`/pie del editor no llevan borde superior.
+- Formularios (editores de pista/álbum, formulario de lista y fusión) reutilizan
+  la apariencia de Ajustes: `ui/ajustes_modal.rs` expone `grupo_ajustes`
+  (tarjeta `panel_alt` redondeada 14 px con borde y divisorias de 1 px),
+  `tarjeta_ajuste` y `seccion_con_titulo` (rótulo en acento). Sus filas salen de
+  `comps/campo.rs::fila_campo` (etiqueta `texto()` a la izquierda, control a la
+  derecha) y los campos de `campo_formulario(id, estado, foco, enfocado, acento,
+  cx)` (fondo `panel`, radio `RADIO_CAMPO` = 8 y borde de 2 px que pasa a acento
+  al enfocar; `campo_texto` también usa borde de 2 px). Los editores y el
+  formulario miden 540 px; en los editores la carátula es una fila más de la
+  tarjeta y los campos numéricos van en 110 px (los demás en 300). Fusionar
+  centra la cabecera con el icono, titula «Carátula a asignar» con
+  `seccion_con_titulo`, pinta las opciones de carátula como tarjetas de 2 px
+  (seleccionada con `paleta.hover()` y borde acento) y agrupa la lista de
+  álbumes en un `grupo_ajustes` con filas de 44 px, hover/selección `tinte`,
+  check y sin carátulas.
   `DialogoEliminar` guarda `foco_cerrar`; `Tab`/`Shift+Tab` recorren Cancelar →
   Confirmar → X, `Enter`/`Espacio` activan y `Esc` cancela.
 - `panel_desplegable(panel, id, clave_medida, generacion, cerrando,
@@ -912,29 +980,79 @@ ni procedimientos.
   siga montado, `alto_estimado` es el respaldo y `borde` suma los dos bordes. Lo
   usan menús de pista/álbum/lista, submenús, cuadro de orden y desplegables de
   Ajustes y Bienvenida.
-- Desplegables de Ajustes: idioma y categoría inicial miden el disparador con
-  `ancho_trigger_desplegable` (texto + relleno + flecha) y el panel con
-  `ancho_panel_desplegable`; 26 px de alto, texto 14 px (`TEXTO_M`), flecha 16 px,
-  opciones de 28 px, alineados a la derecha, capa de fondo que cierra al clic
-  fuera y se montan sobre el modal para no quedar recortados por el scroll. En
-  teclado el disparador pinta `anillo_foco_pixelado`; `Enter`/`Espacio` abren
-  (no las flechas), flechas/`Home`/`End` recorren con `mover_seleccion`,
-  `Enter`/`Espacio` eligen, `Esc` cierra devolviendo el foco y `Tab`/`Shift+Tab`
-  cierran saliendo del panel. Los handles viven en `EstadoAjustes`.
-- Ajustes usa pestañas General/Carpetas/App con el diseño de las de letras (fila
-  centrada, padding 14×8, gap 6, borde inferior de 2 px, texto 12 px medium,
-  hover/foco opaco y anillo pixelado en modo teclado). Las tres tarjetas de nivel
+- Desplegables de Ajustes: idioma y categoría inicial comparten un disparador
+  `BotonRetro` `Sm` secundario con flecha a la derecha que gira al abrirse
+  (`ancho_trigger_desplegable` usa la opción más larga de ambos campos) y el
+  panel con `ancho_panel_desplegable` (lo que necesita el texto más el check,
+  con mínimo `ANCHO_SELECTOR_BUSQUEDA` de 190 px como el selector de búsqueda);
+  sin cursor de mano. Al abrirse el botón toma el fondo `paleta.hover()` y el
+  texto/acento de `paleta.acento` (como la píldora de porcentaje) y la flecha gira
+  180° en 160 ms con `transition`. El panel replica los menús contextuales
+  (`paleta.panel_menu()`, borde de paleta, radio 6 y `sombra_menu()`) y cada
+  opción (`opcion_desplegable`) mide `ALTO_ITEM_MENU` (34 px), a la izquierda el
+  texto y a la derecha `RUTA_ICONO_SELECCIONAR_LLENO` solo en la activa; hover
+  animado con `fondo_hover_menu` sin resaltar la activa. Las etiquetas de idioma
+  van capitalizadas (`Auto`, `Español`, `English`, `中文`). Alineados a la derecha,
+  capa de fondo que cierra al clic fuera y se montan sobre el modal para no quedar
+  recortados por el scroll. En teclado el disparador pinta anillo de foco;
+  `Enter`/`Espacio` abren (no las flechas), flechas/`Home`/`End` recorren con
+  `mover_seleccion`, `Enter`/`Espacio` eligen, `Esc` cierra devolviendo el foco y
+  `Tab`/`Shift+Tab` cierran saliendo del panel. Los handles viven en
+  `EstadoAjustes`.
+- `comps::pestanas::BarraPestanas` es la barra compartida por Ajustes y letras:
+  cada pestaña mide su texto con `layout_line` (Kode Mono 14 px medium) y usa
+  alto `ALTO_BOTON_SM`, relleno S horizontal y 2 px de separación entre
+  pestañas (como el selector de tema); el fondo activo es una
+  `silueta_pixelada` de acento con texto `sobre_acento` que se desliza con
+  `with_spring` (muelle 987/62,8) en `left` y `width`, y el hover/foco de los
+  inactivos usa fondo redondeado con texto en acento (como el sidebar); la fila
+  lleva `pb(ESPACIO_S)`. La fila entera va dentro de un grupo con relleno de
+  3 px, fondo y `marco_pixelado` (paso `RECORTE_BOTON_GRANDE`, grosor 1) con
+  esquinas pixeladas; el ancho del contenido suma el relleno del grupo. El contenido
+  usa `min_w_full().w(total)` para centrarse cuando cabe y desbordar cuando no;
+  el viewport con `overflow_x_scroll` + `track_scroll` + `RuedaSuave::horizontal()`
+  desplaza la fila, con `sombras_scroll_horizontales` fundiendo al color de
+  fondo los lados con contenido escondido, y la pestaña enfocada o recién
+  activada se lleva a la vista con el `ScrollHandle` (estado en
+  `use_keyed_state`). Las tres tarjetas de nivel
   de color (`focos_nivel`) son enfocables con `anillo_foco_pixelado`; `Tab` y
-  flechas siguen el orden visual (colores → áreas en Personalizado → resplandor →
-  píldora de movimiento de sonidos → asociaciones → zona de peligro → X; en
-  Carpetas las acciones; en App créditos →
-  actualizaciones), `Enter`/`Espacio` aplican el nivel con `fijar_nivel_colores`
-  y los interruptores de área (`enfocable(personalizado)`) se alternan igual.
-  Toda tarjeta horizontal con interruptor alterna con su `on_click` enfocando el
+  flechas siguen el orden visual (colores → áreas en Personalizado → Mica en
+  Windows → asociaciones → zona de peligro → X; en Reproductor píldora sonora
+  de la barra → desenfoque de fondo → píldora sonora de la casetera → efecto de
+  resplandor → bobinas; en Carpetas cada fila de carpeta y su X, luego las
+  acciones habilitadas en orden visual y se omiten los botones desactivados; en
+  App créditos → actualizaciones),
+  `Enter`/`Espacio` aplican el nivel con `fijar_nivel_colores`, el botón X quita
+  la carpeta y una fila de carpeta abre su reemplazo; los interruptores de área
+  se alternan igual. En la escala, `←`/`→` y `Inicio`/`Fin` con `foco_escala`
+  mueven un paso (`anterior`/`siguiente`). El deslizador guarda el paso en
+  `escala_previa` al arrastrar o pulsar y solo aplica `aplicar_escala_ui` al
+  soltar (`al_soltar`). Toda fila horizontal con interruptor
+  (`fila_interruptor_ajuste`) alterna con su `on_click` enfocando el
   `Interruptor`, que detiene la propagación para no alternar dos veces; los
-  botones internos cortan su clic. Las tarjetas de área animan su alto 0 ↔
-  `ALTO_TARJETAS` (4×84 + 3×6) en 200 ms con `ease_out_quint` y
-  `generacion_tarjetas`.
+  botones internos cortan su clic. Las filas de área (solo nombre, sin ayuda)
+  animan su alto 0 ↔ `ALTO_TARJETAS` (4×`ALTO_FILA_AREA` + divisorias) en 200 ms
+  con `ease_out_quint` y `generacion_tarjetas`.
+- **Ajustes agrupados**: `seccion_ajustes` antepone el título en el acento de la
+  paleta; los títulos de grupo van en mayúsculas y los nombres de ajuste
+  capitalizados. `grupo_ajustes` envuelve filas con `RADIO_GRUPO_AJUSTES`
+  (14 px), fondo `panel_alt` del tema y divisorias de 1 px. `fila_ajuste` aplica
+  el relleno `ESPACIO_S` y `fila_interruptor_ajuste` ese mismo relleno simétrico,
+  hover de paleta y fila pulsable; `esquinas_grupo` redondea el hover de la
+  primera y la última fila para respetar la tarjeta. Los niveles de color
+  («Colores») viven debajo de Escala dentro del grupo Interfaz, sin descripciones
+  por nivel, en un único contenedor oscuro redondeado (`panel` del tema, mismo
+  patrón que el selector de tema) con segmentos unidos: el activo con borde y
+  fondo de acento y radio mayor (11 px frente a 8 px); «Dinámico» sustituye el
+  texto de `Colorido`. El grupo de áreas de Personalizado se despliega dentro del
+  mismo grupo. `fila_tema` dibuja el mismo selector segmentado unido.
+  `render_fila_escala` usa `Deslizador` con `.mediano().pasos(5).centrado()`,
+  `bounds_escala` y `escala_desde_fraccion` para elegir el paso más cercano; con
+  `.centrado()` el relleno nace en el centro (100 %) y crece hacia el thumb en
+  ambos sentidos (`rango_relleno_centrado`), usa el acento de `paleta_modal` vía
+  `.relleno()`, y `Deslizador::pasos` pinta marcas sobre el carril. El carril va
+  con `ESPACIO_M` de margen lateral para que el thumb no quede recortado en los
+  extremos por el `overflow_hidden` del grupo.
 - `TituloParallax` replica el título grande de 64 px de Ajustes y Atajos (avance
   0..64, opacidad `0.85 · (1-progreso)`, desplazamiento `0.5 × avance`, rótulo con
   fundido de 220 ms). GPUI 0.3 no tiene `transform/scale` en `Styled`: la escala
@@ -981,9 +1099,11 @@ ni procedimientos.
   `BotonRetro` baja la etiqueta con `desfase_vertical_optico_texto` (0,05 em en
   Kode Mono), omite etiqueta/gap si está vacía y mueve la separación al relleno
   para centrar iconos; los SVG llevan `flex_shrink_0`. `Interruptor` usa
-  `tema::borde()` apagado, `tema::panel()` como bolita encendida y marco
-  pixelado de 2 px con 2 px de holgura; la bolita solo cambia de color
-  (`pista_activa` apagada, `thumb` encendida).
+  `tema::borde()` apagado, `tema::panel()`
+  como bolita encendida y marco pixelado de 2 px con 2 px de holgura; la bolita
+  solo cambia de color (`pista_activa` apagada, `thumb` encendida). En Ajustes
+  mide 34×18 px con bolita de 10 px; `.pequeno()` restaura el tamaño compacto
+  original (30×15, bolita de 9 px) para el `BUCLE` del modal de cola.
 
 ##### Foco y teclado
 
@@ -1066,8 +1186,10 @@ ni procedimientos.
   máximo `ANCHO_MAX_BARRA_FLOTANTE` (4 carátulas + huecos), centrada, limitada al
   ancho de la columna con `ESPACIO_S` en laterales y abajo, radio
   `RADIO_TARJETA`, borde de 1 px, fondo
-  `panel_traslucido(ALFA_BARRA_FLOTANTE)` (80 % opaco),
-  `backdrop_blur(DESENFOQUE_BARRA_FLOTANTE)` (16 px) y
+  `panel_traslucido(ALFA_BARRA_FLOTANTE)` (80 % opaco) con
+  `backdrop_blur(DESENFOQUE_BARRA_FLOTANTE)` (16 px) si
+  `Ajustes::desenfoque_barra` está activo; apagado usa
+  `ALFA_BARRA_FLOTANTE_SIN_DESENFOQUE` (95 %) y no monta el blur, y
   `sombra_barra_reproductor(oscuro)` (`BoxShadow` negro, corto, blur 8 sin
   spread; alfa 0x99 en tema oscuro y 0x2e en claro, sin depender del fondo de
   la página). La sombra **no** va en el `.shadow()` de la barra: GPUI pinta los
@@ -1118,9 +1240,9 @@ ni procedimientos.
   un frame (`pantalla_inicio_diferido`/`encolar_frame_pantalla`) para que la
   primera apertura no salte `ease_out_quint`; con `reduce_motion` abre directa
   en `Abierta` con `progreso = 1.0`. Controles en una barra inferior de ancho
-  completo: izquierda play/pausa, anterior, siguiente con `.grande()` +
-  `AUMENTO_BOTON_PLAY` y gap `ESPACIO_S` (como en `barra_play`, sin vínculo
-  animado); centro con envoltorios laterales `flex_1` iguales y ancho
+  completo: izquierda play/pausa (`.grande()` + `AUMENTO_BOTON_PLAY`, 40),
+  anterior y siguiente (`.grande()`, 30) con gap `ESPACIO_S` (como en
+  `barra_play`, sin vínculo animado); centro con envoltorios laterales `flex_1` iguales y ancho
   `ANCHO_MAX_BARRA_FLOTANTE + 2*ESPACIO_S` mientras no choque, y si
   `disponible < ancho_centro_max + 2*max(ancho_izq, ancho_der)` pasa a
   `flex_1` entre los grupos reales para llenar el espacio y tocarse con el
@@ -1188,7 +1310,7 @@ ni procedimientos.
   disponible). Los carretes van absolutos a izquierda y derecha con
   `margen_lateral`, centrados verticalmente en el panel (`top = (alto_panel -
   lado_carrete)/2`) y de tamaño `alto_info_casetera() * FACTOR_TAMANO_CARRETE`
-  (1.1). La
+  (1.1), y solo se montan con `Ajustes::bobinas` activo. La
   fila de info ocupa el ancho completo entre márgenes, centrada con título
   (dot-matrix a 24 px, `TEXTO_TITULO`, línea `TEXTO_TITULO * 1.65` de
   `alto_info_casetera()` —el interlineado por defecto de GPUI es 1,618—,
@@ -1349,9 +1471,10 @@ ni procedimientos.
   id `x11:<nombre>`), porque GPUI 0.3 ve una sola pantalla unión de todos los
   monitores y UUID cero.
 - Maquetación: carril izquierdo sólido (`paleta.panel` o `panel()` del tema) con
-  relleno `RELLENO_COLUMNA_MINI` (6 px simétrico) y ancho
-  `ANCHO_COLUMNA_VOLUMEN = transporte 36 + 2×6 = 48`; transportes (anterior,
-  siguiente, play) o carril vertical + porcentaje al desplegarse; tarjeta derecha
+  relleno horizontal `RELLENO_COLUMNA_MINI` (8 px simétrico) y vertical
+  `RELLENO_VERTICAL_COLUMNA_MINI` (4 px simétrico) y ancho
+  `ANCHO_COLUMNA_VOLUMEN = play 40 + 2×8 = 56`; transportes (anterior,
+  siguiente y play de 40) o carril vertical + porcentaje al desplegarse; tarjeta derecha
   con carátula de fondo al 25 % sobre `fondo_card`, `backdrop_blur(DESENFOQUE_MINI)`
   (3 px) en capa absoluta sobre la imagen y debajo del contenido, título
   `Marquesina` 18 px (`TEXTO_L`) centrada (`hasta(ANCHO_MINI -
@@ -1418,7 +1541,9 @@ ni procedimientos.
 - El resalte del sidebar es un único fondo absoluto tras las filas
   (`silueta_pixelada` de `ancho_fila` ×
   `alto_linea(TEXTO_M, INTERLINEADO_TEXTO) + 2·RELLENO_FILA_V`; las filas fijan ese
-  alto y `flex_shrink_0` para que no se encojan con poco espacio al subir el zoom)
+  alto y `flex_shrink_0` para que no se encojan con poco espacio al subir el zoom;
+  el paso vertical redondea alto y hueco a píxeles de dispositivo por separado,
+  como el layout, para no derivar con zoom fraccionario)
   y mueve su `top` con `with_spring(SpringConfig::new(987., 62.8, 1.))`
   (~200 ms crítico, id `resalte_categoria_sidebar`); el objetivo es
   `transicion_categoria.destino` si hay salida pendiente y `reduce_motion` salta
@@ -1465,7 +1590,11 @@ ni procedimientos.
   `panel_alt`. En el vuelo de carátula, `render_album` captura los bounds reales
   de `capa` en `bounds_detalle` con un canvas absoluto y calcula `x0/x1/y0/y1`
   relativos a ese origen (restar solo `ancho_lateral` ignoraba el borde izquierdo
-  de 1 px de la tarjeta y la portada saltaba 1 px al aterrizar).
+  de 1 px de la tarjeta y la portada saltaba 1 px al aterrizar). El vuelo de
+  Listas comparte `TransicionCaratula` con `DestinoTransicion::Lista`: la
+  tarjeta captura la portada o, si no hay, el nombre; `texto` decide entre
+  `capa_vuelo_caratula` y `capa_vuelo_titulo` (que interpola posición y tamaño
+  tipográfico hasta el título multilínea).
 
 ---
 
@@ -1782,8 +1911,11 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   mientras están abiertos. El diálogo se crea en un hilo propio con
   `CoInitializeEx(COINIT_APARTMENTTHREADED)` y se une al cerrarse: `IFileDialog`
   necesita bomba de mensajes y apartamento STA. El dueño lo aporta
-  `Raiz::dueno_dialogos(cx)` (mini si está abierta o ventana principal) y
-  `Raiz` evita abrir dos selectores a la vez. El filtro usa
+  `Raiz::dueno_dialogos()` (mini si está abierta o ventana principal) desde
+  identificadores nativos cacheados al crear cada ventana: leerlos con
+  `AnyWindowHandle::update` desde un handler de la propia ventana falla porque
+  GPUI la saca de `cx.windows` durante el update, y el diálogo quedaba sin
+  dueño. `Raiz` evita abrir dos selectores a la vez. El filtro usa
   `IFileDialog::SetFileTypes`, que exige la feature `Win32_UI_Shell_Common`
   (no añade paquetes); `utils/dialogo::aplicar_filtro_m3u8` traduce el catálogo
   `SistemaFiltroM3u8` (`Nombre|Patrón|…`) a `COMDLG_FILTERSPEC`.
@@ -1812,13 +1944,20 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   `FOS_OVERWRITEPROMPT`, extensión por defecto `m3u8` y nombre sugerido; en Linux
   `zenity --file-selection --save --confirm-overwrite` con
   `kdialog --getsavefilename` como respaldo.
-- **Formato M3U8 compartido**: `coleccion::favoritos::exportar_m3u8` escribe
-  `#EXTM3U` + `#EXTINF` con rutas absolutas y `leer_m3u8` acepta absolutas o
-  relativas al propio archivo, así que lo exportado se importa en otra app o de
-  vuelta aquí. Las importaciones deduplican por `clave_ruta` y `leer_m3u8` solo
+- **Formato M3U8 compartido**: `coleccion::favoritos::exportar_m3u8` y
+  `exportar_rutas_m3u8` escriben `#EXTM3U` (+ `#EXTINF` en la primera) con
+  rutas absolutas mediante un temporal junto al destino y renombrado atómico;
+  fallan si una ruta no es UTF-8 en vez de corromperla. `leer_m3u8` acepta
+  absolutas o relativas al propio archivo, decodifica UTF-8 (con o sin BOM) o
+  UTF-16 con BOM y devuelve error si el texto no es válido; ignora líneas con
+  `://`, normaliza `.`/`..` sin tocar disco (`normalizar_lexica`) y solo
   conserva audio soportado (`escaner::es_audio`), así una lista con basura o
-  rutas ajenas no engorda favoritos ni listas; en listas, cada archivo se vuelca
-  en la lista con su nombre (se fusiona si ya existe).
+  rutas ajenas no engorda favoritos ni listas. `clave_ruta` aplica la misma
+  normalización léxica (más `\`→`/` y minúsculas en Windows) y se usa en
+  deduplicación y búsquedas; en listas, cada archivo se vuelca en la lista con
+  su nombre (se fusiona si ya existe). El índice de pistas
+  (`Raiz::pista_por_ruta_ref`) es un `HashMap` por clave normalizada,
+  invalidado con la revisión de colección.
 - **Abrir en la carpeta** (`utils/carpeta::abrir_contenedor`): en Windows revela
   el archivo con `SHOpenFolderAndSelectItems` (PIDL por `SHParseDisplayName`,
   `cidl = 0`) en un hilo con `CoInitializeEx(COINIT_APARTMENTTHREADED)`, liberando
@@ -1854,7 +1993,12 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   (≈400 ms; `Raiz::persistir_ajustes(cx)` marca sucio y programa el volcado,
   `Raiz::volcar_ajustes_ahora()` fuerza el guardado al cerrar, restablecer o
   aceptar la bienvenida) para no escribir en cada frame de un arrastre ni
-  reescribir la sesión en cada avance. La sesión sigue guardándose al cambiar
+  reescribir la sesión en cada avance. `guardar_listas` y `guardar_favoritos`
+  también agrupan ≈400 ms, pero clonan la instantánea y escriben en
+  `background_spawn`; un turno monotónico y un cerrojo por archivo descartan
+  instantáneas viejas si otra escritura más reciente espera, y el volcado
+  pendiente se hace al cerrar la ventana o antes de reiniciar
+  (`Raiz::volcar_datos_ahora`). La sesión sigue guardándose al cambiar
   pista/cola. Los fallos van a `Retroly.log`. El temporal de escritura incluye
   PID y secuencia (`<nombre>.<pid>.<n>.tmp`) para que dos escrituras no choquen.
   Antes de reemplazar un archivo existente se copia la versión anterior a
@@ -1951,33 +2095,38 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   icono de curvas si no hay imagen.
 - **Inicio**: `ui/categorias/inicio.rs` cachea en `Raiz::cache_inicio` las tres
   selecciones por separado (`ClaveDia`, `ClaveRecientes`, `ClaveFavoritos`):
-  día local (`utils::formatear::dia_local`, `AAAAMMDD` vía `GetLocalTime` en
-  Windows y `localtime_r` en Unix) + revisión + carpeta para la clave de caché
-  de la diaria; revisión + carpeta para recientes; versión + orden/invertir +
-  carpeta para favoritos. El reloj de `Raiz` compara `dia_local_actual` cada
-  tick y hace `cx.notify()` si cambia con Inicio visible, así la diaria se
-  renueva a medianoche aunque esté en pausa. La selección diaria usa un PRNG
-  determinista cuya semilla es solo día local + carpeta (la revisión solo
-  invalida la caché, no rebaraja): baraja álbumes, elige una pista de los
-  individuales primero y
+  `Raiz::dia_local_actual` (actualizado por el reloj con `dia_local`,
+  `AAAAMMDD`) + revisión + carpeta para la clave de caché de la diaria;
+  revisión + carpeta para recientes; versión + orden/invertir + carpeta para
+  favoritos. Mientras `EstadoCarga::Escaneando` la revisión de las tres claves
+  es 0 para no reordenar en cada lote; al pasar a `Listo` se recalcula con la
+  revisión real. El reloj de `Raiz` compara `dia_local_actual` cada tick y hace
+  `cx.notify()` si cambia con Inicio visible, así la diaria se renueva a
+  medianoche aunque esté en pausa. La selección diaria usa un PRNG determinista
+  cuya semilla es solo día local + carpeta (la revisión solo invalida la caché,
+  no rebaraja): baraja álbumes, elige una pista de los individuales primero y
   luego del resto, completa con pistas sobrantes si no llega a 10 y se descarta
-  con menos de 5. `Recién añadido` ordena por `agregado` descendente; `De mis
-  favoritos` toma los favoritos ordenados y filtrados por carpeta. Los títulos
+  con menos de 5; solo reserva un `Option<usize>` por álbum en vez de una
+  matriz de marcas. `Recién añadido` elige las 5 pistas de `agregado` más
+  reciente con un top-5 acotado sin ordenar toda la colección; `De mis
+  favoritos` toma los favoritos ordenados y filtrados por carpeta. La retícula
+  de álbumes favoritos pinta solo filas visibles cuando hay más de 8 filas, no
+  hay muelles activos y `inicio_favoritos_top` ya está medido; conserva el
+  cursor y la tarjeta bajo el hover. Los títulos
   de sección usan `familia_titulo()` (Dot Matrix), `TEXTO_TITULO` y
   `alto_titulo_h4()`; las secciones de canciones se reparten en dos columnas si
   `ancho_util >= 2 * ANCHO_MIN_COLUMNA_INICIO + ESPACIO_L` y en una si no, sin
   centrar filas. La cabecera de favoritos ocupa el ancho útil con el mismo
   `px(ESPACIO_M)` que las demás y un enlace `InicioVerAlbumes` llama a
   `fijar_categoria(Albumes)`; la retícula de favoritos va alineada a la izquierda
-  (columnas calculadas con `ESPACIO_M` menos para no desbordar) y usa
-  `preparar_fundido_rejilla_albumes` para el pestañeo opaco al cambiar de
-  columnas. Las tarjetas se emiten siempre en el orden estable de
+  (columnas calculadas con `ESPACIO_M` menos para no desbordar) y se reacomoda
+  al instante al cambiar de columnas. Las tarjetas se emiten siempre en el orden estable de
   `albumes_favoritos` (las ocultas dejan un hueco de tamaño cero y el hueco de
   destino se añade al final) para que arrastrar no remonte ni haga parpadear al
-  resto. Los subtítulos `Álbumes` y `Canciones` usan `subtitulo_seccion`
-  (Kode Mono, `TEXTO_L`, color de texto fuerte del tema) alineados con el
-  título; `Canciones`
-  (`Clave::InicioCanciones`) se pinta dentro de la misma sección Favoritos,
+  resto. Los subtítulos `Mis álbumes` y `Canciones favoritas` usan `subtitulo_seccion`
+  (Dot Matrix, `TEXTO_L`, color de texto fuerte del tema) alineados con el
+  título; `Canciones favoritas`
+  (`Clave::InicioCancionesFavoritas`) se pinta dentro de la misma sección Favoritos,
   debajo de la retícula, con `ancho_util`, el botón de sección
   (`InicioFavoritos`) y a su derecha `InicioVerTodo` (`enlace_categoria_inicio`
   hacia Favoritos). Las secciones destacadas (`Selección del día` y
@@ -2312,8 +2461,8 @@ pitfalls:
   instalador, detectado por `modo_solicitado()` **antes** de
   instancia única/colección/audio: args `--instalar`, `/quiet`, `--desinstalar`,
   `--desinstalar-silencioso` o nombre distinto de `Retroly.exe` (Windows,
-  comparación exacta: el asset genérico `retroly.exe` en minúsculas también abre
-  el instalador). El asset versionado no debe llamarse `Retroly.exe` en
+  comparación exacta: `retroly_<versión>.exe` abre el instalador). El asset
+  versionado no debe llamarse `Retroly.exe` en
   `target\release\` (colisiona en mayúsculas/minúsculas con la app): el script
   local genera `target\release\retroly_<versión>.exe`.
   La ventana del asistente es fija de 520×360, sin marco

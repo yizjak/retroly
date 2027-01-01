@@ -1,26 +1,29 @@
 //! Formulario de lista y carátula editable compartida.
 
-use crate::tema::{TEXTO_S};
+
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::path::{Path, PathBuf};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Entity, FocusHandle, Focusable, Hsla, IntoElement,
+    AnyElement, Context, Entity, FocusHandle, Focusable, IntoElement,
     ParentElement, SharedString, Styled, Subscription, Window, div, };
-use crate::comps::tokens::px;
+use crate::comps::tokens::{peligro_hover, px};
 use gpui_base::input::{InputEvent, InputState};
 
 use crate::coleccion::metadata;
-use crate::comps::campo::{campo_texto_sin_marco, enfocar_al_final, nuevo_estado};
+use crate::comps::campo::{
+    campo_formulario, enfocar_al_final, fila_campo, nuevo_estado,
+};
 use crate::comps::controles::{BotonRetro, ColoresBoton, TamanoBoton};
 use crate::comps::overlays::{
-    acciones_modal, alto_modal, boton_cancelar, boton_cerrar_modal, boton_primario, cabecera_modal,
-    espera_animacion_modal, modal_animado, panel_modal_con_acento, titulo_modal,
+    acciones_modal, alto_modal, boton_cancelar, boton_cerrar_modal, boton_primario,
+    cabecera_modal_formulario, espera_animacion_modal, modal_animado, panel_modal_con_acento,
 };
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, sombras_scroll_dinamicas_inset,
 };
+use crate::ui::ajustes_modal::grupo_ajustes;
 use crate::ui::caratulas::portada;
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
@@ -29,7 +32,9 @@ use crate::recursos::{
     RUTA_ICONO_EDITAR, RUTA_ICONO_ELIMINAR, RUTA_ICONO_GUARDAR, RUTA_ICONO_MAS,
     RUTA_ICONO_RESTABLECER,
 };
-use crate::tema::{borde, panel_alt, texto_tenue};
+use crate::tema::{
+    ANCHO_CAMPO_FORMULARIO, ANCHO_PANEL_FORMULARIO, borde, panel_alt,
+};
 
 pub const LADO_CARATULA_EDITOR: f32 = 104.0;
 
@@ -320,7 +325,7 @@ impl Raiz {
             OrigenCaratula::Album if self.editor_metadatos.is_none() => return,
             _ => {}
         }
-        let dueno = self.dueno_dialogos(cx);
+        let dueno = self.dueno_dialogos();
         self.eligiendo_archivo = true;
         cx.spawn(async move |this, cx| {
             let elegida = cx
@@ -530,6 +535,7 @@ impl Raiz {
         let panel_alt_c = color(panel_alt());
         let peligro_c = color(crate::tema::peligro());
         let panel_c = color(crate::tema::panel());
+        let tinte_c = color(paleta.hover());
 
         let debil = cx.entity().downgrade();
         let debil_cerrar = debil.clone();
@@ -584,13 +590,13 @@ impl Raiz {
         let colores_cambiar = ColoresBoton {
             background: crate::comps::tokens::con_alfa(0x000000, 0),
             foreground: acento,
-            hover_background: panel_alt_c,
+            hover_background: tinte_c,
             border: None,
         };
         let colores_quitar = ColoresBoton {
             background: crate::comps::tokens::con_alfa(0x000000, 0),
             foreground: peligro_c,
-            hover_background: Hsla { a: 0.24, ..peligro_c },
+            hover_background: peligro_hover(),
             border: None,
         };
         let cambiar = BotonRetro::nuevo("caratula_cambiar", "")
@@ -637,58 +643,54 @@ impl Raiz {
             quitar,
         );
 
-        let bloque_caratula = div()
-            .flex()
-            .items_center()
-            .justify_center()
+        let bloque_caratula = fila_campo(
+            cadena(Clave::CampoCaratula),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(ESPACIO_M))
+                .child(
+                    portada(
+                        caratula.as_ref(),
+                        LADO_CARATULA_EDITOR,
+                        panel_c,
+                    )
+                    .border_2()
+                    .border_color(color(paleta.borde)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(ESPACIO_S))
+                        .child(cambiar)
+                        .child(quitar),
+                ),
+        )
+        .into_any_element();
+        let foco_input = input.read(cx).focus_handle(cx);
+        let campo_nombre = fila_campo(
+            cadena(Clave::CampoNombre),
+            div().w(px(ANCHO_CAMPO_FORMULARIO)).flex_shrink_0().child(campo_formulario(
+                "formulario_lista_nombre",
+                &input,
+                foco_input,
+                enfocado,
+                acento,
+                cx,
+            )),
+        )
+        .into_any_element();
+        let mut filas = Vec::<AnyElement>::new();
+        if editando {
+            filas.push(bloque_caratula);
+        }
+        filas.push(campo_nombre);
+        let cuerpo = div()
             .w_full()
             .px(px(ESPACIO_L))
-            .gap(px(ESPACIO_M))
-            .child(
-                div()
-                    .relative()
-                    .flex_shrink_0()
-                    .child(
-                        portada(
-                            caratula.as_ref(),
-                            LADO_CARATULA_EDITOR,
-                            panel_alt_c,
-                        )
-                        .border_2()
-                        .border_color(color(paleta.borde)),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(ESPACIO_S))
-                    .child(cambiar)
-                    .child(quitar),
-            );
-
-        let campo = div()
-            .flex()
-            .flex_col()
-            .gap(px(ESPACIO_S))
-            .w_full()
-            .px(px(ESPACIO_L))
-            .child(
-                div()
-                    .text_size(px(TEXTO_S))
-                    .text_color(color(texto_tenue()))
-                    .child(cadena(Clave::FormularioNombre)),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .px(px(ESPACIO_M))
-                    .rounded(px(6.0))
-                    .border_1()
-                    .border_color(if enfocado { acento } else { borde_c })
-                    .bg(panel_alt_c)
-                    .child(campo_texto_sin_marco("formulario_lista_nombre", &input, acento, cx)),
-            );
+            .py(px(ESPACIO_S))
+            .child(grupo_ajustes(filas, borde_c, panel_alt_c));
 
         let scroll_handle = window
             .use_keyed_state(
@@ -698,27 +700,18 @@ impl Raiz {
             )
             .read(cx)
             .clone();
-        let mut cuerpo = div()
-            .flex()
-            .flex_col()
-            .w_full();
-        if editando {
-            cuerpo = cuerpo.child(bloque_caratula);
-        }
-        cuerpo = cuerpo.child(campo);
         let panel = panel_modal_con_acento(acento)
-            .w(px(390.0))
+            .w(px(ANCHO_PANEL_FORMULARIO))
             .max_h(alto_modal(window, 680.0))
             .track_focus(&foco_panel)
-            .child(cabecera_modal(
-                titulo_modal(
-                    if editando {
-                        cadena(Clave::FormularioEditar)
-                    } else {
-                        cadena(Clave::FormularioNueva)
-                    },
-                    acento,
-                ),
+            .child(cabecera_modal_formulario(
+                if editando {
+                    cadena(Clave::FormularioEditar)
+                } else {
+                    cadena(Clave::FormularioNueva)
+                },
+                None,
+                acento,
                 cerrar,
             ))
             .child(

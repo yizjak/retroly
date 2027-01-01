@@ -22,6 +22,7 @@ use crate::coleccion::models::Pista;
 use crate::comps::campo::{campo_texto, enfocar_al_final, nuevo_estado};
 use crate::comps::controles::{BotonPixelado, BotonRetro, ColoresBoton, TamanoBoton};
 use crate::comps::interaccion::Marquesina;
+use crate::comps::pestanas::{BarraPestanas, Pestana};
 use crate::comps::pintura::{anillo_foco_pixelado, silueta_pixelada};
 use crate::comps::tokens::{
     ICONO_L, ICONO_S, LADO_BOTON_ICONO_GRANDE, RECORTE_BOTON_GRANDE,
@@ -345,6 +346,8 @@ impl Raiz {
         let pin = self.pines_letras.obtener(&clave);
         // El id sintético del archivo no existe en LRCLib: no se pide por red.
         let pin_red = pin.filter(|id| *id != ID_LETRA_ARCHIVO);
+        // Una búsqueda nueva no destituye la letra en uso hasta que el usuario elija.
+        let seleccion_previa = self.letras_estado.seleccion.clone();
 
         if !forzar {
             if let Some(mut resultados) = self.letras_memoria.get(&clave).cloned() {
@@ -383,7 +386,7 @@ impl Raiz {
             clave: Some(clave_estado.clone()),
             consulta: Some(consulta.clone()),
             resultados: resultados_iniciales,
-            seleccion: seleccion_inicial,
+            seleccion: seleccion_previa.clone().or(seleccion_inicial),
             desde_cache: false,
         };
         cx.notify();
@@ -404,7 +407,9 @@ impl Raiz {
                         this.recordar_letras(clave_estado, resultados.clone());
                         let archivo = this.resultado_letra_archivo();
                         con_letra_archivo(&mut resultados, archivo);
-                        let seleccion = servicio::elegir(&resultados, pin);
+                        let seleccion = seleccion_previa
+                            .clone()
+                            .or_else(|| servicio::elegir(&resultados, pin));
                         this.letras_estado.fase = FaseLetras::Listo;
                         this.letras_estado.resultados = resultados;
                         this.letras_estado.seleccion = seleccion;
@@ -414,7 +419,9 @@ impl Raiz {
                     Respuesta::Vacio | Respuesta::SinConexion => {
                         if let Some(archivo) = this.resultado_letra_archivo() {
                             let resultados = vec![archivo];
-                            let seleccion = servicio::elegir(&resultados, pin);
+                            let seleccion = seleccion_previa
+                                .clone()
+                                .or_else(|| servicio::elegir(&resultados, pin));
                             this.letras_estado.fase = FaseLetras::Listo;
                             this.letras_estado.resultados = resultados;
                             this.letras_estado.seleccion = seleccion;
@@ -710,7 +717,6 @@ impl Raiz {
         let acento = color(paleta.acento);
         let sobre_acento = color(paleta.sobre_acento);
         let tenue_c = color(paleta.texto_tenue);
-        let borde_c = color(paleta.borde);
         let debil = cx.entity().downgrade();
 
         let pestana_activa = self.pestana_letras;
@@ -720,69 +726,48 @@ impl Raiz {
         let foco_scroll = self.foco_letras_scroll.clone();
         let debil_tab_archivo = debil.clone();
         let debil_tab_sinc = debil.clone();
-        let pestana = |id: &'static str,
-                       etiqueta: SharedString,
-                       activa: bool,
-                       habilitada: bool,
-                       foco: FocusHandle,
-                       debil: gpui::WeakEntity<Raiz>,
-                       valor: PestanaLetras| {
-            let hover_c = color(paleta.hover());
-            let enfocada = crate::comps::foco::anillo_visible(Some(&foco), window);
-            let mut el = div()
-                .id(id)
-                .track_focus(&foco)
-                .relative()
-                .px(px(ESPACIO_M))
-                .py(px(ESPACIO_S / 2.0))
-                .border_b_2()
-                .border_color(if activa { acento } else { borde_c })
-                .text_size(px(TEXTO_M))
-                .text_color(if activa { acento } else { tenue_c })
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .when(!activa, move |el| el.hover(move |estilo| estilo.bg(hover_c)))
-                .when(enfocada, |el| el.bg(hover_c))
-                .on_click(move |_, _, cx| {
-                    debil
-                        .update(cx, |this, cx| this.elegir_pestana_letras(valor, cx))
-                        .ok();
-                })
-                .child(
-                    div()
-                        .opacity(if habilitada { 1.0 } else { 0.45 })
-                        .child(etiqueta),
-                );
-            if enfocada {
-                el = el.child(crate::comps::pintura::anillo_foco_pixelado(2.0));
-            }
-            el
-        };
-        let tabs = div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .gap(px(ESPACIO_S))
-            .w_full()
-            .pt(px(ESPACIO_M))
-            .pb(px(ESPACIO_S))
-            .child(pestana(
+        let tabs = BarraPestanas::nueva(
+            "letras",
+            self.scroll_pestanas_letras.clone(),
+            acento,
+            sobre_acento,
+            color(paleta.hover()),
+            tenue_c,
+            color(paleta.fondo),
+            color(paleta.panel),
+            color(paleta.borde),
+        )
+        .pestanas(vec![
+            Pestana::nueva(
                 "tab-letras-sinc",
-                cadena(Clave::LetrasPestanaSincronizadas).into(),
+                cadena(Clave::LetrasPestanaSincronizadas),
                 pestana_activa == PestanaLetras::Sincronizadas,
                 true,
                 foco_sinc,
-                debil_tab_sinc,
-                PestanaLetras::Sincronizadas,
-            ))
-            .child(pestana(
+                Rc::new(move |_, cx| {
+                    debil_tab_sinc
+                        .update(cx, |this, cx| {
+                            this.elegir_pestana_letras(PestanaLetras::Sincronizadas, cx)
+                        })
+                        .ok();
+                }),
+            ),
+            Pestana::nueva(
                 "tab-letras-archivo",
-                cadena(Clave::LetrasPestanaArchivo).into(),
+                cadena(Clave::LetrasPestanaArchivo),
                 pestana_activa == PestanaLetras::DelArchivo,
                 hay_archivo,
                 foco_archivo,
-                debil_tab_archivo,
-                PestanaLetras::DelArchivo,
-            ));
+                Rc::new(move |_, cx| {
+                    debil_tab_archivo
+                        .update(cx, |this, cx| {
+                            this.elegir_pestana_letras(PestanaLetras::DelArchivo, cx)
+                        })
+                        .ok();
+                }),
+            ),
+        ]);
+        let tabs = div().w_full().pt(px(ESPACIO_M)).child(tabs);
 
         let vista = self.letras_visibles_actuales();
         let lineas = vista.lineas;
@@ -895,6 +880,7 @@ impl Raiz {
                     "letras_ver_sincronizada",
                     cadena(Clave::LetrasVerSincronizada),
                 )
+                .tamano(TamanoBoton::Sm)
                 .colores(ColoresBoton::primario_paleta(&paleta))
                 .on_click(move |_, _, cx| {
                     debil_ver
@@ -926,11 +912,9 @@ impl Raiz {
             && lineas.is_empty()
         {
             match self.letras_estado.fase {
-                FaseLetras::Buscando | FaseLetras::Inactivo => mensaje_letras(
-                    cadena(Clave::LetrasBuscando),
-                    cadena(Clave::LetrasConsultandoDetalle),
-                    tenue_c,
-                ),
+                FaseLetras::Buscando | FaseLetras::Inactivo => {
+                    mensaje_letras(cadena(Clave::LetrasBuscando), "", tenue_c)
+                }
                 FaseLetras::SinConexion => mensaje_letras(
                     cadena(Clave::LetrasSinConexion),
                     cadena(Clave::LetrasConexionDetalle),
@@ -1765,11 +1749,9 @@ impl Raiz {
             });
 
         let contenido: AnyElement = match fase {
-            FaseLetras::Buscando | FaseLetras::Inactivo => mensaje_letras(
-                cadena(Clave::LetrasBuscando),
-                cadena(Clave::LetrasConsultandoDetalle),
-                tenue_c,
-            ),
+            FaseLetras::Buscando | FaseLetras::Inactivo => {
+                mensaje_letras(cadena(Clave::LetrasBuscando), "", tenue_c)
+            }
             FaseLetras::SinConexion => mensaje_letras(
                 cadena(Clave::LetrasSinConexion),
                 cadena(Clave::LetrasConexionDetalle),

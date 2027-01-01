@@ -3,7 +3,9 @@
 //! Los puntos se animan con la hora real del render (los refresca el reloj de
 //! reproducción), sin pedir frames por su cuenta. En pausa quedan al 25 %.
 
-use crate::tema::{CAJA_ACCION_FILA, ICONO_M, TEXTO_S, TEXTO_M};
+use crate::tema::{
+    CAJA_ACCION_FILA, ICONO_M, INTERLINEADO_FILA, TEXTO_S, TEXTO_M, alto_linea,
+};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -44,6 +46,7 @@ pub(super) fn titulo_fila(
             .max_w_full()
             .truncate()
             .text_size(px(TEXTO_M))
+            .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_FILA)))
             .text_color(color_texto)
             .font_family(familia_ui())
             .child(titulo)
@@ -64,11 +67,24 @@ pub(super) fn titulo_fila(
                 .max_w_full()
                 .truncate()
                 .text_size(px(TEXTO_M))
+                .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_FILA)))
                 .text_color(sobre_acento)
                 .font_family(familia_ui())
                 .child(titulo),
         )
         .into_any_element()
+}
+
+/// Subtítulo de una fila de pista con el interlineado compacto de fila.
+pub(super) fn subtitulo_fila(contenido: impl Into<SharedString>, color: Hsla) -> Div {
+    let contenido: SharedString = contenido.into();
+    div()
+        .truncate()
+        .text_size(px(TEXTO_S))
+        .line_height(px(alto_linea(TEXTO_S, INTERLINEADO_FILA)))
+        .text_color(color)
+        .font_family(familia_ui())
+        .child(contenido)
 }
 
 /// Número de la fila con dos dígitos y el color del contexto.

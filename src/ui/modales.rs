@@ -22,8 +22,8 @@ use crate::comps::overlays::{
     mover_seleccion, panel_modal_con_acento, titulo_modal, TituloParallax,
 };
 use crate::ui::ajustes_modal::{
-    ETIQUETAS_IDIOMA, ancho_trigger_desplegable, idioma_desde_indice, indice_idioma,
-    render_tarjeta_idioma, render_tarjeta_tema, tarjeta_ajuste, DesplegableAjustes,
+    ETIQUETAS_IDIOMA, ancho_trigger_desplegable, grupo_ajustes, idioma_desde_indice,
+    indice_idioma, render_tarjeta_idioma, render_tarjeta_tema, seccion_con_titulo, tarjeta_ajuste,
 };
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, muestreo_scroll, sombras_scroll_dinamicas_inset,
@@ -258,10 +258,9 @@ impl Raiz {
         crate::tema::con_escala_uniforme(escala, || {
         let paleta = self.paleta_modal(cx);
         let acento = color(paleta.acento);
-        let tenue_c = color(texto_tenue());
         let texto_c = color(texto_color());
         let borde_c = color(borde());
-        let panel_alt_c = color(panel_alt());
+        let panel_c = color(panel());
         let debil = cx.entity().downgrade();
         let debil_cerrar = debil.clone();
         let foco_raiz = self.foco_raiz.clone();
@@ -285,9 +284,9 @@ impl Raiz {
             .w_full()
             .pt(px(ALTO_TITULO_PARALLAX))
             .pb(px(ESPACIO_L))
-            .child(seccion_atajos(cadena(Clave::AtajosReproduccion), &REPRODUCCION, acento, texto_c, tenue_c, borde_c, panel_alt_c))
-            .child(seccion_atajos(cadena(Clave::AtajosInterfaz), &INTERFAZ, acento, texto_c, tenue_c, borde_c, panel_alt_c))
-            .child(seccion_atajos(cadena(Clave::AtajosModoTeclado), &MODO_TECLADO, acento, texto_c, tenue_c, borde_c, panel_alt_c));
+            .child(seccion_atajos(cadena(Clave::AtajosReproduccion), &REPRODUCCION, acento, texto_c, borde_c, panel_c))
+            .child(seccion_atajos(cadena(Clave::AtajosInterfaz), &INTERFAZ, acento, texto_c, borde_c, panel_c))
+            .child(seccion_atajos(cadena(Clave::AtajosModoTeclado), &MODO_TECLADO, acento, texto_c, borde_c, panel_c));
         let grande = titulo.grande(cadena(Clave::AtajosTitulo), acento);
         let rotulo = titulo.rotulo("atajos", cadena(Clave::AtajosTitulo), acento, TEXTO_L);
         let scroll = div()
@@ -599,7 +598,7 @@ impl Raiz {
         let cuerpo = div()
             .flex()
             .flex_col()
-            .gap(px(ESPACIO_M))
+            .gap(px(ESPACIO_L))
             .w_full()
             .pb(px(ESPACIO_L))
             .child(seccion_info(
@@ -607,7 +606,6 @@ impl Raiz {
                 &filas_origen,
                 acento,
                 texto_c,
-                tenue_c,
                 borde_c,
             ))
             .child(seccion_info(
@@ -615,7 +613,6 @@ impl Raiz {
                 &filas_etiquetas,
                 acento,
                 texto_c,
-                tenue_c,
                 borde_c,
             ))
             .child(seccion_info(
@@ -623,7 +620,6 @@ impl Raiz {
                 &filas_audio,
                 acento,
                 texto_c,
-                tenue_c,
                 borde_c,
             ))
             .child(seccion_info(
@@ -631,7 +627,6 @@ impl Raiz {
                 &filas_senal,
                 acento,
                 texto_c,
-                tenue_c,
                 borde_c,
             ))
             .child(seccion_info(
@@ -639,7 +634,6 @@ impl Raiz {
                 &filas_salida,
                 acento,
                 texto_c,
-                tenue_c,
                 borde_c,
             ));
         let debil = cx.entity().downgrade();
@@ -1013,6 +1007,7 @@ impl Raiz {
         let debil_chip = debil.clone();
         let etiqueta_bucle = cadena(Clave::ComunBucle);
         let interruptor = Interruptor::nuevo("cola_modal_bucle", self.bucle)
+            .pequeno()
             .etiqueta(etiqueta_bucle)
             .colores(paleta.acento, borde(), panel())
             .foco(foco_bucle)
@@ -1337,7 +1332,7 @@ impl Raiz {
             return;
         }
         let actual = self.ajustes.carpeta_musica.clone();
-        let dueno = self.dueno_dialogos(cx);
+        let dueno = self.dueno_dialogos();
         self.eligiendo_carpeta = true;
         cx.spawn(async move |this, cx| {
             let elegida = cx
@@ -1694,8 +1689,9 @@ impl Raiz {
             debil.clone(),
             true,
             &paleta_tema,
+            window,
         );
-        let ancho_idioma = ancho_trigger_desplegable(DesplegableAjustes::Idioma, window);
+        let ancho_idioma = ancho_trigger_desplegable(window);
         let abierto_idioma = self.bienvenida_desplegable_abierto;
         let tarjeta_idioma = render_tarjeta_idioma(
             self.bienvenida_idioma,
@@ -1753,44 +1749,48 @@ impl Raiz {
                     .ok();
             }),
         );
-        let ayuda = div()
+        let ayuda = if eligiendo {
+            Some(cadena(Clave::AjustesAbriendoExplorador))
+        } else if !puede_agregar {
+            Some(cadena(Clave::AjustesMaximoCarpetas))
+        } else if hay_carpetas {
+            Some(cadena(Clave::AjustesDobleClicRuta))
+        } else {
+            None
+        };
+        let mut contenido_carpetas = div()
+            .flex()
+            .flex_col()
+            .gap(px(ESPACIO_S))
             .w_full()
-            .text_size(px(TEXTO_S))
-            .text_color(tenue_c)
-            .child(if eligiendo {
-                cadena(Clave::AjustesAbriendoExplorador)
-            } else if !puede_agregar {
-                cadena(Clave::AjustesMaximoCarpetas)
-            } else {
-                cadena(Clave::AjustesDobleClicRuta)
-            });
-
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(ESPACIO_S))
+                    .text_size(px(TEXTO_M))
+                    .text_color(texto_c)
+                    .child(
+                        svg()
+                            .path(RUTA_ICONO_CARPETA)
+                            .size(px(ICONO_M))
+                            .text_color(tenue_c),
+                    )
+                    .child(cadena(Clave::AjustesPestanaCarpetas)),
+            )
+            .child(lista)
+            .child(acciones);
+        if let Some(ayuda) = ayuda {
+            contenido_carpetas = contenido_carpetas.child(
+                div()
+                    .w_full()
+                    .text_size(px(TEXTO_S))
+                    .text_color(tenue_c)
+                    .child(ayuda),
+            );
+        }
         let tarjeta_carpetas = tarjeta_ajuste(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(ESPACIO_S))
-                .w_full()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(ESPACIO_S))
-                        .text_size(px(TEXTO_M))
-                        .text_color(texto_c)
-                        .child(
-                            svg()
-                                .path(RUTA_ICONO_CARPETA)
-                                .size(px(ICONO_M))
-                                .text_color(tenue_c),
-                        )
-                        .child(cadena(Clave::AjustesPestanaCarpetas)),
-                )
-                .child(lista)
-                .child(acciones)
-                .child(ayuda)
-                .into_any_element(),
-            false,
+            contenido_carpetas.into_any_element(),
             color(borde()),
             color(panel()),
         );
@@ -1862,24 +1862,11 @@ impl Raiz {
                     .max_w(px(520.0))
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(ESPACIO_S))
-                            .w_full()
-                            .child(
-                                div()
-                                    .font_family(familia_titulo())
-                                    .text_size(px(TEXTO_TITULO))
-                                    .line_height(px(alto_titulo_h4()))
-                                    .text_color(texto_c)
-                                    .child(cadena(Clave::BienvenidaTitulo)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TEXTO_M))
-                                    .text_color(tenue_c)
-                                    .child(cadena(Clave::BienvenidaMensaje)),
-                            ),
+                            .font_family(familia_titulo())
+                            .text_size(px(TEXTO_TITULO))
+                            .line_height(px(alto_titulo_h4()))
+                            .text_color(texto_c)
+                            .child(cadena(Clave::BienvenidaTitulo)),
                     )
                     .child(tarjeta_tema)
                     .child(tarjeta_idioma)
@@ -1915,63 +1902,45 @@ fn seccion_info(
     filas: &[(&'static str, String)],
     acento: Hsla,
     texto: Hsla,
-    tenue: Hsla,
     borde: Hsla,
 ) -> AnyElement {
-    let mut tarjeta = div()
-        .flex()
-        .flex_col()
-        .w_full()
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(borde)
-        .overflow_hidden();
-    for (indice, (etiqueta, valor)) in filas.iter().enumerate() {
-        let mut fila = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(ESPACIO_M))
-            .w_full()
-            .px(px(ESPACIO_M))
-            .py(px(ESPACIO_S))
-            .child(
-                div()
-                    .w(px(190.0))
-                    .flex_shrink_0()
-                    .text_size(px(TEXTO_S))
-                    .text_color(tenue)
-                    .child(*etiqueta),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .truncate()
-                    .text_align(gpui::TextAlign::Right)
-                    .text_size(px(TEXTO_M))
-                    .text_color(texto)
-                    .child(valor.clone()),
-            );
-        if indice + 1 < filas.len() {
-            fila = fila.border_b_1().border_color(borde);
-        }
-        tarjeta = tarjeta.child(fila);
-    }
-    div()
-        .flex()
-        .flex_col()
-        .w_full()
-        .gap(px(ESPACIO_S))
-        .child(
+    let mut elementos = Vec::with_capacity(filas.len());
+    for (etiqueta, valor) in filas {
+        elementos.push(
             div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(ESPACIO_M))
                 .w_full()
-                .text_size(px(TEXTO_S))
-                .text_color(acento)
-                .child(titulo),
-        )
-        .child(tarjeta)
-        .into_any_element()
+                .px(px(ESPACIO_S))
+                .py(px(ESPACIO_S))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(TEXTO_M))
+                        .text_color(texto)
+                        .child(*etiqueta),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_align(gpui::TextAlign::Right)
+                        .text_size(px(TEXTO_M))
+                        .text_color(texto)
+                        .child(valor.clone()),
+                )
+                .into_any_element(),
+        );
+    }
+    seccion_con_titulo(
+        titulo.into(),
+        grupo_ajustes(elementos, borde, color(panel_alt())).into_any_element(),
+        acento,
+    )
+    .into_any_element()
 }
 
 fn seccion_atajos(
@@ -1979,56 +1948,52 @@ fn seccion_atajos(
     filas: &'static [(Tecla, Clave)],
     acento: Hsla,
     texto: Hsla,
-    tenue: Hsla,
     borde: Hsla,
-    panel_alt: Hsla,
+    panel_control: Hsla,
 ) -> AnyElement {
-    let mut columna = div().flex().flex_col().w_full().child(
-        div()
-            .w_full()
-            .flex()
-            .justify_center()
-            .pb(px(ESPACIO_S))
-            .text_size(px(TEXTO_M))
-            .text_color(texto)
-            .child(titulo),
-    );
-    for (indice, (teclas, descripcion)) in filas.iter().enumerate() {
-        let mut fila = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(ESPACIO_M))
-            .w_full()
-            .p(px(ESPACIO_S))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .text_size(px(TEXTO_M))
-                    .text_color(tenue)
-                    .child(cadena(*descripcion)),
-            )
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .rounded(px(4.0))
-                    .border_1()
-                    .border_color(borde)
-                    .bg(panel_alt)
-                    .px(px(ESPACIO_S))
-                    .py(px(ESPACIO_S))
-                    .text_size(px(TEXTO_S))
-                    .text_color(acento)
-                    .child(nombre_tecla(*teclas)),
-            );
-        if indice + 1 < filas.len() {
-            fila = fila.border_b_1().border_color(borde);
-        }
-        columna = columna.child(fila);
+    let mut elementos = Vec::with_capacity(filas.len());
+    for (teclas, descripcion) in filas {
+        elementos.push(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(ESPACIO_M))
+                .w_full()
+                .px(px(ESPACIO_S))
+                .py(px(ESPACIO_S))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(TEXTO_M))
+                        .text_color(texto)
+                        .child(cadena(*descripcion)),
+                )
+                .child(
+                    div().flex_shrink_0().flex().justify_end().child(
+                        div()
+                            .flex_shrink_0()
+                            .rounded(px(4.0))
+                            .border_1()
+                            .border_color(borde)
+                            .bg(panel_control)
+                            .px(px(ESPACIO_S))
+                            .py(px(ESPACIO_S))
+                            .text_size(px(TEXTO_S))
+                            .text_color(acento)
+                            .child(nombre_tecla(*teclas)),
+                    ),
+                )
+                .into_any_element(),
+        );
     }
-    let _ = texto;
-    columna.into_any_element()
+    seccion_con_titulo(
+        titulo.into(),
+        grupo_ajustes(elementos, borde, color(panel_alt())).into_any_element(),
+        acento,
+    )
+    .into_any_element()
 }
 
 #[cfg(test)]

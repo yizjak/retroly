@@ -4,7 +4,7 @@
 //! del tema y la navegación por índice de menú es una función pura con prueba.
 
 use crate::tema::{
-    ALTO_TITULO_PARALLAX, AUMENTO_TITULO_PARALLAX, INTERLINEADO_TITULO, TEXTO_L, TEXTO_M,
+    ALTO_TITULO_PARALLAX, AUMENTO_TITULO_PARALLAX, INTERLINEADO_TITULO, TEXTO_L, TEXTO_S,
     TEXTO_TITULO_PARALLAX, alto_linea,
 };
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
@@ -696,19 +696,12 @@ pub fn espera_cierre_menu(reduce_motion: bool) -> Duration {
     }
 }
 
-/// Pista «Esc» junto a la X de un modal.
+/// Caja del botón de cierre de un modal.
 pub fn caja_cierre_modal(cierre: impl IntoElement) -> Div {
     div()
         .flex()
         .items_center()
         .flex_shrink_0()
-        .gap(px(ESPACIO_S))
-        .child(
-            div()
-                .text_size(px(TEXTO_M))
-                .text_color(texto_tenue())
-                .child("Esc"),
-        )
         .child(cierre.into_any_element())
 }
 
@@ -734,7 +727,7 @@ pub fn boton_cerrar_modal(
     boton
 }
 
-/// Cabecera común de un modal: contenido flexible, pista «Esc» y X.
+/// Cabecera común de un modal: contenido flexible y X.
 ///
 /// Sin borde inferior. El contenido se limita con `flex_1` y
 /// `min_w(0)` para que un título largo no empuje la X.
@@ -752,6 +745,45 @@ pub fn cabecera_modal(
         .px(px(ESPACIO_L))
         .pt(px(ESPACIO_L))
         .child(div().flex_1().min_w(px(0.0)).child(contenido))
+        .child(caja_cierre_modal(cierre))
+}
+
+/// Cabecera de formulario: título a la izquierda con subtítulo opcional y la X
+/// centrada verticalmente contra el bloque.
+pub fn cabecera_modal_formulario(
+    titulo: impl IntoElement,
+    subtitulo: Option<SharedString>,
+    color: gpui::Hsla,
+    cierre: impl IntoElement,
+) -> Div {
+    let mut textos = div()
+        .flex()
+        .flex_col()
+        .gap(px(ESPACIO_S))
+        .flex_1()
+        .min_w(px(0.0))
+        .child(titulo_modal(titulo, color));
+    if let Some(subtitulo) = subtitulo {
+        textos = textos.child(
+            div()
+                .w_full()
+                .truncate()
+                .text_size(px(TEXTO_S))
+                .text_color(texto_tenue())
+                .child(subtitulo),
+        );
+    }
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(ESPACIO_M))
+        .w_full()
+        .flex_shrink_0()
+        .px(px(ESPACIO_L))
+        .pt(px(ESPACIO_L))
+        .pb(px(ESPACIO_S))
+        .child(textos)
         .child(caja_cierre_modal(cierre))
 }
 

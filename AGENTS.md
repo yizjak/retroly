@@ -185,7 +185,8 @@ usan `Raiz::paleta_pantalla(..)`.
 
 Los hover de la interfaz y las filas de pista salen de la paleta visible en su
 página (`PaletaAlbum::hover()` / `hover_fila()`); la fila seleccionada usa el
-mismo color que el hover.
+mismo color que el hover. Las opciones de menú, acciones peligrosas y botones
+de texto rojo usan `peligro_hover()` (rojo al 10 %) al hover.
 
 **Qué se tiñe fuera del detalle del álbum** (con pista sonando): el cromo
 (sidebar y barra de título) y los controles toman de la pista `panel`,
@@ -198,7 +199,7 @@ acento, hovers y controles como Atajos; solo su caja de créditos (isotipo,
 El detalle del álbum, y el de una lista con portada, tiñen fondo, paneles y
 textos. La página de artista y la lista sin portada conservan la paleta general
 (regla 2). **«Fondos de color»** (`Ajustes::usa_fondos_color()`, activo por
-defecto y en `Colorido`) apagado pone el fondo del tema en la vista inmersiva,
+defecto y en `Dinámico`) apagado pone el fondo del tema en la vista inmersiva,
 la mini y las páginas de álbum y lista; el resto de la paleta no cambia.
 
 **Texto sobre acento**: usa `paleta.sobre_acento` (el `on-primary` de la
@@ -221,13 +222,13 @@ interruptores guardados (`interfaz_colorida`, `colores_reproduccion`,
 
 - `Neutro`: los cuatro apagados; todo vuelve al tema y se ocultan los
   interruptores.
-- `Colorido` (defecto): los cuatro encendidos; el fondo lo decide `Fondos de
-  color` (activo).
+- `Dinámico` (defecto; enum `Colorido`): los cuatro encendidos; el fondo lo
+  decide `Fondos de color` (activo).
 - `Personalizado`: combinación mixta; se muestran cuatro tarjetas
   independientes (ninguna depende ni apaga a otra) para colores inteligentes
   globales, colores en reproducción, página de álbum adaptada y fondos de color.
   Pulsar una tarjeta fija ese nivel en la vista y enciende los cuatro
-  interruptores (`Colorido`/`Personalizado`) o los apaga (`Neutro`); el nivel no
+  interruptores (`Dinámico`/`Personalizado`) o los apaga (`Neutro`); el nivel no
   se recalcula mientras el modal siga abierto y se deriva de nuevo al reabrirlo.
   Volver a pulsar el nivel activo no hace nada.
 - Un `config.json` con el antiguo campo `colores` migra los interruptores según
@@ -376,8 +377,9 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   `puntitos` sin tocar el ajuste y al volver se recupera lo elegido, y en esos
   modos no se puede cambiar; enfocable por teclado (`Enter` cicla); la casetera
   clona el monitor bajo la pista; la barra no lo calcula con la inmersiva
-  abierta; el interruptor «Píldora de movimiento de sonidos» (bajo el de
-  resplandor) oculta el monitor en ambos. Detalle en documentado §1 y §2.1.
+  abierta; los interruptores «Píldora sonora» de la pestaña Reproductor
+  ocultan el monitor por separado en la barra y en la casetera. Detalle en
+  documentado §1 y §2.1.
 - [x] Salida de audio elegible en barra e inmersiva, guardada como prioridad;
   si falla cae al sistema y luego a otro dispositivo; los cambios del sistema
   no avisan y reabren el sink conservando pista, posición, volumen y pausa
@@ -437,7 +439,8 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   estados de búsqueda/sin resultados/sin conexión, `En caché` y `BUSCAR` de solo
   icono.
 - [x] Etiqueta al pie `título · artista` con marquesina; modal «Buscar letras»
-  con consulta editable, refrescar, vista previa, insignias y pin por pista;
+  con consulta editable, refrescar, vista previa, insignias y pin por pista; la
+  búsqueda no cambia la letra en uso hasta elegir (sigue visible sin resultados);
   lista con foco de cuadro completo y navegación por tarjetas; memoria acotada,
   caché/pines persistentes con limpieza al borrar pistas, pestaña y visibilidad
   recordadas; la letra del archivo sale primera sin previa y con «Usar esta»/«En
@@ -449,28 +452,35 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
 - [x] Favoritos como playlist real con exportación/importación `.m3u8` (varios
   archivos fusionados sin duplicar; solo audio soportado).
 - [x] Listas propias: crear, renombrar/borrar, añadir, reordenar, exportar e
-  importar (varios M3U8 crean o fusionan una lista por nombre de archivo);
-  portada propia en tarjeta y cabecera.
-- [x] Estados vacíos con `Crear`/`Importar` centrados y subbarra centrada;
-  arrastre con hueco/fantasma.
+  importar (varios M3U8 crean o fusionan una lista por nombre de archivo; un
+  archivo sin pistas válidas no crea una lista vacía y, si no añade nada, se
+  avisa sin cambios); portada propia en tarjeta y cabecera.
+- [x] Listas en rejilla como Artistas: carátula cuadrada con esquinas
+  pixeladas o icono de lista, nombre y recuento; `Crear`/`Importar` a la
+  derecha del título de la categoría. Estados vacíos con `Crear`/`Importar`
+  centrados; arrastre con hueco/fantasma. Al abrir una lista con portada propia
+  su carátula vuela de la tarjeta a la cabecera de la página; sin portada vuela
+  el nombre de la lista desde la tarjeta hasta el título de la página.
 
 ### Interfaz y estética
 
 - [x] Sidebar colapsable con recuentos, rótulo `RETROLY`, plegado animado,
   hover/accento y foco de teclado; `ATAJOS` (F1) y `AJUSTES` (F2).
 - [x] Categoría `Inicio` primera del sidebar (icono `inicio.svg`, sin recuento) y
-  categoría inicial por defecto, configurable en Ajustes. La barra de título
-  muestra `Inicio`; no se puede ordenar, sí filtrar por carpetas, y el buscador
+  categoría inicial por defecto, configurable en Ajustes. La vista abre con el
+  título grande `Inicio` sin resumen y la barra de título lo oculta mientras
+  está visible; no se puede ordenar, sí filtrar por carpetas, y el buscador
   abre directamente en `Todo`. Muestra los álbumes favoritos con las mismas
   tarjetas que Álbumes y se pueden reordenar arrastrando (con fantasma, hueco y
   muelles; bloqueado con filtro de carpeta), `Selección del día` (hasta 10
   canciones aleatorias, una por álbum priorizando individuales y repitiendo
-  álbum solo si hace falta; se oculta con menos de 5 y se renueva cada día local,
-  también con la app abierta), `Recién añadido` (hasta 5 por fecha de archivo,
-  carátula a la izquierda y título/artista a la derecha). Dentro de la sección
-  Favoritos, debajo de la retícula y bajo el subtítulo `Álbumes` (y
-  `Canciones`, ambos en Kode Mono), va `Canciones` con hasta 10 canciones de
-  favoritos (se oculta con menos de 2) y comparte el ancho de la sección; su
+  álbum solo si hace falta; se oculta con menos de 5, durante el escaneo, y se
+  renueva cada día local, también con la app abierta), `Recién añadido` (hasta 5 por fecha de archivo,
+  carátula a la izquierda y título/artista a la derecha). Sin título
+  `Favoritos`: los subtítulos `Mis álbumes` y `Canciones favoritas` (Dot Matrix)
+  encabezan la retícula de álbumes favoritos y la lista de hasta 10
+  canciones de favoritos, respectivamente; esta última se oculta con menos de 2
+  y comparte el ancho de la sección; su
   cabecera lleva el botón de play/pausa y a su derecha `Ver todo`, que abre la
   categoría Favoritos. Los títulos de sección usan Dot Matrix grande
   capitalizados y comparten alineación; `Ver álbumes`, que abre la categoría
@@ -503,8 +513,9 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   categoría no lo necesita; clics rápidos conservan la transición;
   `reduce_motion` lo vuelve instantáneo.
 - [x] Espaciados S/M/L en toda la interfaz; zoom de interfaz seleccionable
-  (80–125 %, `Ctrl +`/`Ctrl -`, también en mini), persistente, con mínimos y
-  pixel art escalados; `Restablecer` vuelve a 100 %.
+  (80–125 % con deslizador de pasos en Ajustes, `Ctrl +`/`Ctrl -`, también en
+  mini), persistente, con mínimos y pixel art escalados; `Restablecer` vuelve a
+  100 %.
 - [x] Tarjeta principal con esquinas izquierdas redondeadas, borde izquierdo,
   máscara opaca en las cuñas sin Mica, vidrio del sidebar y Mica Alt en caliente.
 - [x] Barra del reproductor flotante sobre la columna, centrada y acotada,
@@ -517,7 +528,8 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   «Carpetas» con desplegable «Todas» + raíces cuando hay más de una (filtra
   álbumes, canciones, artistas, favoritos, detalles, cola aleatoria y los
   recuentos del sidebar),
-  excluyente con orden y búsqueda, botones de ventana y Snap Layouts.
+  excluyente con orden y búsqueda, botones de ventana y Snap Layouts; la rueda
+  sobre la barra (incluida su zona de arrastre) desplaza el contenido de debajo.
 - [x] Búsqueda global con alcance de la vista actual (Álbumes, Canciones,
   Artistas, Listas o Todo), caja animada desde el topbar, chip desplegable,
   placeholder único y lupa contrastante; página de resultados traslúcida con
@@ -535,9 +547,28 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   en listas/detalles/modales y rueda suave en todo scroll con bloqueo de fondo
   bajo modales/menús/orden/bienvenida.
 - [x] Canciones, Favoritos y Listas ocupan todo el alto con scroll bajo la
-  barra de título; sus botones de acción van al inicio del contenido
-  desplazable (se desplazan con las filas) y estas tres categorías no conservan
-  scroll: al entrar o volver a ellas empiezan arriba.
+  barra de título; sus botones de acción van en la cabecera derecha del título
+  dentro del contenido desplazable (se desplazan con las filas) y estas tres
+  categorías no conservan scroll: al entrar o volver a ellas empiezan arriba.
+  Solo `Importar` lleva texto e icono; `Exportar`, `Crear` y el transporte son
+  botones redondos de icono con tooltip; los redondos y el transporte van a la
+  derecha, con Play al extremo derecho, y en Listas `Crear` (+) va a la derecha
+  resaltado en acento y con el tamaño del play; el foco de teclado recorre los
+  botones en su orden visual. El play/pausa es el botón redondo mayor en todas
+  las vistas; los
+  redondos vecinos son menores (también en barra, mini e inmersiva); los
+  botones de texto con icono quedan por debajo. En modales todos los botones de
+  texto comparten el tamaño pequeño (Cancelar y primario iguales). En Artistas
+  los dos botones son grandes y Play queda a la derecha.
+- [x] Inicio y las categorías Álbumes, Canciones, Artistas, Favoritos y Listas
+  abren con una cabecera propia agrupada: título grande y debajo su resumen en
+  pequeño (total y duración de reproducción en Canciones y Favoritos; solo total
+  en Álbumes, Artistas y Listas; Inicio sin resumen), limitada al ancho de la
+  grilla de la categoría. Mientras esa cabecera está visible la barra de título
+  no muestra el título de la categoría; al quedar fuera de la vista por el
+  scroll muestra solo el título de la categoría, sin contador. El título de la
+  barra aparece y desaparece con fundido de opacidad; si solo cambia su texto,
+  cambia al instante. Las subvistas no cambian.
 - [x] Álbumes: la grilla muestra toda la colección sin secciones ni rótulo
   «TODOS»; marcar/desmarcar favorito rellena o vacía la estrella sin mover ni
   quitar el álbum de la grilla, con aviso de añadido/quitado. Los favoritos se
@@ -548,8 +579,9 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   enfocable y activable desde las acciones de la cabecera.
 - [x] Rejillas virtualizadas de álbumes, artistas (3–6 columnas, círculos con la
   carátula del álbum o la inicial y recuento de canciones pluralizado) y listas
-  centradas; rejilla de álbumes (categoría, Inicio y detalle de artista) con
-  pestañeo solo al cambiar el número de filas; transición de
+  (misma retícula, carátula cuadrada pixelada o icono de lista y recuento)
+  centradas; rejilla de álbumes (categoría, Inicio y detalle de artista) sin
+  animación al cambiar de columnas; transición de
   carátula tarjeta→detalle; detalle con scroll único, carátula que encoge,
   título multilínea por palabras, rótulo que cambia al taparse y acciones
   centradas con `flex_wrap`; página de artista en dos columnas (nombre, meta y
@@ -569,18 +601,31 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   marquesina, marco y compensación para submenús, hover animado, despliegue por
   máscara, sombra exterior, scroll interno, teclado completo y bloqueo de rueda;
   buscador y orden excluyentes; paneles con la paleta de menú (documentado §1).
+- [x] Formularios (editar metadatos/álbum, lista y fusión) con la apariencia de
+  Ajustes: cabecera a la izquierda en acento con la X centrada verticalmente,
+  tarjetas redondeadas con filas
+  etiqueta/control y divisorias, rótulos de sección en acento y cajas de texto
+  con borde de 2 px.
 - [x] Modales con silueta pixelada, resalte de acento, entrada/salida animada con
   escala uniforme y opacidad,
-  foco atrapado con `Tab`, X como último tab stop, «Esc» junto a la X, Cancelar
-  con icono y destructivo en rojo; cabecera a 2 líneas, pies fijos y cuerpo con
+  foco atrapado con `Tab`, X como último tab stop, Cancelar con icono y
+  destructivo en rojo; cabecera a 2 líneas, pies fijos y cuerpo con
   scroll a sangre y sombras; alto limitado al viewport con margen salvo Ajustes
   y Atajos.
 - [x] Modal de información de la pista con tarjetas Origen, Etiquetas, Audio,
   Señal y Salida; propiedades técnicas leídas bajo demanda al abrir y cambiar de
   pista, sin tocar el índice.
-- [x] Ajustes con pestañas General/Carpetas/App dentro del scroll, títulos
-  parallax, desplegables animados de idioma y categoría medidos por la opción
-  más ancha, tarjetas de color (3 niveles + 4 áreas en Personalizado),
+- [x] Ajustes con pestañas General/Reproductor/Carpetas/App dentro del scroll,
+  títulos parallax, secciones con título en acento y tarjetas agrupadas
+  redondeadas con filas separadas por divisorias, desplegables animados de
+  idioma y categoría medidos por la opción más ancha, selector de tema segmentado
+  unido con la opción activa más redondeada, deslizador de pasos para la escala
+  con el centro (100 %) como valor neutro y relleno hacia el thumb en ambos
+  sentidos, selector `Colores` (Neutro/Dinámico/Personalizado) debajo de Escala
+  dentro del grupo Interfaz, en un contenedor unido como el selector de tema, sin
+  descripciones por nivel y con interruptores de área solo con nombre, títulos de
+  ajuste capitalizados y solo los de grupo en mayúsculas, desplegables con
+  disparador tipo botón pixelado y panel de menú con check en la opción activa,
   interruptores con anillo, zona de peligro, respaldo M3U8 y pestaña App con
   créditos y actualizaciones.
 - [x] Marquesina infinita con espera, paso, pausa y reinicio; estática si cabe;
@@ -650,7 +695,13 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   tema claro/oscuro/sistema en vivo y Mica Alt solo en Windows.
 - [x] Idioma `AUTO`/`ESPAÑOL`/`ENGLISH`/`中文` persistido; `AUTO` cae a español;
   catálogo `recursos/textos/{es,en,zh}.json` (documentado §5.5).
-- [x] Pestañas General/Carpetas/App; rutas en borrador (`Aplicar`/`Cancelar`)
+- [x] Pestañas General/Reproductor/Carpetas/App; la pestaña Reproductor se
+  divide en «Barra de reproducción» («Píldora sonora» y «Desenfoque de fondo»,
+  activo por defecto; desactivado, la barra pierde el desenfoque y queda al
+  95 % visible) y «Casetera» («Píldora sonora» que afecta solo a la casetera,
+  «Efecto de resplandor» y «Bobinas», activo por defecto; apagado quita los dos
+  carretes digitales de la casetera; sin descripciones). Rutas en borrador
+  (`Aplicar`/`Cancelar`)
   conservadas al cambiar de pestaña, hasta cinco carpetas sin anidarse y
   categoría inicial (por defecto `Inicio`). Sin carpeta válida, la bienvenida a pantalla completa
   bloquea la app hasta `Aplicar` o `Salir`; al arrancar con carpetas ausentes las
@@ -662,15 +713,17 @@ repitas aquí. Reglas y restricciones que sí son política del proyecto:
   y oferta de respaldo si deja sin carpetas, y barra de título adaptada.
 - [x] Nivel `Colores de la Interfaz` derivado de cuatro interruptores, tarjetas
   animadas y migración del nivel legado (reglas en §Color).
-- [x] Interruptores de Ajustes: toda la tarjeta horizontal alterna al pulsarse
-  enfocando su interruptor, salvo «Instalación inmediata»; botones internos no
-  lo tocan y el `Interruptor` corta la propagación. El chip `BUCLE` del modal de
-  cola alterna desde chip o interruptor.
-- [x] Cada ajuste en su tarjeta: interruptores con `panel_alt` y borde; filas
-  sin interruptor solo con borde; asociar archivos (oculto en MSIX) y botón de
-  aplicaciones predeterminadas; «Quitar mis ajustes» en zona de peligro. Tema,
-  Idioma, Categoría al abrir y Detectar cambios automáticamente sin línea de
-  ayuda; Asociar archivos sin cabecera; tarjeta Carpetas con icono; «Detectar
+- [x] Interruptores de Ajustes: toda la fila horizontal alterna al pulsarse
+  enfocando su interruptor, también «Instalar al abrir la app» y «Detener
+  actualizaciones»; esta última tiñe su fila de rojo al 10 % al hover y su
+  interruptor de rojo; botones internos no lo tocan y el `Interruptor` corta la
+  propagación. El chip `BUCLE` del modal de cola alterna desde chip o interruptor
+  y conserva su interruptor compacto.
+- [x] Cada ajuste en su fila agrupada: tarjetas redondeadas con fondo `panel_alt`
+  y borde, filas separadas por divisorias; asociar archivos (oculto en MSIX) y
+  botón de aplicaciones predeterminadas; «Quitar mis ajustes» en zona de peligro.
+  Tema, Idioma, Categoría al abrir y Detectar cambios automáticamente sin línea
+  de ayuda; Asociar archivos sin cabecera; tarjeta Carpetas con icono; «Detectar
   cambios automáticamente» solo en Carpetas; sección de carpetas con añadir/usar
   por defecto, ayuda y pie Cancelar/Aplicar a la derecha.
 - [x] `Restablecer`/`Resetear`: respaldo previo de favoritos/listas y si falla no
@@ -709,13 +762,14 @@ añádelo a esta tabla. No crees abstracciones de un solo uso.
 
 | Módulo | Qué resuelve | API principal |
 |---|---|---|
-| `comps/tokens.rs` | Colores, tipografía, medidas y duraciones GPUI desde `tema.rs`. | `color`, `fondo`, `panel`, `panel_alt`, `texto`, `texto_tenue`, `acento`, `borde`, `peligro`, `sobre_acento`, `con_alfa`, `panel_traslucido`, `familia_ui`, `familia_titulo`, `px`, `fu`, `a_diseno`, `ALTO_DEGRADADO_SCROLL`, `PASO_RUEDA`, `MS_SCROLL_SUAVE` |
-| `comps/pintura.rs` | Siluetas, marcos y brillos pixelados alineados a la rejilla del dispositivo. | `silueta_pixelada`, `marco_pixelado`, `sombra_plastica`, `franja_brillo`, `anillo_foco_pixelado`, `pintar_silueta`, `pintar_marco` |
-| `comps/controles.rs` | Botones, interruptor, tooltip anclado y foco visual. | `BotonRetro`, `BotonPixelado`, `Interruptor`, `ColoresBoton`, `BurbujaTooltip`, `TooltipAnclado`, `TooltipsRoot`, `con_tooltip_div`, `ocultar_tooltips` |
-| `comps/campo.rs` | Campo de texto sobre `InputState`/`InputBase`; `campo_texto_sin_marco` para envoltorios con marco propio. | `nuevo_estado`, `campo_texto`, `campo_texto_sin_marco`, `enfocar_al_final`, `fijar_seleccion_input` |
-| `comps/deslizador.rs` | Carril y thumb pixelados, arrastre global, rueda/trackpad, foco y globo de atajo. | `Deslizador` (`nuevo`, `vertical`, `foco`, `relleno`, `carril_paleta`, `mediano`, `resalte_foco`, `ayuda_a_la_derecha`), `lineas_desde_delta`, `delta_progreso_rueda`, `pasos_rueda_acumulados` |
-| `comps/overlays.rs` | Animación y chrome de modales, confirmación y título parallax; despliegue por máscara de paneles. | `modal_animado`, `espera_animacion_modal`, `espera_cierre_menu`, `panel_modal`, `panel_modal_con_acento`, `alto_modal`, `cabecera_modal`, `titulo_modal`, `caja_cierre_modal`, `boton_cerrar_modal`, `boton_cancelar`, `boton_primario`, `acciones_modal`, `TituloParallax`, `mover_seleccion`, `panel_desplegable`, `CajaDespliegue`, `EsquinaDespliegue`, `avance_despliegue` |
-| `comps/scroll.rs` | Lista virtual, rueda suave, barra de scroll, sombras y bloqueo de rueda. | `RuedaSuave`, `BarraScroll`, `VisibilidadBarra`, `lista_virtual`, `lista_virtual_con_tope`, `sombras_scroll_dinamicas_inset`, `sombra_superior_bajo_barra`, `bloqueo_rueda`, `fijar_rueda_excluida`, `muestreo_scroll` |
+| `comps/tokens.rs` | Colores, tipografía, medidas y duraciones GPUI desde `tema.rs`. | `color`, `fondo`, `panel`, `panel_alt`, `texto`, `texto_tenue`, `acento`, `borde`, `peligro`, `peligro_hover`, `sobre_acento`, `con_alfa`, `panel_traslucido`, `familia_ui`, `familia_titulo`, `px`, `fu`, `a_diseno`, `ALTO_DEGRADADO_SCROLL`, `PASO_RUEDA`, `MS_SCROLL_SUAVE` |
+| `comps/pintura.rs` | Siluetas, marcos y brillos pixelados alineados a la rejilla del dispositivo. | `silueta_pixelada`, `marco_pixelado`, `sombra_plastica`, `franja_brillo`, `anillo_foco_pixelado`, `pintar_silueta`, `pintar_marco`, `recorte_esquinas_pixeladas` |
+| `comps/controles.rs` | Botones, interruptor, tooltip anclado y foco visual. | `BotonRetro`, `BotonPixelado`, `Interruptor` (`pequeno`), `ColoresBoton`, `BurbujaTooltip`, `TooltipAnclado`, `TooltipsRoot`, `con_tooltip_div`, `ocultar_tooltips` |
+| `comps/campo.rs` | Campo de texto sobre `InputState`/`InputBase`; `campo_texto_sin_marco` para envoltorios con marco propio. | `nuevo_estado`, `campo_texto`, `campo_formulario`, `campo_texto_sin_marco`, `fila_campo`, `enfocar_al_final`, `fijar_seleccion_input` |
+| `comps/deslizador.rs` | Carril y thumb pixelados, arrastre global, rueda/trackpad, foco y globo de atajo. | `Deslizador` (`nuevo`, `vertical`, `foco`, `relleno`, `carril_paleta`, `mediano`, `resalte_foco`, `ayuda_a_la_derecha`, `pasos`, `centrado`, `marcas_colores`), `lineas_desde_delta`, `delta_progreso_rueda`, `pasos_rueda_acumulados` |
+| `comps/pestanas.rs` | Barra de pestañas con fondo activo pixelado deslizante, hover redondeado con texto de acento, fundido lateral y scroll horizontal con foco. | `BarraPestanas` (`nueva`, `pestanas`), `Pestana` (`nueva`) |
+| `comps/overlays.rs` | Animación y chrome de modales, confirmación y título parallax; despliegue por máscara de paneles. | `modal_animado`, `espera_animacion_modal`, `espera_cierre_menu`, `panel_modal`, `panel_modal_con_acento`, `alto_modal`, `cabecera_modal`, `cabecera_modal_formulario`, `titulo_modal`, `caja_cierre_modal`, `boton_cerrar_modal`, `boton_cancelar`, `boton_primario`, `acciones_modal`, `TituloParallax`, `mover_seleccion`, `panel_desplegable`, `CajaDespliegue`, `EsquinaDespliegue`, `avance_despliegue` |
+| `comps/scroll.rs` | Lista virtual, rueda suave, barra de scroll, sombras y bloqueo de rueda. | `RuedaSuave`, `BarraScroll`, `VisibilidadBarra`, `lista_virtual`, `sombras_scroll_dinamicas_inset`, `sombras_scroll_horizontales`, `sombra_superior_bajo_barra`, `bloqueo_rueda`, `fijar_rueda_excluida`, `muestreo_scroll` |
 | `comps/interaccion.rs` | Marquesina de una línea y avisos flotantes. | `Marquesina` (`nueva`, `hasta`, `activar`), `Aviso`, `AvisoEscaneo` |
 | `comps/foco.rs` | Modo teclado global, cursor por secciones, foco circular y seguimiento del foco. | `modo_teclado`, `fijar_modo`, `marcar_teclado`, `marcar_raton`, `modo_cursor_teclado`, `guarda_raton`, `foco_circular`, `observar_foco`, `seguir_foco_modal`, `desplazamiento_a_visible`, `AreaSiguiente`, `AreaAnterior` |
 | `ui/raiz.rs` | Estado raíz `Raiz`, render, teclado/atajos, paletas y coordinación de vistas. | `Raiz::render`, `manejar_tecla`, `manejar_tecla_soltar`, `paleta_interfaz`, `iniciar_carga`, `activar_pista_o_abrir` |

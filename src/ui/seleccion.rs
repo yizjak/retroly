@@ -401,7 +401,7 @@ impl Raiz {
                 Some(self.canciones_de_artista(artista).len())
             }
             (Vista::Lista(id), ZonaLista::Lista) => {
-                Some(self.pistas_lista_visibles(*id).len())
+                Some(self.lista_resuelta(*id).entradas.len())
             }
             _ => None,
         };
@@ -462,8 +462,8 @@ impl Raiz {
                 CategoriaColeccion::ColaActual => None,
                 CategoriaColeccion::Listas => {
                     let total = self.listas.listas.len();
-                    let ancho = (ancho_contenido - 32.0).max(200.0);
-                    let columnas = (((ancho + 16.0) / 216.0).floor() as usize).clamp(1, 3);
+                    let columnas =
+                        crate::ui::categorias::vistas::columnas_artistas(ancho_contenido);
                     Some((ZonaLista::Listas, total, columnas))
                 }
             },
@@ -495,32 +495,16 @@ impl Raiz {
             }
             Vista::Lista(id) => Some((
                 ZonaLista::Lista,
-                self.pistas_lista_visibles(*id).len(),
+                self.lista_resuelta(*id).entradas.len(),
                 1,
             )),
         }
     }
 
-    /// Pistas de una lista con su índice guardado en `listas.json`.
-    pub(super) fn pistas_lista_con_indices(&self, id: u64) -> Vec<(usize, crate::coleccion::models::Pista)> {
-        let Some(lista) = self.listas.obtener(id) else {
-            return Vec::new();
-        };
-        lista
-            .pistas
-            .iter()
-            .enumerate()
-            .filter_map(|(indice, ruta)| {
-                let pista = self.pista_por_ruta_ref(ruta)?;
-                Some((indice, pista.clone()))
-            })
-            .collect()
-    }
-
     pub(super) fn pistas_lista_visibles(&self, id: u64) -> Vec<crate::coleccion::models::Pista> {
-        self.pistas_lista_con_indices(id)
-            .into_iter()
-            .map(|(_, pista)| pista)
+        (*self.lista_resuelta(id).entradas)
+            .iter()
+            .map(|(_, pista)| pista.clone())
             .collect()
     }
 

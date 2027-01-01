@@ -567,9 +567,23 @@ pub struct Ajustes {
     /// Resplandor de vúmetro detrás del panel de la casetera.
     #[serde(default = "efecto_resplandor_por_defecto")]
     pub efecto_resplandor: bool,
-    /// Muestra el monitor de ondas en la barra y la casetera.
-    #[serde(default = "movimiento_sonidos_por_defecto")]
-    pub movimiento_sonidos: bool,
+    /// Píldora de ondas en la barra de reproducción.
+    #[serde(default = "pildora_sonora_por_defecto")]
+    pub pildora_barra: bool,
+    /// Píldora de ondas en la casetera de la vista inmersiva.
+    #[serde(default = "pildora_sonora_por_defecto")]
+    pub pildora_casetera: bool,
+    /// Bobinas digitales a los lados de la casetera.
+    #[serde(default = "pildora_sonora_por_defecto")]
+    pub bobinas: bool,
+    /// Antiguo interruptor único de la píldora; se lee para migrar a
+    /// `pildora_barra` y `pildora_casetera` y no se vuelve a escribir.
+    #[serde(rename = "movimiento_sonidos", default, skip_serializing)]
+    movimiento_sonidos_legado: Option<bool>,
+    /// Desenfoque del fondo de la barra de reproducción. Desactivado, la barra
+    /// pierde el `backdrop_blur` y sube su opacidad al 95 %.
+    #[serde(default = "desenfoque_barra_por_defecto")]
+    pub desenfoque_barra: bool,
     /// La vista inmersiva muestra el casete suelto (2.5D) en vez de la
     /// casetera que lo aloja.
     ///
@@ -629,7 +643,7 @@ pub struct Ajustes {
     /// (menú «Abrir con…» y tipos soportados). Se re-registra al arrancar.
     #[serde(default = "asociar_archivos_por_defecto")]
     pub asociar_archivos: bool,
-    /// «Instalación inmediata»: al abrir la app busca actualizaciones (cada
+    /// «Instalar al abrir la app»: al abrir la app busca actualizaciones (cada
     /// 12 h), las descarga y las verifica; con esto activo además las instala
     /// en cuanto están listas. Desactivado, busca y descarga igual, pero deja
     /// la instalación pendiente para el usuario. La versión MSIX de Microsoft
@@ -696,7 +710,11 @@ fn efecto_resplandor_por_defecto() -> bool {
     true
 }
 
-fn movimiento_sonidos_por_defecto() -> bool {
+fn pildora_sonora_por_defecto() -> bool {
+    true
+}
+
+fn desenfoque_barra_por_defecto() -> bool {
     true
 }
 
@@ -736,7 +754,11 @@ impl Default for Ajustes {
             monitor_barra: MonitorBarra::default(),
             onda_barra_legado: None,
             efecto_resplandor: efecto_resplandor_por_defecto(),
-            movimiento_sonidos: movimiento_sonidos_por_defecto(),
+            pildora_barra: pildora_sonora_por_defecto(),
+            pildora_casetera: pildora_sonora_por_defecto(),
+            bobinas: pildora_sonora_por_defecto(),
+            movimiento_sonidos_legado: None,
+            desenfoque_barra: desenfoque_barra_por_defecto(),
             casete_clasico: false,
             pestana_letras: PestanaLetras::default(),
             letras_visibles: false,
@@ -844,14 +866,23 @@ impl Ajustes {
         )
     }
 
-    /// Migra el antiguo `onda_barra` binario: apagado desactiva el monitor de
-    /// ondas; encendido conserva el valor por defecto (hilo). El antiguo estado
-    /// `puntitos`, ya no elegible, vuelve a `hilo_frecuenciador`.
+    /// Migra los antiguos interruptores únicos (`onda_barra` y
+    /// `movimiento_sonidos`): apagados desactivan las dos píldoras; encendidos
+    /// conservan el valor por defecto (hilo). El antiguo estado `puntitos`, ya
+    /// no elegible, vuelve a `hilo_frecuenciador`.
     fn migrar_monitor_legado(&mut self) -> bool {
         let mut cambio = false;
         if let Some(activo) = self.onda_barra_legado.take() {
             if !activo {
-                self.movimiento_sonidos = false;
+                self.pildora_barra = false;
+                self.pildora_casetera = false;
+            }
+            cambio = true;
+        }
+        if let Some(activo) = self.movimiento_sonidos_legado.take() {
+            if !activo {
+                self.pildora_barra = false;
+                self.pildora_casetera = false;
             }
             cambio = true;
         }
@@ -1008,6 +1039,7 @@ mod pruebas {
         assert!(leido.colores_reproduccion);
         assert!(leido.colores_album);
         assert!(leido.fondos_color);
+        assert!(leido.desenfoque_barra);
         assert_eq!(leido.modo_colores(), ModoColores::Colorido);
     }
 
@@ -1101,14 +1133,22 @@ mod pruebas {
         let mut apagado: Ajustes =
             serde_json::from_str(r#"{"onda_barra":false}"#).expect("lee config antiguo");
         assert!(apagado.migrar_monitor_legado());
-        assert!(!apagado.movimiento_sonidos);
+        assert!(!apagado.pildora_barra);
+        assert!(!apagado.pildora_casetera);
         assert_eq!(apagado.monitor_barra, MonitorBarra::HiloFrecuenciador);
 
         let mut encendido: Ajustes =
             serde_json::from_str(r#"{"onda_barra":true}"#).expect("lee config antiguo");
         assert!(encendido.migrar_monitor_legado());
-        assert!(encendido.movimiento_sonidos);
+        assert!(encendido.pildora_barra);
+        assert!(encendido.pildora_casetera);
         assert_eq!(encendido.monitor_barra, MonitorBarra::HiloFrecuenciador);
+
+        let mut legado: Ajustes =
+            serde_json::from_str(r#"{"movimiento_sonidos":false}"#).expect("lee config antiguo");
+        assert!(legado.migrar_monitor_legado());
+        assert!(!legado.pildora_barra);
+        assert!(!legado.pildora_casetera);
 
         let mut puntitos: Ajustes =
             serde_json::from_str(r#"{"monitor_barra":"puntitos"}"#).expect("lee config antiguo");
@@ -1118,7 +1158,9 @@ mod pruebas {
         let json = serde_json::to_string(&encendido).expect("serializa los ajustes");
         assert!(json.contains("\"monitor_barra\":\"hilo_frecuenciador\""));
         assert!(!json.contains("\"onda_barra\""));
-        assert!(json.contains("\"movimiento_sonidos\":true"));
+        assert!(!json.contains("\"movimiento_sonidos\""));
+        assert!(json.contains("\"pildora_barra\":true"));
+        assert!(json.contains("\"pildora_casetera\":true"));
     }
 
     #[test]

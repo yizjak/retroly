@@ -1,6 +1,8 @@
 //! Editores de metadatos y selector de fusión.
 
-use crate::tema::{TEXTO_S, TEXTO_M};
+use crate::tema::{
+    GAP_TITULO_SUBTITULO, INTERLINEADO_FILA, TEXTO_S, TEXTO_M, alto_linea,
+};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -14,19 +16,22 @@ use gpui_base::input::{InputEvent, InputState};
 
 use crate::coleccion::models::{Album, Pista};
 use crate::coleccion::metadata;
-use crate::comps::campo::{campo_texto_sin_marco, enfocar_al_final, nuevo_estado};
+use crate::comps::campo::{
+    campo_formulario, campo_texto_sin_marco, enfocar_al_final, fila_campo, nuevo_estado,
+};
 use crate::comps::controles::{
     BotonRetro, ColoresBoton, TamanoBoton,
 };
 use crate::comps::overlays::{
     acciones_modal, alto_modal, boton_cancelar, boton_cerrar_modal, boton_primario,
-    cabecera_modal, espera_animacion_modal, modal_animado_con_fondo, panel_modal_con_acento,
-    titulo_modal, FondoModal,
+    cabecera_modal_formulario, espera_animacion_modal, modal_animado_con_fondo,
+    panel_modal_con_acento, FondoModal,
 };
 use crate::comps::foco::anillo_visible;
 use crate::comps::pintura::{anillo_foco_pixelado, marco_pixelado};
 use crate::comps::scroll::{BarraScroll, RuedaSuave, sombras_scroll_dinamicas_inset};
-use crate::comps::tokens::{ALTO_CAMPO, ICONO_M};
+use crate::comps::tokens::{ALTO_CAMPO, ICONO_M, peligro_hover};
+use crate::ui::ajustes_modal::{grupo_ajustes, seccion_con_titulo, tarjeta_ajuste};
 use crate::ui::caratulas::portada;
 use crate::ui::formulario::{
     CaratulaEditor, OrigenCaratula, LADO_CARATULA_EDITOR,
@@ -40,12 +45,14 @@ use crate::recursos::{
     RUTA_ICONO_SELECCIONAR_LLENO,
 };
 use crate::tema::{
-    borde, panel as panel_color, panel_alt, peligro, texto as texto_color, texto_tenue,
+    ANCHO_CAMPO_CORTO, ANCHO_CAMPO_FORMULARIO, ANCHO_PANEL_FORMULARIO, RADIO_CAMPO,
+    RADIO_TARJETA, borde, panel as panel_color, panel_alt, peligro, texto as texto_color,
+    texto_tenue,
 };
 
-/// Alto fijo de una fila del selector de fusión y separación entre filas.
-const ALTO_FILA_FUSION: f32 = 44.0;
-const SEPARACION_FILAS_FUSION: f32 = ESPACIO_S;
+/// Alto fijo de una fila del selector de fusión y grosor de la divisoria.
+const ALTO_FILA_FUSION: f32 = 52.0;
+const SEPARACION_FILAS_FUSION: f32 = 1.0;
 
 pub(super) enum Editor {
     Pista(EditorPista),
@@ -210,12 +217,12 @@ impl Raiz {
             pista.anio.map(|a| a.to_string()).unwrap_or_default(),
         ];
         let etiquetas = vec![
-            cadena(Clave::EtiquetaTitulo),
-            cadena(Clave::EtiquetaArtista),
-            cadena(Clave::EtiquetaAlbum),
-            cadena(Clave::EtiquetaArtistaAlbum),
+            cadena(Clave::CampoTitulo),
+            cadena(Clave::CampoArtista),
+            cadena(Clave::CampoAlbum),
+            cadena(Clave::CampoArtistaAlbum),
             cadena(Clave::EditorNumeroPista),
-            cadena(Clave::EtiquetaAnio),
+            cadena(Clave::CampoAnio),
         ];
         let ids = vec![
             "editor_titulo",
@@ -286,11 +293,11 @@ impl Raiz {
             album.anio.map(|a| a.to_string()).unwrap_or_default(),
         ];
         let etiquetas = vec![
-            cadena(Clave::EtiquetaAlbum),
-            cadena(Clave::EtiquetaArtista),
-            cadena(Clave::EtiquetaArtistaAlbum),
-            cadena(Clave::EtiquetaGenero),
-            cadena(Clave::EtiquetaAnio),
+            cadena(Clave::CampoAlbum),
+            cadena(Clave::CampoArtista),
+            cadena(Clave::CampoArtistaAlbum),
+            cadena(Clave::CampoGenero),
+            cadena(Clave::CampoAnio),
         ];
         let ids = vec![
             "editor_album_album",
@@ -1385,7 +1392,6 @@ impl Raiz {
         let panel_alt_c = color(panel_alt());
         let panel_c = color(panel_color());
         let peligro_c = color(peligro());
-        let texto_tenue_c = color(texto_tenue());
         let debil = cx.entity().downgrade();
         let debil_cerrar = debil.clone();
         let debil_cancelar = debil.clone();
@@ -1448,77 +1454,7 @@ impl Raiz {
                 })
         });
 
-        let mut formulario = div()
-            .flex()
-            .flex_col()
-            .gap(px(ESPACIO_M))
-            .w_full()
-            .px(px(ESPACIO_L))
-            .py(px(ESPACIO_M));
-        let campos_largos = campos.len().saturating_sub(2);
-        for indice in 0..campos_largos {
-            let input = campos[indice].clone();
-            let foco_input = input.read(cx).focus_handle(cx);
-            let enfocado = foco_input.is_focused(window);
-            let fila = div()
-                .flex()
-                .flex_col()
-                .gap(px(ESPACIO_S))
-                .w_full()
-                .child(
-                    div()
-                        .text_size(px(TEXTO_S))
-                        .text_color(texto_tenue_c)
-                        .child(etiquetas[indice]),
-                )
-                .child(
-                    div()
-                        .relative()
-                        .w_full()
-                        .px(px(ESPACIO_M))
-                        .rounded(px(6.0))
-                        .border_1()
-                        .border_color(if enfocado { acento } else { borde_c })
-                        .bg(panel_alt_c)
-                        .child(campo_texto_sin_marco(ids[indice], &input, acento, cx))
-                        .child(crate::comps::foco::observar_foco(foco_input)),
-                );
-            formulario = formulario.child(fila);
-        }
-        let mut cortos = div().flex().gap(px(ESPACIO_M)).w_full();
-        for indice in campos_largos..campos.len() {
-            let input = campos[indice].clone();
-            let foco_input = input.read(cx).focus_handle(cx);
-            let enfocado = foco_input.is_focused(window);
-            cortos = cortos.child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(ESPACIO_S))
-                    .child(
-                        div()
-                            .text_size(px(TEXTO_S))
-                            .text_color(texto_tenue_c)
-                            .child(etiquetas[indice]),
-                    )
-                    .child(
-                        div()
-                            .relative()
-                            .w_full()
-                            .px(px(ESPACIO_M))
-                            .rounded(px(6.0))
-                            .border_1()
-                            .border_color(if enfocado { acento } else { borde_c })
-                            .bg(panel_alt_c)
-                            .child(campo_texto_sin_marco(ids[indice], &input, acento, cx))
-                            .child(crate::comps::foco::observar_foco(foco_input)),
-                    ),
-            );
-        }
-        formulario = formulario.child(cortos);
-
+        let tinte_c = color(paleta.hover());
         let deshabilitado_quitar = !tiene_caratula && !quitada_caratula;
         let quitar_icono = if quitada_caratula {
             RUTA_ICONO_RESTABLECER
@@ -1532,7 +1468,7 @@ impl Raiz {
             .colores(ColoresBoton {
                 background: Hsla { a: 0.0, ..acento },
                 foreground: acento,
-                hover_background: panel_alt_c,
+                hover_background: tinte_c,
                 border: None,
             })
             .foco(foco_cambiar)
@@ -1558,7 +1494,7 @@ impl Raiz {
             .colores(ColoresBoton {
                 background: Hsla { a: 0.0, ..peligro_c },
                 foreground: peligro_c,
-                hover_background: Hsla { a: 0.24, ..peligro_c },
+                hover_background: peligro_hover(),
                 border: None,
             })
             .foco(foco_quitar)
@@ -1584,20 +1520,58 @@ impl Raiz {
             quitar,
         );
 
-        let bloque_caratula = div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .justify_center()
+        let bloque_caratula = fila_campo(
+            cadena(Clave::CampoCaratula),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(ESPACIO_M))
+                .child(
+                    portada(caratula.as_ref(), LADO_CARATULA_EDITOR, panel_c)
+                        .border_2()
+                        .border_color(color(paleta.borde)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(ESPACIO_S))
+                        .child(cambiar)
+                        .child(quitar),
+                ),
+        )
+        .into_any_element();
+        let mut filas = vec![bloque_caratula];
+        for indice in 0..campos.len() {
+            let input = campos[indice].clone();
+            let foco_input = input.read(cx).focus_handle(cx);
+            let enfocado = foco_input.is_focused(window);
+            // En ambos editores los campos cortos (número y año) empiezan en el índice 4.
+            let ancho = if indice >= 4 {
+                ANCHO_CAMPO_CORTO
+            } else {
+                ANCHO_CAMPO_FORMULARIO
+            };
+            filas.push(
+                fila_campo(
+                    etiquetas[indice],
+                    div().w(px(ancho)).flex_shrink_0().child(campo_formulario(
+                        ids[indice],
+                        &input,
+                        foco_input,
+                        enfocado,
+                        acento,
+                        cx,
+                    )),
+                )
+                .into_any_element(),
+            );
+        }
+        let formulario = div()
             .w_full()
             .px(px(ESPACIO_L))
-            .gap(px(ESPACIO_M))
-            .child(
-                portada(caratula.as_ref(), LADO_CARATULA_EDITOR, panel_alt_c)
-                    .border_2()
-                    .border_color(color(paleta.borde)),
-            )
-            .child(div().flex().flex_col().gap(px(ESPACIO_S)).child(cambiar).child(quitar));
+            .py(px(ESPACIO_S))
+            .child(grupo_ajustes(filas, borde_c, panel_alt_c));
 
         let mut pie = acciones_modal();
         if let Some(fusionar) = fusionar {
@@ -1606,26 +1580,15 @@ impl Raiz {
         let pie = pie.child(cancelar).child(guardar);
 
         let panel = panel_modal_con_acento(acento)
-            .w(px(430.0))
+            .w(px(ANCHO_PANEL_FORMULARIO))
             .max_h(alto_modal(window, 680.0))
             .track_focus(&foco_panel)
-            .child(cabecera_modal(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(ESPACIO_S))
-                    .min_w(px(0.0))
-                    .child(titulo_modal(titulo, acento))
-                    .child(
-                        div()
-                            .text_size(px(TEXTO_S))
-                            .text_color(texto_tenue_c)
-                            .truncate()
-                            .child(subtitulo),
-                    ),
+            .child(cabecera_modal_formulario(
+                titulo,
+                Some(subtitulo.into()),
+                acento,
                 cerrar_boton,
             ))
-            .child(bloque_caratula)
             .child({
                 div()
                     .relative()
@@ -1736,6 +1699,7 @@ impl Raiz {
         let panel_c = color(panel_color());
         let texto_c = color(texto_color());
         let tenue_c = color(texto_tenue());
+        let tinte_c = color(paleta.hover());
         let debil = cx.entity().downgrade();
         let debil_cerrar = debil.clone();
         let debil_cancelar = debil.clone();
@@ -1775,21 +1739,34 @@ impl Raiz {
                 .min_w(px(0.0))
                 .h(px(52.0))
                 .px(px(ESPACIO_M))
-                .rounded(px(6.0))
-                .border_1()
+                .rounded(px(RADIO_TARJETA))
+                .border_2()
                 .border_color(if seleccionada { acento } else { borde_c })
-                .bg(if seleccionada { panel_alt_c } else { panel_c })
+                .bg(if seleccionada { tinte_c } else { panel_alt_c })
+                .hover(move |estilo| {
+                    if disponible && !seleccionada {
+                        estilo.bg(tinte_c)
+                    } else {
+                        estilo
+                    }
+                })
                 .opacity(if disponible { 1.0 } else { 0.45 })
                 .track_focus(&foco)
                 .tab_stop(disponible)
-                .child(portada(caratula.as_ref(), 40.0, panel_alt_c))
+                .child(portada(caratula.as_ref(), 40.0, panel_c))
                 .child(
                     div()
                         .flex_1()
                         .min_w(px(0.0))
                         .truncate()
                         .text_size(px(TEXTO_M))
-                        .text_color(if disponible { texto_c } else { tenue_c })
+                        .text_color(if !disponible {
+                            tenue_c
+                        } else if seleccionada {
+                            acento
+                        } else {
+                            texto_c
+                        })
                         .child(titulo),
                 )
                 .child(
@@ -1823,19 +1800,10 @@ impl Raiz {
             .unwrap_or_else(|| cadena(Clave::FusionSinDestino).to_string());
         let caratula_destino = destino.as_ref().and_then(|a| a.caratula.clone());
         let seccion_caratula = div()
-            .flex()
-            .flex_col()
-            .flex_shrink_0()
-            .gap(px(ESPACIO_S))
             .w_full()
             .px(px(ESPACIO_L))
-            .child(
-                div()
-                    .text_size(px(TEXTO_S))
-                    .text_color(tenue_c)
-                    .child(cadena(Clave::FusionCaratulaTitulo)),
-            )
-            .child(
+            .child(seccion_con_titulo(
+                cadena(Clave::FusionCaratulaTitulo).into(),
                 div()
                     .flex()
                     .gap(px(ESPACIO_S))
@@ -1861,8 +1829,10 @@ impl Raiz {
                         enfocada_destino,
                         fusion.foco_destino.clone(),
                         debil.clone(),
-                    )),
-            );
+                    ))
+                    .into_any_element(),
+                acento,
+            ));
 
         let campo = div()
             .flex()
@@ -1871,8 +1841,8 @@ impl Raiz {
             .w_full()
             .h(px(ALTO_CAMPO))
             .px(px(ESPACIO_M))
-            .rounded(px(6.0))
-            .border_1()
+            .rounded(px(RADIO_CAMPO))
+            .border_2()
             .border_color(if input.read(cx).focus_handle(cx).is_focused(window) {
                 acento
             } else {
@@ -1892,15 +1862,78 @@ impl Raiz {
                     .child(campo_texto_sin_marco("fusion_buscar_campo", &input, acento, cx)),
             );
 
-        let mut filas = div()
-            .flex()
-            .flex_col()
-            .gap(px(SEPARACION_FILAS_FUSION))
-            .w_full()
-            .px(px(ESPACIO_L))
-            .pb(px(ESPACIO_L));
-        if visibles.is_empty() {
-            filas = filas.child(
+        let mut filas = Vec::<AnyElement>::new();
+        for (posicion, indice) in visibles.iter().enumerate() {
+            let Some(album) = self.coleccion.albums.get(*indice) else {
+                continue;
+            };
+            let titulo = album.titulo.clone();
+            let artista = artista_visible(&album.artista).to_string();
+            let seleccionado = candidato == Some(*indice);
+            let es_cursor = fusion.lista_activa && fusion.cursor == Some(posicion);
+            let debil_fila = debil.clone();
+            let indice_click = *indice;
+            let mut fila = div()
+                .id(SharedString::from(format!("fusion_album_{indice_click}")))
+                .relative()
+                .flex()
+                .items_center()
+                .gap(px(ESPACIO_M))
+                .w_full()
+                .h(px(ALTO_FILA_FUSION))
+                .px(px(ESPACIO_S))
+                .bg(if seleccionado || es_cursor {
+                    tinte_c
+                } else {
+                    Hsla { a: 0.0, ..panel_alt_c }
+                })
+                .hover(move |estilo| estilo.bg(tinte_c))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap(px(GAP_TITULO_SUBTITULO))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(TEXTO_M))
+                                .line_height(px(alto_linea(TEXTO_M, INTERLINEADO_FILA)))
+                                .text_color(if seleccionado { acento } else { texto_c })
+                                .child(titulo),
+                        )
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(TEXTO_S))
+                                .line_height(px(alto_linea(TEXTO_S, INTERLINEADO_FILA)))
+                                .text_color(tenue_c)
+                                .child(artista),
+                        ),
+                )
+                .child(
+                    gpui::svg()
+                        .path(if seleccionado {
+                            RUTA_ICONO_SELECCIONAR_LLENO
+                        } else {
+                            RUTA_ICONO_SELECCIONAR
+                        })
+                        .size(px(ICONO_M))
+                        .text_color(if seleccionado { acento } else { tenue_c }),
+                );
+            if es_cursor {
+                fila = fila.child(anillo_foco_pixelado(2.0));
+            }
+            fila = fila.on_click(move |_, _, cx| {
+                debil_fila
+                    .update(cx, |this, cx| this.seleccionar_album_fusion(indice_click, cx))
+                    .ok();
+            });
+            filas.push(fila.into_any_element());
+        }
+        let contenido_lista: AnyElement = if visibles.is_empty() {
+            tarjeta_ajuste(
                 div()
                     .flex()
                     .items_center()
@@ -1908,79 +1941,17 @@ impl Raiz {
                     .py(px(ESPACIO_L))
                     .text_size(px(TEXTO_M))
                     .text_color(tenue_c)
-                    .child(cadena(Clave::FusionSinResultados)),
-            );
+                    .child(cadena(Clave::FusionSinResultados))
+                    .into_any_element(),
+                borde_c,
+                panel_alt_c,
+            )
+            .into_any_element()
         } else {
-            for (posicion, indice) in visibles.iter().enumerate() {
-                let Some(album) = self.coleccion.albums.get(*indice) else {
-                    continue;
-                };
-                let titulo = album.titulo.clone();
-                let artista = artista_visible(&album.artista).to_string();
-                let seleccionado = candidato == Some(*indice);
-                let es_cursor = fusion.lista_activa && fusion.cursor == Some(posicion);
-                let debil_fila = debil.clone();
-                let indice_click = *indice;
-                let mut fila = div()
-                    .id(SharedString::from(format!("fusion_album_{indice_click}")))
-                    .flex()
-                    .items_center()
-                    .gap(px(ESPACIO_M))
-                    .w_full()
-                    .h(px(ALTO_FILA_FUSION))
-                    .px(px(ESPACIO_M))
-                    .rounded(px(6.0))
-                    .border_1()
-                    .border_color(if seleccionado { acento } else { borde_c })
-                    .bg(if seleccionado || es_cursor {
-                        panel_alt_c
-                    } else {
-                        panel_c
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(TEXTO_M))
-                                    .text_color(texto_c)
-                                    .child(titulo),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(TEXTO_S))
-                                    .text_color(tenue_c)
-                                    .child(artista),
-                            ),
-                    )
-                    .child(
-                        gpui::svg()
-                            .path(if seleccionado {
-                                RUTA_ICONO_SELECCIONAR_LLENO
-                            } else {
-                                RUTA_ICONO_SELECCIONAR
-                            })
-                            .size(px(ICONO_M))
-                            .text_color(if seleccionado { acento } else { tenue_c }),
-                    );
-                if es_cursor {
-                    fila = fila.child(anillo_foco_pixelado(2.0));
-                }
-                fila = fila.on_click(move |_, _, cx| {
-                    debil_fila
-                        .update(cx, |this, cx| {
-                            this.seleccionar_album_fusion(indice_click, cx)
-                        })
-                        .ok();
-                });
-                filas = filas.child(fila);
-            }
-        }
+            grupo_ajustes(filas, borde_c, panel_alt_c)
+                .flex_shrink_0()
+                .into_any_element()
+        };
         let lista = div()
             .id("fusion_albumes_lista")
             .relative()
@@ -1992,7 +1963,9 @@ impl Raiz {
             .overflow_y_scroll()
             .track_scroll(&scroll_fusion)
             .track_focus(&fusion.foco_lista)
-            .child(filas);
+            .px(px(ESPACIO_L))
+            .pb(px(ESPACIO_M))
+            .child(contenido_lista);
 
         let cancelar = boton_cancelar(
             "fusion_cancelar",
@@ -2019,40 +1992,36 @@ impl Raiz {
         .icono(RUTA_ICONO_COMBINAR)
         .deshabilitado(candidato.is_none() || self.fusion_guardando);
 
+        let titulo_fusion = div()
+            .flex()
+            .items_center()
+            .gap(px(ESPACIO_S))
+            .child(
+                gpui::svg()
+                    .path(RUTA_ICONO_COMBINAR)
+                    .size(px(ICONO_M))
+                    .text_color(acento),
+            )
+            .child(cadena(Clave::FusionTitulo));
         let panel = panel_modal_con_acento(acento)
             .w(px(560.0))
             .max_h(alto_modal(window, 560.0))
             .track_focus(&fusion.foco_panel)
-            .child(cabecera_modal(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(ESPACIO_S))
-                    .min_w(px(0.0))
-                    .child(titulo_modal(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(ESPACIO_S))
-                            .child(
-                                gpui::svg()
-                                    .path(RUTA_ICONO_COMBINAR)
-                                    .size(px(ICONO_M))
-                                    .text_color(acento),
-                            )
-                            .child(cadena(Clave::FusionTitulo)),
-                        acento,
-                    ))
-                    .child(
-                        div()
-                            .text_size(px(TEXTO_S))
-                            .text_color(tenue_c)
-                            .child(cadena(Clave::FusionSubtitulo)),
-                    ),
+            .child(cabecera_modal_formulario(
+                titulo_fusion,
+                None,
+                acento,
                 cerrar,
             ))
             .child(seccion_caratula)
-            .child(div().flex_shrink_0().px(px(ESPACIO_L)).py(px(ESPACIO_S)).child(campo))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .px(px(ESPACIO_L))
+                    .pt(px(ESPACIO_M))
+                    .pb(px(ESPACIO_S))
+                    .child(campo),
+            )
             .child({
                 let fondo = color(panel_color());
                 let mut contenedor = div()

@@ -18,7 +18,7 @@ use crate::comps::overlays::{
     CajaDespliegue, EsquinaDespliegue, espera_cierre_menu, panel_desplegable,
 };
 use crate::comps::scroll::RuedaSuave;
-use crate::comps::tokens::{SEPARACION_ICONO_TEXTO, familia_ui, sombra_menu};
+use crate::comps::tokens::{SEPARACION_ICONO_TEXTO, familia_ui, peligro_hover, sombra_menu};
 use crate::paleta_album::PaletaAlbum;
 use crate::tema::{ICONO_M, anillo_foco};
 use crate::ui::raiz::Raiz;
@@ -145,6 +145,22 @@ enum AccionMenu {
     Salida,
     SalidaDispositivo(String),
     BorrarAlbum,
+}
+
+impl AccionMenu {
+    /// Las acciones destructivas pintan la opción en rojo y su hover en rojo tenue.
+    fn es_peligrosa(&self) -> bool {
+        matches!(
+            self,
+            AccionMenu::QuitarLista
+                | AccionMenu::Eliminar
+                | AccionMenu::QuitarCola
+                | AccionMenu::QuitarListaGrupo
+                | AccionMenu::QuitarColaGrupo
+                | AccionMenu::EliminarGrupo
+                | AccionMenu::BorrarAlbum
+        )
+    }
 }
 
 #[derive(Clone)]
@@ -1550,6 +1566,11 @@ impl Raiz {
                 item.con_submenu,
                 ANCHO_ETIQUETA,
                 colores,
+                if item.accion.es_peligrosa() {
+                    peligro_hover()
+                } else {
+                    colores.hover
+                },
                 {
                     let debil = debil.clone();
                     move |_, window, cx| {
@@ -1923,6 +1944,11 @@ impl Raiz {
                 false,
                 ANCHO_ETIQUETA_SUBMENU,
                 colores,
+                if item.accion.es_peligrosa() {
+                    peligro_hover()
+                } else {
+                    colores.hover
+                },
                 {
                     let debil = debil.clone();
                     move |_, window, cx| {
@@ -2096,6 +2122,11 @@ impl Raiz {
                 false,
                 ANCHO_ETIQUETA_SUBMENU,
                 colores,
+                if item.accion.es_peligrosa() {
+                    peligro_hover()
+                } else {
+                    colores.hover
+                },
                 {
                     let debil = debil.clone();
                     move |_, window, cx| {
@@ -2322,6 +2353,11 @@ impl Raiz {
                 item.con_submenu,
                 ANCHO_ETIQUETA,
                 colores,
+                if item.accion.es_peligrosa() {
+                    peligro_hover()
+                } else {
+                    colores.hover
+                },
                 {
                     let debil = debil.clone();
                     move |_, window, cx| {
@@ -2715,6 +2751,11 @@ impl Raiz {
                 false,
                 ANCHO_ETIQUETA_MENU_LISTA,
                 colores,
+                if color_base == peligro_c {
+                    peligro_hover()
+                } else {
+                    colores.hover
+                },
                 {
                     let debil = debil.clone();
                     move |_, window, cx| {
@@ -2931,6 +2972,7 @@ fn item_menu_visual(
     con_submenu: bool,
     ancho_label: f32,
     colores: ColoresMenu,
+    fondo_hover: Hsla,
     al_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     al_hover: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -2987,5 +3029,5 @@ fn item_menu_visual(
     item = item
         .on_hover(move |hovered, window, cx| al_hover(*hovered, window, cx))
         .on_click(move |evento, window, cx| al_click(evento, window, cx));
-    fondo_hover_menu(item, id_hover, activo, enfocado, colores.hover)
+    fondo_hover_menu(item, id_hover, activo, enfocado, fondo_hover)
 }

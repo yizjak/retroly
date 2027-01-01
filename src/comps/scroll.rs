@@ -123,11 +123,53 @@ pub(crate) fn offset_con_delta(actual: f32, maximo: f32, delta: f32) -> f32 {
     (actual + delta).clamp(-maximo.max(0.0), 0.0)
 }
 
+fn offset_rueda(handle: &ScrollHandle, horizontal: bool) -> f32 {
+    if horizontal {
+        f32::from(handle.offset().x)
+    } else {
+        f32::from(handle.offset().y)
+    }
+}
+
+fn max_rueda(handle: &ScrollHandle, horizontal: bool) -> f32 {
+    if horizontal {
+        f32::from(handle.max_offset().x)
+    } else {
+        f32::from(handle.max_offset().y)
+    }
+}
+
+fn poner_offset_rueda(handle: &ScrollHandle, horizontal: bool, valor: f32) {
+    let actual = handle.offset();
+    if horizontal {
+        handle.set_offset(point(gpui::px(valor), actual.y));
+    } else {
+        handle.set_offset(point(actual.x, gpui::px(valor)));
+    }
+}
+
+fn linea_rueda(lineas: Point<f32>, horizontal: bool) -> f32 {
+    if horizontal && lineas.x.abs() > 0.0 {
+        lineas.x
+    } else {
+        lineas.y
+    }
+}
+
+fn pixeles_rueda(pixeles: Point<Pixels>, horizontal: bool) -> f32 {
+    if horizontal && f32::from(pixeles.x).abs() > 0.0 {
+        f32::from(pixeles.x)
+    } else {
+        f32::from(pixeles.y)
+    }
+}
+
 /// Lienzo invisible que suaviza la rueda del ratón sobre un `ScrollHandle`.
 #[derive(IntoElement)]
 pub struct RuedaSuave {
     id: SharedString,
     handle: ScrollHandle,
+    horizontal: bool,
     respetar_bloqueo: bool,
 }
 
@@ -136,8 +178,15 @@ impl RuedaSuave {
         Self {
             id: id.into(),
             handle,
+            horizontal: false,
             respetar_bloqueo: false,
         }
+    }
+
+    /// Desplaza el eje horizontal con la rueda vertical o el trackpad.
+    pub fn horizontal(mut self) -> Self {
+        self.horizontal = true;
+        self
     }
 
     /// Ignora la rueda mientras haya un modal/menú/orden encima.
@@ -150,6 +199,7 @@ impl RuedaSuave {
 fn programar_frame(
     handle: ScrollHandle,
     estado: Entity<EstadoRueda>,
+    horizontal: bool,
     actual: f32,
     hasta: f32,
     generacion: u64,
@@ -161,7 +211,7 @@ fn programar_frame(
         if snapshot.generacion != generacion || !snapshot.animando {
             return;
         }
-        let actual_ahora = f32::from(handle.offset().y);
+        let actual_ahora = offset_rueda(&handle, horizontal);
         if (actual_ahora - snapshot.ultimo).abs() > TOLERANCIA_RUEDA {
             estado.update(cx, |estado, _| {
                 estado.animando = false;
@@ -170,10 +220,10 @@ fn programar_frame(
             return;
         }
 
-        let maximo = f32::from(handle.max_offset().y).max(0.0);
+        let maximo = max_rueda(&handle, horizontal).max(0.0);
         let destino = hasta.clamp(-maximo, 0.0);
         if cx.reduce_motion() {
-            handle.set_offset(point(handle.offset().x, gpui::px(destino)));
+            poner_offset_rueda(&handle, horizontal, destino);
             estado.update(cx, |estado, _| {
                 estado.ultimo = destino;
                 estado.animando = false;
@@ -184,8 +234,7 @@ fn programar_frame(
         let duracion = MS_SCROLL_SUAVE as f32 / 1000.0;
         let t = (inicio.elapsed().as_secs_f32() / duracion).clamp(0.0, 1.0);
         let y = actual + (destino - actual) * progreso_rueda(t);
-        let x = handle.offset().x;
-        handle.set_offset(point(x, gpui::px(y)));
+        poner_offset_rueda(&handle, horizontal, y);
         estado.update(cx, |estado, _| {
             estado.ultimo = y;
             if t >= 1.0 {
@@ -195,7 +244,16 @@ fn programar_frame(
         window.refresh();
 
         if t < 1.0 {
-            programar_frame(handle.clone(), estado.clone(), actual, hasta, generacion, inicio, window);
+            programar_frame(
+                handle.clone(),
+                estado.clone(),
+                horizontal,
+                actual,
+                hasta,
+                generacion,
+                inicio,
+                window,
+            );
         }
     });
 }
@@ -208,6 +266,7 @@ impl RenderOnce for RuedaSuave {
             |_, _| EstadoRueda::default(),
         );
         let handle = self.handle;
+        let horizontal = self.horizontal;
         let respetar_bloqueo = self.respetar_bloqueo;
         let estado_pintura = estado.clone();
 
@@ -232,6 +291,9 @@ impl RenderOnce for RuedaSuave {
                             if respetar_bloqueo && rueda_bloqueada() {
                                 return;
                             }
+                            if horizontal && max_rueda(&handle_evento, true) <= 0.0 {
+                                return;
+                            }
                             marcar_raton();
                             let ahora = Instant::now();
 
@@ -239,7 +301,7 @@ impl RenderOnce for RuedaSuave {
                             // curva; cada tick nuevo parte del offset actual,
                             // así interrumpe de inmediato una animación previa.
                             if let ScrollDelta::Lines(lineas) = &evento.delta
-                                && es_paso_de_rueda(lineas.y)
+                                && es_paso_de_rueda(linea_rueda(*lineas, horizontal))
                             {
                                 cx.stop_propagation();
                                 estado_evento.update(cx, |estado, _| {
@@ -247,9 +309,9 @@ impl RenderOnce for RuedaSuave {
                                         ahora + Duration::from_millis(MS_BLOQUEO_INERCIA),
                                     );
                                 });
-                                let maximo = f32::from(handle_evento.max_offset().y).max(0.0);
-                                let actual = f32::from(handle_evento.offset().y);
-                                let delta = lineas.y * fu(PASO_RUEDA);
+                                let maximo = max_rueda(&handle_evento, horizontal).max(0.0);
+                                let actual = offset_rueda(&handle_evento, horizontal);
+                                let delta = linea_rueda(*lineas, horizontal) * fu(PASO_RUEDA);
                                 if delta < 0.0 && maximo + actual <= TOLERANCIA_FIN_SCROLL {
                                     return;
                                 }
@@ -280,6 +342,7 @@ impl RenderOnce for RuedaSuave {
                                 programar_frame(
                                     handle_evento.clone(),
                                     estado_evento.clone(),
+                                    horizontal,
                                     actual,
                                     hasta,
                                     generacion,
@@ -304,13 +367,21 @@ impl RenderOnce for RuedaSuave {
                             if bloqueado && !gesto_nuevo {
                                 return;
                             }
-                            let maximo = f32::from(handle_evento.max_offset().y).max(0.0);
-                            let actual = f32::from(handle_evento.offset().y);
-                            let nuevo = offset_con_delta(
-                                actual,
-                                maximo,
-                                delta_inmediato(&evento.delta),
-                            );
+                            let maximo = max_rueda(&handle_evento, horizontal).max(0.0);
+                            let actual = offset_rueda(&handle_evento, horizontal);
+                            let delta = if horizontal {
+                                match &evento.delta {
+                                    ScrollDelta::Pixels(pixeles) => {
+                                        pixeles_rueda(*pixeles, true)
+                                    }
+                                    ScrollDelta::Lines(lineas) => {
+                                        linea_rueda(*lineas, true) * fu(PASO_RUEDA)
+                                    }
+                                }
+                            } else {
+                                delta_inmediato(&evento.delta)
+                            };
+                            let nuevo = offset_con_delta(actual, maximo, delta);
                             let generacion = snapshot.generacion.wrapping_add(1);
                             estado_evento.update(cx, |estado, _| {
                                 estado.animando = false;
@@ -320,8 +391,7 @@ impl RenderOnce for RuedaSuave {
                                 estado.bloqueo_inercia_hasta = None;
                             });
                             if (nuevo - actual).abs() > 0.001 {
-                                let x = handle_evento.offset().x;
-                                handle_evento.set_offset(point(x, gpui::px(nuevo)));
+                                poner_offset_rueda(&handle_evento, horizontal, nuevo);
                                 window.refresh();
                             }
                         },
@@ -421,8 +491,8 @@ pub const MS_GROSOR: u64 = 140;
 /// Duración del fundido de aparición/desaparición.
 pub const MS_FUNDIDO: u64 = 180;
 /// Opacidad del rodillo en reposo.
-const ALFA_REPOSO: f32 = 0.85;
-/// Opacidad del rodillo con el cursor encima o arrastrando.
+const ALFA_REPOSO: f32 = 0.6;
+/// Opacidad del rodillo con el cursor en la franja de la barra o arrastrando.
 const ALFA_ACTIVO: f32 = 1.0;
 
 /// Modo de visibilidad de la barra.
@@ -834,10 +904,10 @@ fn pintar_barra(
     window.set_cursor_style(CursorStyle::Arrow, &hitboxes.franja);
 
     let inner = estado.get();
-    let activo = inner.hover_franja || inner.hover_rodillo || inner.arrastrando;
+    let sobre_franja = inner.hover_franja || inner.arrastrando;
 
     if inner.alfa > 0.001 {
-        let opacidad = if activo { ALFA_ACTIVO } else { ALFA_REPOSO };
+        let opacidad = if sobre_franja { ALFA_ACTIVO } else { ALFA_REPOSO };
         let color = acento.opacity(opacidad);
         let recto = recto_rodillo(bounds, &metricas, inner.grosor);
         window.paint_quad(fill(recto, color).corner_radii(px(inner.grosor / 2.0)));
@@ -1109,6 +1179,66 @@ pub fn sombras_scroll_dinamicas_inset(
     .into_any_element()
 }
 
+/// Sombras laterales del scroll horizontal: funde al color de fondo el
+/// contenido escondido a izquierda y derecha, como las verticales.
+pub fn sombras_scroll_horizontales(handle: ScrollHandle, fondo: Hsla) -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let offset = handle.offset();
+            let maximo = handle.max_offset().x;
+            let ancho_sombra = fu(ALTO_DEGRADADO_SCROLL);
+            let alto = f32::from(bounds.size.height);
+            let izquierda = f32::from(bounds.origin.x);
+            let derecha = izquierda + f32::from(bounds.size.width);
+            let arriba = f32::from(bounds.origin.y);
+            if alto <= 0.0 || ancho_sombra <= 0.0 {
+                return;
+            }
+            let desplazado = f32::from(-offset.x);
+            if desplazado > 0.5 {
+                let alfa = alfa_sombra(desplazado);
+                let region = Bounds::new(
+                    point(gpui::px(izquierda), gpui::px(arriba)),
+                    size(gpui::px(ancho_sombra), gpui::px(alto)),
+                );
+                window.paint_quad(fill(
+                    region,
+                    linear_gradient(
+                        90.0,
+                        linear_color_stop(fondo.opacity(alfa), 0.0),
+                        linear_color_stop(fondo.opacity(0.0), 1.0),
+                    ),
+                ));
+            }
+            let restante = f32::from(maximo + offset.x);
+            if restante > 0.5 {
+                let alfa = alfa_sombra(restante);
+                let region = Bounds::new(
+                    point(
+                        gpui::px(derecha - ancho_sombra),
+                        gpui::px(arriba),
+                    ),
+                    size(gpui::px(ancho_sombra), gpui::px(alto)),
+                );
+                window.paint_quad(fill(
+                    region,
+                    linear_gradient(
+                        90.0,
+                        linear_color_stop(fondo.opacity(0.0), 0.0),
+                        linear_color_stop(fondo.opacity(alfa), 1.0),
+                    ),
+                ));
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
 /// Color de arranque de la sombra superior bajo la barra de título: el mismo
 /// tinte con el que termina la barra, para que el degradado continúe sin corte.
 fn color_sombra_bajo_barra(fondo: Hsla) -> Hsla {
@@ -1245,38 +1375,6 @@ where
     )
 }
 
-/// Lista virtual con `tope_superior` de relleno inicial dentro del contenido
-/// desplazable (los valores que incluyen el alto de la barra de título dejan
-/// el contenido pasar por debajo de ella).
-pub fn lista_virtual_con_tope<R>(
-    id: &'static str,
-    total: usize,
-    handle: &UniformListScrollHandle,
-    tope_superior: f32,
-    reserva_inferior: f32,
-    acento: Hsla,
-    fondo: Hsla,
-    filas: impl Fn(std::ops::Range<usize>, &mut Window, &mut App) -> Vec<R> + 'static,
-) -> Div
-where
-    R: IntoElement + 'static,
-{
-    lista_virtual_con_tope_y_bloqueo(
-        id,
-        total,
-        handle,
-        tope_superior,
-        reserva_inferior,
-        0.0,
-        false,
-        acento,
-        fondo,
-        true,
-        None,
-        filas,
-    )
-}
-
 /// Lista virtualizada para un modal: sin insets y con la rueda activa aunque
 /// el bloqueo global esté puesto por el propio modal.
 pub fn lista_virtual_en_modal<R>(
@@ -1395,11 +1493,22 @@ mod pruebas {
     use super::{
         EstadoBarraInner, Metricas, VisibilidadBarra, alfa_sombra, color_sombra_bajo_barra,
         offset_con_delta, offset_para_arrastre, offset_para_posicion, PasoRueda,
-        delta_inmediato, es_paso_de_rueda, grosor_objetivo, paso_de_rueda,
-        progreso_rueda, recto_rodillo, visible_ahora, ANCHO_ACTIVO, ANCHO_REPOSO,
-        MARGEN_BORDE,
+        delta_inmediato, es_paso_de_rueda, grosor_objetivo, linea_rueda, paso_de_rueda,
+        pixeles_rueda, progreso_rueda, recto_rodillo, visible_ahora, ANCHO_ACTIVO,
+        ANCHO_REPOSO, MARGEN_BORDE,
     };
     use gpui::{Bounds, Point, ScrollDelta, point, px, size};
+
+    #[test]
+    fn la_rueda_horizontal_prefiere_x_y_cae_a_y() {
+        assert_eq!(linea_rueda(point(2.0, -3.0), true), 2.0);
+        assert_eq!(linea_rueda(point(0.0, -3.0), true), -3.0);
+        assert_eq!(linea_rueda(point(2.0, -3.0), false), -3.0);
+        let diagonal = point(px(10.0), px(-4.0));
+        assert_eq!(pixeles_rueda(diagonal, true), 10.0);
+        assert_eq!(pixeles_rueda(point(px(0.0), px(-4.0)), true), -4.0);
+        assert_eq!(pixeles_rueda(diagonal, false), -4.0);
+    }
 
     #[test]
     fn la_sombra_dinamica_crece_con_el_tramo() {

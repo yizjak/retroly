@@ -5,8 +5,8 @@
 //! de la barra de título por el nombre cuando la cabecera queda tapada.
 
 use crate::tema::{
-    ANCHO_MAX_LISTA_PISTAS, LADO_PORTADA, TEXTO_L, TEXTO_S, TEXTO_M, TEXTO_TITULO,
-    alto_titulo_h4,
+    ANCHO_MAX_LISTA_PISTAS, LADO_PORTADA, TEXTO_L, TEXTO_NOMBRE_ARTISTA, TEXTO_S, TEXTO_M,
+    TEXTO_TITULO, alto_titulo_h4,
 };
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
@@ -22,10 +22,11 @@ use gpui::{
     ScrollHandle, SharedString, SpringAnimation, Styled, TextRun, Window, canvas, div,
     ease_out_quint, };
 use crate::comps::tokens::px;
-use crate::comps::controles::{BotonPixelado, BotonRetro, TamanoBoton};
+use crate::comps::controles::BotonPixelado;
 use crate::comps::scroll::{BarraScroll, RuedaSuave, sombra_superior_bajo_barra};
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, a_diseno, familia_titulo, familia_ui, sombra_resplandor_album,
+    ALTO_BARRA_TITULO, AUMENTO_BOTON_PLAY, a_diseno, familia_titulo, familia_ui,
+    sombra_resplandor_album,
 };
 use crate::tema::panel_alt;
 use crate::ui::caratulas::{RADIO_PORTADA, portada, portada_con_marco};
@@ -38,13 +39,13 @@ use crate::ui::reproductor::barra_play::espacio_barra_play;
 use crate::ui::seleccion::{Ambito, ZonaLista};
 use crate::ui::tema::color;
 use crate::ui::categorias::vistas::{
-    MUELLE_HOVER_ACCIONES_ALBUM, anillo_cursor, boton_redondo_tarjeta_album, colores_primario,
-    colores_secundario,
+    MUELLE_HOVER_ACCIONES_ALBUM, anillo_cursor, boton_redondo_reproducir_tarjeta,
+    boton_redondo_tarjeta_album,
 };
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{
-    RUTA_ICONO_EDITAR, RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS, RUTA_ICONO_MEZCLAR,
+    RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS, RUTA_ICONO_MENU, RUTA_ICONO_MEZCLAR,
     RUTA_ICONO_PAUSA, RUTA_ICONO_PLAY,
 };
 use crate::sesion::OrigenCola;
@@ -278,7 +279,7 @@ impl Raiz {
                 .map(|pista| pista.ruta.clone())
                 .unwrap_or_default(),
         );
-        let (etiqueta_boton, icono_boton, etiqueta_ancho) = self.etiqueta_reproducir(
+        let (etiqueta_boton, icono_boton) = self.etiqueta_reproducir(
             self.sonando_desde(origen.clone()),
             cadena(Clave::ComunReproducir),
         );
@@ -287,65 +288,72 @@ impl Raiz {
         let tiene_caratula = caratula.is_some();
         let acciones_extra = usize::from(tiene_caratula);
 
-        let boton_aleatorio = BotonRetro::nuevo(
+        let boton_aleatorio = BotonPixelado::nuevo(
             "reproducir_album_aleatorio",
-            cadena(Clave::ComunAleatorio),
-        )
-        .tamano(TamanoBoton::Sm)
-        .icono(RUTA_ICONO_MEZCLAR)
-        .colores(colores_secundario(&paleta))
-        .foco(focos_accion[acciones_extra].clone())
-        .on_click({
-            let debil = debil.clone();
-            move |_, _, cx| {
-                debil
-                    .update(cx, |this, cx| {
-                        this.reproducir_album_aleatorio(indice_album, cx)
-                    })
-                    .ok();
-            }
-        });
-        let boton_reproducir = BotonRetro::nuevo("reproducir_album", etiqueta_boton)
-            .tamano(TamanoBoton::Sm)
-            .reservar_ancho(etiqueta_ancho)
-            .icono(icono_boton)
-            .colores(colores_primario(&paleta))
-            .foco(if total > 2 {
-                focos_accion[acciones_extra + 1].clone()
-            } else {
-                focos_accion[acciones_extra].clone()
-            })
-            .on_click({
+            RUTA_ICONO_MEZCLAR,
+            true,
+            {
                 let debil = debil.clone();
                 move |_, _, cx| {
                     debil
                         .update(cx, |this, cx| {
-                            this.alternar_reproduccion_album(indice_album, cx)
+                            this.reproducir_album_aleatorio(indice_album, cx)
                         })
                         .ok();
                 }
-            });
+            },
+        )
+        .grande()
+        .redondo(true)
+        .secundario()
+        .paleta(paleta)
+        .foco(focos_accion[acciones_extra].clone())
+        .etiqueta(cadena(Clave::ComunAleatorio))
+        .tooltip();
+        let boton_reproducir = BotonPixelado::nuevo("reproducir_album", icono_boton, true, {
+            let debil = debil.clone();
+            move |_, _, cx| {
+                debil
+                    .update(cx, |this, cx| {
+                        this.alternar_reproduccion_album(indice_album, cx)
+                    })
+                    .ok();
+            }
+        })
+        .grande()
+        .ampliar(AUMENTO_BOTON_PLAY)
+        .redondo(true)
+        .paleta(paleta)
+        .foco(if total > 2 {
+            focos_accion[acciones_extra + 1].clone()
+        } else {
+            focos_accion[acciones_extra].clone()
+        })
+        .etiqueta(etiqueta_boton)
+        .tooltip();
         let bounds_opciones = self.bounds_opciones_album.clone();
         let boton_opciones = div()
             .relative()
             .child(
-                BotonRetro::nuevo("album_opciones", cadena(Clave::ComunOpciones))
-                    .tamano(TamanoBoton::Sm)
-                    .icono(RUTA_ICONO_EDITAR)
-                    .colores(colores_secundario(&paleta))
-                    .foco(if total > 2 {
-                        focos_accion[acciones_extra + 2].clone()
-                    } else {
-                        focos_accion[acciones_extra + 1].clone()
-                    })
-                    .on_click({
-                        let debil = debil.clone();
-                        move |_, _, cx| {
-                            debil
-                                .update(cx, |this, cx| this.alternar_menu_album(cx))
-                                .ok();
-                        }
-                    }),
+                BotonPixelado::nuevo("album_opciones", RUTA_ICONO_MENU, true, {
+                    let debil = debil.clone();
+                    move |_, _, cx| {
+                        debil
+                            .update(cx, |this, cx| this.alternar_menu_album(cx))
+                            .ok();
+                    }
+                })
+                .grande()
+                .redondo(true)
+                .secundario()
+                .paleta(paleta)
+                .foco(if total > 2 {
+                    focos_accion[acciones_extra + 2].clone()
+                } else {
+                    focos_accion[acciones_extra + 1].clone()
+                })
+                .etiqueta(cadena(Clave::ComunOpciones))
+                .tooltip(),
             )
             .child(
                 canvas(
@@ -829,8 +837,8 @@ impl Raiz {
         let LayoutArtista {
             ancho_artista,
             ancho_albumes,
-            columnas_album,
             apilado,
+            ..
         } = self.layout_artista(window);
         let ancho_titulo = if apilado { ancho_albumes } else { ancho_artista };
         let lineas = lineas_titulo_detalle(&nombre_artista, ancho_titulo, window);
@@ -844,7 +852,7 @@ impl Raiz {
         });
 
         let origen = OrigenCola::Artista(artista.to_string());
-        let (etiqueta_boton, icono_boton, _) = self.etiqueta_reproducir(
+        let (etiqueta_boton, icono_boton) = self.etiqueta_reproducir(
             self.sonando_desde(origen.clone()),
             cadena(Clave::ComunReproducir),
         );
@@ -869,10 +877,12 @@ impl Raiz {
             }
         })
         .grande()
+        .ampliar(AUMENTO_BOTON_PLAY)
         .redondo(true)
         .paleta(paleta)
-        .foco(focos_accion[0].clone())
-        .etiqueta(etiqueta_boton);
+        .foco(focos_accion[1].clone())
+        .etiqueta(etiqueta_boton)
+        .tooltip();
         let boton_aleatorio = BotonPixelado::nuevo(
             "aleatorio_artista",
             RUTA_ICONO_MEZCLAR,
@@ -890,11 +900,13 @@ impl Raiz {
             },
         )
         .grande()
+        .ampliar(AUMENTO_BOTON_PLAY)
         .redondo(true)
         .secundario()
         .paleta(paleta)
-        .foco(focos_accion[1].clone())
-        .etiqueta(cadena(Clave::ComunAleatorio));
+        .foco(focos_accion[0].clone())
+        .etiqueta(cadena(Clave::ComunAleatorio))
+        .tooltip();
         let mut acciones = div()
             .flex()
             .flex_wrap()
@@ -903,7 +915,7 @@ impl Raiz {
             .w_full()
             .gap(px(ESPACIO_S));
         if total > 0 {
-            acciones = acciones.child(boton_play).child(boton_aleatorio);
+            acciones = acciones.child(boton_aleatorio).child(boton_play);
         }
 
         let duracion_total: Duration = pistas.iter().map(|pista| pista.duracion).sum();
@@ -912,11 +924,11 @@ impl Raiz {
             meta_partes.push(plural(
                 total_albumes,
                 Clave::TituloAlbumSingular,
-                Clave::TituloAlbumPlural,
+                Clave::CategoriaAlbumes,
             ));
         }
         if total > 0 {
-            meta_partes.push(plural(total, Clave::CancionSingular, Clave::CancionPlural));
+            meta_partes.push(plural(total, Clave::PistaSingular, Clave::PistaPlural));
             meta_partes.push(duracion(duracion_total));
         }
 
@@ -972,8 +984,6 @@ impl Raiz {
             })
             .gap(px(ESPACIO_L));
         if !albumes_indices.is_empty() {
-            let (_, opacidad_albumes, interactiva_albumes) =
-                self.preparar_fundido_rejilla_albumes(columnas_album, total_albumes, cx);
             let album_actual = self.cola.actual().map(|pista| pista.ruta.clone());
             let album_reproduciendo = self.reproduciendo;
             let album_hover = self.album_tarjeta_hover;
@@ -997,8 +1007,8 @@ impl Raiz {
                 if !album.pistas.is_empty() {
                     meta_album.push(plural(
                         album.pistas.len(),
-                        Clave::CancionSingular,
-                        Clave::CancionPlural,
+                        Clave::PistaSingular,
+                        Clave::PistaPlural,
                     ));
                 }
                 let meta_album = meta_album.join(" · ");
@@ -1031,7 +1041,7 @@ impl Raiz {
                 .id(SharedString::from(format!(
                     "artista-album-favorito-{indice_album}"
                 )));
-                let mut boton_reproducir = boton_redondo_tarjeta_album(if sonando_este {
+                let mut boton_reproducir = boton_redondo_reproducir_tarjeta(if sonando_este {
                     RUTA_ICONO_PAUSA
                 } else {
                     RUTA_ICONO_PLAY
@@ -1082,6 +1092,7 @@ impl Raiz {
                     .right(px(ESPACIO_S / 2.0))
                     .flex()
                     .flex_col()
+                    .items_end()
                     .gap(px(ESPACIO_S / 2.0))
                     .child(boton_favorito)
                     .child(boton_reproducir)
@@ -1180,9 +1191,6 @@ impl Raiz {
                             .ok();
                     })
                     .on_click(move |_, _, cx| {
-                        if !interactiva_albumes {
-                            return;
-                        }
                         let origen = bounds_click.get();
                         debil_album
                             .update(cx, |this, cx| {
@@ -1221,7 +1229,7 @@ impl Raiz {
                     .gap(px(ESPACIO_M))
                     .w_full()
                     .child(titulo_seccion_artista(
-                        cadena(Clave::TituloAlbumPlural),
+                        cadena(Clave::CategoriaAlbumes),
                         acento,
                     ))
                     .child(
@@ -1229,7 +1237,6 @@ impl Raiz {
                             .flex()
                             .flex_wrap()
                             .gap(px(ESPACIO_L))
-                            .opacity(opacidad_albumes)
                             .children(tarjetas),
                     ),
             );
@@ -1411,7 +1418,7 @@ impl Raiz {
                 .gap(px(ESPACIO_M))
                 .w_full()
                 .child(titulo_seccion_artista(
-                    cadena(Clave::TituloCancionPlural),
+                    cadena(Clave::TituloPistaPlural),
                     acento,
                 ))
                 .child(estado_detalle_vacio(
@@ -1430,7 +1437,7 @@ impl Raiz {
                 .gap(px(ESPACIO_M))
                 .w_full()
                 .child(titulo_seccion_artista(
-                    cadena(Clave::TituloCancionPlural),
+                    cadena(Clave::TituloPistaPlural),
                     acento,
                 ))
                 .child(lista_pistas)
@@ -1545,7 +1552,7 @@ impl Raiz {
     }
 }
 
-fn capa_vuelo_caratula(
+pub(super) fn capa_vuelo_caratula(
     transicion: &TransicionCaratula,
     capa_rect: Bounds<Pixels>,
     ancho_lateral: f32,
@@ -1673,6 +1680,79 @@ fn capa_vuelo_caratula(
     Some(animada.into_any_element())
 }
 
+/// Vuelo del nombre de una lista sin carátula desde la tarjeta hasta el título
+/// de su página.
+pub(super) fn capa_vuelo_titulo(
+    transicion: &TransicionCaratula,
+    capa_rect: Bounds<Pixels>,
+    ancho_lateral: f32,
+    nombre: &str,
+    color_texto: Hsla,
+) -> Option<AnyElement> {
+    let destino = transicion.rect_destino?;
+    let origen = transicion.origen;
+    let base_x = if f32::from(capa_rect.size.width) > 0.5 {
+        f32::from(capa_rect.origin.x)
+    } else {
+        crate::tema::escalar(ancho_lateral)
+    };
+    let base_y = if f32::from(capa_rect.size.height) > 0.5 {
+        f32::from(capa_rect.origin.y)
+    } else {
+        0.0
+    };
+    let x0 = f32::from(origen.origin.x) - base_x;
+    let y0 = f32::from(origen.origin.y) - base_y;
+    let x1 = f32::from(destino.origin.x) - base_x;
+    let y1 = f32::from(destino.origin.y) - base_y;
+    let w0 = f32::from(origen.size.width);
+    let h0 = f32::from(origen.size.height);
+    let w1 = f32::from(destino.size.width);
+    let h1 = f32::from(destino.size.height);
+    let generacion = transicion.generacion;
+    let tamano_inicio = TEXTO_NOMBRE_ARTISTA;
+    let tamano_final = TEXTO_TITULO;
+    let alto_final = alto_titulo_h4();
+    let nombre = nombre.to_string();
+    let animada = div()
+        .absolute()
+        .left(gpui::px(x0))
+        .top(gpui::px(y0))
+        .w(gpui::px(w0))
+        .h(gpui::px(h0))
+        .overflow_hidden()
+        .font_family(familia_titulo())
+        .font_weight(FontWeight::BOLD)
+        .text_color(color_texto)
+        .text_size(px(tamano_inicio))
+        .line_height(px(alto_final * (tamano_inicio / tamano_final)))
+        .child(
+            div()
+                .w_full()
+                .text_center()
+                .child(nombre),
+        )
+        .with_animation(
+            SharedString::from(format!("titulo_vuelo_{generacion}")),
+            Animation::new(Duration::from_millis(MS_ABRIR_CARATULA))
+                .with_easing(ease_out_quint()),
+            move |el, progreso| {
+                let x = x0 + (x1 - x0) * progreso;
+                let y = y0 + (y1 - y0) * progreso;
+                let w = w0 + (w1 - w0) * progreso;
+                let h = h0 + (h1 - h0) * progreso;
+                let tamano = tamano_inicio + (tamano_final - tamano_inicio) * progreso;
+                el.left(gpui::px(x))
+                    .top(gpui::px(y))
+                    .w(gpui::px(w))
+                    .h(gpui::px(h))
+                    .text_size(px(tamano))
+                    .line_height(px(alto_final * (tamano / tamano_final)))
+            },
+        );
+    Some(animada.into_any_element())
+}
+
 /// Medidas de la página de artista según el ancho disponible.
 pub(crate) struct LayoutArtista {
     pub(crate) ancho_artista: f32,
@@ -1715,7 +1795,7 @@ impl Raiz {
 
 fn titulo_seccion_artista(texto: &'static str, color_texto: Hsla) -> Div {
     div()
-        .font_family(familia_ui())
+        .font_family(familia_titulo())
         .text_size(px(TEXTO_L))
         .font_weight(FontWeight::MEDIUM)
         .text_color(color_texto)

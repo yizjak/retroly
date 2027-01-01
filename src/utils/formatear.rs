@@ -2,7 +2,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::idioma::{Clave, Idioma, actual, texto_en};
+use crate::idioma::{Clave, Idioma, actual, texto_con_en, texto_en};
 
 /// Formatea una duración como `m:ss` u `h:mm:ss`.
 pub fn duracion(d: Duration) -> String {
@@ -71,6 +71,51 @@ pub fn recuento(cantidad: usize) -> String {
         format!("{entero}{sufijo}")
     } else {
         format!("{entero},{decimal}{sufijo}")
+    }
+}
+
+/// Resumen legible de una duración total en el idioma activo: `42 min`,
+/// `1 h 5 min` o `19 h`.
+pub fn duracion_resumen(duracion: Duration) -> String {
+    duracion_resumen_en(duracion, actual())
+}
+
+/// Variante de [`duracion_resumen`] con el idioma explícito, para pruebas.
+fn duracion_resumen_en(duracion: Duration, idioma: Idioma) -> String {
+    let segundos = duracion.as_secs();
+    let horas = segundos / 3600;
+    let minutos = (segundos % 3600) / 60;
+    if horas > 0 {
+        let horas_txt = horas.to_string();
+        if minutos > 0 {
+            let minutos_txt = minutos.to_string();
+            let clave = if horas == 1 {
+                Clave::DuracionHoraMinuto
+            } else {
+                Clave::DuracionHorasMinuto
+            };
+            texto_con_en(
+                clave,
+                &[("{horas}", &horas_txt), ("{minutos}", &minutos_txt)],
+                idioma,
+            )
+        } else {
+            let clave = if horas == 1 {
+                Clave::DuracionHora
+            } else {
+                Clave::DuracionHoras
+            };
+            texto_con_en(clave, &[("{horas}", &horas_txt)], idioma)
+        }
+    } else {
+        // Un segundo o más se redondea a 1 min para no mostrar 0 min.
+        let minutos = if minutos == 0 && segundos > 0 { 1 } else { minutos };
+        let minutos_txt = minutos.to_string();
+        texto_con_en(
+            Clave::DuracionMinuto,
+            &[("{minutos}", &minutos_txt)],
+            idioma,
+        )
     }
 }
 
@@ -224,7 +269,8 @@ pub fn plural_en(
 #[cfg(test)]
 mod pruebas {
     use super::{
-        dia_local, duracion_escaneo, frecuencia_khz, plural_en, recuento, tamano_archivo,
+        dia_local, duracion_escaneo, duracion_resumen_en, frecuencia_khz, plural_en, recuento,
+        tamano_archivo,
     };
     use crate::idioma::{Clave, Idioma};
     use std::time::Duration;
@@ -247,6 +293,29 @@ mod pruebas {
         assert_eq!(duracion_escaneo(Duration::from_secs(60)), "1min");
         assert_eq!(duracion_escaneo(Duration::from_secs(100)), "1min 40s");
         assert_eq!(duracion_escaneo(Duration::from_secs(3_661)), "61min 1s");
+    }
+
+    #[test]
+    fn formatea_la_duracion_resumida() {
+        let es = |segundos| duracion_resumen_en(Duration::from_secs(segundos), Idioma::Espanol);
+        assert_eq!(es(0), "0 min");
+        assert_eq!(es(42), "1 min");
+        assert_eq!(es(42 * 60), "42 min");
+        assert_eq!(es(3600), "1 h");
+        assert_eq!(es(3600 + 5 * 60), "1 h 5 min");
+        assert_eq!(es(19 * 3600), "19 h");
+
+        let en = |segundos| duracion_resumen_en(Duration::from_secs(segundos), Idioma::Ingles);
+        assert_eq!(en(42), "1min");
+        assert_eq!(en(42 * 60), "42min");
+        assert_eq!(en(3600), "1hr");
+        assert_eq!(en(3600 + 5 * 60), "1hr 5min");
+        assert_eq!(en(19 * 3600), "19hrs");
+
+        let zh = |segundos| duracion_resumen_en(Duration::from_secs(segundos), Idioma::Chino);
+        assert_eq!(zh(42 * 60), "42分钟");
+        assert_eq!(zh(3600 + 5 * 60), "1小时5分钟");
+        assert_eq!(zh(19 * 3600), "19小时");
     }
 
     #[test]
@@ -294,8 +363,24 @@ mod pruebas {
             "1 track"
         );
         assert_eq!(
-            plural_en(2, Clave::CancionSingular, Clave::CancionPlural, Idioma::Ingles),
-            "2 songs"
+            plural_en(2, Clave::PistaSingular, Clave::PistaPlural, Idioma::Ingles),
+            "2 tracks"
+        );
+        assert_eq!(
+            plural_en(1, Clave::ItemSingular, Clave::ItemPlural, Idioma::Espanol),
+            "1 elemento"
+        );
+        assert_eq!(
+            plural_en(2, Clave::ItemSingular, Clave::ItemPlural, Idioma::Espanol),
+            "2 elementos"
+        );
+        assert_eq!(
+            plural_en(1, Clave::ItemSingular, Clave::ItemPlural, Idioma::Ingles),
+            "1 item"
+        );
+        assert_eq!(
+            plural_en(2, Clave::ItemSingular, Clave::ItemPlural, Idioma::Ingles),
+            "2 items"
         );
     }
 }
