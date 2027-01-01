@@ -113,7 +113,7 @@ fijar_dir_target() {
 # símbolos PDB y temporales del AppImage; conserva la caché release.
 limpiar_target() {
     rm -rf "$DIR_TARGET/debug" "$DIR_TARGET/flycheck0" \
-        "$REPO/target/appimage/AppDir" "$REPO/target/appimage/retroly.desktop" \
+        "$REPO/target/appimage/AppDir" "$REPO/target/appimage/io.github.yizjak.Retroly.desktop" \
         "$REPO/target/appimage/retroly.png"
     if [ -d "$DIR_TARGET" ]; then
         find "$DIR_TARGET" -maxdepth 1 -type f \

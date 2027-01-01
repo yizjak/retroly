@@ -213,7 +213,7 @@ Tipos:
 - **Rutina**: borra `target/debug`, `target/flycheck0`, los archivos sueltos de
   la raíz de `target` (salvo `.rustc_info.json`/`CACHEDIR.TAG`), todos los
   `*.pdb` de `target/release` y los temporales del AppImage
-  (`target/appimage/{AppDir,retroly.desktop,retroly.png}`). Conserva la caché de
+  (`target/appimage/{AppDir,io.github.yizjak.Retroly.desktop,retroly.png}`). Conserva la caché de
   compilación release y `target/appimage/herramientas`; en Linux respeta
   `CARGO_TARGET_DIR`.
 - **Máxima**: ejecuta `cargo clean` y borra todo `target/`.
