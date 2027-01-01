@@ -12,11 +12,15 @@ pub mod energia;
 pub mod enlace;
 pub mod formatear;
 pub mod guardar;
+#[cfg(windows)]
+pub mod instalador;
 pub mod instancia;
 #[cfg(target_os = "linux")]
 pub mod mpris;
 pub mod observador;
 pub mod persistencia;
+#[cfg(windows)]
+pub mod registro;
 pub mod seleccionar;
 pub mod ventana;
 pub mod ventana_comun;

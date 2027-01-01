@@ -10,7 +10,7 @@ use gpui::{
     Animation, AnimationExt as _, App, ClickEvent, Font, Hsla, IntoElement,
     ParentElement, RenderOnce, SharedString, Styled, TextRun, Window, div, ease_out_quint, relative,
 };
-use crate::comps::tokens::{a_diseno, px};
+use crate::comps::tokens::px;
 use gpui::prelude::*;
 
 use crate::comps::tokens::{
@@ -20,6 +20,9 @@ use crate::comps::tokens::{
 const MS_INICIO_MARQUESINA: u64 = 1200;
 const MS_PASO_MARQUESINA: u64 = 130;
 const MS_FIN_MARQUESINA: u64 = 2000;
+/// Frames por segundo de la marquesina: avanza por pasos, no hace falta
+/// repintar al refresco del monitor.
+const FPS_MARQUESINA: f32 = 8.0;
 
 /// Texto de una línea que se desplaza a saltos cuando no cabe en su hueco.
 #[derive(IntoElement)]
@@ -86,6 +89,30 @@ impl RenderOnce for Marquesina {
         } else {
             FAMILIA_UI.into()
         };
+        // Tarjetas y filas montan muchas marquesinas inactivas (solo truncadas):
+        // no miden el texto hasta que se activan.
+        if !self.activa
+            && !self.centrada
+            && let Some(ancho) = self.ancho
+        {
+            return div()
+                .flex()
+                .items_center()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_size(px(self.tamano))
+                .text_color(self.color)
+                .font_family(familia)
+                .w(px(ancho))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .child(self.texto),
+                );
+        }
         let run = TextRun {
             len: self.texto.len(),
             font: Font {
@@ -103,7 +130,10 @@ impl RenderOnce for Marquesina {
             std::slice::from_ref(&run),
             None,
         );
-        let ancho_texto = a_diseno(f32::from(layout.width));
+        // `layout` se midió al tamaño escalado uniforme vigente: se devuelve a
+        // unidades de diseño del mismo espacio para no aplicar la escala dos veces.
+        let ancho_texto = f32::from(layout.width)
+            / (crate::tema::escala_ui() * crate::tema::escala_uniforme());
         let ancho_visible = match (self.ancho, self.ancho_max) {
             (Some(ancho), _) => ancho,
             (None, Some(max)) if max > 0.5 => ancho_texto.min(max),
@@ -175,7 +205,9 @@ impl RenderOnce for Marquesina {
                 .child(self.texto.clone())
                 .with_animation(
                     id,
-                    Animation::new(Duration::from_millis(total)).repeat(),
+                    Animation::new(Duration::from_millis(total))
+                        .repeat()
+                        .with_max_fps(FPS_MARQUESINA),
                     move |el, progreso| {
                         let t = progreso * total as f32;
                         let avance = if t < MS_INICIO_MARQUESINA as f32 {

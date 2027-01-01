@@ -29,6 +29,8 @@ const EJECUTABLE: &str = "Retroly.exe";
 /// Extensiones que se asocian (lista única del escáner).
 #[cfg(windows)]
 use crate::coleccion::escaner::EXTENSIONES;
+#[cfg(windows)]
+use crate::utils::registro;
 /// Ruta de `Capabilities` dentro de `HKCU`.
 #[cfg(windows)]
 const RUTA_CAPABILITIES: &str = "Software\\Retroly\\Capabilities";
@@ -287,19 +289,19 @@ pub fn quitar() {
         format!("Software\\Classes\\Applications\\{EJECUTABLE}"),
         RUTA_CAPABILITIES.to_string(),
     ] {
-        borrar_clave(&ruta);
+        registro::borrar_clave(&ruta);
     }
 
     // Quita el ProgID de los OpenWithProgids de cada extensión.
     for extension in EXTENSIONES {
-        borrar_valor(
+        registro::borrar_valor(
             &format!("Software\\Classes\\.{extension}\\OpenWithProgids"),
             PROGID,
         );
     }
 
     // Quita RegisteredApplications\Retroly.
-    borrar_valor("Software\\RegisteredApplications", APP_REGISTRO);
+    registro::borrar_valor("Software\\RegisteredApplications", APP_REGISTRO);
 
     notificar_cambio();
 }
@@ -349,67 +351,19 @@ fn ruta_ejecutable(ruta: &std::path::Path) -> String {
     texto.strip_prefix(r"\\?\").unwrap_or(&texto).to_string()
 }
 
-/// Comprueba el estado de una llamada al registro.
-#[cfg(windows)]
-fn comprobar(estado: windows::Win32::Foundation::WIN32_ERROR) -> anyhow::Result<()> {
-    if estado == windows::Win32::Foundation::ERROR_SUCCESS {
-        Ok(())
-    } else {
-        Err(anyhow::anyhow!("registro de Windows: error {}", estado.0))
-    }
-}
-
-/// Crea (o abre) una clave `HKCU` y la devuelve lista para escribir.
-#[cfg(windows)]
-fn crear_clave(ruta: &str) -> anyhow::Result<windows::Win32::System::Registry::HKEY> {
-    use windows::core::HSTRING;
-    use windows::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_NON_VOLATILE, RegCreateKeyExW,
-    };
-
-    let mut clave = HKEY::default();
-    let ruta_h = HSTRING::from(ruta);
-    let clase_h = HSTRING::new();
-
-    let estado = unsafe {
-        RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            &ruta_h,
-            None,
-            &clase_h,
-            REG_OPTION_NON_VOLATILE,
-            KEY_WRITE,
-            None,
-            &mut clave,
-            None,
-        )
-    };
-    comprobar(estado)?;
-    Ok(clave)
-}
-
 /// Escribe un valor `REG_SZ`; `nombre` `None` escribe el valor `(Default)`.
 /// Devuelve `true` solo si el valor cambió (no reescribe si ya coincide).
 #[cfg(windows)]
 fn escribir_sz(ruta: &str, nombre: Option<&str>, valor: &str) -> anyhow::Result<bool> {
-    use windows::core::HSTRING;
-    use windows::Win32::System::Registry::{REG_SZ, RegCloseKey, RegSetValueExW};
+    use windows::Win32::System::Registry::REG_SZ;
 
-    if leer_valor(ruta, nombre.unwrap_or(""))
-        .is_some_and(|(tipo, datos)| tipo == REG_SZ && texto_utf16(&datos).as_deref() == Some(valor))
-    {
+    let nombre = nombre.unwrap_or("");
+    if registro::leer_datos(ruta, nombre).is_some_and(|(tipo, datos)| {
+        tipo == REG_SZ && registro::texto_utf16(&datos).as_deref() == Some(valor)
+    }) {
         return Ok(false);
     }
-
-    let clave = crear_clave(ruta)?;
-    let nombre_h = HSTRING::from(nombre.unwrap_or(""));
-    let datos = bytes_utf16(valor);
-
-    let estado = unsafe { RegSetValueExW(clave, &nombre_h, None, REG_SZ, Some(datos.as_slice())) };
-    unsafe {
-        let _ = RegCloseKey(clave);
-    }
-    comprobar(estado)?;
+    registro::escribir_sz(ruta, nombre, valor).map_err(anyhow::Error::msg)?;
     Ok(true)
 }
 
@@ -419,126 +373,11 @@ fn escribir_sz(ruta: &str, nombre: Option<&str>, valor: &str) -> anyhow::Result<
 /// importa la existencia del nombre. Devuelve `true` si lo creó.
 #[cfg(windows)]
 fn escribir_vacio(ruta: &str, nombre: &str) -> anyhow::Result<bool> {
-    use windows::core::HSTRING;
-    use windows::Win32::System::Registry::{REG_NONE, RegCloseKey, RegSetValueExW};
-
-    if leer_valor(ruta, nombre).is_some() {
+    if registro::leer_datos(ruta, nombre).is_some() {
         return Ok(false);
     }
-
-    let clave = crear_clave(ruta)?;
-    let nombre_h = HSTRING::from(nombre);
-
-    let estado = unsafe { RegSetValueExW(clave, &nombre_h, None, REG_NONE, None) };
-    unsafe {
-        let _ = RegCloseKey(clave);
-    }
-    comprobar(estado)?;
+    registro::escribir_vacio(ruta, nombre).map_err(anyhow::Error::msg)?;
     Ok(true)
-}
-
-/// Lee un valor `HKCU` (tipo y bytes) sin crear claves ni tocarlas.
-#[cfg(windows)]
-fn leer_valor(ruta: &str, nombre: &str) -> Option<(windows::Win32::System::Registry::REG_VALUE_TYPE, Vec<u8>)> {
-    use windows::core::HSTRING;
-    use windows::Win32::Foundation::ERROR_SUCCESS;
-    use windows::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
-    };
-
-    let mut clave = HKEY::default();
-    let ruta_h = HSTRING::from(ruta);
-    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &ruta_h, None, KEY_QUERY_VALUE, &mut clave) }
-        != ERROR_SUCCESS
-    {
-        return None;
-    }
-
-    let nombre_h = HSTRING::from(nombre);
-    let mut tipo = windows::Win32::System::Registry::REG_VALUE_TYPE::default();
-    let mut longitud = 0u32;
-    let estado = unsafe {
-        RegQueryValueExW(clave, &nombre_h, None, Some(&mut tipo), None, Some(&mut longitud))
-    };
-    if estado != ERROR_SUCCESS {
-        unsafe {
-            let _ = RegCloseKey(clave);
-        }
-        return None;
-    }
-
-    let mut datos = vec![0u8; longitud as usize];
-    let estado = unsafe {
-        RegQueryValueExW(
-            clave,
-            &nombre_h,
-            None,
-            Some(&mut tipo),
-            Some(datos.as_mut_ptr()),
-            Some(&mut longitud),
-        )
-    };
-    unsafe {
-        let _ = RegCloseKey(clave);
-    }
-    if estado != ERROR_SUCCESS {
-        return None;
-    }
-    datos.truncate(longitud as usize);
-    Some((tipo, datos))
-}
-
-/// Decodifica un `REG_SZ` en UTF-16 little-endian sin el terminador nulo.
-#[cfg(windows)]
-fn texto_utf16(datos: &[u8]) -> Option<String> {
-    if datos.len() % 2 != 0 {
-        return None;
-    }
-    let unidades: Vec<u16> = datos
-        .chunks_exact(2)
-        .map(|par| u16::from_le_bytes([par[0], par[1]]))
-        .collect();
-    let fin = unidades
-        .iter()
-        .rposition(|&unidad| unidad != 0)
-        .map_or(0, |indice| indice + 1);
-    String::from_utf16(&unidades[..fin]).ok()
-}
-
-/// Borra una clave completa (con sus subclaves y valores).
-#[cfg(windows)]
-fn borrar_clave(ruta: &str) {
-    use windows::core::HSTRING;
-    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
-
-    let ruta_h = HSTRING::from(ruta);
-    unsafe {
-        let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &ruta_h);
-    }
-}
-
-/// Borra un valor concreto de una clave existente (ignora si no existe).
-#[cfg(windows)]
-fn borrar_valor(ruta: &str, nombre: &str) {
-    use windows::core::HSTRING;
-    use windows::Win32::Foundation::ERROR_SUCCESS;
-    use windows::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_WRITE, RegCloseKey, RegDeleteValueW, RegOpenKeyExW,
-    };
-
-    let mut clave = HKEY::default();
-    let ruta_h = HSTRING::from(ruta);
-
-    let abierto = unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, &ruta_h, None, KEY_WRITE, &mut clave) };
-    if abierto != ERROR_SUCCESS {
-        return;
-    }
-
-    let nombre_h = HSTRING::from(nombre);
-    unsafe {
-        let _ = RegDeleteValueW(clave, &nombre_h);
-        let _ = RegCloseKey(clave);
-    }
 }
 
 /// Abre un URI con `ShellExecuteW`; `true` si el shell lo lanzó.
@@ -566,19 +405,9 @@ fn shell_open(uri: &str) -> bool {
     resultado.0 as isize > 32
 }
 
-/// UTF-16 little-endian terminado en cero, como bytes para `RegSetValueExW`.
-#[cfg(windows)]
-fn bytes_utf16(texto: &str) -> Vec<u8> {
-    texto
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .flat_map(|unidad| unidad.to_le_bytes())
-        .collect()
-}
-
 #[cfg(all(test, windows))]
 mod tests {
-    use super::{bytes_utf16, texto_utf16};
+    use crate::utils::registro::{bytes_utf16, texto_utf16};
 
     #[test]
     fn texto_utf16_redondea_y_descarta_terminador() {

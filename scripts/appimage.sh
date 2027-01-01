@@ -67,6 +67,25 @@ Categories=AudioVideo;Audio;Player;
 StartupWMClass=Retroly
 EOF
 
+# Metadatos AppStream (appimagetool avisa si faltan).
+mkdir -p "$APPDIR/usr/share/metainfo"
+cat > "$APPDIR/usr/share/metainfo/retroly.appdata.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>retroly.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <name>Retroly</name>
+  <summary>Reproductor de música retro-futurista</summary>
+  <description>
+    <p>Reproductor de música retro-futurista con interfaz pixelada, casete 2.5D, letras sincronizadas y paleta extraída de la carátula.</p>
+  </description>
+  <url type="homepage">https://github.com/yizjak/retroly</url>
+  <launchable type="desktop-id">retroly.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+</component>
+EOF
+
 export APPIMAGE_EXTRACT_AND_RUN=1
 
 # linuxdeploy copia el binario, el .desktop y el icono, y arrastra las

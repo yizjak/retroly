@@ -10,34 +10,143 @@ use crate::tema::{
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, BoxShadow, ClickEvent, Div, FocusHandle,
-    IntoElement, ParentElement, SharedString, Stateful, Styled, Window, div, ease_out_quint,
-    point, rgba,
+    Animation, AnimationExt as _, AnyElement, App, Bounds, BoxShadow, ClickEvent, Div, Element,
+    ElementId, FocusHandle, GlobalElementId, InspectorElementId, IntoElement, LayoutId,
+    ParentElement, Pixels, SharedString, Stateful, Styled, Window, div, ease_out_quint, point,
+    rgba,
 };
 use crate::comps::tokens::{a_diseno, px};
 
 use crate::comps::controles::{BotonPixelado, BotonRetro, ColoresBoton, TamanoBoton};
 use crate::comps::pintura::silueta_pixelada;
 use crate::comps::tokens::{
-    MS_ANIMACION_MENU, MS_CIERRE_MENU, RECORTE_MODAL, acento, familia_titulo, familia_ui, panel,
-    texto, texto_tenue,
+    MS_ANIMACION_MENU, MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, RECORTE_MODAL, familia_titulo,
+    familia_ui, panel, texto, texto_tenue,
 };
 use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{RUTA_ICONO_ELIMINAR, RUTA_ICONO_QUITAR};
 
 /// Duración de la animación de entrada y salida de los modales.
 pub const MS_ANIMACION_MODAL: u64 = 160;
-/// Escala inicial del cuadro modal al abrir y al terminar de cerrar.
-const ESCALA_MODAL_INICIAL: f32 = 0.8;
+/// Escala inicial del modal al abrir y final al cerrar: toda la superficie se
+/// escala de forma uniforme (medidas de diseño) desde el centro.
+const ESCALA_MODAL_INICIAL: f32 = 0.94;
+
+/// Envoltorio que aplica una escala uniforme de diseño a su hijo en layout,
+/// prepaint y paint (para estilos ya construidos y filas virtuales diferidas).
+pub struct EscalaUniforme {
+    escala: f32,
+    hijo: AnyElement,
+}
+
+impl EscalaUniforme {
+    pub fn nueva(escala: f32, hijo: impl IntoElement) -> Self {
+        Self {
+            escala: escala.clamp(0.0, 1.0),
+            hijo: hijo.into_any_element(),
+        }
+    }
+}
+
+impl Element for EscalaUniforme {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let layout = crate::tema::con_escala_uniforme(self.escala, || {
+            self.hijo.request_layout(window, cx)
+        });
+        (layout, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        crate::tema::con_escala_uniforme(self.escala, || {
+            self.hijo.prepaint(window, cx);
+        })
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        crate::tema::con_escala_uniforme(self.escala, || {
+            self.hijo.paint(window, cx);
+        })
+    }
+}
+
+/// Escala uniforme (0.94↔1) del modal `id` en el render actual; `id` incluye
+/// la generación y cambia al abrir/cerrar, reiniciando el reloj.
+pub fn escala_animacion_modal(
+    id: impl Into<SharedString>,
+    cerrando: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> f32 {
+    let id: SharedString = id.into();
+    let inicio = window
+        .use_keyed_state(
+            SharedString::from(format!("modal_escala_reloj:{id}")),
+            cx,
+            |_, _| Rc::new(Cell::new(None::<Instant>)),
+        )
+        .read(cx)
+        .clone();
+    if cx.reduce_motion() {
+        inicio.set(Some(cx.background_executor().now()));
+        return if cerrando { ESCALA_MODAL_INICIAL } else { 1.0 };
+    }
+    let ahora = cx.background_executor().now();
+    let desde = inicio.get().unwrap_or_else(|| {
+        inicio.set(Some(ahora));
+        ahora
+    });
+    let duracion = Duration::from_millis(MS_ANIMACION_MODAL).as_secs_f32();
+    let t = (ahora.saturating_duration_since(desde).as_secs_f32() / duracion).clamp(0.0, 1.0);
+    let ease = ease_out_cubic(t);
+    let avance = if cerrando { 1.0 - ease } else { ease };
+    ESCALA_MODAL_INICIAL + (1.0 - ESCALA_MODAL_INICIAL) * avance
+}
+
+/// Curva de la animación de escala/opacidad de los modales.
+fn ease_out_cubic(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
 /// Margen entre el panel de un modal y los bordes de la ventana.
 pub const MARGEN_MODAL: f32 = ESPACIO_L;
-/// Grosor del resalte superior del panel modal.
-const GROSOR_RESALTE_MODAL: f32 = 2.0;
-
 /// Velo estándar de los modales.
 pub fn velo_modal() -> gpui::Hsla {
     rgba(0x00000099).into()
@@ -125,13 +234,9 @@ enum ModoDespliegue {
     Vertical { desde_abajo: bool },
 }
 
-/// Despliega un panel con una máscara que crece desde `caja.esquina`.
-///
-/// El panel debe llevar su chrome completo (fondo, borde, radio y sombra) y un
-/// único hijo de tamaño natural fijo: la sombra queda en la caja exterior, que
-/// también recorta, y el contenido no se recoloca mientras dura la animación.
-/// El alto real del hijo se mide y se usa como tope de la máscara. Al cerrar,
-/// mantiene el tamaño y se funde en `MS_CIERRE_MENU`.
+/// Despliega un panel con una máscara que crece desde `caja.esquina`. El panel
+/// lleva su chrome completo y un único hijo de tamaño fijo; la caja exterior
+/// recorta, sombrea y usa el alto medido como tope.
 #[allow(clippy::too_many_arguments)]
 pub fn panel_desplegable(
     panel: Div,
@@ -319,19 +424,6 @@ fn panel_desplegable_modo(
         .into_any_element()
 }
 
-/// Resalte superior del panel modal, apartado de los escalones de la silueta.
-fn resalte_modal(acento_color: gpui::Hsla) -> Div {
-    div()
-        .absolute()
-        .top_0()
-        .left(px(RECORTE_MODAL))
-        .right(px(RECORTE_MODAL))
-        .h(px(GROSOR_RESALTE_MODAL))
-        .rounded_full()
-        .bg(acento_color)
-        .opacity(0.5)
-}
-
 /// Avance del scroll en el que el título grande termina de ocultarse.
 const LIMITE_TITULO_PARALLAX: f32 = 64.0;
 /// Fracción del scroll que acompaña al título (efecto parallax).
@@ -444,20 +536,10 @@ impl TituloParallax {
     }
 }
 
-/// Panel base de un modal: silueta pixelada del tema, resalte de acento y sombra.
-///
-/// El resalte usa el acento del tema; las vistas con paleta propia usan
-/// [`panel_modal_con_acento`].
-pub fn panel_modal() -> Div {
-    panel_modal_con_acento(acento())
-}
-
-/// Panel modal con el resalte teñido con el acento de la vista que lo abre.
-///
-/// El alto se limita al hueco útil de la ventana (`max_h_full`), así el panel
-/// se encoge con la ventana en vez de desbordarla; cada vista con un tope menor
-/// lo acota con [`alto_modal`].
-pub fn panel_modal_con_acento(acento_color: gpui::Hsla) -> Div {
+/// Panel modal, con el alto limitado al hueco útil de la ventana
+/// (`max_h_full`), así el panel se encoge con la ventana en vez de desbordarla;
+/// cada vista con un tope menor lo acota con [`alto_modal`].
+pub fn panel_modal_con_acento(_acento_color: gpui::Hsla) -> Div {
     div()
         .relative()
         .flex()
@@ -469,7 +551,6 @@ pub fn panel_modal_con_acento(acento_color: gpui::Hsla) -> Div {
         .min_h(px(0.0))
         .overflow_hidden()
         .child(silueta_pixelada(panel(), RECORTE_MODAL))
-        .child(resalte_modal(acento_color))
         .text_color(texto())
         .font_family(familia_ui())
         .shadow(vec![BoxShadow {
@@ -502,13 +583,13 @@ pub enum FondoModal {
     Fijo,
 }
 
-/// Overlay absoluto de un modal con velo y panel fundidos en 160 ms.
+/// Overlay absoluto de un modal con velo y panel fundidos y escalados de forma
+/// uniforme en `MS_ANIMACION_MODAL`.
 ///
 /// `id` debe incluir la generación de la animación para que GPUI la reinicie
-/// en cada apertura y cierre. Con movimiento reducido GPUI salta al estado
-/// final. GPUI 0.3 no expone `scale`/transformaciones en
-/// `Styled`: la escala 0.8→1 queda como limitación y aquí solo
-/// se anima la opacidad; no se simula con cambios de layout por frame.
+/// en cada apertura y cierre; el panel debe construirse con la misma escala
+/// (`escala_animacion_modal`). Con movimiento reducido GPUI salta al estado
+/// final.
 pub fn modal_animado(
     id: impl Into<SharedString>,
     cerrando: bool,
@@ -529,22 +610,9 @@ pub fn modal_animado_con_fondo(
     cx: &mut App,
 ) -> Stateful<Div> {
     let id: SharedString = id.into();
-    // GPUI 0.3 no expone transformaciones de escala en `div`: se aproxima
-    // escalando el hueco que ocupa el panel (tamaño natural × factor) y
-    // animando también la opacidad, como la escala 0.8→1 del modal.
-    let natural = window
-        .use_keyed_state(
-            SharedString::from(format!("modal_escala:{id}")),
-            cx,
-            |_, _| Rc::new(Cell::new(None::<gpui::Size<gpui::Pixels>>)),
-        )
-        .read(cx)
-        .clone();
-    let natural_medida = Rc::clone(&natural);
-    let natural_escala = Rc::clone(&natural);
+    let escala = escala_animacion_modal(id.clone(), cerrando, window, cx);
     let duracion = Animation::new(Duration::from_millis(MS_ANIMACION_MODAL))
-        .with_easing(ease_out_quint());
-    let duracion_escala = duracion.clone();
+        .with_easing(ease_out_cubic);
     let velo: AnyElement = match fondo {
         FondoModal::Animado => div()
             .absolute()
@@ -587,37 +655,7 @@ pub fn modal_animado_con_fondo(
                 .max_h_full()
                 .min_w(px(0.0))
                 .min_h(px(0.0))
-                .on_children_prepainted(move |bounds, _, _| {
-                    if natural_medida.get().is_none()
-                        && let Some(bounds) = bounds.first()
-                        && f32::from(bounds.size.width) > 0.5
-                        && f32::from(bounds.size.height) > 0.5
-                    {
-                        natural_medida.set(Some(bounds.size));
-                    }
-                })
-                .child(panel)
-                .with_animation(
-                    SharedString::from(format!("{id}:escala")),
-                    duracion_escala,
-                    move |el, progreso| {
-                        let avance = if cerrando { 1.0 - progreso } else { progreso };
-                        // Al terminar la apertura se devuelve el tamaño natural
-                        // actual: conservar el medido al montar impedía que el
-                        // panel encogiera con la ventana y respetara el margen.
-                        if !cerrando && avance >= 1.0 - 1e-4 {
-                            return el;
-                        }
-                        let escala =
-                            ESCALA_MODAL_INICIAL + (1.0 - ESCALA_MODAL_INICIAL) * avance;
-                        if let Some(size) = natural_escala.get() {
-                            el.w(gpui::px(f32::from(size.width) * escala))
-                                .h(gpui::px(f32::from(size.height) * escala))
-                        } else {
-                            el
-                        }
-                    },
-                ),
+                .child(EscalaUniforme::nueva(escala, panel)),
         )
         .with_animation(
             SharedString::from(format!("{id}:cuadro")),
@@ -648,6 +686,16 @@ pub fn espera_animacion_modal(reduce_motion: bool) -> Duration {
     }
 }
 
+/// Espera para desmontar un menú o popup tras iniciar su cierre. Con
+/// movimiento reducido se desmonta en el acto, igual que los modales.
+pub fn espera_cierre_menu(reduce_motion: bool) -> Duration {
+    if reduce_motion {
+        Duration::ZERO
+    } else {
+        Duration::from_millis(MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU)
+    }
+}
+
 /// Pista «Esc» junto a la X de un modal.
 pub fn caja_cierre_modal(cierre: impl IntoElement) -> Div {
     div()
@@ -668,7 +716,7 @@ pub fn caja_cierre_modal(cierre: impl IntoElement) -> Div {
 ///
 /// Sin tooltip: la X es inequívoca y la etiqueta accesible se
 /// conserva para el lector de pantalla. Sigue la paleta de la vista del modal
-/// (glifo y hover); Ajustes le pasa la paleta del tema por defecto.
+/// (glifo y hover).
 pub fn boton_cerrar_modal(
     id: impl Into<SharedString>,
     etiqueta: impl Into<SharedString>,

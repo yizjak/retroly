@@ -1,5 +1,6 @@
 //! Colores, paletas y tema activo sin dependencia del framework de UI.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::ajustes::{EscalaInterfaz, TemaAplicacion};
@@ -38,10 +39,12 @@ pub const ESPACIO_L: f32 = 16.0;
 pub const TEXTO_S: f32 = 12.0;
 /// Texto base de filas, tarjetas, opciones, cuerpo, etiquetas, campos y botones.
 pub const TEXTO_M: f32 = 14.0;
+/// Nombre de artista en las tarjetas circulares de la categoría Artistas.
+pub const TEXTO_NOMBRE_ARTISTA: f32 = 16.0;
 /// Cabeceras de modal, rótulos parallax, título de mini/casete y énfasis.
 pub const TEXTO_L: f32 = 18.0;
 /// Título de detalle, Bienvenida e inmersiva.
-pub const TEXTO_TITULO: f32 = 24.0;
+pub const TEXTO_TITULO: f32 = 26.0;
 /// Factor de interlineado de los títulos dot-matrix (detalle, modales,
 /// parallax y Bienvenida).
 pub const INTERLINEADO_TITULO: f32 = 1.05;
@@ -86,9 +89,6 @@ pub const ICONO_M: f32 = 16.0;
 /// Iconos grandes: filas del sidebar, controles de la mini, botones de texto
 /// con icono y demás usos destacados.
 pub const ICONO_L: f32 = 18.0;
-/// Controles de reproducción centrales (anterior, play/pausa/aleatorio y
-/// siguiente) de la barra y la inmersiva.
-pub const ICONO_REP: f32 = 22.0;
 /// Margen entre el glifo y el borde de la opción pulsable que lo delimita.
 pub const MARGEN_ICONO: f32 = 5.0;
 /// Margen del botón pequeño (14 + 2×4 = 22).
@@ -108,9 +108,9 @@ pub const RELLENO_BOTON_SM: f32 = 10.0;
 pub const RELLENO_BOTON_MD: f32 = 12.0;
 /// Alto estándar de un campo de texto de formulario.
 pub const ALTO_CAMPO: f32 = 34.0;
-/// Alto del campo compacto de porcentaje (barra y mini).
+/// Alto del campo compacto de porcentaje (barra, mini e inmersiva).
 pub const ALTO_CAMPO_COMPACTO: f32 = 20.0;
-/// Ancho del campo compacto de porcentaje (mini e inmersiva): tres dígitos.
+/// Ancho del campo compacto de porcentaje (mini): tres dígitos.
 pub const ANCHO_CAMPO_PORCENTAJE: f32 = 40.0;
 /// Medida pequeña (botones de ventana y extremos de la línea de seek): 14 + 2×4.
 pub const LADO_BOTON_ICONO_PEQUENO: f32 = ICONO_S + MARGEN_ICONO_PEQUENO * 2.0;
@@ -126,8 +126,6 @@ pub const ALTO_INSIGNIA: f32 = 22.0;
 pub const LADO_PORTADA_LISTA: f32 = 32.0;
 /// Medida grande (icono L): 18 + 2×6 = 30.
 pub const LADO_BOTON_ICONO_GRANDE: f32 = ICONO_L + MARGEN_ICONO_GRANDE * 2.0;
-/// Medida de los controles de reproducción (icono REP): 22 + 2×6 = 34.
-pub const LADO_BOTON_ICONO_REP: f32 = ICONO_REP + MARGEN_ICONO_GRANDE * 2.0;
 /// Espacio extra del play/pausa en cada lado.
 pub const AUMENTO_BOTON_PLAY: f32 = 10.0;
 /// Relleno horizontal de la barra de título (y vertical simétrico).
@@ -190,6 +188,16 @@ pub const ANCHO_LATERAL: f32 = 210.0;
 pub const ANCHO_LATERAL_CONTRAIDO: f32 = 50.0;
 /// Radio de las esquinas izquierdas de la tarjeta de contenido (topbar + vista).
 pub const RADIO_TARJETA: f32 = 12.0;
+/// Ventana fija del instalador propio.
+#[cfg(windows)]
+pub const INSTALADOR_ANCHO: f32 = 520.0;
+#[cfg(windows)]
+pub const INSTALADOR_ALTO: f32 = 360.0;
+/// Fondo del instalador: degradado vertical de verde muy oscuro a negro.
+#[cfg(windows)]
+pub const INSTALADOR_FONDO_ARRIBA: u32 = 0x0B1F18;
+#[cfg(windows)]
+pub const INSTALADOR_FONDO_ABAJO: u32 = 0x000000;
 /// Ancho máximo centrado de las listas de pistas en los detalles.
 pub const ANCHO_MAX_LISTA_PISTAS: f32 = 800.0;
 /// Duración de la animación de contraer/expandir el sidebar.
@@ -212,6 +220,18 @@ pub const ALFA_BARRA_TITULO: u8 = 0xD2;
 pub const ANCHO_MAX_BARRA_FLOTANTE: f32 = 4.0 * LADO_PORTADA + 3.0 * ESPACIO_L;
 /// Opacidad de la barra del reproductor flotante (deja ver el contenido detrás).
 pub const ALFA_BARRA_FLOTANTE: u8 = 0xCC;
+/// Opacidad de la lupa del buscador (blanco/negro del tema, sin ser opaco).
+pub const ALFA_ICONO_BUSQUEDA: u8 = 0xB8;
+/// Caja de búsqueda centrada en la barra de título.
+pub const ANCHO_CAJA_BUSQUEDA: f32 = 420.0;
+pub const RECORTE_BUSQUEDA: f32 = 4.0;
+/// Desplazamiento de la sombra dura retro de la caja de búsqueda.
+pub const DESPLAZAMIENTO_SOMBRA_BUSQUEDA: f32 = 4.0;
+/// Menú desplegable del alcance de búsqueda.
+pub const ANCHO_SELECTOR_BUSQUEDA: f32 = 190.0;
+pub const ALTO_OPCION_SELECTOR_BUSQUEDA: f32 = 34.0;
+/// Altura libre que se deja entre los resultados y la barra flotante.
+pub const MARGEN_RESULTADOS_SOBRE_BARRA: f32 = 100.0;
 /// Radio de desenfoque del fondo de la barra flotante.
 pub const DESENFOQUE_BARRA_FLOTANTE: f32 = 16.0;
 /// Radio de desenfoque del fondo del panel derecho de la mini.
@@ -234,6 +254,26 @@ pub const CURVA_ONDA: f32 = 1.3;
 /// Constantes de tiempo de subida y caída de la envolvente del monitor (ms).
 pub const MS_SUBIDA_ONDA: u64 = 60;
 pub const MS_CAIDA_ONDA: u64 = 120;
+/// Suavizado por frame de las barras de `barras_onda` (como el keyframe de
+/// 60 ms de smooth.exe).
+pub const MS_SUAVIZADO_BARRAS_ONDA: u64 = 45;
+/// Barras del monitor `barras_onda` en la barra y en la casetera. El ancho
+/// base de cada barra y el hueco parten de `*_BASE` barras (5 y 16) para
+/// conservarlos al cambiar el número mostrado.
+pub const BARRAS_ONDA_BARRA: usize = 6;
+pub const BARRAS_ONDA_BARRA_BASE: usize = 5;
+pub const BARRAS_ONDA_CASETERA: usize = 12;
+pub const BARRAS_ONDA_CASETERA_BASE: usize = 16;
+/// Fracción del ancho útil que ocupaba el grupo base y hueco relativo al
+/// ancho base de cada barra.
+pub const ANCHO_GRUPO_BARRAS_ONDA: f32 = 0.5;
+pub const HUECO_BARRAS_ONDA: f32 = 0.4;
+/// Ensanche de cada barra respecto al ancho base (px de diseño).
+pub const ENSANCHE_BARRAS_ONDA: f32 = 1.0;
+/// Alto extra de la píldora del monitor en la casetera.
+pub const EXTRA_ALTO_MONITOR_CASETERA: f32 = 10.0;
+/// Reducción del ancho de la píldora del monitor en la casetera (0.9 × 0.85).
+pub const FACTOR_ANCHO_MONITOR_CASETERA: f32 = 0.765;
 /// Ancho de la portada en las cuadrículas.
 pub const LADO_PORTADA: f32 = 162.0;
 
@@ -243,7 +283,7 @@ pub const PALETA_OSCURA: Paleta = Paleta {
     panel_alt: 0x232323,
     texto: 0xe6e6e6,
     texto_tenue: 0x8a8a8a,
-    acento: 0x94da19,
+    acento: 0x46c25f,
     borde: 0x2e2e2e,
     peligro: 0xff6b6b,
     sobre_acento: 0x0e0e0e,
@@ -255,7 +295,7 @@ pub const PALETA_CLARA: Paleta = Paleta {
     panel_alt: 0xd8d8d8,
     texto: 0x1a1a1a,
     texto_tenue: 0x5c5c5c,
-    acento: 0x246200,
+    acento: 0x1d8139,
     borde: 0xc3c3c3,
     peligro: 0xb3261e,
     sobre_acento: 0xffffff,
@@ -293,9 +333,30 @@ pub fn escala_ui() -> f32 {
     ACTIVO_ESCALA.load(Ordering::Relaxed) as f32 / 1000.0
 }
 
-/// Escala una medida de diseño al zoom vigente.
+thread_local! {
+    /// Escala uniforme de una página o modal durante su animación de escala.
+    static ESCALA_UNIFORME: Cell<f32> = const { Cell::new(1.0) };
+}
+
+/// Ejecuta `f` con la escala uniforme indicada, restaurando la anterior al
+/// terminar.
+pub fn con_escala_uniforme<R>(escala: f32, f: impl FnOnce() -> R) -> R {
+    ESCALA_UNIFORME.with(|celda| {
+        let anterior = celda.replace(escala.clamp(0.0, 1.0));
+        let resultado = f();
+        celda.set(anterior);
+        resultado
+    })
+}
+
+/// Escala uniforme activa de página o modal (1.0 en reposo).
+pub fn escala_uniforme() -> f32 {
+    ESCALA_UNIFORME.with(Cell::get)
+}
+
+/// Escala una medida de diseño al zoom vigente y a la escala uniforme activa.
 pub fn escalar(valor: f32) -> f32 {
-    escalar_con(valor, escala_ui())
+    escalar_con(valor, escala_ui() * escala_uniforme())
 }
 
 /// Versión pura de [`escalar`] para pruebas y cálculos sin el estado global.
@@ -387,9 +448,9 @@ mod pruebas {
         ALTO_DESPLEGABLE, ALTO_INSIGNIA, ALTO_ISO, ALTO_ISO_CREDITOS, ALTO_SEEK,
         ALTO_TITULO_PARALLAX, ANCHO_CARACTER_TIEMPO, ANCHO_ISO, ANCHO_ISO_CREDITOS,
         ANCHO_TIEMPO_MINIMO, AUMENTO_TITULO_PARALLAX, CAJA_ACCION_FILA,
-        ICONO_L, ICONO_M, ICONO_REP, ICONO_S, INTERLINEADO_INSIGNIA, INTERLINEADO_TEXTO,
+        ICONO_L, ICONO_M, ICONO_S, INTERLINEADO_INSIGNIA, INTERLINEADO_TEXTO,
         INTERLINEADO_TITULO, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE,
-        LADO_BOTON_ICONO_PEQUENO, LADO_BOTON_ICONO_REP, LADO_BOTON_QUITAR, LADO_PORTADA_LISTA,
+        LADO_BOTON_ICONO_PEQUENO, LADO_BOTON_QUITAR, LADO_PORTADA_LISTA,
         MARGEN_ICONO, MARGEN_ICONO_GRANDE, MARGEN_ICONO_PEQUENO, RELACION_ISO, RELLENO_BOTON_MD,
         RELLENO_BOTON_SM, TEXTO_BUSCADOR, TEXTO_KARAOKE, TEXTO_KARAOKE_ACTIVO, TEXTO_L, TEXTO_M,
         TEXTO_S, TEXTO_TITULO, TEXTO_TITULO_PARALLAX, ajustar_a_dispositivo, alto_linea,
@@ -402,11 +463,9 @@ mod pruebas {
             ICONO_S,
             ICONO_M,
             ICONO_L,
-            ICONO_REP,
             LADO_BOTON_ICONO,
             LADO_BOTON_ICONO_PEQUENO,
             LADO_BOTON_ICONO_GRANDE,
-            LADO_BOTON_ICONO_REP,
             ALTO_CAMPO,
             ALTO_CAMPO_COMPACTO,
             ALTO_SEEK,
@@ -427,7 +486,6 @@ mod pruebas {
         }
         assert!(ICONO_S < ICONO_M);
         assert!(ICONO_M < ICONO_L);
-        assert!(ICONO_L <= ICONO_REP);
         assert_eq!(LADO_BOTON_ICONO, ICONO_M + MARGEN_ICONO * 2.0);
         assert_eq!(
             LADO_BOTON_ICONO_PEQUENO,
@@ -436,10 +494,6 @@ mod pruebas {
         assert_eq!(
             LADO_BOTON_ICONO_GRANDE,
             ICONO_L + MARGEN_ICONO_GRANDE * 2.0
-        );
-        assert_eq!(
-            LADO_BOTON_ICONO_REP,
-            ICONO_REP + MARGEN_ICONO_GRANDE * 2.0
         );
         assert_eq!(ALTO_SEEK, LADO_BOTON_ICONO_PEQUENO);
         assert_eq!(ALTO_DESPLEGABLE, LADO_BOTON_ICONO);
@@ -453,7 +507,7 @@ mod pruebas {
         assert_eq!(TEXTO_S, 12.0);
         assert_eq!(TEXTO_M, 14.0);
         assert_eq!(TEXTO_L, 18.0);
-        assert_eq!(TEXTO_TITULO, 24.0);
+        assert_eq!(TEXTO_TITULO, 26.0);
         assert!(TEXTO_S < TEXTO_M);
         assert!(TEXTO_M < TEXTO_L);
         assert!(TEXTO_L < TEXTO_TITULO);
@@ -463,7 +517,7 @@ mod pruebas {
         assert!(TEXTO_TITULO_PARALLAX >= TEXTO_L);
         assert!(AUMENTO_TITULO_PARALLAX > 0.0);
         assert_eq!(alto_titulo_h4(), alto_linea(TEXTO_TITULO, INTERLINEADO_TITULO));
-        assert_eq!(alto_titulo_h4(), 25.0);
+        assert_eq!(alto_titulo_h4(), 27.0);
         assert_eq!(alto_linea(TEXTO_M, INTERLINEADO_TEXTO), 20.0);
         assert!((ANCHO_CARACTER_TIEMPO - 8.2).abs() < 1e-4);
         assert!((ANCHO_TIEMPO_MINIMO - 30.0).abs() < 1e-4);

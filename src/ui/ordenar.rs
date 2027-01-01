@@ -3,7 +3,6 @@
 use crate::tema::TEXTO_M;
 use crate::tema::{ESPACIO_S};
 use std::path::Path;
-use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
@@ -17,11 +16,10 @@ use crate::ajustes::{
 };
 use crate::comps::controles::{BotonPixelado, TooltipAnclado};
 use crate::comps::foco::modo_teclado;
-use crate::comps::overlays::{CajaDespliegue, EsquinaDespliegue, panel_desplegable};
-use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, ICONO_M, MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, familia_ui,
-    sombra_menu,
+use crate::comps::overlays::{
+    CajaDespliegue, EsquinaDespliegue, espera_cierre_menu, panel_desplegable,
 };
+use crate::comps::tokens::{ALTO_BARRA_TITULO, ICONO_M, familia_ui, sombra_menu};
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
 use crate::idioma::Clave;
@@ -242,7 +240,12 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.permite_ordenar() {
+        let permitido = if carpetas {
+            self.permite_filtrar_carpetas()
+        } else {
+            self.permite_ordenar()
+        };
+        if !permitido {
             return;
         }
         // Con el buscador enfocado, `Ctrl+O` debe poder abrir el cuadro: se
@@ -266,7 +269,9 @@ impl Raiz {
             self.popup_carpetas = carpetas;
             self.clic_en_orden = false;
             self.indice_foco_orden = Some(0);
-            self.ocultar_buscador_si_vacio(cx);
+            if !carpetas {
+                self.cerrar_buscador_sin_foco(cx);
+            }
             window.focus(&foco_boton, cx);
             cx.notify();
             return;
@@ -277,7 +282,9 @@ impl Raiz {
         self.popup_carpetas = carpetas;
         self.clic_en_orden = false;
         self.indice_foco_orden = Some(0);
-        self.ocultar_buscador_si_vacio(cx);
+        if !carpetas {
+            self.cerrar_buscador_sin_foco(cx);
+        }
         window.focus(&foco_boton, cx);
         cx.notify();
     }
@@ -290,13 +297,10 @@ impl Raiz {
         self.orden_cerrando = true;
         self.generacion_orden = self.generacion_orden.wrapping_add(1);
         let generacion = self.generacion_orden;
+        let espera = espera_cierre_menu(cx.reduce_motion());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(
-                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
-                ))
-                .await;
+            cx.background_executor().timer(espera).await;
             this.update(cx, |this, cx| {
                 if this.generacion_orden == generacion && this.orden_cerrando {
                     this.orden_abierto = false;
@@ -414,11 +418,17 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.orden_abierto || !self.permite_ordenar() {
+        if !self.orden_abierto {
             return None;
         }
         if self.popup_carpetas {
+            if !self.permite_filtrar_carpetas() {
+                return None;
+            }
             return self.render_popup_carpetas(window, cx);
+        }
+        if !self.permite_ordenar() {
+            return None;
         }
         let opciones_n = self.opciones_orden();
         if opciones_n == 0 {

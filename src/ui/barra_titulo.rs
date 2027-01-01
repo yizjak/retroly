@@ -1,59 +1,52 @@
 //! Barra de título propia del shell GPUI: logo, título, buscador, orden y
 //! botones de ventana.
 
-use crate::tema::{TEXTO_S, TEXTO_M};
+use crate::tema::TEXTO_M;
 use crate::tema::{ESPACIO_S};
 use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Background, Context, CursorStyle, Div, Font,
-    FontStyle, FontWeight, Hsla, IntoElement, MouseButton, ParentElement, SharedString, Stateful,
-    Styled, TextRun, Window, WindowControlArea, div, ease_out_quint, linear_color_stop,
+    Animation, AnimationExt as _, AnyElement, Background, Context, Div, Font, FontStyle,
+    FontWeight, Hsla, IntoElement, ParentElement, SharedString, Stateful, Styled,
+    TextRun, Window, WindowControlArea, div, ease_out_quint, linear_color_stop,
     linear_gradient, svg,
 };
 use crate::comps::tokens::{a_diseno, px};
-use gpui_base::input::{Input, InputBase};
 
-use crate::comps::controles::{BotonPixelado, Interruptor, TooltipAnclado};
+use crate::comps::controles::{BotonPixelado, TooltipAnclado};
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, ALTO_BOTON_TEXTO_COMPACTO, ALTO_BUSCADOR, ALTO_ISO, ANCHO_ISO, ICONO_M,
-    LADO_BOTON_ICONO, PADDING_BARRA_TITULO, TEXTO_BUSCADOR, con_alfa, familia_ui,
+    ALTO_BARRA_TITULO, ALTO_ISO, ANCHO_ISO, ICONO_M,
+    LADO_BOTON_ICONO, PADDING_BARRA_TITULO, con_alfa, familia_ui,
 };
 use crate::ui::raiz::{Raiz, Vista};
 use crate::ui::tema::color;
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
 use crate::recursos::{
-    RUTA_ICONO_ANTERIOR, RUTA_ICONO_BORRAR_LETRAS, RUTA_ICONO_BUSCAR,
+    RUTA_ICONO_ANTERIOR, RUTA_ICONO_BUSCAR,
     RUTA_ICONO_MINIMIZAR, RUTA_ICONO_QUITAR, RUTA_ICONO_VENTANA_FULL,
     RUTA_ICONO_VENTANA_MEDIO, RUTA_ISO_BRILLO, RUTA_ISO_CINTA, RUTA_ISO_FONDO,
 };
 use crate::tema::{
-    ALFA_BARRA_TITULO, ICONO_CERRAR_HOVER, ROJO_CERRAR_VENTANA, acento, borde, fondo,
+    ALFA_BARRA_TITULO, ICONO_CERRAR_HOVER, ROJO_CERRAR_VENTANA, acento, fondo,
     oscuro_activo, sobre_acento,
 };
 
-const ANCHO_BUSCADOR_BARRA: f32 = 270.0;
-const ANCHO_BUSCADOR_MIN: f32 = 140.0;
 /// Si al recortar el título no quedan al menos estos caracteres, se oculta.
 const MIN_CARACTERES_TITULO_BARRA: usize = 4;
-/// Coste del recuento de la categoría (número + separación con el isotipo).
-const ANCHO_NUMERO_BARRA: f32 = 48.0;
-/// Ancho reservado para el chip «BUCLE» + interruptor en la barra de la cola.
-const RESERVA_ACCIONES_BUCLE: f32 = 88.0;
 /// Separación entre hijos de la barra de título.
 pub(crate) const SEPARACION_BARRA_TITULO: f32 = ESPACIO_S;
-/// Duración de la apertura/cierre animados del buscador.
-pub(super) const MS_ABRIR_BUSCADOR: u64 = 220;
 /// Duración de la entrada/salida animadas del botón de volver.
 pub(super) const MS_ABRIR_ATRAS: u64 = 220;
+/// Duración del fundido de opacidad del botón de buscar al abrir/cerrar.
+pub(super) const MS_OCULTAR_BOTON_BUSCAR: u64 = 120;
 /// Ancho que ocupa el botón de volver y su separación con el isotipo.
 const ANCHO_ATRAS_BARRA: f32 = LADO_BOTON_ICONO + SEPARACION_BARRA_TITULO;
 const SEPARACION_ISO: f32 = ESPACIO_S;
 const FACTOR_BRILLO: f32 = 0.8;
-const ISO_FONDO_SVG: u32 = 0x9f_d63a;
-const ISO_CINTA_SVG: u32 = 0x17_3e00;
+const ISO_FONDO_SVG: u32 = 0x46_c25f;
+const ISO_CINTA_SVG: u32 = 0x04_3d_14;
 
 /// Texto del título de una categoría: singular con 1 y plural con el resto.
 pub(super) fn texto_categoria(
@@ -143,27 +136,6 @@ fn recortar_titulo_barra(texto: &str, ancho: f32, window: &Window) -> String {
     })
 }
 
-/// Ancho del campo de búsqueda abierto, acotado por el hueco real de la barra.
-fn ancho_buscador_abierto(
-    ancho_contenido: f32,
-    otros_acciones: f32,
-    otros_hijos: usize,
-    ancho_atras: f32,
-    ancho_numero: f32,
-) -> f32 {
-    let margen = 2.0 * PADDING_BARRA_TITULO + SEPARACION_BARRA_TITULO;
-    let disponible = ancho_contenido
-        - margen
-        - otros_acciones
-        - (otros_hijos + 1) as f32 * SEPARACION_BARRA_TITULO
-        - ancho_atras
-        - ANCHO_ISO
-        - ancho_numero;
-    ANCHO_BUSCADOR_BARRA
-        .min(disponible)
-        .max(ANCHO_BUSCADOR_MIN)
-}
-
 impl Raiz {
     pub(super) fn render_barra_titulo(
         &mut self,
@@ -182,34 +154,14 @@ impl Raiz {
         let en_salida_atras = !bloqueado && !con_atras && self.salida_atras;
         let mostrar_atras = con_atras || en_salida_atras;
         let adaptada = !bloqueado && self.pagina_con_paleta_adaptada();
-        let transicion_paleta = self
-            .transicion_categoria
-            .as_ref()
-            .and_then(|t| t.mezcla_barra());
-        // La paleta mezclada tiñe iconos, isotipo y controles; el fondo de la
-        // barra sigue la regla de la página adaptada sin animarse.
+        // La paleta tiñe iconos, isotipo y controles; el fondo de la barra sigue
+        // la regla de la página adaptada sin animarse.
         let fondo_pagina = if adaptada && self.ajustes.usa_fondos_color() {
             paleta.fondo
         } else {
             fondo()
         };
-        let con_cabecera = !bloqueado && !self.vista_sin_cabecera();
         let color_barra = con_alfa(fondo_pagina, ALFA_BARRA_TITULO);
-        let borde_objetivo = if adaptada { paleta.borde } else { borde() };
-        let borde_barra: Hsla = if !con_cabecera || mostrar_atras {
-            Hsla::transparent_black()
-        } else if let Some((desde, mezcla, adaptada_desde)) = transicion_paleta {
-            let inicio = if adaptada_desde { desde.borde } else { borde() };
-            crate::comps::tokens::mezclar_hsla(
-                color(inicio),
-                color(borde_objetivo),
-                mezcla,
-            )
-        } else if adaptada {
-            color(paleta.borde)
-        } else {
-            color(borde())
-        };
         let fondo_barra: Background = if !bloqueado && self.vista_sin_cabecera() {
             linear_gradient(
                 180.0,
@@ -221,35 +173,14 @@ impl Raiz {
             Hsla::transparent_black().into()
         };
 
-        if !bloqueado {
-            let placeholder = match &self.vista {
-                Vista::Album(_) => cadena(Clave::BuscarAlbum),
-                Vista::Artista(_) => cadena(Clave::BuscarArtista),
-                Vista::Lista(_) => cadena(Clave::BuscarLista),
-                Vista::Principal => cadena(Clave::BuscarAqui),
-            };
-            if self.placeholder_busqueda != placeholder {
-                self.placeholder_busqueda = placeholder;
-                self.input_busqueda.update(cx, |estado, cx| {
-                    estado.set_placeholder(placeholder, window, cx);
-                });
-            }
-        }
-
         // Geometría antes de construir: el ancho del título y del buscador
         // depende de las acciones que quepan a la derecha.
         let con_orden = !bloqueado && self.permite_ordenar();
-        let con_carpetas = con_orden && self.ajustes.carpetas().len() > 1;
-        let buscador_en_barra = !bloqueado && self.permite_busqueda();
-        let mostrar_bucle = !bloqueado
-            && matches!(self.vista, Vista::Principal)
-            && self.categoria == crate::ajustes::CategoriaColeccion::ColaActual;
+        let con_carpetas =
+            !bloqueado && self.permite_filtrar_carpetas() && self.ajustes.carpetas().len() > 1;
+        let buscador_en_barra = !bloqueado;
         let mut otros_acciones = 0.0;
         let mut otros_hijos = 0;
-        if mostrar_bucle {
-            otros_acciones += RESERVA_ACCIONES_BUCLE;
-            otros_hijos += 1;
-        }
         if con_orden {
             otros_acciones += LADO_BOTON_ICONO;
             otros_hijos += 1;
@@ -269,26 +200,11 @@ impl Raiz {
         } else {
             self.titulo_categoria_actual()
         };
-        let hay_contador = resumen_categoria.is_some();
         let ancho_atras = if mostrar_atras { ANCHO_ATRAS_BARRA } else { 0.0 };
-        let ancho_numero = if hay_contador { ANCHO_NUMERO_BARRA } else { 0.0 };
-        let ancho_buscador = if buscador_en_barra {
-            ancho_buscador_abierto(
-                ancho_contenido,
-                otros_acciones,
-                otros_hijos,
-                ancho_atras,
-                ancho_numero,
-            )
-        } else {
-            0.0
-        };
-        let ancho_slot_buscador = if !buscador_en_barra {
-            0.0
-        } else if self.buscador_abierto || self.buscador_cerrando {
-            ancho_buscador
-        } else {
+        let ancho_slot_buscador = if buscador_en_barra {
             LADO_BOTON_ICONO
+        } else {
+            0.0
         };
         let hijos_acciones = otros_hijos + usize::from(buscador_en_barra);
         let ancho_acciones = ancho_slot_buscador
@@ -360,7 +276,12 @@ impl Raiz {
                             cadena(Clave::VistaLista).to_string()
                         }
                     }
-                    Vista::Principal => String::new(),
+                    Vista::Principal => match self.categoria {
+                        crate::ajustes::CategoriaColeccion::Inicio => {
+                            cadena(Clave::CategoriaInicio).to_string()
+                        }
+                        _ => String::new(),
+                    },
                 },
             };
             let titulo_recortado =
@@ -478,40 +399,28 @@ impl Raiz {
             .items_center()
             .gap(px(ESPACIO_S));
 
-        if buscador_en_barra {
-            if self.buscador_abierto || self.buscador_cerrando {
-                let (prefijo, desde, hasta) = if self.buscador_abierto {
-                    ("abrir_buscador", LADO_BOTON_ICONO, ancho_buscador)
-                } else {
-                    ("cerrar_buscador", ancho_buscador, LADO_BOTON_ICONO)
-                };
-                acciones = acciones.child(
-                    div()
-                        .min_w(px(desde.min(hasta)))
-                        .overflow_hidden()
-                        .child(self.render_buscador(&paleta, debil.clone(), cx))
-                        .with_animation(
-                            SharedString::from(format!(
-                                "{prefijo}_{}",
-                                self.generacion_buscador
-                            )),
-                            Animation::new(Duration::from_millis(MS_ABRIR_BUSCADOR))
-                                .with_easing(ease_out_quint()),
-                            // Redondeado a píxeles enteros para que el borde
-                            // derecho del grupo no tiemble entre frames.
-                            move |el, progreso| {
-                                el.w(px((desde + (hasta - desde) * progreso).round()))
-                            },
-                        )
-                        .into_any_element(),
-                );
-            } else {
-                let debil_buscar = debil.clone();
-                let buscador_activo = self.busqueda_activa();
-                let boton = BotonPixelado::nuevo(
+        if buscador_en_barra
+            && !(self.buscador_abierto && !self.buscador_cerrando && self.boton_buscar_retirado)
+        {
+            let oculto = self.buscador_abierto && !self.buscador_cerrando;
+            let cerrando = self.buscador_cerrando;
+            let buscador_activo = !self.consulta_busqueda.trim().is_empty();
+            let boton = if oculto {
+                BotonPixelado::nuevo(
                     "abrir_buscador",
                     RUTA_ICONO_BUSCAR,
-                    buscador_activo,
+                    false,
+                    |_, _, _| {},
+                )
+                .paleta(paleta)
+                .glifo(ICONO_M)
+                .etiqueta(cadena(Clave::ComunBuscarMayus))
+            } else {
+                let debil_buscar = debil.clone();
+                let mut boton = BotonPixelado::nuevo(
+                    "abrir_buscador",
+                    RUTA_ICONO_BUSCAR,
+                    false,
                     move |_, window, cx| {
                         debil_buscar
                             .update(cx, |this, cx| this.alternar_buscador(window, cx))
@@ -522,72 +431,75 @@ impl Raiz {
                 .glifo(ICONO_M)
                 .foco(self.foco_boton_buscar.clone())
                 .etiqueta(cadena(Clave::ComunBuscarMayus));
-                acciones = acciones.child(con_tooltip(
+                if buscador_activo {
+                    boton = boton.fondo_persistente();
+                }
+                boton
+            };
+            let boton: AnyElement = if oculto {
+                boton.into_any_element()
+            } else {
+                con_tooltip(
                     "tip-buscar",
                     boton,
                     cadena(Clave::ComunBuscarMayus),
-                ));
-            }
+                )
+                .into_any_element()
+            };
+            let contenido: AnyElement = if (oculto || cerrando) && !cx.reduce_motion() {
+                let id = if oculto {
+                    format!("buscar_ocultar_{}", self.generacion_buscador)
+                } else {
+                    format!("buscar_mostrar_{}", self.generacion_buscador)
+                };
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(boton)
+                    .with_animation(
+                        SharedString::from(id),
+                        Animation::new(Duration::from_millis(MS_OCULTAR_BOTON_BUSCAR))
+                            .with_easing(ease_out_quint()),
+                        move |el, progreso| {
+                            let opacidad = if cerrando { progreso } else { 1.0 - progreso };
+                            el.opacity(opacidad)
+                        },
+                    )
+                    .into_any_element()
+            } else if oculto {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(boton)
+                    .opacity(0.0)
+                    .into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(boton)
+                    .into_any_element()
+            };
+            acciones = acciones.child(
+                div()
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(LADO_BOTON_ICONO))
+                    .h_full()
+                    .child(contenido),
+            );
         }
 
         if con_orden {
             acciones = acciones.child(self.render_boton_ordenar(paleta, debil.clone(), cx));
-            if con_carpetas {
-                acciones = acciones.child(self.render_boton_carpetas(paleta, debil.clone(), cx));
-            }
         }
-
-        if mostrar_bucle {
-            let debil_bucle = debil.clone();
-            let debil_bucle_chip = debil.clone();
-            let etiqueta = cadena(Clave::ComunBucle);
-            let foco = self.foco_bucle_barra.clone();
-            let foco_chip = self.foco_bucle_barra.clone();
-            let interruptor = Interruptor::nuevo("barra_bucle", self.bucle)
-                .etiqueta(etiqueta)
-                .colores(paleta.acento, paleta.panel_alt, paleta.panel)
-                .foco(foco)
-                .on_change(move |_valor, _window, cx| {
-                    debil_bucle
-                        .update(cx, |this, cx| this.alternar_bucle(cx))
-                        .ok();
-                });
-            let color_bucle = color(paleta.acento);
-            let desfase_bucle = crate::comps::controles::desfase_vertical_optico_texto(
-                window,
-                TEXTO_S,
-                etiqueta.as_ref(),
-                color_bucle,
-            );
-            let bloque = div()
-                .id("barra_bucle_chip")
-                .flex()
-                .items_center()
-                .gap(px(ESPACIO_S))
-                .h(px(ALTO_BOTON_TEXTO_COMPACTO))
-                .px(px(ESPACIO_S))
-                .rounded(px(6.0))
-                .bg(color(paleta.panel))
-                .hover(move |estilo| estilo.bg(color(paleta.hover())))
-                .flex_shrink_0()
-                .child(
-                    div()
-                        .relative()
-                        .top(px(desfase_bucle))
-                        .flex()
-                        .items_center()
-                        .text_size(px(TEXTO_S))
-                        .text_color(color_bucle)
-                        .child(etiqueta),
-                )
-                .child(interruptor)
-                .on_click(move |_, window, cx| {
-                    foco_chip.focus(window, cx);
-                    debil_bucle_chip
-                        .update(cx, |this, cx| this.alternar_bucle(cx))
-                        .ok();
-                });
-            acciones = acciones.child(bloque);
+        if con_carpetas {
+            acciones = acciones.child(self.render_boton_carpetas(paleta, debil.clone(), cx));
         }
 
         //NoRevisadoLinux: los botones propios de ventana solo existen en
@@ -692,117 +604,12 @@ impl Raiz {
             .px(px(PADDING_BARRA_TITULO))
             .bg(fondo_barra)
             .rounded_tl(px(radio_tarjeta))
-            .border_b_1()
-            .border_color(borde_barra)
             .occlude()
             .child(zona_izquierda)
             .child(acciones)
             .into_any_element()
     }
 
-    fn render_buscador(
-        &mut self,
-        paleta: &PaletaAlbum,
-        debil: gpui::WeakEntity<Raiz>,
-        _cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let debil_clic = debil.clone();
-        let input_clic = self.input_busqueda.clone();
-        let debil_limpiar = debil.clone();
-        let input_limpiar = self.input_busqueda.clone();
-        let busqueda_vacia = self.busqueda.is_empty();
-        let color_lupa = color(paleta.texto_tenue);
-        let color_texto = color(if busqueda_vacia {
-            paleta.texto
-        } else {
-            paleta.acento
-        });
-
-        let mut campo = div()
-            .relative()
-            .flex()
-            .items_center()
-            .h_full()
-            .w_full()
-            .min_w(px(0.0))
-            .px(px(ESPACIO_S))
-            .gap(px(ESPACIO_S))
-            .cursor(CursorStyle::IBeam)
-            .child(
-                svg()
-                    .path(RUTA_ICONO_BUSCAR)
-                    .size(px(ICONO_M))
-                    .flex_shrink_0()
-                    .text_color(color_lupa),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .flex()
-                    .items_center()
-                    .text_size(px(TEXTO_BUSCADOR))
-                    .text_color(color_texto)
-                    .child(
-                        InputBase::new("buscador-campo")
-                            .flex()
-                            .items_center()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .h(px(ALTO_BUSCADOR))
-                            .text_size(px(TEXTO_BUSCADOR))
-                            .text_color(color_texto)
-                            .font_family(familia_ui())
-                            .child(Input::new(&self.input_busqueda)),
-                    ),
-            );
-        if !busqueda_vacia {
-            let boton_x = BotonPixelado::nuevo(
-                "limpiar_busqueda",
-                RUTA_ICONO_BORRAR_LETRAS,
-                false,
-                move |_, window, cx| {
-                    input_limpiar.update(cx, |estado, cx| {
-                        estado.set_value("", window, cx);
-                        estado.focus(window, cx);
-                    });
-                    debil_limpiar
-                        .update(cx, |this, cx| {
-                            this.busqueda.clear();
-                            cx.notify();
-                        })
-                        .ok();
-                },
-            )
-            .pequeno()
-            .glifo(ICONO_M)
-            .paleta(*paleta)
-            .etiqueta(cadena(Clave::ComunQuitarBusqueda));
-            campo = campo.child(boton_x);
-        }
-
-        campo = campo.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            input_clic.update(cx, |estado, cx| estado.focus(window, cx));
-            debil_clic
-                .update(cx, |this, cx| {
-                    this.clic_en_buscador = true;
-                    cx.notify();
-                })
-                .ok();
-        });
-
-        div()
-            .id("buscador")
-            .relative()
-            .h_full()
-            .w_full()
-            .min_w(px(0.0))
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .child(campo)
-            .into_any_element()
-    }
 }
 
 fn con_tooltip(
@@ -829,7 +636,7 @@ pub(super) fn colores_iso(paleta: &PaletaAlbum) -> (u32, u32) {
     }
 }
 
-fn isotipo(paleta: &PaletaAlbum) -> Div {
+pub fn isotipo(paleta: &PaletaAlbum) -> Div {
     let (fondo_iso, cinta) = colores_iso(paleta);
     let brillo = oscurecido(fondo_iso);
 
@@ -873,10 +680,7 @@ pub(super) fn oscurecido(valor: u32) -> u32 {
 
 #[cfg(test)]
 mod pruebas {
-    use super::{
-        ancho_buscador_abierto, oscurecido, recortar_titulo_barra_con, texto_categoria,
-        ANCHO_BUSCADOR_BARRA, ANCHO_BUSCADOR_MIN,
-    };
+    use super::{oscurecido, recortar_titulo_barra_con, texto_categoria};
 
     fn diez_por_caracter(texto: &str) -> f32 {
         texto.chars().count() as f32 * 10.0
@@ -884,7 +688,7 @@ mod pruebas {
 
     #[test]
     fn el_brillo_del_isotipo_oscurece_cada_canal() {
-        assert_eq!(oscurecido(0x9f_d63a), 0x7f_ab_2e);
+        assert_eq!(oscurecido(0x46_c25f), 0x38_9b_4c);
         assert_eq!(oscurecido(0x00_00_00), 0);
     }
 
@@ -926,19 +730,4 @@ mod pruebas {
         assert_eq!(texto_categoria(2, "Álbum", "Álbumes"), "2 Álbumes");
     }
 
-    #[test]
-    fn el_buscador_se_acota_al_hueco_real_con_minimo() {
-        // Con sitio de sobra usa el ancho de barra.
-        let amplio = ancho_buscador_abierto(1200.0, 0.0, 0, 0.0, 0.0);
-        assert_eq!(amplio, ANCHO_BUSCADOR_BARRA);
-
-        // Con acciones y número baja de 270 pero no del mínimo.
-        let medio = ancho_buscador_abierto(380.0, 76.0, 4, 26.0, 48.0);
-        assert!(medio < ANCHO_BUSCADOR_BARRA);
-        assert!(medio >= ANCHO_BUSCADOR_MIN);
-
-        // En ventana muy estrecha nunca baja del mínimo.
-        let estrecho = ancho_buscador_abierto(200.0, 76.0, 4, 26.0, 48.0);
-        assert_eq!(estrecho, ANCHO_BUSCADOR_MIN);
-    }
 }

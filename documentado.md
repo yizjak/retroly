@@ -3,20 +3,22 @@
 Documentación práctica extraída del código y de las dependencias para que un
 agente no tenga que investigar la API desde cero.
 
-**Referencia técnica.** La política del proyecto (objetivo, arquitectura, reglas
-de color, pulido y convenciones) está en `AGENTS.md`; aquí no se repite. Toda
-firma, componente, medida o pitfall va en este archivo.
+**Referencia técnica.** La política y el comportamiento están en `AGENTS.md`;
+los procedimientos de publicación, actualización, instalación y empaquetado en
+`release.md`; el producto en `README.md`. Aquí va solo el detalle técnico:
+firmas, componentes, medidas, estados, fórmulas y pitfalls. No repitas política
+ni procedimientos.
 
 ## Índice
 
 - **1** — Shell GPUI: `src/ui`, `src/comps`, estado, ventana, foco, modales,
-  reproductor, inmersiva, letras, mini, escritorio y pulido.
+  reproductor, inmersiva, letras, mini, escritorio y componentes.
 - **2** — rodio 0.23: reproducción y vúmetro.
 - **3** — lofty 0.25: metadatos, carátula, escritura y papelera (`trash`).
-- **4** — Colores por carátula (Material 3) y paletas.
+- **4** — Colores por carátula (Material 3): extracción y paletas.
 - **5** — Notas de implementación de Retroly: proceso, persistencia, colección,
-  tiempos del casete, letras, idioma y selección múltiple.
-- **6** — Empaquetado MSIX (`winapp`); release y actualizador (ver `release.md`).
+  letras, idioma y selección múltiple.
+- **6** — Empaquetado MSIX (`winapp`) y detalles internos del release/actualizador.
 - **7** — Linux y WSL: estado de verificación, preparación del entorno y WSLg.
 - **8** — Gotchas de esta máquina (Windows).
 
@@ -52,6 +54,20 @@ firma, componente, medida o pitfall va en este archivo.
   `src/ui/categorias/{vistas,detalles}.rs` como `impl Raiz`; el estado y la
   reproducción siguen en `src/ui/raiz.rs`, `src/ui/acciones.rs` y
   `src/ui/reproductor/*.rs`.
+- **Tipografía, iconos y medidas**: escala unificada en `tema.rs`
+  (`TEXTO_S/M/L/TITULO`: 12/14/18/24 px; karaoke 17/22 redondeado y parallax
+  24→36 con tokens propios; excepciones compactas `TEXTO_BUSCADOR`/`ALTO_BUSCADOR`
+  28 y `ALTO_CAMPO_COMPACTO` 20); iconos enteros `ICONO_S` 14, `ICONO_M` 16 (por
+  defecto), `ICONO_L` 18; cajas de botón 22/26/30 y transporte de barra e
+  inmersiva 40 (`LADO_BOTON_ICONO_GRANDE + AUMENTO_BOTON_PLAY`); mini:
+  transporte 18 en caja 36, bocina 16 en caja 26, columna 48;
+  ojo, curvas de portada y cinta del casete relativos a su contenedor. Medidas de
+  la tabla (campos, botones de texto, insignias 22/18, portada de lista 32, X y
+  acciones 30, desplegables 28, isotipo y créditos, times y aviso derivados de
+  `TEXTO_M`) en `tema.rs`; interlineados en em (`INTERLINEADO_TITULO` 1,05; texto
+  base 1,4286; casete 1,15; insignia 18/14) con `alto_linea` redondeado
+  (`alto_titulo_h4()` = 27 px) y hueco título-artista de la tarjeta de álbum a
+  2 px.
 - **Root de `gpui-base`**: `ui/arranque.rs` monta `gpui_base::Root::new(raiz,
   window, cx)` como vista de ventana para que `Tab`/`Shift+Tab` recorran los tab
   stops y funcionen las capas base. En GPUI 0.3 un `FocusHandle` explícito debe
@@ -67,38 +83,94 @@ firma, componente, medida o pitfall va en este archivo.
   botones enfocados del sidebar viven en `foco_sidebar_*` y `focos_categoria`;
   los del título en `foco_boton_*`.
 - **Barra de título**: con `bienvenida_abierta` queda bloqueada (solo isotipo y
-  botones de ventana en Windows, sin título/buscador/orden/BUCLE/Atrás, barra
-  transparente a ancho completo). El ancho del buscador y del título sigue estas
-  fórmulas (`ANCHO_BUSCADOR_BARRA = 270`, mínimo 140, reserva por acciones,
-  Atrás, isotipo y número). El título se recorta con `«…»` midiendo con
+  botones de ventana en Windows, sin título/buscador/orden/Atrás, barra
+  transparente a ancho completo). El título se recorta con `«…»` midiendo con
   `window.text_system().layout_line` en Kode Mono 14 px NORMAL (`TEXTO_M`, no con
   el truncado del motor); si no queda recorte y es categoría se deja el recuento,
   si es detalle solo el isotipo. Atrás entra/sale en 220 ms (`ease_out_quint`,
   la salida invierte la curva); el id de animación incluye la generación.
-  Superficies: degradado opaco→`ALFA_BARRA_TITULO` en las vistas cuyo contenido
-  viaja bajo la barra (`Raiz::vista_sin_cabecera`: álbum/artista/lista y
-  Álbumes/Artistas/Cola); en cabeceras fijas (Canciones, Favoritos, Listas) la
-  barra es transparente y lleva el borde inferior. El borde mide siempre 1 px
-  (transparente cuando no toca) para no saltar.
+  Superficies: todas las vistas (`Raiz::vista_sin_cabecera`) dejan que el
+  contenido viaje bajo la barra y pintan en ella el degradado
+  opaco→`ALFA_BARRA_TITULO`.
 - **`window_control_area` en GPUI**: solo genera hitbox si el div tiene `.id` y
   la propiedad de área (`Drag`/`Max`) está en el mismo elemento. Windows resuelve
   el arrastre y Snap Layouts; minimizar/cerrar son botones cliente (`on_click`)
   sin `Min`/`Close` para no duplicar el tooltip nativo. Todas las zonas de
   arrastre (barra, sidebar, inmersiva, mini) llevan id propio.
-- **Buscador**: apertura/cierre animados 220 ms con ancho redondeado a píxel
-  entero; el cierre se desmonta a los 220+40 ms (`MS_ABRIR_BUSCADOR`). El foco
-  inicial coloca el caret al final con `comps::campo::enfocar_al_final`. `Esc`
-  limpia la consulta, recoge el campo y enfoca `foco_boton_buscar`; el blur
-  fuera del campo solo recoge si la consulta está vacía y no roba el foco al
-  control pulsado. Con consulta activa el botón de lupa queda relleno con el
-  acento aun con el campo cerrado. `Raiz::permite_busqueda` devuelve `true` con
-  `permite_ordenar()` (Álbumes, Canciones, Artistas, Favoritos en la vista
-  principal) o en detalle de álbum/artista/lista; la Cola y la vista principal de
-  Listas no muestran botón ni atienden `Ctrl+F`, y `ocultar_buscador_si_vacio`
-  recoge el campo vacío al cambiar de vista o abrir una lista. Abrir el
-  buscador desde su botón con el ratón también recoge de inmediato el cuadro de
-  orden (`cerrar_ordenar_sin_foco`) y abrir el orden recoge el buscador vacío;
-  así no quedan montados a la vez sin modo teclado.
+- **Buscador (`ui/busqueda.rs`)**: al abrir, el botón de la barra de título se
+  desvanece 120 ms solo en opacidad (`MS_OCULTAR_BOTON_BUSCAR`, sin foco ni clic
+  mientras está oculto) y después sale del layout (`boton_buscar_retirado`), de
+  modo que la zona de arrastre de la topbar ocupa su hueco; al cerrar reaparece
+  con el mismo fundido y recupera `foco_boton_buscar`. `Raiz::render_busqueda`
+  pinta en el contenedor derecho una capa absoluta con `bounds_contenedor_derecha`
+  y la caja sin velo (el clic fuera cierra en captura y sigue hasta el elemento
+  de debajo; hover, clic y rueda normales). `morph_busqueda` hace aparecer la
+  caja desde el centro del topbar (empieza centrada al 25 % de ancho y 60 % de
+  alto, sin elemento de origen) y la recoge al cerrar (240 ms, `ease_out_quint`,
+  id por generación; `reduce_motion` la hace instantánea); la opacidad de la caja
+  sigue el avance (`opacidad_caja`), así al cerrar termina en 0. Las medidas se
+  convierten a unidades de diseño con `a_diseno` antes de aplicar `px()`, para no
+  escalar dos veces con zoom. El chip de alcance va entre la lupa y el input, es
+  un desplegable (`render_selector_alcance`, opciones `Todo` → vista actual →
+  categorías), se mueve con flechas, `Enter`/`Espacio` confirma, `Esc` cierra y
+  clic fuera lo cierra; mide sus bounds en `bounds_chip_busqueda` y es enfocable
+  (`foco_chip_busqueda`, `indice_selector_busqueda`). El placeholder único es
+  `BuscarAqui` («¿Qué buscas?»), pintado como capa propia con tono
+  `ALFA_ICONO_BUSQUEDA` sobre `anillo_foco()` cuando la consulta está vacía
+  (`InputState` no usa placeholder nativo; `InputBase` conserva `aria_label`).
+  Los botones de borrar todo (solo con texto, `foco_limpiar_busqueda`) y X de
+  cerrar (`foco_cerrar_busqueda`) van al final; la X cierra con o sin texto.
+  `consulta_suficiente_busqueda` exige al menos 2 caracteres (tras `trim`; máx.
+  40) y conserva el texto de `input_busqueda` en `consulta_busqueda`; el foco
+  inicial usa `enfocar_al_final`. `Esc`, botón o `Ctrl+F` cierran con texto y
+  enfocan `foco_boton_buscar`; con la búsqueda abierta, `Ctrl+F` no cierra:
+  limpia el texto y vuelve a `alcance_de_vista_actual()` sin cambiar
+  `generacion_buscador` (sin animación). Vaciar el texto o pulsar borrar todo no
+  cierra ni cambia el alcance; Backspace con el campo vacío pasa el alcance a
+  `Todo`. El clic fuera se resuelve en captura desde un lienzo global de
+  `Raiz::vista` (`procesar_clic_busqueda`): una capa modal/menú abierta o la vista
+  inmersiva no lo procesan; topbar entera, barra del reproductor (con
+  popup/bocina), caja, resultados y selector están exentos. Solo `Ordenar` cierra
+  la búsqueda al abrir su cuadro; sidebar y sus acciones cierran al pulsar,
+  `abrir_mini` la cierra y la rueda no la cierra ni se bloquea (`bloqueo_rueda`
+  ya no la incluye; el panel de resultados conserva su `RuedaSuave`). El botón
+  Atrás y `retroceder_vista` llaman a `sincronizar_busqueda_con_vista` sin
+  cerrarla; al abrir el alcance sale de la vista (`AlcanceBusqueda::None` =
+  Todo/global). El panel de resultados es un `uniform_list` de filas de 52 px
+  (cabeceras y resultados) envuelto en `panel_desplegable_vertical`, con
+  `panel_traslucido(ALFA_BARRA_FLOTANTE)` del tema (sin tinte de paleta de
+  página) y `backdrop_blur` de `DESENFOQUE_BARRA_FLOTANTE`, alto automático
+  `filas * 52 + 2` topado por `espacio_barra_play +
+  MARGEN_RESULTADOS_SOBRE_BARRA` (100 px por encima de la barra), `RuedaSuave`
+  sin `respetar_bloqueo` y `sombras_scroll_dinamicas_inset(base_scroll,
+  fondo_panel, RADIO_TARJETA)`. El panel lleva `overflow_hidden()` y las
+  cabeceras usan `resalte_fila` redondeado. Solo con más de una categoría con
+  resultados, las categorías con más de 6 resultados se pliegan por defecto
+  (`resultados_expandidos: [bool; 4]`) y la cabecera toggla con flecha
+  derecha/abajo; si hay una única categoría se muestran todos; el acordeón solo
+  oculta filas y la cola usa `resultados_busqueda()` completo. En modo teclado
+  `Tab`/`Shift+Tab` cicla chip → input → borrar (si hay texto) → X
+  (`mover_foco_busqueda`); `↓` en el campo con resultados entra al cursor y `↑`
+  en la primera fila vuelve al campo. La capa de búsqueda tiene prioridad sobre
+  la vista de fondo: `contexto_cursor`, `ajustar_cursor_valido`,
+  `ambito_seleccion_actual`, `ruta_en_cursor`, `desplazar_cursor`,
+  `activar_cursor_actual` y `abrir_menu_en_cursor` atienden
+  `ZonaLista::Resultados`/`Ambito::Resultados` (cabeceras, álbumes, artistas,
+  listas, canciones y selección múltiple con menú). `Esc` cierra y devuelve foco
+  a `foco_boton_buscar`. Sin modo teclado, `↑`/`↓` en el campo mueven
+  `cursor_lista` sobre `ZonaLista::Resultados` saltando cabeceras
+  (`mover_cursor_resultados_busqueda`) y `Enter` llama a
+  `activar_cursor_actual`; el cursor se pinta aunque el modo esté apagado. Con
+  alcance `Albumes`, `Artistas` o `Listas`, debajo de cada resultado se insertan
+  filas `Cancion { subresultado: true }`; en álbum y artista solo las pistas cuyo
+  título contiene el término (buscar el nombre del álbum no despliega todas sus
+  pistas) y en listas por título/artista/álbum (mismo índice de canción y cola).
+  Al pulsar un álbum/artista/lista se abre su vista; una canción crea la cola
+  con las canciones de resultados deduplicadas por ruta y arranca en la pulsada.
+  El cálculo se cachea en `cache_resultados` con consulta, alcance, revisión de
+  colección, versiones de favoritos, firma de listas, carpeta y criterios de
+  orden; la vista de fondo no se filtra. `Raiz::busqueda` queda siempre vacío; el
+  texto activo vive en `consulta_busqueda`.
 - **Sidebar**: las filas usan `silueta_pixelada(..., 4.0)` para selección y hover
   opaco, `group_hover` para teñir icono/etiqueta/recuento en el acento, recorte
   de etiqueta con `.truncate()`, tooltip solo contraído y anillo de foco de 2 px
@@ -143,9 +215,9 @@ firma, componente, medida o pitfall va en este archivo.
   por generación. El foco es propio (`indice_foco_orden`):
   flechas/`Tab` recorren criterios, Invertir y Resetear (este último solo si hay
   cambios), `Enter`/`Espacio` activan y `Esc` cierra devolviendo el foco a
-  `foco_boton_ordenar`. Con búsqueda activa no se abre; al abrirlo recoge el
-  buscador vacío (`ocultar_buscador_si_vacio`) y abrir el buscador recoge el
-  orden sin animación, de modo que nunca conviven ambos. La rueda sobre el panel
+  `foco_boton_ordenar`. Al abrirlo se cierra el buscador aunque tenga texto
+  (`cerrar_buscador_sin_foco`, que conserva la consulta) y abrir el buscador
+  recoge el orden sin animación, de modo que nunca conviven ambos. La rueda sobre el panel
   se detiene con `comps::scroll::bloqueo_rueda` (canvas absoluto que registra
   una captura de `ScrollEvent` en último lugar y hace `stop_propagation` dentro
   de sus bounds).
@@ -160,76 +232,57 @@ firma, componente, medida o pitfall va en este archivo.
   encima; el álbum en curso pinta el fondo `panel_alt` decorativo con
   `inset(-8)`, borde de 2 px del acento (al 50 % en pausa) y un resplandor de
   dos `BoxShadow` alimentado por `resplandor_album` (animado en `Raiz` al cambiar
-  `reproduciendo`, no por tarjeta). El cursor de teclado pinta un anillo de
-  acento con `anillo_cursor`.
-- **Álbumes favoritos y «TODOS»**: `ui/categorias/vistas.rs` pinta la lista de
-  Álbumes con un `ScrollHandle` propio (`Raiz::handle_albumes`, `RuedaSuave`,
+  `reproduciendo`, no por tarjeta; con `reduce_motion` salta directo al valor
+  final; en la portada de la rejilla y en la carátula
+  grande del detalle, solo si suena esa pista, el resplandor es doble sombra de
+  4 px al 65 % + 8 px al 32 %, sin ampliar el alcance y sin sombra en el fondo de
+  la tarjeta). El cursor de teclado pinta un anillo de acento con
+  `anillo_cursor`. Al cambiar el número de columnas, la rejilla hace un pestañeo
+  de opacidad (110 ms de salida + 180 ms de entrada, intercambio en opacidad 0,
+  espera sin tocar la rejilla mientras se redimensiona hasta que cambian las
+  columnas y respeta `reduce_motion`).
+- **Álbumes y favoritos**: `ui/categorias/vistas.rs` pinta la grilla de Álbumes
+  con un `ScrollHandle` propio (`Raiz::handle_albumes`, `RuedaSuave`,
   `BarraScroll`, sombras y `muestreo_scroll` que re-renderiza la ventana visible
-  al desplazar) en lugar de `UniformList`, porque las secciones tienen alturas
-  variables: cabecera «FAVORITOS» (recicla `Clave::CategoriaFavoritos`
-  en mayúsculas), rejilla de fijados, línea divisora y cabecera «TODOS»
-  (`Clave::AlbumesTodos`) antes de la grilla; ambas cabeceras usan el acento de
-  la paleta como color de resalte. `disposicion_albumes` calcula
-  todas las Y, el alto total y el bloque centrado de ancho `ancho_fila`;
-  cabeceras y línea (línea en color `borde()` del tema, opaco) usan ese mismo ancho y
-  `indices_visibles()` excluye los álbumes fijados para no repetirlos. Solo se
-  montan los bloques visibles más un overscan (`ALTO_FILA_ALBUM`). Los fijados se
-  posicionan en absoluto dentro de la sección y se envuelven con muelles
-  `SpringAnimation` de dos ejes (`envolver_muelle_album`, `MUELLE_ALBUMES`), de
-  modo que el hueco de destino y los demás favoritos se desplazan animados cuando
-  cambia la inserción. La estructura de muelle queda montada siempre y solo
-  cambia `SpringPlayback`: `Completed` en reposo (salta al destino sin animar ni
-  parpadear al redimensionar) y `Running` mientras hay `arrastre_album` activo.
-  Solo las tarjetas de favoritos llevan `on_drag`; las de la grilla no se
-  arrastran. Las tarjetas comparten `construir_tarjeta_album`
-  (`EstiloTarjetaAlbum`), que añade al hover (o con foco de teclado) el botón
-  redondo S `album-favorito-boton-*` en la esquina superior derecha de la
-  carátula, con fondo `panel_alt` opaco y sombra: `RUTA_ICONO_FAVORITOS`
-  (`fav.svg`) en la grilla y `RUTA_ICONO_FAVORITO_LLENO` (`fav_lleno.svg`) en
-  favoritos; `Raiz::alternar_favorito_album` añade al final o quita y guarda. El
-  fantasma `FantasmaAlbum` es solo la carátula. `FavoritosAlbumes`
+  al desplazar) en lugar de `UniformList`; `indices_visibles()` incluye todos los
+  álbumes (también los fijados), sin cabeceras ni línea divisora. Solo se montan
+  las filas visibles más un overscan (`ALTO_FILA_ALBUM`) y la retícula va
+  centrada con ancho `ancho_fila`. `inicio_filas_grilla_albumes` marca el inicio
+  de la grilla; el cursor de teclado usa `mover_cursor` genérico con
+  `total_albumes_cursor`/`album_en_cursor` y `desplazar_cursor` con
+  `handle_albumes`. Las tarjetas comparten `construir_tarjeta_album`
+  (`EstiloTarjetaAlbum`): `albumes_favoritos` decide el icono de estrella
+  (`RUTA_ICONO_FAVORITOS`/`RUTA_ICONO_FAVORITO_LLENO`) y
+  `Raiz::alternar_favorito_album` añade al final o quita, guarda y muestra
+  `AvisoAnadidoFavoritos`/`AvisoQuitadoFavoritos` sin mover el álbum de la
+  grilla. El fantasma `FantasmaAlbum` es solo la carátula. `FavoritosAlbumes`
   (`coleccion/favoritos_albumes.rs`, `favoritos_albumes.json`) guarda entradas
   ordenadas `{titulo, artista, ruta_ancla}`; la identidad se resuelve por la
   pista ancla y cae a título/artista si desaparece, y
   `Raiz::albumes_favoritos_visibles()` devuelve `(posición guardada, índice de
   álbum)` cacheado por colección, versión, búsqueda y carpeta (ignora
-  orden/invertir). El arrastre usa `ArrastreAlbum` en `on_drag`, `on_drag_move`
-  en la raíz y `on_mouse_up` para soltar
-  (`mover_arrastre_album`/`soltar_arrastre_album`); solo reordena dentro de
-  favoritos y soltar fuera cancela. Si se suelta fuera de la ventana no llega
-  `on_mouse_up`, así que `render_albumes` aplica el destino pendiente cuando
-  `arrastre_album` sigue activo pero GPUI ya no tiene drag activo. Con búsqueda activa (`busqueda_activa()`) o
+  orden/invertir). El reordenado se hace en la sección de favoritos de Inicio
+  (`ui/categorias/inicio.rs`) con `ArrastreAlbum` en `on_drag`, `on_drag_move`
+  en la raíz y `on_mouse_up` (`mover_arrastre_album`/`soltar_arrastre_album`):
+  las tarjetas se posicionan en absoluto con `envolver_muelle_album` y
+  `plan_huecos_favoritos` (mismo compactado de huecos y muelles que antes);
+  `bounds_inicio_favoritos` captura la retícula con `canvas` y
+  `indice_insercion_grilla` calcula la inserción visual; `columnas_albumes` la
+  fija `render_inicio`. Solo reordena dentro de favoritos y soltar fuera cancela;
+  si se suelta fuera de la ventana, `render_inicio` aplica el destino pendiente
+  cuando `arrastre_album` sigue activo pero GPUI ya no tiene drag activo. Con
   `carpeta_filtro` activo no se reordena (`puede_reordenar_favoritos()`) y
-  `on_drag` muestra el aviso general `AvisoMoverFavoritosBloqueado`.
-  `plan_huecos_favoritos` compacta la sección
-  durante el arrastre con los mismos slots totales: oculta el hueco de origen y
-  deja un único `hueco_album` de destino en la posición final exacta (si se
-  suelta encima vuelve a su sitio; fuera no hay hueco de destino), mientras las
-  demás tarjetas se recolocan con muelles y el puntero se traduce descontando el
-  hueco de destino y el de origen. Al soltar, `album_soltado` anima la llegada de
-  la tarjeta (320 ms, solo desplazamiento vertical con `generacion_album_soltado`,
-  sin tocar la opacidad) y la portada del álbum recién soltado usa
-  `portada_sin_fundido` (`album_portada_sin_fundido`, se limpia al salir de la
-  vista) para no repetir el fundido de entrada al remontar la tarjeta tras el
-  arrastre. No hay bandejas de arrastre fijas.
-  El contenido del scroll lleva `flex_shrink_0` y alto explícito para que
-  `overflow_y_scroll` tenga rango. `bounds_lista_albumes` captura el rectángulo
-  del viewport; las coordenadas se convierten con `a_diseno` e
-  `indice_insercion_grilla` calcula la inserción visual. Con búsqueda o filtro
-  de carpeta activos no se reordena. El cursor de
-  teclado de Álbumes es combinado (`total_albumes_cursor`/`album_en_cursor`:
-  favoritos visibles y luego la grilla) y lo mueve `mover_cursor_albumes`, que
-  trata favoritos y «TODOS» como filas independientes de las mismas columnas:
-  las flechas cruzan de sección en la misma columna, las filas parciales acotan
-  a su último elemento y `Home`/`End` recorren la fila; `fila_cursor_albumes`
-  decide cuándo desplazar `handle_albumes` con
-  `inicio_filas_favoritas_albumes`/`inicio_filas_grilla_albumes`.
-  `abrir_menu_en_cursor` en `ZonaLista::Albumes` con `Shift+Enter` fija
-  `album_foco_favorito`; el render enfoca visualmente el botón +/− de esa
-  tarjeta y `Enter` llama a `alternar_favorito_album`; flechas, `Esc` o salir del
-  modo teclado lo limpian. Al borrar pistas explícitamente,
-  `FavoritosAlbumes::depurar` reancla, deduplica y retira entradas sin álbum.
-- **Transición de carátula (4.8)**: al pulsar una tarjeta se captura el
+  `on_drag` muestra `AvisoMoverFavoritosBloqueado`. Al soltar, `album_soltado`
+  mantiene activos los muelles de las tarjetas 360 ms para que asienten en su
+  hueco (`envolver_muelle_album`, temporizador guardado con
+  `generacion_album_soltado`) y la portada recién soltada usa
+  `portada_sin_fundido` (`albumes_sin_fundido_portada`, se limpia al salir de
+  Inicio/Álbumes) para no repetir el fundido al remontar. `Shift+Enter` en
+  `ZonaLista::Albumes` fija `album_foco_favorito` y el render enfoca el botón
+  +/− de la tarjeta; `Enter` llama a `alternar_favorito_album`. Al borrar pistas
+  explícitamente, `FavoritosAlbumes::depurar` reancla, deduplica y retira
+  entradas sin álbum.
+- **Transición de carátula**: al pulsar una tarjeta se captura el
   rectángulo de su portada con un `canvas` en `bounds_click` y se guarda
   `TransicionCaratula { album, generacion, origen, destino }`. El detalle
   captura el destino en su primer frame y lo registra con `window.defer`; el
@@ -238,11 +291,11 @@ firma, componente, medida o pitfall va en este archivo.
   transformación de pintura para `Div`; solo SVG tiene
   `with_transformation`). Un temporizador de 340 ms con generación limpia la
   transición; abrir por teclado/ALEATORIO o volver no crea animación.
-- **Detalle de álbum (4.9)**: `ui/categorias/detalles.rs` usa un `ScrollHandle`
+- **Detalle de álbum**: `ui/categorias/detalles.rs` usa un `ScrollHandle`
   independiente (`Raiz::scroll_unificado`) con la cabecera dentro del mismo
   scroll que las pistas y `.pt(ALTO_BARRA_TITULO)`; la carátula mide 187 px y
   encoge linealmente a 93,5 px en los primeros 150 px, el título dot-matrix de
-  24 px (`TEXTO_TITULO`, `alto_titulo_h4()` = 25 px por línea redondeados con
+  26 px (`TEXTO_TITULO`, `alto_titulo_h4()` = 27 px por línea redondeados con
   `INTERLINEADO_TITULO` = 1,05) se parte por palabras
   con `window.text_system().layout_line`, y
   `alto_titulo_detalle` alimenta el umbral de `titulo_detalle_en_barra` que
@@ -250,7 +303,14 @@ firma, componente, medida o pitfall va en este archivo.
   van en una fila `flex_wrap` centrada (Aleatorio solo con más de 2 pistas,
   Reproducir/Pausa con ancho reservado y Opciones con captura de bounds); las
   filas muestran número real, estrella si procede, casilla en selección, título
-  resaltado ceñido al texto, duración e indicador de tres puntos. Un
+  resaltado ceñido al texto, el indicador animado de tres puntos si es la pista
+  actual o el glifo de reproducir (que solo se ve con la fila en hover o con el
+  cursor de teclado, `indicador_o_reproducir`, que devuelve `None` sin montar
+  nada cuando está oculto para no reservar hueco y al aparecer trunca el título
+  si hace falta; el hover de fila se guarda en `Raiz::fila_hover` con
+  `on_hover` y `fijar_hover_fila`, no con `group_hover`, porque cambiar el
+  layout desde `group_hover` rompe el prepaint de GPUI) y la duración al
+  final. Un
   `observador_scroll_detalle` engancha `on_next_frame` mientras la rueda mueve el
   offset para re-renderizar cabecera/sombras; la barra de scroll es
   `BarraScroll` con arrastre y sombras dinámicas.
@@ -263,20 +323,32 @@ firma, componente, medida o pitfall va en este archivo.
   confirmación destructiva de `ui/acciones.rs` (papelera con respaldo de
   borrado permanente, reconstrucción de la colección y vuelta a Principal si el
   álbum desaparece), con foco atrapado y animación de modal.
-- **Artistas**: rejilla de hasta 3 columnas con badge de recuento, hover
-  `panel_alt` y anillo de cursor; sin transición de portada al abrir. El
-  detalle no tiene carátula ni paleta propia, usa scroll unificado con el mismo
-  umbral de nombre en la barra (`tiene_caratula = false`), acciones
-  Reproducir/Pausa y Aleatorio, filas ordenadas por álbum y número con el álbum
-  truncado a la derecha (`ANCHO_ALBUM_ARTISTA = 220`), estrella, selección,
-  cursor, menú General y estados vacíos con «Quitar búsqueda».
+- **Artistas**: rejilla de 3–6 columnas (`columnas_artistas`) con portada
+  circular del primer álbum con carátula o inicial, nombre y recuento; el
+  círculo vuela al abrir el detalle (`DestinoTransicion::Artista`). El detalle
+  es de dos columnas (`render_artista`): izquierda con nombre, meta, acciones
+  Reproducir/Pausa y Aleatorio; derecha con los álbumes del artista
+  (`albumes_de_artista`, tarjetas con favorito y play al hover y vuelo de
+  carátula) y las canciones con el mismo scroll unificado,
+  umbral de nombre en la barra, estrella, selección, cursor, menú General y
+  estados vacíos con «Quitar búsqueda». Las carátulas del detalle se marcan
+  visibles en `CacheCaratulas`.
+- **Medidas de maquetación** (`tema.rs`): esquinas izquierdas de contenido y mini
+  a 12 px, relleno de la topbar de 6 px simétrico (alto 38 px), listas de pistas
+  de álbum/artista/lista/canciones/favoritos/cola centradas con ancho máximo de
+  800 px (`ANCHO_MAX_LISTA_PISTAS`, `PADDING_BARRA_TITULO`, `RADIO_TARJETA`) y
+  rejillas principales de artistas y listas centradas a 800 px con 2 columnas
+  por debajo de 600 px de contenido.
 
 #### Canciones y favoritos
 
-- **Canciones**: cabecera fija con acciones compactas (Reproducir/Pausa
-  con ancho reservado y Aleatorio) o «Quitar búsqueda» con consulta; filas con
+- **Canciones**: la fila de acciones compactas (Reproducir/Pausa con ancho
+  reservado y Aleatorio) o «Quitar búsqueda» vive dentro del scroll, como
+  encabezado de `lista_virtual_con_encabezado`, y se desplaza con las filas;
+  filas con
   posición visible, estrella, título con resaltado ceñido, artista a la derecha
-  (`ANCHO_ARTISTA_CANCION = 200`), duración e indicador de tres puntos. La
+  (`ANCHO_ARTISTA_CANCION = 200`), el indicador/glifo de reproducción y la
+  duración al final (glifo solo en hover o cursor). La
   selección múltiple pinta el fondo de fila con `paleta.hover_fila()` (mismo
   color que el hover) y el cursor de teclado usa `marca_cursor_fila`. El estado
   vacío distingue escaneo, colección vacía y sin resultados con «Quitar
@@ -291,7 +363,8 @@ firma, componente, medida o pitfall va en este archivo.
   soportado), fusiona sin duplicar y avisa con `AvisoImportadoFavoritos`,
   `AvisoImportadoSinCambios` o `AvisoImportarError`. Los selectores nativos
   reciben `Raiz::dueno_dialogos(cx)`. Las filas llevan
-  estrella fija, subtítulo `artista · álbum`, duración, indicador, selección y
+  estrella fija, subtítulo `artista · álbum`, indicador/glifo de reproducción
+  (glifo solo en hover o cursor), duración, selección y
   menú de origen Favoritos (sin eliminar ni editar).
 
 #### Selección, menús y arrastre
@@ -373,10 +446,15 @@ firma, componente, medida o pitfall va en este archivo.
 #### Listas, cola y modales
 
 - **Listas**: `vistas.rs` pinta la rejilla virtualizada de listas
-  (`uniform_list` con `handle_artistas`, hasta 3 columnas, tarjeta con portada
+  (`uniform_list` con `handle_listas`, hasta 3 columnas, tarjeta con portada
   de 32 px o icono `lista_rep.svg` en gris, badge de recuento), subbarra
   centrada `Crear`/`Importar` y estados vacíos con los dos botones; el cursor
-  de teclado `ZonaLista::Listas` se suma a `seleccion.rs` y `raiz.rs`. El
+  de teclado `ZonaLista::Listas` se suma a `seleccion.rs` y `raiz.rs`.
+  Canciones, Favoritos y Listas ocupan todo el alto con scroll bajo la barra:
+  sus acciones son un encabezado que viaja dentro del contenido (`lista_virtual_con_encabezado`
+  + `UniformListDecoration`, alto `ALTO_ACCIONES_LISTA`, tope `ALTO_BARRA_TITULO`)
+  y `reiniciar_scroll_categorias_sin_memoria` pone sus handles a cero al
+  cambiar de categoría o volver de un detalle. El
   detalle usa scroll unificado (`scroll_unificado` + `observador_scroll_detalle`)
   con portada 187→93,5 px, título multilínea, fecha/recuento, acciones
   Aleatorio/Reproducir/Pausa/Opciones y «Quitar búsqueda», filas con asa,
@@ -391,19 +469,75 @@ firma, componente, medida o pitfall va en este archivo.
   (`MenuLista`) reutiliza el anclaje de `bounds_opciones_lista`, teclado y
   bloqueo de fondo. «Crear lista» del menú de pista abre el formulario con las
   rutas pendientes y avisa al guardar.
-- **Cola**: la página de cola conserva las filas virtualizadas,
-  número de posición, resaltado de pista actual, selección, menú Cola y asa. El
-  control `BUCLE` sale de la barra del reproductor y vive en la barra de título
-  solo en `Vista::Principal` + categoría `ColaActual`: chip con fondo
-  `paleta.panel` (hover `paleta.hover()`) que comparte etiqueta tenue +
-  `Interruptor` teñido con la paleta activa; el clic en el chip o en el
-  interruptor alterna (el `Interruptor` corta la propagación para no duplicar),
-  `foco_bucle_barra`, `Enter`/`Espacio` alternan y `alternar_bucle` persiste la
-  sesión; su ancho se resta del título con `RESERVA_ACCIONES_BUCLE`. Los
-  submenús de cola mantienen las
-  reglas de disponibilidad y los avisos «Hecho».
+- **Cola**: ya no es categoría del sidebar (`CategoriaColeccion::ColaActual`
+  queda solo como legado de `config.json` para normalizar a `Álbumes`). El botón
+  `RUTA_ICONO_COLA` junto a Opciones en la barra y en la vista inmersiva alterna
+  (`alternar_cola_modal`) entre abrir y cerrar `cola_modal` (`ModalSimple`);
+  nunca se oculta. `origen_panel_cola` (`Barra`/`Reproductor`) elige la
+  presentación y el interior compartido sale de `render_panel_cola` (cabecera
+  «[#] En cola», chip `BUCLE` con `Interruptor`, cierre y lista virtualizada
+  `render_lista_cola_modal` → `lista_virtual_en_modal` sin `respetar_bloqueo`,
+  ocupando el alto disponible); conserva número de posición, resaltado de pista
+  actual, selección, arrastre y reproducción al pulsar, sin menú contextual. El
+  chip alterna con clic o con `Enter`/`Espacio` sobre `foco_bucle_modal` (el
+  `Interruptor` corta la propagación para no duplicar) y `alternar_bucle`
+  persiste la sesión; `Tab`/flechas recorren panel → bucle → cierre. Los
+  submenús de cola mantienen las reglas de disponibilidad y los avisos «Hecho».
+  El estado `estado_cola`/`progreso_cola` avanza por `on_next_frame` con
+  `generacion_cola`, inicio diferido de un frame y `reduce_motion` directo.
+  La cabecera común muestra a la izquierda `titulo_modal` con el recuento y
+  `TituloColaPlural` («12 En cola») y a la derecha el chip `BUCLE` y el botón
+  de cierre con flecha hacia abajo (`RUTA_ICONO_FLECHA_ABAJO`). El contenido de la lista lleva
+  padding horizontal dentro del helper (`lista_virtual_en_modal` recibe
+  `padding_h` y activa `sombra_inferior_dinamica` para el fundido inferior)
+  mientras `BarraScroll` queda como hermano exterior a ancho completo, pegado
+  al borde derecho del contenedor transformado (como en Atajos). Al abrir la
+  cola se llama a `cerrar_ordenar_sin_foco` para que el cuadro de orden no
+  quede delante.
+  - **Barra**: `render_barra_reproductor` mantiene la fila de transporte
+    inferior (título, reproducción y acciones de la derecha) y oculta solo la
+    fila superior de seek/botones pequeños, que se desvanece y colapsa;
+    `contenido_base` deja de pintarse encima de la cola. La barra crece con su
+    ancho desde su alto (`espacio_barra_play` − `ESPACIO_S`) hasta
+    `alto_objetivo_cola_barra` (cabecera + relleno + filas ×
+    `ALTO_FILA_LISTA` + alto de la fila de transporte + borde de 2 px lógicos
+    del contenedor, acotado al 80 % del alto de ventana y nunca menor que la
+    barra), manteniendo el anclaje inferior; el
+    panel se pinta absoluto en la zona superior (`top_0`, `bottom_0` = alto del
+    pie). El fondo de la tarjeta mezcla `panel_traslucido` con el panel sólido
+    de la app (`panel()`, el mismo del modal de Ajustes) y al cerrar vuelve al
+    vidrio de la barra. Sin overlay ni bloqueo: `procesar_clic_cola` en captura
+    cierra si el clic cae fuera de `bounds_barra_reproductor` y deja seguir el
+    evento; la rueda y el teclado de fondo siguen activos (el teclado de la cola
+    solo captura con foco en sus controles) y `Esc`, la flecha o el botón la
+    cierran. Al abrir desde la barra y pasar a la inmersiva, `abrir_pantalla`
+    cierra esa cola de barra para no dejar estado colgado.
+  - **Desplazamiento al abrir y teclado**: al quedar `EstadoCola::Abierta`,
+    `render_cola_modal` llama a `desplazar_cola_actual_si_necesario`: si la
+    pista en curso no está completamente visible, hace
+    `scroll_to_item_strict(indice_actual - 1, Top)` para dejarla en la segunda
+    fila visible (reintenta en el siguiente frame si el viewport aún no mide).
+    Con `modo_teclado` activo y foco en el panel, las flechas verticales,
+    `Home`/`End`/`PageUp`/`PageDown` llaman a `mover_cursor_cola_modal`: el
+    primer acercamiento crea el cursor en el índice de la pista actual (o 0 si
+    no hay), los siguientes mueven `ZonaLista::Cola` con `mover_cursor` y
+    `desplazar_cursor`; `Enter` activa la fila del cursor. `Tab` sigue
+    recorriendo panel → bucle → cierre y las flechas sin modo teclado o con
+    foco en bucle/cierre conservan su ciclo anterior.
+  - **Inmersiva**: hoja inferior centrada en la ventana con el ancho de la barra
+    (`ANCHO_MAX_BARRA_FLOTANTE`, con margen lateral `ESPACIO_S`), fondo sólido
+    `panel()`, borde del tema, `RADIO_TARJETA` y sombra de
+    `sombra_barra_reproductor`; solo contiene `render_panel_cola` (con chip y
+    flecha de cierre, sin pie de transporte). Su alto nace en 0 y sube con
+    `progreso_cola` hasta `alto_panel_cola(.., base=0, pie=0, con_cierre=true)`
+    (mismo cálculo con su borde, acotado al 80 % del alto de ventana), con el
+    mismo estado por frames que la barra; al cerrar baja y restaura el foco. Un fondo `.occlude()` a
+    pantalla completa bloquea clics, rueda y controles de la reproducción y
+    cierra con clic izquierdo/derecho exterior; `Esc` y la flecha también
+    cierran y el `Tab` de la cola incluye panel → bucle → cierre.
 - **Base de modales**: `comps/overlays.rs` y los estados de cada modal
-  usan `with_animation` de 160 ms para apertura/cierre por opacidad; el velo
+  animan apertura/cierre 160 ms con velo y opacidad (`with_animation`) y
+  escala uniforme de toda la superficie (0.94↔1); el velo
   `.occlude()` bloquea clics del fondo y la raíz intercepta el teclado antes
   que la app (Esc por capas, Enter/Espacio seguros, `Tab` atrapado con foco
   manual en cada modal). `DialogoEliminar` incorpora `destructivo` para
@@ -439,7 +573,7 @@ firma, componente, medida o pitfall va en este archivo.
   `AvisoCarpetaNoValida`. Al quedarse sin carpetas desde Ajustes se detiene el audio, se vacía
   la sesión y se descarta la caché de la colección anterior. La bienvenida incluye la barra de título en modo bloqueado
   (`render_barra_titulo` con `bienvenida_abierta`): transparente a todo el ancho
-  sobre `tema::fondo`, sin Atrás/buscador/orden/BUCLE/título, con el isotipo en
+  sobre `tema::fondo`, sin Atrás/buscador/orden/título, con el isotipo en
   la zona de arrastre y los botones de ventana en Windows (en Linux no); el
   cuerpo centra la columna de 520 px sin tarjeta ni borde, con el título en
   `texto` y el mismo contenido/botones de la bienvenida. Las filas de carpeta de
@@ -448,23 +582,36 @@ firma, componente, medida o pitfall va en este archivo.
   ayuda y pie (Cancelar/Aplicar) a la derecha, sin compartir fila entre acciones
   y pie. `ui/ajustes_modal.rs` (`EstadoAjustes`) monta el
   modal de ajustes con pestañas General/Carpetas, tema/idioma/categoría en vivo,
-  detección, reindexado completo en segundo plano, resplandor/Mica, asociaciones
+  detección, reindexado completo en segundo plano, resplandor/Mica/píldora de
+  movimiento de sonidos, asociaciones
   (`registrar` + `notificar_cambio` + `abrir_predeterminadas`), niveles y
   cuatro interruptores de color (nivel fijado al abrir hasta reabrir), zona de
   peligro (`Restablecer` inmediato, `Resetear` con respaldo M3U8 y confirmación
   → `pedir_reseteo` + `cx.restart()`, `Borrar caché y letras` con confirmación),
   créditos/enlaces y carpetas con borrador Aplicar/Cancelar y confirmación al
   vaciarlas; el borrador no se reinicia al cambiar de pestaña ni al cerrar un
-  diálogo con Esc. `Restablecer` conserva las carpetas configuradas. Los
+  diálogo con Esc. El modal toma acento, hovers, cierres, botones primarios e
+  interruptores de `Raiz::paleta_modal` (como Atajos); solo la caja de créditos
+  de la pestaña App usa `PaletaAlbum::del_tema()`. `Restablecer` conserva las carpetas configuradas. Los
   diálogos internos usan `DialogoAjustes`.
 - **Atajos, info, edición y fusión**: `render_atajos` con las tres
-  secciones y scroll suave; `render_info_pista` con las filas de información y
-  el botón de información en la barra del reproductor. `ui/edicion.rs` monta los
+  secciones y scroll suave; `render_info_pista` con tarjetas por sección
+  (Origen, Etiquetas, Audio, Señal y Salida), scroll suave y el botón de
+  información en la barra del reproductor; las propiedades técnicas se leen bajo
+  demanda con `metadata::leer_propiedades_audio` (se cachean en el modal y se
+  releen si cambia la pista) y la salida sale de `MotorAudio::salida()`. `ui/edicion.rs` monta los
   editores de pista/álbum (`InputState`
   por campo, `Tab` entre campos/botones, Guardar deshabilitado sin cambios,
   escritura en `background_spawn` y reconstrucción de colección), la carátula
   editable compartida y el selector de fusión con buscador, opciones de carátula
-  origen/destino, cursor de lista y confirmación no destructiva; «Fusionar con…»
+  origen/destino, cursor de lista y confirmación no destructiva. El selector no
+  pinta carátulas en las filas de la lista (solo en las dos opciones superiores:
+  miniatura, título y check, deshabilitadas si el álbum no tiene carátula o no
+  hay destino); la lista es un único tab stop con cursor: `Enter` entra en la
+  navegación, flechas/`Home`/`End`/`RePág`/`AvPág` mueven el cursor, `Enter`
+  marca o desmarca, `Esc` devuelve el foco al modal sin cerrarlo y `Tab` sale de
+  la lista; la rueda se suaviza con `RuedaSuave` y se cancela al cerrar, cambiar
+  la búsqueda o mover el cursor. «Fusionar con…»
   vive en el pie izquierdo del editor de álbum y encadena ambos modales con un
   solo velo (`FondoModal`), y `fusionar_albumes`
   ejecuta `escribir_metadatos_fusion`/`escribir_metadatos_fusion_destino` y deja
@@ -476,12 +623,7 @@ firma, componente, medida o pitfall va en este archivo.
 - **Barra y volumen**: `ui/reproductor/barra_play.rs` monta la barra en tres
   zonas sobre `paleta_reproduccion` (interfaz, pista o tema según ajustes).
   La fila de seek/duración va siempre visible encima del transporte mientras hay
-  pista y se oculta entera sin pista. El popup de volumen vive en `Raiz` (`volumen_popup_abierto`,
-  `hover_bocina`, `hover_panel_volumen`, `volumen_popup_generacion`) y se cierra
-  con un timer de 180 ms si el puntero salió de bocina y panel; el porcentaje
-  editable es `EdicionVolumen { texto, en_pantalla, generacion }` y lo
-  atiende `Raiz::manejar_tecla_volumen` (dígitos hasta 100, flechas ±5,
-  Enter aplica, Esc descarta, Tab no enciende modo teclado). `Deslizador`
+  pista y se oculta entera sin pista. `Deslizador`
   admite `.vertical(largo)`, `.foco(FocusHandle)`, `.relleno(Hsla)` y
   `.borde_thumb(Hsla)`; `fraccion_desde_y` invierte el eje. El reloj usa
   `periodo_reloj(sonando, visible)`: ~30 fps solo con audio y ventana visible;
@@ -509,9 +651,21 @@ firma, componente, medida o pitfall va en este archivo.
   en cada extremo. `indicador_onda_amplitud` (`onda_amplitud`) pinta la banda
   simétrica rellena original (`PathBuilder::fill`) con la línea base, los
   mismos puntos y `perfil_amplitud`: pico combinado `max(|grave|, |agudo|)` de
-  cada bloque normalizado y con la misma curva, suavizado y ventana; ambos
-  comparten `marco_onda` (canvas de ancho paramétrico, en unidades de diseño,
-  con petición de frame si `animando`),
+  cada bloque normalizado y con la misma curva, suavizado y ventana;
+  `indicador_barras_onda` (`barras_onda`, basado en el wave de smooth.exe)
+  pinta 6 barras en la barra y 12 en la casetera (`BARRAS_ONDA_BARRA` /
+  `BARRAS_ONDA_CASETERA`) centradas vertical y horizontalmente: en reposo son
+  círculos del ancho de la barra y se estiran simétricamente hacia arriba y
+  abajo. El ancho base y el hueco parten de `BARRAS_ONDA_BARRA_BASE` (5) y
+  `BARRAS_ONDA_CASETERA_BASE` (16), el hueco (`HUECO_BARRAS_ONDA`) se conserva
+  y cada barra se ensancha `ENSANCHE_BARRAS_ONDA` (1 px); el grupo se centra
+  sobre un ancho de referencia (`ancho_barras`, no el de la píldora) y la
+  altura máxima es el alto útil. `perfil_barras` agrupa las 16 bandas ya
+  normalizadas (`OndaBarra::bandas`, 0–1) en `n` grupos con el mayor de cada
+  uno, y `pintar_barras` interpola la altura por `intensidad` entre círculo y
+  máximo; los tres comparten `marco_onda` (canvas de ancho paramétrico, en unidades de diseño,
+  con petición de frame si `animando`, que es solo la envolvente: en `barras_onda`
+  mientras suena el reloj de 33 ms actualiza sin pedir frames extra),
   `suavizar_y_ventanear` (ventana de Hann en `VENTANA_HANN`, sin `cos` por
   frame) y `puntos_dibujo`/`indice_muestra`: la curva se pinta con 25 puntos
   en la barra (<80 px) o 45 en la casetera, muestreando los 48 bloques tanto en
@@ -527,24 +681,32 @@ firma, componente, medida o pitfall va en este archivo.
   `Raiz::hover_monitor_barra` y lo actualiza `on_hover` (también sube la
   opacidad de pausa de los puntos con `indicador_reproduccion_con_alfa`,
   `ALFA_PAUSA_PUNTOS_HOVER` 0.85 frente a 0.25). Todo el widget lo monta
-  `Raiz::render_monitor_onda(id, ancho_caja, lado_puntos, foco, paleta, window,
-  cx)`: la barra lo llama con `ANCHO_ONDA_BARRA + 2 * MARGEN_ICONO` y
-  `TAMANO_PUNTO`, y la casetera de la inmersiva con `lado_portada` e
-  `ICONO_M * 0.75`, así que la caja mide el ancho de la portada con el alto
-  delgado de la barra (`LADO_BOTON_ICONO`), va bajo la info de la canción, el
-  `canvas` de onda se estira a lo ancho con `ALTO_ONDA_BARRA` fijo y los puntos
+  `Raiz::render_monitor_onda(id, ancho_caja, ancho_barras, alto_caja, lado_puntos,
+  foco, paleta, window, cx)`: la barra lo llama con `ANCHO_ONDA_BARRA + 2 *
+  MARGEN_ICONO`, `ANCHO_ONDA_BARRA` de referencia y `LADO_BOTON_ICONO` de alto;
+  la casetera de la inmersiva con `lado_portada *
+  FACTOR_ANCHO_MONITOR_CASETERA` (15 % más estrecha que la reducción anterior;
+  Hilo y Amplitud se dibujan en ese ancho), `lado_portada - 2 * MARGEN_ICONO`
+  de referencia para las barras, `ICONO_M * 0.75` y `LADO_BOTON_ICONO +
+  EXTRA_ALTO_MONITOR_CASETERA` de alto; va bajo la info de la canción, el
+  `canvas` de onda se estira a lo ancho con `ALTO_ONDA_BARRA` (más el extra de
+  la casetera) y los puntos
   de `Puntitos` se centran algo menores que el área interna; el de la barra no
   se calcula con la vista inmersiva abierta (`EstadoPantalla != Cerrada`), solo
   se reserva su caja; ambas leen el mismo
-  `Ajustes::monitor_barra` y el clic cicla la opción compartida
+  `Ajustes::monitor_barra`; con `Ajustes::movimiento_sonidos` apagado (ajuste
+  «Píldora de movimiento de sonidos», sin ayuda, bajo el resplandor) el monitor
+  no se monta en ninguno de los dos, no ocupa hueco ni es parada de foco, y su
+  `Enter` no cicla. El clic cicla la opción compartida
   (`Raiz::ciclar_monitor_onda`). `Raiz::iniciar_vigilancia_energia` crea
   `utils::energia::VigilanciaEnergia`, que envía el estado inicial y cada
   cambio al canal: en Windows usa el evento WinRT
   `PowerManager::EnergySaverStatusChanged` (con `GetSystemPowerStatus` como
   respaldo) y en Linux un hilo con `PropertiesChanged` de power-profiles-daemon
   (solo zbus; sin el servicio no aplica cambios); actualiza `Raiz::ahorro_bateria`:
-  con ahorro activo `MonitorBarra::efectivo` fuerza `Puntitos`, el clic no
-  cambia el ajuste y al desactivarse vuelve la animación elegida. Cada
+  con ahorro activo o `reduce_motion` (del sistema) `MonitorBarra::efectivo`
+  fuerza `Puntitos`, el clic y `Enter` no cambian el ajuste (muestran el aviso
+  `AvisoRendimientoMonitor`) y al desactivarse vuelve la animación elegida. Cada
   monitor tiene su `FocusHandle`
   (`foco_monitor_barra` y `foco_monitor_casetera`): `.track_focus`, anillo de
   `anillo_foco_pixelado(RECORTE_BOTON)` con `anillo_visible`, está en la lista
@@ -556,52 +718,35 @@ firma, componente, medida o pitfall va en este archivo.
   `MS_CAIDA_ONDA`; mientras no asienta, el prepaint del `canvas` pide el
   siguiente frame con `window.request_animation_frame()` (al pausar o terminar
   el reloj de 30 fps ya no repinta, y así se pliega igualmente sin cortes); al
-  recuperarse vuelve a subir. Con `reduce_motion` queda plano. Un clic sobre el
+  recuperarse vuelve a subir. Un clic sobre el
   monitor (o sobre el indicador de tres puntos, `indicador_reproduccion`)
   cicla `Ajustes::monitor_barra`: `MonitorBarra::HiloFrecuenciador`
   (`hilo_frecuenciador`, por defecto) → `OndaAmplitud` (`onda_amplitud`) →
-  `Puntitos` (`puntitos`) → vuelta; se persiste con `Raiz::persistir_ajustes`.
-  El antiguo `onda_barra` booleano se migra en `cargar` (`false` → `Puntitos`,
-  `true` → `HiloFrecuenciador`) y deja de escribirse. Medidas y curvas en
+  `BarrasOnda` (`barras_onda`) → vuelta; se persiste con
+  `Raiz::persistir_ajustes`. El antiguo `onda_barra` booleano se migra en
+  `cargar` (`false` → `movimiento_sonidos = false`, `true` → se conserva el
+  hilo) y deja de escribirse; un `monitor_barra` guardado como `puntitos` se
+  migra a `hilo_frecuenciador`. Medidas y curvas en
   `tema.rs` (`ANCHO_ONDA_BARRA`, `ALTO_ONDA_BARRA`, `GROSOR_HILO_ONDA`,
-  `RADIO_PUNTO_ONDA`, `ALTURA_ONDA`, `PISO_ONDA`, `CURVA_ONDA`, `SESGO_ONDA`).
-- **Inmersiva**: `EstadoPantalla` (`Cerrada/Abriendo/Abierta/
-  Cerrando`) se anima con `progreso_pantalla` por `on_next_frame`
-  (`pantalla_frame_activo` evita cadenas duplicadas). El overlay es un morph
-  tipo burbuja de chat (`ui/reproductor/pantalla_completa.rs`): la barra captura
-  su caja bordeada en `Raiz::bounds_barra_reproductor` con
-  `on_children_prepainted` y `morph_pantalla` interpola `left/top/w/h` desde esa
-  caja hasta toda la ventana al abrir y al revés al cerrar (`radio` baja de
-  `RADIO_TARJETA` a 0, `borde` se funde en 50 %, fondo translúcido→`fondo_inicial`
-  en 35 %, `desenfoque` hasta 35 %); el contenido de la inmersiva se maqueta fijo
-  al tamaño de ventana y la caja lo recorta, con opacidad `((t-0.4)/0.6)` y la
-  barra con `opacidad_pildora_morph` `(1 - t/0.3)` (la barra cubre su reproductor
-  con esa opacidad mientras el estado sea `Abriendo`/`Cerrando`). Si la caja de
-  la barra aún no está medida se usa la ventana completa como origen.
-  `desplazamiento_entrada_casete` aplica al contenedor central de la casetera o
-  casete un `top` del 20 % de su altura (`altura_casete_pantalla`: panel de la
-  casetera o alto proporcional del casete suelto) que baja a 0 con ease-out
-  cúbico durante `MS_ABRIR_PANTALLA`, solo en `Abriendo` y sin letras visibles.
-  El fondo
-  mezcla `Hsla` con `mezclar_hsla` durante 360 ms
-  (`TransicionFondo`) y solo pide frames mientras dura la transición.
-  `ui/reproductor/casete.rs` compone placas, bobinas con `Transformation::rotate`, cinta y
-  etiqueta (`EtiquetaCasete`); la casetera pinta el casete detrás del vidrio
-  con `render_carrete` (anillo 2/6 px, opacidad base 0.4 que sube con la
-  intensidad de la pista hasta 1.0, latido de 280 ms con `ease_out_quint` sobre
-  color `tenue`↔acento, opacidad del conjunto, grosor del anillo y tamaño del
-  punto central con `factor_latido`) y
-  `sombra_audio` con la envolvente de entrada/salida. La inclinación se
-  suaviza con `paso_inclinacion` y solo se rearma fuera de casetera. Los
-  `Fanzine` de foco se recorren con `focos_pantalla` y `manejar_tecla_pantalla`
-  (Tab/Shift+Tab atrapados, Esc por capas, Enter/Espacio en casetera y bocina).
+  `RADIO_PUNTO_ONDA`, `ALTURA_ONDA`, `PISO_ONDA`, `CURVA_ONDA`, `SESGO_ONDA`,
+  `BARRAS_ONDA_BARRA`, `BARRAS_ONDA_BARRA_BASE`, `BARRAS_ONDA_CASETERA`,
+  `BARRAS_ONDA_CASETERA_BASE`, `ENSANCHE_BARRAS_ONDA`, `HUECO_BARRAS_ONDA`). Las barras añaden un suavizado por frame en `Raiz`
+  (`barras_sonido`, `barras_instante`, `MS_SUAVIZADO_BARRAS_ONDA`) que
+  persigue los niveles del motor como el keyframe de 60 ms de smooth.exe.
+
+  `ui/reproductor/casete.rs` compone placas, bobinas con `Transformation::rotate`,
+  cinta y etiqueta (`EtiquetaCasete`). La inclinación se suaviza con
+  `paso_inclinacion` y solo se rearma fuera de casetera. Los `Fanzine` de foco se
+  recorren con `focos_pantalla` y `manejar_tecla_pantalla` (Tab/Shift+Tab
+  atrapados, Esc por capas, Enter/Espacio en casetera y bocina).
 - **Letras**: `ui/reproductor/letras.rs` gestiona el estado
   (`FaseLetras`, `EstadoLetras`, `cache::clave`, `servicio::cargar`,
   memoria de 6 entradas / 200 KB, pines `Pines`). `lrc::analizar` lee marcas
   `[mm:ss]` y también `<mm:ss.xx>` inline (LRC mejorado: la primera marca inline
   sitúa la línea si no trae `[mm:ss]` y todas se quitan del texto visible sin
   tocar el archivo; `cache::leer` limpia las líneas cacheadas con
-  `lrc::limpiar_marcas`). `lineas_de_texto` decide con `lrc::tiene_tiempos` si
+  `lrc::limpiar_marcas`, que también quita la etiqueta de voz `v1:`/`v2:`/`v1000:`
+  (LRC mejorado de Apple Music/Musixmatch) del inicio de cada línea). `lineas_de_texto` decide con `lrc::tiene_tiempos` si
   una letra incrustada es sincronizada; `resultado_archivo` la normaliza como
   `ResultadoBusqueda` con `ID_LETRA_ARCHIVO` (`u64::MAX`) y `con_letra_archivo`
   la inserta siempre primera en los resultados (memoria, disco, red o caída
@@ -613,10 +758,16 @@ firma, componente, medida o pitfall va en este archivo.
   solo muestra `DEL ARCHIVO` o `En caché` (vacío si no, sin `SINCRONIZADA`) y
   la atribución es `LETRA DEL ARCHIVO` sin enlace; `DEL ARCHIVO` no pinta pie
   de estado ni botón de búsqueda. El karaoke sigue la línea activa con
-  `indice_linea_activa` y `paso_seguimiento_letras` (lerp 0.2 por frame,
-  `letras_animando` unicidad de cadena). El modal `ElegirLetra` usa
+  `indice_linea_activa`; `letras_visibles_actuales` devuelve un `VistaLetras`
+  cacheado en `Raiz::letras_vista` (`Rc` de líneas y textos `SharedString`, clave
+  por ruta en `DEL ARCHIVO` y por generación + id en `SINCRONIZADAS`) para no
+  clonar ni reinterpretar la letra en cada frame; `elegir_pestana_letras` reinicia
+  los offsets de scroll y `limpiar_seguimiento_letras` limpia cursor, pausa e
+  intentos. El modal `ElegirLetra` usa
   `InputState` con caret al final, `Tab` atrapado entre campo/buscar/lista/X y
-  Enter en campos para refrescar; la lista enfocada pinta el cuadro entero y
+  Enter en campos para refrescar; `seleccion` guarda el id de la letra (no el
+  índice): si es `None` se marca la activa según `letras_estado.seleccion`, y una
+  búsqueda nueva lo limpia; la lista enfocada pinta el cuadro entero y
   `Enter` activa su cursor por tarjetas (`mover_cursor` y bounds de
   `on_children_prepainted` para `desplazamiento_a_visible`), `Enter` elige la
   del cursor y `Esc` vuelve al panel antes de cerrar. Las tarjetas usan
@@ -627,23 +778,7 @@ firma, componente, medida o pitfall va en este archivo.
   enciende el lector y cierra el modal. La atribución del modal «Buscar letras» es un enlace
   centrado (icono `RUTA_ICONO_ENLACE` + texto) con `PointingHand` y clic solo en
   el propio enlace, no en todo el ancho del pie.
-- **Mini**: `Mini` es una entidad propia de una segunda ventana
-  `360×160` que observa a `Raiz` (`Context::observe`). El estado de audio sigue
-  viviendo en `Raiz`; la mini solo despacha acciones por `Entity::update`. La
-  ventana principal se oculta con `utils::ventana::ocultar_ventana` (Win32
-  `ShowWindow`; en X11 `unmap_window` sobre el XID con `x11rb`, porque
-  `Window::minimize_window` depende del gestor y en WSLg no oculta) y
-  `volver_de_mini` la muestra con `mostrar_ventana` (`map_window` + foco de
-  entrada + `_NET_ACTIVE_WINDOW`), enfoca y elimina la ventana mini mediante
-  `AnyWindowHandle::update(window.remove_window())`; `on_window_should_close`
-  devuelve `false` y programa el retorno para que Alt+F4/cruce del SO también
-  vuelvan a la app. La chincheta usa `utils::ventana::fijar_siempre_encima`
-  (`ShowWindow`/`SetWindowPos` en Windows; `_NET_WM_STATE_ABOVE` en X11, que
-  WSLg no anuncia en `_NET_SUPPORTED` y puede ignorar). En Linux la mini publica
-  `WM_NORMAL_HINTS` con mínimo = máximo (`fijar_tamano_fijo`) y vuelve a
-  `360×160` si el gestor la maximiza. El carril vertical, el popup y el
-  porcentaje editable de la mini replican la lógica de la barra con estado
-  propio de la mini (`edicion_volumen`, `popup_volumen`, `generacion_popup`).
+
 - **Escritorio**: `ui/escritorio.rs` concentra el sondeo del
   receptor de archivos (250 ms), la cola temporal (`cola_temporal` /
   `sesion_temporal`, `abrir_archivos`, `terminar_cola_temporal` con
@@ -684,13 +819,24 @@ firma, componente, medida o pitfall va en este archivo.
 
 ##### Scroll, barras y sombras
 
-- `comps/scroll.rs::lista_virtual_con_tope` aplica el relleno superior de
-  `ALTO_BARRA_TITULO` dentro del `uniform_list` (GPUI descuenta el padding del
-  `max_offset`) y la reserva inferior `alto_reserva_barra()` con
-  `UniformList::with_bottom_inset` (suma altura al contenido y al `max_offset`
-  sin encoger el viewport, así el contenido pasa bajo la barra y al final deja
-  la última fila encima); los detalles (álbum, artista y lista) usan un
-  espaciador como primer hijo de su scroll unificado. `sombra_superior_bajo_barra`
+- `comps/scroll.rs::lista_virtual_en_modal` reutiliza el mismo montaje sin
+  insets ni `respetar_bloqueo`, para listas dentro de modales que ya bloquean la
+  rueda del fondo; `lista_virtual_con_encabezado` añade un encabezado que se
+  desplaza con las filas mediante `UniformListDecoration` (se pinta por encima
+  de las filas y por debajo del `tope_superior`); `lista_virtual_con_tope`
+  aplica el relleno superior de `ALTO_BARRA_TITULO` dentro del `uniform_list`
+  (GPUI descuenta el padding del `max_offset`) y la reserva inferior con
+  `UniformList::with_bottom_inset`
+  (suma altura al contenido y al `max_offset` sin encoger el viewport, así el
+  contenido pasa bajo la barra y al final deja la última fila justo encima);
+  los detalles (álbum, artista y lista) y la rejilla de álbumes usan un
+  espaciador/altura con la misma reserva. El valor sale de
+  `ui/reproductor/barra_play.rs::espacio_barra_play(factor_seek)`: distancia
+  exacta del borde inferior de la ventana al borde superior de la barra flotante
+  (incluye el margen inferior y la fila de seek según su animación), sin aire
+  extra; se usa a la vez como reserva del contenido e inset inferior de
+  `BarraScroll`. Las vistas ya no pintan degradado inferior: la barra flotante
+  lleva su propia sombra (`sombra_barra_reproductor`). `sombra_superior_bajo_barra`
   arranca con `color_sombra_bajo_barra` (el mismo `fondo` al `ALFA_BARRA_TITULO`)
   y funde a transparente. Las cabeceras fijas (Canciones, Favoritos, Listas)
   llevan sombra superior sobre su lista.
@@ -698,7 +844,10 @@ firma, componente, medida o pitfall va en este archivo.
   `respetar_bloqueo()`: dos hitboxes (contenido y franja de 16 px), cursor
   flecha, grosor animado 2→6 px (140 ms), fundido 180 ms y arrastre con
   `offset_para_posicion`/`offset_para_arrastre` (con pruebas puras).
-  `con_inset_superior(ALTO_BARRA_TITULO)` reserva la topbar.
+  `con_inset_superior(ALTO_BARRA_TITULO)` reserva la topbar y
+  `con_inset_inferior(espacio_barra_play(..))` hace terminar el carril, el
+  rodillo y su zona de arrastre justo encima de la barra flotante; ambos son 0
+  por defecto (modales, menús y desplegables no cambian).
 - `RuedaSuave` tiene hitbox propio y solo atiende si `should_handle_scroll` lo da
   por visible (las capas `.occlude()` de detrás no roban la rueda); los deltas
   `Pixels` y fraccionarios de trackpad se aplican al instante y cancelan la
@@ -708,8 +857,8 @@ firma, componente, medida o pitfall va en este archivo.
   `ALTO_DEGRADADO_SCROLL` con opacidad `restante / ALTO_DEGRADADO_SCROLL`; va
   después del contenido y antes de la barra. Los modales pasan
   `crate::tema::RECORTE_MODAL` para no pintar sobre la silueta pixelada. En
-  listas virtuales, detalles, cola, editores y fusión las sombras van entre el
-  contenido y `RuedaSuave`/`BarraScroll`.
+  listas virtuales y detalles la sombra superior va entre el contenido y
+  `RuedaSuave`/`BarraScroll`; la inferior vive en la sombra de la barra.
 - `fijar_bloqueo_rueda(true)` lo activa la raíz con modal/menú/orden/bienvenida;
   `fijar_rueda_excluida(Some(bounds))` (thread-local) hace que `RuedaSuave`
   ignore la rueda dentro del popup o rail de volumen mientras está abierto;
@@ -719,15 +868,20 @@ firma, componente, medida o pitfall va en este archivo.
 ##### Modales, menús y desplegables
 
 - `comps/overlays.rs` centraliza `MS_ANIMACION_MODAL` (160 ms), `MARGEN_MODAL`
-  (24 px), `modal_animado(id, cerrando, panel, window, cx)` (velo fundido y
-  cuadro con opacidad + escala 0.8↔1 aproximada por el hueco natural),
+  (24 px), `modal_animado(id, cerrando, panel, window, cx)` (velo fundido,
+  opacidad y escala uniforme 0.94↔1 con `ease_out_cubic`),
   `espera_animacion_modal(reduce)` y `caja_cierre_modal(cierre)` (pista «Esc» +
-  X). `modal_animado_con_fondo(id, cerrando, FondoModal::{Animado, Fijo}, panel,
-  window, cx)` permite clavar el velo para pasar de «Editar álbum» a «Fusionar
-  con…» sin doble fondo.
-- `panel_modal()` pinta `silueta_pixelada(panel, RECORTE_MODAL)` con resalte
-  superior de 2 px del acento al 50 % (`resalte_modal`), sin `rounded`/`border_1`
-  y con sombra suave. `panel_modal_con_acento(Hsla)` cambia el acento;
+  X). `escala_animacion_modal(id, cerrando, window, cx)` mantiene un reloj por
+  id/generación en estado de ventana; cada `render_*` de modal construye su
+  panel dentro de `tema::con_escala_uniforme(escala, ..)` y `modal_animado`
+  envuelve el panel en `EscalaUniforme` para escalar también prepaint/paint
+  diferidos. `modal_animado_con_fondo(id, cerrando, FondoModal::{Animado, Fijo},
+  panel, window, cx)` permite clavar el velo para pasar de «Editar álbum» a
+  «Fusionar con…» sin doble fondo; el diálogo anidado de Ajustes usa su propia
+  escala.
+- `panel_modal_con_acento(Hsla)` pinta `silueta_pixelada(panel,
+  RECORTE_MODAL)`, sin resalte superior, `rounded`/`border_1` y con sombra
+  suave; el argumento de acento se conserva por compatibilidad de firma.
   `min_w(0)` permite encoger. `modal_animado_con_fondo` da al wrapper `w_full()`
   dentro del margen para que `max_w_full()` resuelva; el contenido interno debe
   ser flexible (envolver o truncar).
@@ -740,8 +894,7 @@ firma, componente, medida o pitfall va en este archivo.
   con scroll interno (`RuedaSuave` + `BarraScroll` + sombras). `cabecera_modal` y
   `titulo_modal` (`line_clamp(2)`) unifican título/Esc/X con contenido
   `flex_1().min_w(0)`; Ajustes y Atajos no llevan borde bajo la cabecera y
-  `acciones_modal`/pie del editor no llevan borde superior. `modal_animado` deja
-  de forzar el tamaño natural medido al abrir para poder encogerse con la ventana.
+  `acciones_modal`/pie del editor no llevan borde superior.
   `DialogoEliminar` guarda `foco_cerrar`; `Tab`/`Shift+Tab` recorren Cancelar →
   Confirmar → X, `Enter`/`Espacio` activan y `Esc` cancela.
 - `panel_desplegable(panel, id, clave_medida, generacion, cerrando,
@@ -750,7 +903,9 @@ firma, componente, medida o pitfall va en este archivo.
   recorrido, el alto del 30 % al 100 % hasta el 90 % y la opacidad del 20 % al
   100 % en el 30 % (`OutCirc`, `MS_ANIMACION_MENU` = 200 ms); al cerrar mantiene
   el tamaño y funde con `opacidad_cierre` en `MS_CIERRE_MENU` (120 ms) + 20 ms
-  de margen. La sombra/fondo/borde/radio viven en la caja exterior con
+  de margen; el desmontaje espera `espera_cierre_menu(reduce_motion)`, que es 0
+  con movimiento reducido para no dejar un panel invisible bloqueando la entrada.
+  La sombra/fondo/borde/radio viven en la caja exterior con
   `overflow_hidden`; el panel tiene un único hijo de ancho fijo,
   `flex_shrink_0`, sin fondo ni sombra. El alto real se mide con
   `on_children_prepainted`; `clave_medida` debe ser estable mientras el panel
@@ -771,7 +926,8 @@ firma, componente, medida o pitfall va en este archivo.
   hover/foco opaco y anillo pixelado en modo teclado). Las tres tarjetas de nivel
   de color (`focos_nivel`) son enfocables con `anillo_foco_pixelado`; `Tab` y
   flechas siguen el orden visual (colores → áreas en Personalizado → resplandor →
-  asociaciones → zona de peligro → X; en Carpetas las acciones; en App créditos →
+  píldora de movimiento de sonidos → asociaciones → zona de peligro → X; en
+  Carpetas las acciones; en App créditos →
   actualizaciones), `Enter`/`Espacio` aplican el nivel con `fijar_nivel_colores`
   y los interruptores de área (`enfocable(personalizado)`) se alternan igual.
   Toda tarjeta horizontal con interruptor alterna con su `on_click` enfocando el
@@ -852,7 +1008,13 @@ firma, componente, medida o pitfall va en este archivo.
   vista, búsqueda y estado vacío; `preparar_entrada_acciones`,
   `aplicar_foco_acciones_contenido`, `mover_foco_contenido` y
   `mover_indice_accion` mueven entre acciones y entran/salen de la lista;
-  `manejar_tecla` no consume `Enter` si una acción está enfocada.
+  `manejar_tecla` no consume `Enter` si una acción está enfocada. En
+  `SeccionFoco::Reproductor`, `handles_seccion` sigue la disposición de la
+  barra: fila de seek (cerrar cola, info, progreso, repetir, inmersiva), panel
+  de la pista en curso (`foco_pista_barra`, portada y textos como una sola
+  parada cuyo `Enter` sintetiza el clic que abre la inmersiva), transporte
+  (anterior, play, siguiente) y grupo derecho (monitor, cola, opciones,
+  volumen, carril si está abierto, mini).
 - `Espacio` alterna play/pausa con cualquier control enfocado salvo
   `BUCLE`/casetera/bocina/minimizar/bajar y corta su `KeyUp` para no sintetizar el
   clic del botón enfocado; solo los modales bloqueantes se quedan con la tecla.
@@ -860,8 +1022,8 @@ firma, componente, medida o pitfall va en este archivo.
   sin bienvenida/modal/menú/orden. `Ctrl+F` cierra el cuadro de orden sin
   animación si estaba abierto y alterna el buscador; `Ctrl+O` alterna el orden
   (si el buscador está abierto le pasa el foco sin cerrar la consulta); ambos
-  exigen `estado_pantalla == Cerrada` y respetan `permite_busqueda`/
-  `permite_ordenar`.
+  exigen `estado_pantalla == Cerrada`; `permite_busqueda` es siempre true y
+  `permite_ordenar` sigue limitando el orden.
 - `comps::foco::foco_circular(focos, window, atras)` devuelve el siguiente foco
   en ciclo. Ajustes, diálogos, confirmación, bienvenida, formulario, editores,
   fusión, Atajos/Info y Letras encontradas recorren controles con flechas y
@@ -887,6 +1049,8 @@ firma, componente, medida o pitfall va en este archivo.
   `InputState` compacto con `Blur`/`Enter`/`Esc` y
   `porcentaje_desde_texto`; centrado en vertical/mini y a la derecha en la
   inmersiva (40 px para tres dígitos).
+- La selección de texto de todos los `InputState` usa el acento de la paleta del
+  contexto; `InputBase` lleva `.flex()` para centrar texto y placeholder.
 - `BotonRetro`/`BotonPixelado`/`Interruptor` pintan anillo de foco de 2 px;
   el cursor flecha es el defecto: `PointingHand` solo en enlaces
   (`BotonRetro::mano()` en créditos y atribución LRCLib) y desplegables de
@@ -901,14 +1065,22 @@ firma, componente, medida o pitfall va en este archivo.
 - La barra del reproductor es absoluta dentro de la columna derecha: ancho
   máximo `ANCHO_MAX_BARRA_FLOTANTE` (4 carátulas + huecos), centrada, limitada al
   ancho de la columna con `ESPACIO_S` en laterales y abajo, radio
-  `RADIO_TARJETA`, borde de 1 px, sin sombra, fondo
-  `panel_traslucido(ALFA_BARRA_FLOTANTE)` (80 % opaco) y
-  `backdrop_blur(DESENFOQUE_BARRA_FLOTANTE)` (16 px). `occlude()` evita que la
-  rueda/clic atraviesen; sin `overflow_hidden` el popup de volumen y los menús
-  salen por encima. El sidebar queda a todo el alto; los scrolls no virtuales y
-  la rejilla de álbumes suman `alto_reserva_barra()` al final y las listas
-  virtuales lo reciben como `reserva_inferior` (`UniformList::with_bottom_inset`),
-  conservando su viewport completo.
+  `RADIO_TARJETA`, borde de 1 px, fondo
+  `panel_traslucido(ALFA_BARRA_FLOTANTE)` (80 % opaco),
+  `backdrop_blur(DESENFOQUE_BARRA_FLOTANTE)` (16 px) y
+  `sombra_barra_reproductor(oscuro)` (`BoxShadow` negro, corto, blur 8 sin
+  spread; alfa 0x99 en tema oscuro y 0x2e en claro, sin depender del fondo de
+  la página). La sombra **no** va en el `.shadow()` de la barra: GPUI pinta los
+  `BoxShadow` antes del `backdrop_blur`, y el relleno de la sombra tapaba el
+  contenido que este debía desenfocar. Se pinta en un `canvas` hermano
+  posterior con `Window::paint_drop_shadows` recortado por cuatro bandas
+  alrededor de `bounds_barra_reproductor` más bandas finas en las cuatro
+  esquinas (`bandas_esquina`) que cubren el hueco exterior al arco redondeado sin
+  pisar el interior de la barra, y multiplicando su alfa por `opacidad_barra`
+  durante el morph. `occlude()` evita que la rueda/clic atraviesen; sin
+  `overflow_hidden` el popup de volumen y los menús salen por encima. El
+  sidebar queda a todo el alto; la reserva inferior de scrolls y listas es
+  `espacio_barra_play(factor_seek)` (ver §Scroll, barras y sombras).
 - La fila de seek va antes del transporte, siempre visible con pista y oculta sin
   pista; el padding vertical vive en la fila de transporte, de alto fijo
   (`ALTO_FILA_TRANSPORTE` = portada 40 + 2×6, más 2×6 de relleno), y el relleno
@@ -929,46 +1101,99 @@ firma, componente, medida o pitfall va en este archivo.
   transparente la zona desenfocada se pinta opaca (comprobar con Mica).
 - Inmersiva: `EstadoPantalla` (`Cerrada/Abriendo/Abierta/Cerrando`) avanza con
   `progreso_pantalla` por `on_next_frame` (`pantalla_frame_activo` evita cadenas
-  duplicadas). El overlay expande la caja de la barra hasta la ventana completa
-  con `morph_pantalla` (misma fórmula al abrir y al cerrar; contenido fijo al
-  tamaño de ventana recortado por la caja y barra atenuada con
-  `opacidad_pildora_morph`). `abrir_pantalla` deja `inicio_pantalla = None` y
-  difiere un frame (`pantalla_inicio_diferido`/`encolar_frame_pantalla`) para que
-  la primera apertura no salte `ease_out_quint`; con `reduce_motion` abre directa
-  en `Abierta` con `progreso = 1.0`. Filas: seek → transporte grande → volumen
-  horizontal inline (seek máx. 620 con px 10; volumen máx. 360 con px 12 y pb
-  12), seek bajo letras/casetera y volumen bajo botones. Anterior/play/siguiente
-  miden igual en barra e inmersiva (`grande().ampliar(AUMENTO_BOTON_PLAY)`), y
-  ese grupo se anima entre ambas con `bounds_transporte_barra`/
-  `bounds_transporte_pantalla` y `factor_transporte_pantalla` (250 ms + 30 ms de
-  retardo `ease_out_back` al abrir; 220 ms al cerrar). La cabecera tiene arrastre
+  duplicadas). `progreso_animacion_pantalla(abriendo, desde, t)` compone desde
+  `progreso_inicio_pantalla`: cerrar a medio abrir escala el progreso actual y
+  reabrir a medio cerrar continúa desde él en vez de saltar. La barra captura su caja bordeada en `Raiz::bounds_barra_reproductor`
+  con `on_children_prepainted`; `morph_pantalla` interpola `left/top/w/h` desde
+  esa caja (o la ventana completa si aún no está medida) hasta toda la ventana y
+  vuelta, con la misma fórmula al abrir y cerrar: `radio` baja de `RADIO_TARJETA`
+  a 0, `borde` se funde en 50 %, fondo translúcido→`fondo_inicial` en 35 %,
+  `desenfoque` hasta 35 %, contenido fijo al tamaño de ventana recortado por la
+  caja con opacidad `((t-0.4)/0.6)` y barra con
+  `opacidad_pildora_morph` `(1 - t/0.3)` mientras el estado sea
+  `Abriendo`/`Cerrando`. `desplazamiento_entrada_casete` baja el contenedor
+  central de casetera/casete un 20 % de su altura (`altura_casete_pantalla`) y lo
+  sube a 0 con ease-out cúbico durante `MS_ABRIR_PANTALLA`, solo en `Abriendo` y
+  sin letras visibles. `abrir_pantalla` deja `inicio_pantalla = None` y difiere
+  un frame (`pantalla_inicio_diferido`/`encolar_frame_pantalla`) para que la
+  primera apertura no salte `ease_out_quint`; con `reduce_motion` abre directa
+  en `Abierta` con `progreso = 1.0`. Controles en una barra inferior de ancho
+  completo: izquierda play/pausa, anterior, siguiente con `.grande()` +
+  `AUMENTO_BOTON_PLAY` y gap `ESPACIO_S` (como en `barra_play`, sin vínculo
+  animado); centro con envoltorios laterales `flex_1` iguales y ancho
+  `ANCHO_MAX_BARRA_FLOTANTE + 2*ESPACIO_S` mientras no choque, y si
+  `disponible < ancho_centro_max + 2*max(ancho_izq, ancho_der)` pasa a
+  `flex_1` entre los grupos reales para llenar el espacio y tocarse con el
+  grupo derecho (`anchos_barra_inferior`/`seek_centrado`, con prueba); a la
+  derecha repetir, cola, volumen y mini, todos con el tamaño normal de
+  `BotonPixelado`. El volumen abre el mismo popup vertical de la barra
+  (`panel_popup_volumen`: `ANCHO_POPUP_VOLUMEN`, `ALTO_ESTIMADO_VOLUMEN`,
+  `DESBORDE_POPUP_VOLUMEN`, porcentaje editable arriba y carril vertical
+  `LARGO_CARRIL_VERTICAL`); reutiliza `volumen_popup_*`, `hover_bocina`,
+  `hover_panel_volumen`, `arrastrando_volumen` y `volumen_editando` con
+  `bounds_bocina_pantalla`; hover y suelta del carril comparten
+  `fijar_hover_panel_volumen`/`soltar_carril_volumen` con la barra, y cualquier
+  clic izquierdo apaga `volumen_popup_teclado`; el popup de la barra no se
+  monta con la inmersiva abierta (`estado_pantalla == Cerrada`). `Esc` cierra
+  el popup antes que la inmersiva (salvo mientras ya está cerrándose) y el foco
+  de teclado recorre la barra en orden visual (`focos_pantalla`; en la casetera
+  el monitor va antes que la portada porque la píldora está encima). Con el
+  popup abierto el orden es bocina → porcentaje → carril → mini (igual en la
+  barra con `handles_seccion`), `Enter` sobre el porcentaje abre la edición en
+  ambos y al confirmar/cancelar el foco vuelve al porcentaje. Repetir y
+  mini llevan `con_tooltip` como en `barra_play`. La cabecera tiene arrastre
   en título y huecos (con `h(ALTO_CABECERA)` explícito y `.occlude()`; un
   `h_full()` en fila automática puede medir 0 y perder `HTCAPTION`), título
-  `CASETE`/`LETRAS` solo (sin indicador de puntos), minimizar
-  solo sin barra nativa, bajar (`cerrar_pantalla`) y X (`quitar_cola`), botones a
-  medida normal y menú anclado a su botón. El overlay se pinta antes de
-  popups/menús/modales. `TransicionFondo` (`{desde, hacia, generacion}`) funde el
-  fondo 360 ms con `mezclar_hsla` (interpola en RGB) y capa hija absoluta con su
-  propia animación (envolver todo el overlay con un `with_animation` de id
-  generacional reiniciaría animaciones hijas); `reduce_motion` lo omite.
-  `paleta_pantalla_aplicada` retrasa `MS_ESPERA_PALETA_PANTALLA` (260 ms) fondo,
-  acento y placas tras el último cambio de pista; `abrir_pantalla` la reinicia.
+  `CASETE`/`LETRAS` solo (sin indicador de puntos), minimizar solo sin barra
+  nativa, bajar (`cerrar_pantalla`) y X (`quitar_cola`), botones a medida normal y
+  menú anclado a su botón. El overlay se pinta antes de popups/menús/modales.
+  `TransicionFondo` (`{desde, hacia, generacion, inicio}`) funde el fondo 360 ms
+  con `mezclar_hsla` (interpola en RGB); al encadenar otra paleta,
+  `color_en(ahora)` da el color visible del fundido en curso como nuevo origen.
+  El fundido usa una capa hija absoluta con su propia animación
+  (envolver todo el overlay con un `with_animation` de id generacional
+  reiniciaría animaciones hijas), pidiendo frames solo mientras dura;
+  `reduce_motion` lo omite. `paleta_pantalla_aplicada` retrasa
+  `MS_ESPERA_PALETA_PANTALLA` (260 ms) fondo, acento y placas tras el último
+  cambio de pista; `abrir_pantalla` la reinicia. `pista_actual_en_coleccion`
+  cachea por revisión de colección y ruta si la pista actual existe (lo usan el
+  menú de la inmersiva y `focos_pantalla`), para no recorrer todos los álbumes
+  en cada repintado.
 - La carátula de casetera usa `hover_portada_casetera`,
   `opacidad_velo_casetera`/`generacion_velo_casetera` con bucle de 16 ms (200 ms,
   `ease_out_cubic`); el velo solo se monta si la opacidad es > 0. El resplandor
   `panel_con_resplandor` usa `Cell<f32>`/`Cell<Option<Instant>>`,
-  `TAU_SUBIDA=0.04`, `TAU_BAJADA=0.18`, `UMBRAL=0.01`,
+  `TAU_SUBIDA_RESPLANDOR=0.04`, `TAU_BAJADA_RESPLANDOR=0.18`,
+  `UMBRAL_RESPLANDOR=0.01`,
   `Animation::new(1 s).repeat()` y se apaga al final de la pista; se suaviza en
-  el render con `resplandor_casetera`/`resplandor_ultimo_frame` y
-  `window.request_animation_frame()` (no envolver el panel en ramas
+  el render con `resplandor_casetera`/`resplandor_ultimo_frame` y pide
+  `window.request_animation_frame()` solo en pausa, porque mientras suena el
+  reloj principal ya repinta a ~30 fps (no envolver el panel en ramas
   `.with_animation` para no reiniciar animaciones hijas). El panel mide
   `rounded(RADIO_CASETERA)` y la sombra del vúmetro va en el propio panel
-  (`.shadow`), detrás del vidrio. Proporciones fijas: `lado_portada_base =
-  alto*0.32`, portada ×0.9, reels a los lados (`separacion = base*0.06`,
-  `carrete = base*0.48*0.95`), casete `alto*0.45` tope 400, relleno 8 % y
-  horizontal ×1.5, margen lateral 40. El título de la casetera es dot-matrix a
-  24 px (`TEXTO_TITULO`, línea 25 de `alto_titulo_h4()`) con `Marquesina`
-  centrada; subtítulo 14 px tenue con «—».
+  (`.shadow`), detrás del vidrio. Medidas fijas: panel = casete + 2×relleno
+  (como en la rama principal), casete `alto*0.45` tope 400, relleno 8 % y
+  horizontal ×1.5. El vidrio del panel son dos capas absolutas entre el
+  casete y el contenido: una opaca de todo el panel con `panel_alt` (alfa
+  `ALFA_VIDRIO_CASETERA_BASE`) y encima el degradado que empieza en `alto*0.5`
+  y baja hasta el borde inferior con `linear_gradient` de `panel_alt` (alfa 0 →
+  `ALFA_VIDRIO_CASETERA`) y esquinas inferiores redondeadas; son estáticas y
+  siguen visibles en pausa. El contenido es un contenedor `relative w_full
+  h_full`: una columna `w_full h_full` con `justify_between`,
+  `margen_lateral = 2*ESPACIO_L` a los lados y abajo y `margen_superior =
+  ESPACIO_M` lleva el monitor arriba, la portada en medio y la fila de info
+  pegada al borde inferior; la portada calcula su lado con
+  `lado_portada_casetera` para llenar el alto libre descontando márgenes,
+  monitor, `ESPACIO_S` por hueco y la fila inferior (acotado por el ancho
+  disponible). Los carretes van absolutos a izquierda y derecha con
+  `margen_lateral`, centrados verticalmente en el panel (`top = (alto_panel -
+  lado_carrete)/2`) y de tamaño `alto_info_casetera() * FACTOR_TAMANO_CARRETE`
+  (1.1). La
+  fila de info ocupa el ancho completo entre márgenes, centrada con título
+  (dot-matrix a 24 px, `TEXTO_TITULO`, línea `TEXTO_TITULO * 1.65` de
+  `alto_info_casetera()` —el interlineado por defecto de GPUI es 1,618—,
+  `Marquesina` centrada), álbum y artista en líneas separadas de 14 px tenues
+  (gap `ESPACIO_S`) y `ancho_textos = panel - 2*margen_lateral`.
 - Casete 2.5D (`ui/reproductor/casete.rs`): GPUI 0.3 no expone `transform`/
   `scale`/`skew` en `Styled` ni `paint_image` con matriz; `Caja` reproduce la
   matriz de `inclinacion::aplicar` (sesgo → giro → escala con origen 0.5/0.65 →
@@ -976,7 +1201,11 @@ firma, componente, medida o pitfall va en este archivo.
   sesgo/giro no deforman el bitmap). Parallax por capa:
   `-x * fuerza * MAX_PARALLAX * (profundidad*2 - 1)`; cercanía con
   `inclinacion_desde_puntero` (zona fantasma de 20 px); puntero suavizado con
-  `TAU_SUAVIZADO=0.070` y retorno `ease_out_quint` de 280 ms. Los anillos usan
+  `TAU_SUAVIZADO=0.070` y retorno `ease_out_quint` de 280 ms. Al volver del
+  casete suelto a la casetera, `alternar_casete` no resetea la inclinación:
+  `asentar_inclinacion` la lleva a plano y `paso_inclinacion` sigue activo
+  mientras hay `inclinacion_salida`; la casetera pinta el casete con la
+  inclinación vigente en parallax y caja para que el asiento sea continuo. Los anillos usan
   `paint_quad` (hub 50, radio exterior 50 + 160·llenado); las bobinas giran con
   `-vueltas.fract() * TAU` **en radianes crudos** (`gpui::radians` no convierte
   grados) y usan el color de texto del tema. `gpui::linear_gradient` solo admite
@@ -985,17 +1214,21 @@ firma, componente, medida o pitfall va en este archivo.
   4 anillos; se pinta en canvas bajo la placa frontal solo en el casete suelto.
   La etiqueta no se escala por `s` (40/35 px, carátula 70, textos 14/20/14,
   semibold dot-matrix en el título) y trunca con `…` sin marquesina. Las ruedas
-  suman `desfase_reloj()` entre ticks. El `canvas` que mide el casete debe llevar
+  suman `desfase_reloj()` entre ticks; la posición extrapolada entre lecturas del
+  reloj usa `Raiz::instante_posicion` + `gpui::desfase_reloj()` con tope de
+  500 ms. El `canvas` que mide el casete debe llevar
   `absolute().inset_0()` directamente dentro del contenedor relativo (con un
   `div` intermedio queda alto 0 y nunca hay inclinación).
 - Bobinas, carretes y placas: giro constante para cualquier duración
-  (`GIRO_VUELTAS_POR_SEGUNDO`, 12 vueltas por 210 s) y antihorario en ambas
-  vistas; llenado máximo `duración / DURACION_TOPE` con tope 1 (3:30).
-  `render_carrete` pinta anillo 2/6 px, punteado de tres puntos y punto central;
-  latido de 280 ms con `ease_out_quint` sobre color `tenue`↔acento, opacidad
-  del conjunto `0.4→1.0` y `factor_latido`; `opacidad_carrete`/`anillo` puras
-  con prueba. `sombra_audio` usa la envolvente RMS (§2.1) suavizada; el ajuste
-  de resplandor apaga solo el halo.
+  (`GIRO_VUELTAS_POR_SEGUNDO`, 12 vueltas por 210 s); las bobinas del casete
+  y los carretes de la casetera giran antihorario con `DIRECCION_GIRO`;
+  llenado máximo `duración / DURACION_TOPE` con
+  tope 1 (3:30). `render_carrete` pinta anillo 2/6 px, punteado de tres puntos
+  (`punteado.svg`, radio 2/64) y punto central `tamano * 8/64`; latido de 280 ms
+  con `ease_out_quint` sobre color `tenue`↔acento, opacidad del conjunto
+  `0.4→1.0` y `factor_latido`; `opacidad_carrete`/`anillo` puras con prueba.
+  `sombra_audio` usa la envolvente RMS (§2.1) suavizada; el ajuste de
+  resplandor apaga solo el halo.
 - Placas `medio1`/`medio2` y cinta se rasterizan al ancho físico mostrado:
   `ClavePlacasCasete::nueva(acento, ancho_logico, escala)` =
   `ancho × escala × 1.03`, cuantizado a 64 px (mín. 320, máx. 1792), con
@@ -1020,18 +1253,29 @@ firma, componente, medida o pitfall va en este archivo.
   cambiar/reiniciar pista (solo `siguiente`/`anterior` la disparan con
   `pulso_sacudida_en`: `direccion * 2 * sin(u*TAU*1.5) * (1-u)²`), aplicada a
   capas del casete y casetera con frames solo mientras dura.
-- Popup de volumen de la barra: vive en `Raiz` (`volumen_popup_abierto`,
+- Popup de volumen de la barra (compartido con la inmersiva vía
+  `panel_popup_volumen`, con relleno inferior `ESPACIO_S + desborde_thumb_vertical()`
+  para que el thumb no toque el borde): vive en `Raiz` (`volumen_popup_abierto`,
   `hover_bocina`, `hover_panel_volumen`, `volumen_popup_generacion`) y se cierra
   con timer de 180 ms si el puntero salió de bocina y panel. Tiene `occlude()`;
-  el arrastre se marca con `Deslizador::al_iniciar`/`al_soltar` y al soltar se
-  consulta `window.mouse_position()` contra `bounds_popup_volumen`/
-  `bounds_bocina_barra`, conservando `hover_panel_volumen` e invalidando la
-  generación. Va a `bottom(LADO_BOTON_ICONO)` y se mantiene dentro de su bounds;
-  con teclado (`volumen_popup_teclado`) el hover no lo recoge y `Esc` lo cierra
-  devolviendo foco a la bocina. El porcentaje editable es `EdicionVolumen {
-  texto, en_pantalla, generacion }` y lo atiende `Raiz::manejar_tecla_volumen`
-  (dígitos hasta 100, flechas ±5, Enter aplica, Esc descarta, Tab no enciende
-  modo teclado).
+  el arrastre se marca con `Deslizador::al_iniciar`/`al_soltar` y al soltar
+  `soltar_carril_volumen` consulta `window.mouse_position()` contra
+  `bounds_popup_volumen` y la bocina activa (`bounds_bocina_pantalla` en
+  inmersiva o `bounds_bocina_barra` en barra), conservando
+  `hover_panel_volumen` e invalidando la generación. `panel_popup_volumen` lo
+  ancla sobre la bocina (`izquierda = LADO_BOTON_ICONO + DESBORDE_POPUP_VOLUMEN
+  - ANCHO_POPUP_VOLUMEN`, `arriba = -ALTO_ESTIMADO_VOLUMEN`, `desde_abajo`),
+  con porcentaje editable arriba y carril vertical debajo; el contenido mide
+  `ANCHO_POPUP_VOLUMEN - 2`, con `pt(ESPACIO_S)` y
+  `pb(ESPACIO_S + desborde_thumb_vertical())`. Con teclado
+  (`volumen_popup_teclado`) el hover no lo recoge, cualquier clic izquierdo lo
+  apaga y `Esc` lo cierra devolviendo foco a la bocina. El porcentaje editable
+  es `EdicionVolumen { input, en_pantalla, generacion, _sub }` y lo atiende
+  `Raiz::manejar_tecla_volumen` (Enter aplica, Esc descarta y ambos devuelven
+  foco al porcentaje; en modo teclado ↑/↓ confirman y pasan al control
+  anterior/siguiente vía `mover_foco_desde_volumen_edicion`; el resto de teclas
+  va al campo real y `porcentaje_desde_texto` acepta solo dígitos acotados a
+  `0..=100`).
 - Sistemas de escritorio: `Raiz::asegurar_sistemas(hwnd, principal, cx)` se
   llama desde la principal (`principal = true`, con HWND si visible y sin mini) y
   desde la mini en su primer render (`principal = false`, diferido); la
@@ -1060,9 +1304,17 @@ firma, componente, medida o pitfall va en este archivo.
 - `raiz.rs` también conserva los atajos de ratón/teclado globales y
   `Raiz::manejar_tecla_soltar` (corta `Ctrl+Tab` y `KeyUp` de `Espacio`), la
   máquina de transición de categoría (`TransicionCategoria`, salida 130 ms /
-  entrada 165 ms con velo del fondo del tema y mezcla de paleta de interfaz,
-  `reduce_motion` instantáneo, `pagina_con_transicion_categoria`) y
+  entrada 165 ms con velo del fondo del tema, desplazamiento vertical de 8 px
+  según el orden del sidebar y mezcla de paleta de interfaz, `reduce_motion`
+  instantáneo, `pagina_con_transicion_categoria`) y
   `aplicar_categoria`/`fijar_categoria` descritos en §1.
+  En `Vista::Principal` el degradado superior de scroll vive en una capa fija
+  de la raíz (`comps::scroll::sombra_superior_principal`), fuera de la página
+  escalada, y las sombras internas de las categorías se omiten con
+  `comps::scroll::con_sombra_superior_oculta`. Durante la transición la capa
+  conserva la visibilidad de la categoría que sale (`sombra_desde`); al
+  terminar se decide con el `ScrollHandle` de la nueva categoría y el cambio de
+  `visible` la funde con `MS_DEGRADADO`.
 
 ##### Mini reproductor
 
@@ -1119,7 +1371,11 @@ firma, componente, medida o pitfall va en este archivo.
   El porcentaje usa `InputState` real con foco `foco_porcentaje` (tab stop),
   centrado al crearse; `Deslizador::ayuda_a_la_derecha()` pinta el tooltip en capa
   diferida; `Esc` recoge el carril y devuelve foco a la raíz. El observador de
-  bounds guarda posición ignorando maximizado/tamaño alterado.
+  bounds guarda la posición ignorando maximizado/tamaño alterado. El botón mini
+  de la barra inferior abre la mini sin cerrar la inmersiva y oculta la
+  principal en el acto, sin animación de carátula (`mini_abriendo` evita
+  aperturas dobles y `generacion_mini` descarta vueltas/aperturas pendientes,
+  incluida la fallida).
 
 ##### Letras
 
@@ -1142,20 +1398,20 @@ firma, componente, medida o pitfall va en este archivo.
   `ESPACIO_S` entre líneas y en el relleno, cursor con `hover_fila()` y centrado
   con medidas reales de `on_children_prepainted`; admite flechas/`Home`/`End`/
   `RePág`/`AvPág`/`Enter` en `foco_letras_scroll` (`teclado_letras`,
-  `mover_cursor_letras`) y `VisibilidadBarra::AlAcercarse`. Barra de estado
+  `mover_cursor_letras`) y `VisibilidadBarra::AlAcercarse`. `focos_pantalla(&mut
+  self)` solo añade `foco_letras_scroll` y `foco_subir_letras` cuando el cuerpo
+  de scroll y el botón de recentrar se pintan de verdad (`direccion_recentrar_letras`
+  comparte la condición); reanudar o recentrar enfoca el scroll, ocultar las
+  letras enfoca la casetera/casete si el foco estaba en un control de letras y
+  ambos limpian `letras_cursor`. Barra de estado
   centrada con BUSCAR de solo icono; atribución LRCLib (o `LETRA DEL ARCHIVO` sin
   enlace) bajo las líneas y etiqueta de pista con marquesina; el pie de
   `SINCRONIZADAS` solo muestra `DEL ARCHIVO`, `En caché` o vacío.
-- Con letra incrustada sincronizada, `DEL ARCHIVO` muestra el aviso y «Ver
-  sincronizada» (pasa a `SINCRONIZADAS`, fija el pin en `ID_LETRA_ARCHIVO`, mete
-  la letra en resultados) en lugar de las líneas; `DEL ARCHIVO` no pinta pie de
-  estado ni botón de búsqueda y en «Buscar letras» sale primera, sin previa, con
-  el mismo botón «Usar esta»/«En uso». La atribución del modal es un enlace
-  centrado con icono y clic solo en el enlace. En «Letras encontradas» el cuerpo
-  envuelve la zona de resultados en un contenedor `flex().flex_col()` con
-  `flex_1().min_h(0)` para que el scroll acotado y su barra funcionen; las
-  sombras del modal usan `comps::tokens::panel()` (el fondo real de
-  `panel_modal`), no `paleta.panel`.
+- En «Letras encontradas» el cuerpo envuelve la zona de resultados en un
+  contenedor `flex().flex_col()` con `flex_1().min_h(0)` para que el scroll
+  acotado y su barra funcionen; las sombras del modal usan
+  `comps::tokens::panel()` (el fondo real de `panel_modal_con_acento`), no
+  `paleta.panel`.
 
 ##### Barra de título, sidebar y ventana
 
@@ -1186,8 +1442,9 @@ firma, componente, medida o pitfall va en este archivo.
   `.bg(fondo_pagina)` propio (el fondo lo pone la raíz con `.rounded_tl`/`.rounded_bl`);
   las filas pintan hover/selección con `ui::indicador::resalte_fila` (capa
   absoluta inset 4 px y radio 8 px con `group_hover`) para no tocar la cuña; las
-  raíces de vista, detalle y barra de título conservan `.rounded_tl`/`.rounded_bl`
-  y `sombra_inferior` lleva `.rounded_bl(RADIO_TARJETA)`.
+  raíces de vista, detalle y barra de título conservan `.rounded_tl`/`.rounded_bl`;
+  la barra flotante pinta su `BoxShadow` con el fondo de la página visible y las
+  vistas ya no llevan degradado inferior.
 - Mica Alt: `utils::ventana::aplicar_fondo_ventana` aplica en Windows
   `DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE=38, 4)` +
   `DwmExtendFrameIntoClientArea(-1)` + `set_background_appearance(MicaAltBackdrop)`
@@ -1199,17 +1456,9 @@ firma, componente, medida o pitfall va en este archivo.
   de apariencia de `arranque`; en Linux es no-op (`//NoRevisadoLinux`). Con Mica
   `Raiz::vista` omite el fondo opaco de la raíz y pinta el cuerpo con
   `panel_traslucido(ALFA_VIDRIO)`.
-- Reproductor/UI: `buscar` y `ordenar` son excluyentes (abrir uno recoge el otro);
-  `abrir_buscador` con ratón recoge el orden de inmediato y abrir el orden recoge
-  el buscador vacío; con búsqueda activa no se abre el orden. El título se
-  recorta con «…» midiendo con `window.text_system().layout_line` en Kode Mono
-  14 px NORMAL. El buscador anima apertura/cierre 220 ms (`MS_ABRIR_BUSCADOR`),
-  cierre desmontado a 220+40 ms, caret al final con `enfocar_al_final`; `Esc`
-  limpia, recoge y enfoca `foco_boton_buscar`; blur solo recoge si está vacío y
-  no roba foco al control pulsado; con consulta activa la lupa queda rellena.
-  `Raiz::permite_busqueda` es true con `permite_ordenar()` o en detalle de
-  álbum/artista/lista; Cola y Listas principal no muestran botón ni atienden
-  `Ctrl+F`; `ocultar_buscador_si_vacio` recoge al cambiar de vista o abrir lista.
+- `Raiz::permite_busqueda` es siempre true: el botón de buscar aparece en todas
+  las vistas y las que no tienen alcance propio (Listas principal, Cola, etc.)
+  abren el chip en «Todo».
 - Las tarjetas de Artistas y Listas (vista principal) usan superficies y textos
   del tema (`panel`/`panel_alt`/`texto`/`texto_tenue`), sin paleta de carátula ni
   colores de reproducción; el contador es un badge redondeado de 22 px con
@@ -1245,14 +1494,16 @@ reproductor.play();
 - `Decoder` también tiene `new`, `new_looped`, `new_wav`, `new_flac`, `new_mp3`, etc.
 - Sin `default-features` en Retroly, con features `playback`, `flac`, `mp3`, `wav` y `mp4`. `mp4` habilita `symphonia-isomp4` + `symphonia-aac`, es decir, AAC dentro de MP4/M4A y también AAC crudo (ADTS), porque la feature `aac` registra `AacDecoder` y `AdtsReader`.
 - **Ruido ALSA/JACK en WSLg:** sin tarjeta de sonido, ALSA prueba `card0`, JACK y OSS antes de caer a Pulse y escribe los avisos en `stderr`; el audio sí reproduce. `MotorAudio::nuevo` silencia `stderr` con `dup2("/dev/null")` durante `open_default_sink()` solo si `utils::ventana::en_wslg()`, y restaura el descriptor en `Drop`. El error real de apertura se sigue propagando como `Result`. Fuera de WSLg no se toca.
-- **Errores de stream en WSLg:** al cambiar de pista ALSA repite `snd_pcm_avail_delay` (I/O error) y `buffer underrun`. En WSLg el sink se abre con `DeviceSinkBuilder::with_error_callback(aviso_audio_wslg)`, que ignora `CpalErrorKind::Xrun` y `BackendError` y deja pasar el resto; el audio sigue. En un Linux normal se conserva el callback por defecto de rodio.
+- **Errores de stream:** el sink se abre siempre con `DeviceSinkBuilder::with_error_callback(aviso_audio)`. En Windows cpal 0.18 emite `CpalErrorKind::StreamInvalidated` al cambiar el dispositivo por defecto aunque el stream viejo siga sonando; el callback marca un `Arc<AtomicBool>` (`MotorAudio::tomar_cambio_salida()`) en lugar de imprimir `audio stream error`, y el reloj de `Raiz` llama a `reabrir_salida`, que crea otro `MotorAudio` y recarga la pista en su posición, volumen y estado de pausa. Esto también refresca `MotorAudio::salida()`. Los cambios de ruta (`DeviceChanged`) se tratan igual. En WSLg se siguen silenciando `Xrun` y `BackendError` (ALSA repite `snd_pcm_avail_delay` y `buffer underrun` al cambiar de pista); ambos filtros se deciden con el `en_wslg` capturado al abrir. Si `abrir_sink` no puede con el dispositivo por defecto repite la búsqueda de `open_default_sink` (resto de dispositivos con `open_sink_or_fallback`) para conservar el callback.
+- **Salida para la info de la pista:** `MixerDeviceSink::config()` expone `sample_rate()` y `channel_count()`; el sink no guarda el nombre del dispositivo, así que `MotorAudio` lo toma del `Device` abierto con `DeviceTrait::description().name()` y su `DeviceTrait::id()` (`//NoRevisadoLinux`) y lo publica en `MotorAudio::salida() -> SalidaAudio`.
+- **Elegir salida:** `dispositivos_salida()` enumera `cpal::default_host().output_devices()` sin el driver `null` y deduplicando por `DeviceId::to_string()`. `MotorAudio::nuevo(preferido)` prueba primero ese `DeviceId` (`HostTrait::device_by_id`), luego el dispositivo por defecto y por último el resto de dispositivos, siempre con `DeviceSinkBuilder::from_device(device).with_error_callback(..).open_sink_or_fallback()`. La prioridad se guarda en `Ajustes::salida_audio` (string opcional); el menú «Salida» del reproductor refresca `Raiz::dispositivos_salida` al abrirse y marca el dispositivo activo según `MotorAudio::salida().id`. Si el preferido desaparece, la reapertura elige otro y refresca la lista.
 
 ### 2.1 Medir el nivel de la fuente (vúmetro)
 
 - Para que el volumen de la app no altere la medida, el envoltorio va **dentro** de lo que se pasa a `Player::append`: rodio aplica `set_volume` con un `amplify` **posterior** en la cadena.
 - Implementa `Source` delegando `current_span_len`, `channels`, `sample_rate` y `total_duration`, y **reenvía `try_seek`** (`rodio::source::SeekError`): el método por defecto devuelve `NotSupported` y rompería `Player::try_seek`.
 - En `Iterator::next` se acumulan las muestras por bloques (p. ej. 512) y se publica una envolvente RMS en un `Arc<AtomicU32>` (`f32::to_bits`, `Ordering::Relaxed`). El ataque rápido y la caída lenta viven en el bloque, así la UI puede leer el nivel en cada frame sin tocar el hilo de audio.
-- **Onda de la barra:** el mismo bloque publica dos picos con signo (la muestra dominante `max |muestra|` de cada banda, conservando su signo) en `HistorialOnda`, un anillo de `BLOQUES_ONDA` (48) pares de `AtomicU32` (graves y agudos) con índice `AtomicUsize` (`store` Release tras escribir ambos; lectura Acquire en `MotorAudio::onda() -> OndaBarra`, que devuelve los últimos bloques en orden cronológico con ceros delante). La separación es un paso bajo de un polo por muestra con corte `CORTE_GRAVES_HZ` (180 Hz): lo filtrado da la banda de graves y `muestra - filtrado` la de agudos, así cada hilo tiene su propia dinámica y el signo le permite cruzar el centro y al otro hilo. Sin locks ni reservas en el hilo de audio. `cargar`, `detener` y `buscar` limpian el anillo para no arrastrar la onda anterior (pausar no lo limpia: la UI conserva la última lectura y la pliega con su envolvente); el nivel se mide antes del volumen, así que el monitor sigue a la canción aunque el volumen esté a 0. La UI lo lee a 30 fps desde el reloj de reproducción y suaviza cada banda con la ventana de `onda.rs`.
+- **Onda de la barra:** el mismo bloque publica dos picos con signo (la muestra dominante `max |muestra|` de cada banda, conservando su signo) en `HistorialOnda`, un anillo de `BLOQUES_ONDA` (48) pares de `AtomicU32` (graves y agudos) con índice `AtomicUsize` (`store` Release tras escribir ambos; lectura Acquire en `MotorAudio::onda() -> OndaBarra`, que devuelve los últimos bloques en orden cronológico con ceros delante), y la energía actual de `BANDAS_ONDA` (16) bandas logarítmicas (`50`–`10000` Hz) en sendos `AtomicU32`. Para las bandas `MedidorNivel` guarda solo el canal 0 en un historial circular de `MUESTRAS_FFT` (1024) y al cerrar cada bloque aplica ventana de Hann y una FFT radix-2 propia (`bandas_espectro`, sin reservas), tomando el mayor de los bins de cada banda y convirtiéndolo a dB con realce de agudos (`1 + b * 0.28`). Cada banda se normaliza con su propio techo móvil que cae `TOPE_BANDAS_CAIDA_DB` por bloque (y un 20 % del techo más fuerte), rango `BANDAS_SPAN_DB` y piso `BANDAS_FAINT_DB`, y se suaviza por bloque con `BANDAS_ATAQUE` / `BANDAS_CAIDA` (equivalente al ataque rápido y descenso suave de smooth.exe a 30 Hz). La separación es un paso bajo de un polo por muestra con corte `CORTE_GRAVES_HZ` (180 Hz): lo filtrado da la banda de graves y `muestra - filtrado` la de agudos, así cada hilo tiene su propia dinámica y el signo le permite cruzar el centro y al otro hilo. Sin locks ni reservas en el hilo de audio; la transformada solo corre una vez por bloque (~12 ms). `cargar`, `detener` y `buscar` limpian el anillo para no arrastrar la onda anterior (pausar no lo limpia: la UI conserva la última lectura y la pliega con su envolvente); el nivel se mide antes del volumen, así que el monitor sigue a la canción aunque el volumen esté a 0. La UI lo lee a 30 fps desde el reloj de reproducción y suaviza cada banda con la ventana de `onda.rs`.
 - `Sample` es un alias de `Float` (`f32` por defecto) y `ChannelCount` / `SampleRate` son `NonZero<u16>` / `NonZero<u32>`.
 
 
@@ -1288,7 +1539,7 @@ if let Some(tag) = archivo.primary_tag() {
 
 - `lofty::read_from_path` devuelve `Result<TaggedFile, FileParseError>`.
 - `primary_tag()` requiere el trait `TaggedFileExt`; `properties()` requiere `AudioFile`.
-- `FileProperties`: `duration()` (`Duration`), `audio_bitrate()` y `overall_bitrate()` (`Option<u32>` en kbps), `sample_rate()` (`Option<u32>` en Hz), `bit_depth()` (`Option<u8>`) y `channels()` (`Option<u8>`).
+- `FileProperties`: `duration()` (`Duration`), `audio_bitrate()` y `overall_bitrate()` (`Option<u32>` en kbps), `sample_rate()` (`Option<u32>` en Hz), `bit_depth()` (`Option<u8>`) y `channels()` (`Option<u8>`). La profundidad de bits y los canales se leen bajo demanda en `metadata::leer_propiedades_audio` al abrir la info de la pista, sin añadirlos al índice persistido.
 - `ItemKey` útil: `TrackTitle`, `TrackArtist`, `AlbumTitle`, `AlbumArtist`, `TrackNumber`, `DiscNumber`.
 - Letras: según el formato viven en claves distintas. Vorbis (`LYRICS`) y MP4 (`©lyr`) usan `ItemKey::Lyrics`; ID3v2 (`USLT`) y APE (`UNSYNCEDLYRICS`) usan `ItemKey::UnsyncLyrics`. Para detectarlas hay que probar ambas, como hace `metadata::letra_en_tag`. Son textos largos: el índice solo guarda el booleano `Pista::tiene_letra` y el texto se lee bajo demanda con `metadata::leer_letra`.
 - Géneros: `ItemKey::Genre` (`GENRE`/`TCON`). Pueden venir en varias entradas (Vorbis, ID3v2.4) o separados por `;` o por el nulo de ID3 en una sola: `metadata::generos_en_tag` usa `tag.get_strings(ItemKey::Genre)` y parte por `;`/`\0` sin repetir (no por `/`: `R&B/Soul` es un género). Se guardan en `Pista::generos` (los muestra la info técnica) y `Album::generos` (unión de sus pistas, para la cabecera del álbum).
@@ -1313,7 +1564,6 @@ if let Some(tag) = archivo.primary_tag() {
   `insert_tag` es de `TaggedFileExt`; `save_to_path` es de `AudioFile`. Ojo: **no crea el destino**; lo abre con `OpenOptions::read(true).write(true)` y reescribe en sitio. Por eso `metadata::escribir_metadatos` copia el original a `<ruta>.tmp`, guarda los tags ahí y renombra al final: así el original no se trunca si el proceso muere a mitad. Un campo vacío se escribe como `Tag::remove_key` para que `leer_pista` use su respaldo.
 - `metadata::escribir_metadatos_album(ruta, &MetadatosAlbum { .. })` reescribe solo los datos compartidos del álbum (álbum, artista del álbum, géneros y año) y deja intactos el título y el número de pista. `artista: None` mantiene el `TrackArtist` de cada archivo: un disco con varios artistas no debe aplanarse al de la primera pista. Los géneros se guardan como un único `Genre` separado por `; ` (varias entradas del mismo `ItemKey` no son válidas en todos los formatos) y `metadata::generos_desde_texto` los vuelve a partir y deduplicar al leer el campo del formulario.
 - `metadata::escribir_metadatos_fusion(ruta, &MetadatosFusion { album, album_artista, caratula })` reescribe `AlbumTitle` y `AlbumArtist` (vacío = `remove_key`) y, si `caratula` es `Some(CaratulaIncrustada { bytes, mime })`, sustituye la primera imagen incrustada por esa sin recomprimirla. Conserva título, número de pista, `TrackArtist`, año y géneros. Es la escritura de «Fusionar…» (`ui/edicion.rs` + `fusionar_albumes` en `ui/acciones.rs`): las pistas del álbum origen pasan al destino con la identidad de álbum del destino; `metadata::leer_caratula(&[PathBuf])` recupera la primera imagen incrustada de las rutas indicadas con sus bytes y su MIME tal cual para copiarla entre álbumes; si no hay ninguna devuelve `None`. En la UI, `CaratulaFusion::{Origen, Destino}` elige de qué álbum sale la carátula y se aplica a todas las pistas de ambos; sin elección no se toca ninguna. Si el destino declara `AlbumArtist`, se usa su grafía resuelta; si no lo declara pero su artista es conocido, `metadata::escribir_metadatos_fusion_destino(ruta, Option<&str>, Option<&CaratulaIncrustada>) -> anyhow::Result<bool>` toca las pistas del destino solo cuando `AlbumArtist` o los bytes de la primera imagen difieren, y devuelve si el archivo cambió. Solo si el artista es desconocido se escribe vacío y la agrupación cae al artista mayoritario. Tras escribir, la colección se reconstruye y la vista salta al álbum destino.
-- **Fusionar (UI)**: el selector no pinta carátulas en las filas de la lista (solo en las dos opciones superiores: miniatura, título y check, deshabilitadas si el álbum no tiene carátula o no hay destino). La lista es un único tab stop con cursor: `Enter` entra en la navegación, flechas/`Home`/`End`/`RePág`/`AvPág` mueven el cursor, `Enter` marca o desmarca, `Esc` devuelve el foco al modal sin cerrarlo y `Tab` sale de la lista. La rueda se suaviza con `RuedaSuave` y se cancela al cerrar, cambiar la búsqueda o mover el cursor. Ver §1.
 - **Pitfall de test:** con un FLAC sintético **sin frames de audio**, una reescritura de lofty 0.25.5 que deja el tag más corto trunca el archivo: `replace_range` recorta a `old_len - replacement_len` cuando el rango de metadatos llega al final del archivo (`util/io.rs`). En archivos reales el audio va después de los tags, así que no ocurre; los tests de escritura usan un archivo por escritura.
 - Escritura de la carátula (`metadata::escribir_caratula`, privada; la usan `escribir_metadatos` y `escribir_metadatos_album` a través de `CambioCaratula`):
   ```rust
@@ -1393,55 +1643,34 @@ no recibe paleta usa los tokens de `comps::tokens` o del tema activo.
 - **Apariencia activa**: `PaletasCaratula` guarda las dos variantes y `segun_tema()`
   elige con `tema::oscuro_activo()`. Cambiar entre tema claro y oscuro (incluido
   `Sistema`) no vuelve a decodificar la carátula.
-- **`Raiz::paleta_interfaz`**: en el detalle de un álbum, o de una lista con
-  portada propia, con «Página de Álbum Adaptada» devuelve su paleta completa;
-  una lista sin portada no inventa colores y cae a la regla general; la página de
-  artista, sin carátula propia, también. Fuera de esos casos (o sin el ajuste),
-  con «Colores inteligentes globales» y una pista con paleta,
-  `PaletaAlbum::del_tema_con_superficies` (panel, panel alternativo, acento,
-  sobre-acento y borde de la pista, con fondo y textos del tema). Es la misma base
-  que usan la barra del reproductor y la casetera. `Raiz::paleta_modal` usa
-  `paleta_pantalla` si `estado_pantalla != Cerrada` (modales y menú de pista
-  abiertos sobre la inmersiva) y `paleta_interfaz` si no; la barra y lo que
-  abre en ella (menú de pista e información) usan `paleta_reproduccion`, que sin
-  pista devuelve `paleta_interfaz()` y con pista sin paleta `PaletaAlbum::del_tema()`.
-  La página del detalle del álbum (y la de la lista cuando tiene portada) también
-  la lee. El texto sobre un fondo de acento usa
+- **`Raiz::paleta_interfaz`**: aplica la prioridad de `AGENTS.md §Reglas de
+  color`. Implementación: `PaletaAlbum::del_tema_con_superficies` da panel,
+  panel alternativo, acento, sobre-acento y borde de la pista con fondo y textos
+  del tema; es la base de la barra y la casetera. `Raiz::paleta_modal` usa
+  `paleta_pantalla` si `estado_pantalla != Cerrada` y `paleta_interfaz` si no;
+  `paleta_reproduccion` devuelve `paleta_interfaz()` sin pista y
+  `PaletaAlbum::del_tema()` con pista sin paleta. El texto sobre acento usa
   `paleta.sobre_acento` (el `on_primary` de Material), no `tema::fondo()`.
   `comps::tokens::mezclar_hsla` interpola colores en RGB (no en HSL) y lo usan
   los fundidos y el latido de los carretes.
-- **Fondos**: el fondo sólido de la inmersiva y de los detalles de álbum y lista
-  usa `paleta.fondo` cuando su área está teñida (`usa_colores_reproduccion()` /
-  `usa_colores_album()`); sin ella, `tema::fondo()` y el separador bajo la
-  cabecera del álbum vuelve a `tema::borde()`. `Ajustes::usa_fondos_color()`
-  (campo `fondos_color`, activo por defecto y en `Colorido`): desactivado fuerza
-  `tema::fondo()` en la inmersiva, la mini y las páginas de álbum y lista; la mini
+- **Fondos**: el fondo sólido de la inmersiva y de los detalles usa
+  `paleta.fondo` cuando su área está teñida (`usa_colores_reproduccion()` /
+  `usa_colores_album()`); sin ella, `tema::fondo()` y el separador de la cabecera
+  del álbum vuelve a `tema::borde()`. Con `fondos_color` apagado, la mini
   conserva la carátula de fondo y su marco/carril usa `tema::panel()`, y en la
   inmersiva las sombras de letras y el botón flotante usan el fondo del tema y no
-  se anima `TransicionFondo`. La política de qué se tiñe está en `AGENTS.md`.
-- **Ajustes de color**: el nivel no se persiste; se deriva de los cuatro
-  interruptores guardados (`interfaz_colorida`, `colores_reproduccion`,
-  `colores_album`, `fondos_color`) con `Ajustes::modo_colores()`: todos
-  apagados → `Neutro`, todos encendidos → `Colorido`, mezcla → `Personalizado`.
+  se anima `TransicionFondo`.
+- **Ajustes de color**: la política (niveles, interruptores y migración) está en
+  `AGENTS.md §Reglas de color`. Detalles internos: `Ajustes::modo_colores()`
+  deriva el nivel de los cuatro interruptores;
   `Ajustes::usa_colores_{interfaz,reproduccion,album}()` y
-  `Ajustes::usa_fondos_color()` devuelven su interruptor, sin dependencias entre
-  áreas. El panel guarda en `EstadoAjustes` el nivel derivado al abrir el
-  modal y lo mantiene durante esa sesión aunque se toquen los interruptores;
-  pulsar una tarjeta fija ese nivel y pone los cuatro interruptores a `true`
-  (Colorido y Personalizado) o `false` (Neutro), y volver a pulsar el nivel
-  activo no hace nada. Al reabrir el modal el nivel se deriva de nuevo. El campo
-  `colores` de un config anterior se lee solo para migrar
-  (`Ajustes::nivel_legado`, `skip_serializing`): `Neutro`/`Colorido` fijan los
-  interruptores y `Personalizado` los conserva; no se vuelve a escribir.
-  `colores_reproduccion` hace que `paleta_reproduccion()` vuelva a
-  `paleta_interfaz()` (también sin pista, para seguir a la página principal) y
-  que la inmersiva y la mini usen `PaletaAlbum::del_tema()`; `colores_album`
-  apaga la página del álbum y su
-  cromo. El panel dibuja el nivel como tres tarjetas seleccionables; solo en
-  `Personalizado` se muestran las cuatro tarjetas de área, montadas dentro de un
-  contenedor con `overflow_hidden` cuyo alto anima entre 0 y `ALTO_TARJETAS`
-  (200 ms, `ease_out_quint`). La generación solo cambia al entrar o salir de
-  `Personalizado`.
+  `Ajustes::usa_fondos_color()` devuelven su interruptor sin dependencias.
+  `EstadoAjustes` conserva el nivel derivado al abrir hasta reabrir el modal. El
+  campo `colores` de un config anterior se lee solo para migrar
+  (`Ajustes::nivel_legado`, `skip_serializing`) y no se vuelve a escribir. Las
+  cuatro tarjetas de área viven en un contenedor con `overflow_hidden` cuyo alto
+  anima entre 0 y `ALTO_TARJETAS` (200 ms, `ease_out_quint`); la generación solo
+  cambia al entrar o salir de `Personalizado`.
 - **Coste**: extraer la paleta decodifica la imagen, así que se hace en
   `cx.background_spawn` desde `cx.spawn(...)` y se cachea por ruta en
   `Raiz::paletas_album`, con `paletas_pendientes` para no lanzar dos trabajos
@@ -1620,7 +1849,7 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   `favoritos.m3u8`, `favoritos_albumes.json`, `letras.json` (pines) y
   `coleccion.json` (índice, en caché,
   ≈1 MB). La caché de letras vive en `<caché>/letras/` (resultados y negativos;
-  §5.5).
+  §5.4).
 - Todas las escrituras pasan por `utils/persistencia.rs`: atómicas y agrupadas
   (≈400 ms; `Raiz::persistir_ajustes(cx)` marca sucio y programa el volcado,
   `Raiz::volcar_ajustes_ahora()` fuerza el guardado al cerrar, restablecer o
@@ -1720,6 +1949,74 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   presupuesto de 16 MB de RGBA decodificado (los tamaños y la calidad del JPEG
   incrustado no cambian); la rejilla virtualizada pide las visibles y muestra el
   icono de curvas si no hay imagen.
+- **Inicio**: `ui/categorias/inicio.rs` cachea en `Raiz::cache_inicio` las tres
+  selecciones por separado (`ClaveDia`, `ClaveRecientes`, `ClaveFavoritos`):
+  día local (`utils::formatear::dia_local`, `AAAAMMDD` vía `GetLocalTime` en
+  Windows y `localtime_r` en Unix) + revisión + carpeta para la clave de caché
+  de la diaria; revisión + carpeta para recientes; versión + orden/invertir +
+  carpeta para favoritos. El reloj de `Raiz` compara `dia_local_actual` cada
+  tick y hace `cx.notify()` si cambia con Inicio visible, así la diaria se
+  renueva a medianoche aunque esté en pausa. La selección diaria usa un PRNG
+  determinista cuya semilla es solo día local + carpeta (la revisión solo
+  invalida la caché, no rebaraja): baraja álbumes, elige una pista de los
+  individuales primero y
+  luego del resto, completa con pistas sobrantes si no llega a 10 y se descarta
+  con menos de 5. `Recién añadido` ordena por `agregado` descendente; `De mis
+  favoritos` toma los favoritos ordenados y filtrados por carpeta. Los títulos
+  de sección usan `familia_titulo()` (Dot Matrix), `TEXTO_TITULO` y
+  `alto_titulo_h4()`; las secciones de canciones se reparten en dos columnas si
+  `ancho_util >= 2 * ANCHO_MIN_COLUMNA_INICIO + ESPACIO_L` y en una si no, sin
+  centrar filas. La cabecera de favoritos ocupa el ancho útil con el mismo
+  `px(ESPACIO_M)` que las demás y un enlace `InicioVerAlbumes` llama a
+  `fijar_categoria(Albumes)`; la retícula de favoritos va alineada a la izquierda
+  (columnas calculadas con `ESPACIO_M` menos para no desbordar) y usa
+  `preparar_fundido_rejilla_albumes` para el pestañeo opaco al cambiar de
+  columnas. Las tarjetas se emiten siempre en el orden estable de
+  `albumes_favoritos` (las ocultas dejan un hueco de tamaño cero y el hueco de
+  destino se añade al final) para que arrastrar no remonte ni haga parpadear al
+  resto. Los subtítulos `Álbumes` y `Canciones` usan `subtitulo_seccion`
+  (Kode Mono, `TEXTO_L`, color de texto fuerte del tema) alineados con el
+  título; `Canciones`
+  (`Clave::InicioCanciones`) se pinta dentro de la misma sección Favoritos,
+  debajo de la retícula, con `ancho_util`, el botón de sección
+  (`InicioFavoritos`) y a su derecha `InicioVerTodo` (`enlace_categoria_inicio`
+  hacia Favoritos). Las secciones destacadas (`Selección del día` y
+  `Canciones`), con `tarjeta_primera_inicio`, pintan la pista 0 con portada
+  `LADO_PORTADA` y título/artista centrados debajo; todas las carátulas de
+  Inicio usan `Pista::caratula` (miniatura de 192 px), no `caratula_grande`.
+  A la derecha van hasta `floor(LADO_PORTADA / ALTO_FILA_LISTA)` pistas en
+  `fila_cancion_inicio` sin duración y el resto debajo con duración;
+  `fila_cancion_inicio` lleva `px(ESPACIO_M)` en ambos márgenes también en la
+  columna compacta (el `bloque` no añade `gap`), así el resalte de hover queda
+  alineado con el contenido como en las filas de abajo. `Recién añadido`
+  (`destacada: false`) usa `fila_cancion_inicio` con duración para todas.
+  `tarjeta_primera_inicio` no lleva `on_click` en la tarjeta:
+  `Raiz::inicio_principal_hover` guarda la tarjeta bajo el puntero y solo
+  entonces monta el `on_click` de un botón redondo play/pausa superpuesto a la
+  carátula; el botón entra/sale con `with_spring` y
+  `MUELLE_HOVER_ACCIONES_ALBUM` (desplazamiento vertical y opacidad), igual que
+  las acciones de las tarjetas de álbum. En `fila_cancion_inicio` el título va
+  dentro de un `div().flex()` para que la píldora activa se ciña al texto y no
+  al ancho de la columna. Cada sección lleva
+  `BotonPixelado` redondo mediano con
+  play/pausa (`OrigenCola::InicioSeleccionDia`/`InicioRecientes`/
+  `InicioFavoritos` para reanudar con `alternar_reproduccion` o rearmar la cola).
+  Modo teclado: `AccionInicio` ordena los focos de acción (`Ver álbumes`,
+  `Ver todo`, play de Canciones, Selección del día, Recién añadido) en
+  `focos_accion_contenido` (6 handles); `construir_paradas_inicio`/
+  `paradas_inicio` intercalan cada acción con su zona (`InicioAlbumes`,
+  `InicioCanciones`, `InicioSeleccionDia`, `InicioRecientes`) en orden visual y
+  `parada_vecina_inicio` cruza paradas; `accion_vecina_inicio` limita
+  izquierda/derecha a botones de la misma fila e `indice_bajada_inicio` saca de
+  la rejilla en cuanto no hay fila debajo. `mover_foco_inicio` e
+  `ir_a_parada_inicio` mueven foco/cursor entre acciones y zonas. Cada
+  tarjeta/fila registra su `Bounds` en `bounds_inicio_items` con
+  `EstadoCursorInicio`; `desplazar_cursor` usa `desplazamiento_a_visible` sobre
+  `handle_inicio`. Los enlaces de categoría son enfocables con anillo
+  (`enlace_categoria_inicio`).
+  Las tarjetas de favoritos reutilizan `construir_tarjeta_album` con
+  `permitir_arrastre: true`. `permite_ordenar` excluye Inicio y
+  `permite_filtrar_carpetas` lo habilita en Inicio para el popup de carpetas.
 - El índice guardado se pinta al instante y el escaneo incremental corre en
   segundo plano sin desmontar la colección visible (con índice,
   `EstadoCarga::Listo/Vacio` se fija al cargarlo, no al terminar el incremental).
@@ -1776,21 +2073,7 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 - **Arc**: la colección y las huellas del shell son `Arc`; el escaneo y el
   guardado del índice comparten el estado sin clonar la colección en el hilo de UI.
 
-### 5.4 Tiempos y constantes del casete
-
-- Bobinas y carretes: giran con la posición extrapolada entre lecturas del reloj
-  (`Raiz::instante_posicion` + `gpui::desfase_reloj()`, tope de 500 ms) para
-  que el repintado a 60 fps no se vea a saltos.
-- El giro es constante para cualquier duración (`GIRO_VUELTAS_POR_SEGUNDO`, 12
-  vueltas por cada 210 s) y es antihorario en ambas vistas. El llenado máximo es
-  `duración / DURACION_TOPE` con tope en 1 (3 min 30 s): una pista corta muestra
-  menos cinta y el llenado termina con la pista.
-- Vidrio y resplandor: el vidrio de la casetera y el resplandor del vúmetro se
-  pintan en `ui/reproductor/casete.rs`/`ui/reproductor/pantalla_completa.rs`; la envolvente RMS (§2.1) se
-  suaviza con `TAU_SUBIDA_RESPLANOR`/`TAU_BAJADA` y se apaga antes del final de la
-  pista. El ajuste de resplandor apaga solo el halo.
-
-### 5.5 Letras: red, caché y pines
+### 5.4 Letras: red, caché y pines
 
 - **Dependencia**: `ureq = { version = "3.5", features = ["json"] }`. Las
   features por defecto traen `rustls` (proveedor `ring`) y `gzip`; `json`
@@ -1810,7 +2093,9 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   instrumentales y los que no traen letra. Si la duración real se conoce, se
   filtra a ±3 s. El orden es sincronizada más cercana → plana más cercana, y se
   quitan ids repetidos.
-- **Caché** (`<caché>/letras/`): `<clave>.json` con los resultados y
+- **Caché** (`<caché>/letras/`): `<clave>.json` con los resultados (escritura
+  atómica con temporal único `{archivo}.{pid}.{seq}.tmp` para no chocar entre
+  búsquedas simultáneas de la misma clave) y
   `<clave>.neg.json` para «sin resultados», con TTL de 7 días. La clave es FNV-1a
   de 64 bits sobre `artista\0titulo\0album\0duracion_ms` (minúsculas y sin
   espacios extremos), no sobre la ruta. Escritura atómica (`.tmp` + rename) y
@@ -1839,7 +2124,7 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 
 ---
 
-### 5.6 Idioma (`sys-locale` + catálogo JSON)
+### 5.5 Idioma (`sys-locale` + catálogo JSON)
 
 - **Dependencia**: `sys-locale = "0.3"` consulta `sys_locale::get_locale()`, que
   devuelve etiquetas como `es-ES`, `en-US`, `zh-CN` o `C` (o `None`). Solo se mira
@@ -1888,7 +2173,7 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   explícito. Las pruebas deben usarlas en vez de `idioma::fijar` para no pisarse
   entre tests paralelos.
 
-### 5.7 Selección múltiple de pistas (listados)
+### 5.6 Selección múltiple de pistas (listados)
 
 - **Estado GPUI**: `Seleccion` (`src/ui/seleccion.rs`) guarda ámbito
   (`AmbitoSeleccion`), rutas en orden de marcado y ancla, nunca índices (una
@@ -1914,21 +2199,11 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   y lista en la confirmación permanente las rutas que fallaron.
 - **Crear lista**: `pista_pendiente_lista` es `Option<Vec<PathBuf>>` para que
   «Nueva lista…» funcione con toda la selección.
-## 6. Empaquetado MSIX (winapp 0.8)
+## 6. Empaquetado MSIX (winapp 0.8) y detalles internos del release
 
-- **Herramienta**: `winget install Microsoft.WinAppCli` (preview; probado con
-  0.8.0). Todo lo orquesta `scripts\win.ps1`: pregunta qué hacer (`local`,
-  `msix`, subir versión, crear instalador MSI, sincronizar con WSL o quitar
-  archivos nulos) y, en `local`/`msix`/`msi`, si se firma (`firmar` o
-  `sinfirmar`); también acepta `-Modo` (`local`, `msix`, `msi`, `version`,
-  `wsl`, `nul`), `-Firma`, `-Version` y `-Arch`, y para WSL `-ModoWsl`,
-  `-Distro`, `-Destino` y `-SinBorrar`. `msi` compila release, llama a
-  `scripts\instalador.ps1` y, si se elige, firma el `.msi` con el certificado
-  autofirmado local. La subida de versión (`-Modo version`, `-Version`
-  opcional) actualiza `Cargo.toml`/`Cargo.lock` (`A.B.C`) y
-  `msix\Package.appxmanifest` (`A.B.C.D`) con confirmación previa; Enter sube
-  el tercer componente (0.2.9 → 0.3.0; 0.9.9 → 1.0.0). No hay carpeta
-  `herramientas/` ni `dist/`.
+Los comandos de publicación, empaquetado, firma local y limpieza están en
+`release.md`. Aquí quedan los detalles internos y pitfalls:
+
 - **Archivos**: `msix/Package.appxmanifest` (identidad de la Store),
   `msix/app_icono/` (tiles y `app.ico`) y `msix/doctipo/` (logo del tipo de
   archivo), en minúsculas. Se regeneran desde `recursos/app_icono/1024x1024.png`
@@ -1973,37 +2248,17 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
   decide si entrega varios archivos en una activación o una por archivo. Si
   entrega una por archivo, la cola temporal se reemplaza y solo suena el último;
   conviene probarlo en el paquete instalado.
-- **Generar**: `winapp pack` recibe un directorio autocontenido. El script copia
-  el `.exe`, `LICENSE`/`NOTICE`/`LICENCIA_TERCEROS.md` y las carpetas
-  `msix/app_icono` y `msix/doctipo` a `target\release\msix_contenido`, empaqueta
-  y borra esa carpeta al terminar. Los iconos **no** se resuelven solos desde la
-  carpeta del manifiesto cuando `--manifest` apunta fuera del contenido: sin esas
-  copias, el paquete se genera pero sin logos. En Git Bash usa rutas con `/`
-  (`./msix`), no con barras invertidas.
 - **Versión**: `Identity Version` debe tener **cuatro** números; `makeappx`
   rechaza `X.X.X` con `C00CE169`. El script acepta `-Version` con uno a cuatro
-  componentes y completa con ceros. Como `winapp` no tiene opción de versión,
+  componentes y completa con ceros; como `winapp` no tiene opción de versión,
   escribe una copia del manifiesto en `<contenido>\AppxManifest.xml` con la
-  versión efectiva y empaqueta con ella.
-- **Paquete de la Store**: `winapp pack <contenido> --manifest
-  <contenido>/AppxManifest.xml --exe Retroly.exe --skip-pri --no-sign`. Se sube el
-  `.msix` sin firmar; Microsoft lo firma. No hace falta certificado para la Store.
-- **Prueba local**: `winapp cert generate --manifest
-  <contenido>/AppxManifest.xml --output ./privado/devcert.pfx` (el subject se deduce
-  del Publisher), `winapp cert install ./privado/devcert.pfx` (admin, una vez) y
-  `winapp pack <contenido> --manifest <contenido>/AppxManifest.xml --exe
-  Retroly.exe --skip-pri --cert ./privado/devcert.pfx`. Instalar con
-  `Add-AppxPackage`.
-- **Release local**: `cargo build --release`; si se firma, se usa un certificado
-  Authenticode autofirmado (`CN=Retroly (autofirmado, solo este equipo)`) que se
-  confía en `Root` y `TrustedPublisher` de este equipo. Hay que repetir la firma
-  tras cada `cargo build --release`.
-- **Actualizaciones**: subir `Identity Version` (cuatro números, mayor que la
-  anterior) en cada envío; el nombre del archivo no importa, manda el manifiesto.
+  versión efectiva y empaqueta con ella. El nombre del archivo no importa, manda
+  el manifiesto.
 - **Datos de la app empaquetada**: las escrituras a `%APPDATA%`/`%LOCALAPPDATA%`
   se virtualizan en
-  `%LOCALAPPDATA%\Packages\Yizjak.Retroly_sk7bbhemfgw9r\LocalCache`. Al
-  desinstalar se borran y la primera ejecución vuelve a escanear la colección.
+  `%LOCALAPPDATA%\Packages\Yizjak.Retroly_sk7bbhemfgw9r\LocalCache` (usar el PFN
+  real del manifiesto). Al desinstalar se borran y la primera ejecución vuelve a
+  escanear la colección.
 - **Runtime**: `.cargo/config.toml` fija `-C target-feature=+crt-static` en
   `x86_64-pc-windows-msvc` y `aarch64-pc-windows-msvc`. Así el `.exe` no importa
   `VCRUNTIME140.dll` ni `api-ms-win-crt-*`: solo DLL del sistema, requisito para
@@ -2015,11 +2270,9 @@ política (qué debe pasar) está en `AGENTS.md`; aquí queda el detalle técnic
 
 ### Release y actualizador
 
-El workflow de publicación (`.github/workflows/release.yml`), los instaladores
-(`retroly.msi` con WiX v5, `retroly.appimage`), `SHA256SUMS.txt`, la limpieza de
-`target/` y el flujo del actualizador (comprobación, descarga, verificación
-SHA-256, instalación y modal «Actualizado») están en `release.md`. Aquí quedan
-solo los detalles internos y pitfalls que no se repiten allí:
+El flujo de publicación, assets, actualización, instalación y modal
+«Actualizado» está en `release.md`. Aquí quedan solo detalles internos y
+pitfalls:
 
 - **Lógica sin UI** (`src/actualizacion/`): `cliente.rs` consulta
   `releases/latest` con `REPO_GITHUB` (ureq, timeout **global** de 15 s solo
@@ -2027,54 +2280,72 @@ solo los detalles internos y pitfalls que no se repiten allí:
   global corto (conexión 15 s, cabeceras y cada lectura 30 s, cuerpo 1 h),
   porque `timeout_global` de ureq 3 cubre la lectura del cuerpo y cortaría un
   instalador/AppImage grande. `modelo.rs` compara `X.Y.Z` con prefijo `v`
-  opcional y elige asset por prioridad: en Windows
-  `retroly_<versión>.msi` → `retroly_<versión>.exe` → `retroly.msi`; en Linux
-  `retroly_<versión>.appimage` → `retroly.appimage`; `comprobar()` exige asset
-  para este SO.
-  `descarga.rs` baja en streaming con tope de 512 MB, verifica SHA-256 con
-  `sha2` contra `SHA256SUMS.txt`, solo renombra si coincide y devuelve el hash;
-  `verificar_archivo()` re-comprueba un archivo cacheado.
+  opcional y elige asset por prioridad; `comprobar()` exige asset para este SO
+  (ya no se contemplan `.msi`). `descarga.rs` baja en streaming con tope de
+  512 MB, verifica SHA-256 con `sha2` contra `SHA256SUMS.txt`, solo renombra si
+  coincide y devuelve el hash; `verificar_archivo()` re-comprueba un archivo
+  cacheado.
 - **Frontera** `utils/actualizacion.rs`: `es_tienda()` =
   `asociaciones::empaquetado()` (MSIX); `soportada()` = Windows no-MSIX o
   Linux; `instalar()` en Windows usa PowerShell oculto (`CREATE_NO_WINDOW`) y
-  espera el PID (`msiexec /i <msi> /qn /norestart -Wait` o `.exe` con
-  `'/quiet' -Wait`) con el comando en `comando_instalador_windows()` (testado
-  con rutas con espacios y comillas simples); en Linux (`//NoRevisadoLinux`)
-  copia el AppImage o guarda en `~/Descargas` con `ruta_descarga_libre()` para
-  no sobrescribir (`Instalacion::Guardada`).
+  espera el PID, lanza el exe con `'/quiet' -Wait`, lo relanza si sale bien
+  (0/3010) y, si sale mal, anota el código en `diagnostico::ruta_log()` y
+  relanza el `Retroly.exe` instalado para no dejar la app cerrada; el comando
+  está en `comando_instalador_windows()` (testado con rutas con espacios y
+  comillas simples); en Linux (`//NoRevisadoLinux`) copia el AppImage o guarda
+  en `~/Descargas` con `ruta_descarga_libre()` para no sobrescribir
+  (`Instalacion::Guardada`).
 - **Estado y UI**: `actualizacion.json` guarda `ultimo_chequeo` y `pendiente`;
   `cache/actualizaciones/` guarda el archivo y `lista.json` (escrito con
   `persistencia::escribir_en` atómico; incluye su `sha256`; `cargar_lista` lo
   re-verifica y descarta si no coincide o no parsea, y `descargar` limpia los
-  instaladores viejos). `Raiz::actualizacion` (`src/ui/actualizacion.rs`)
-  restaura el estado, muestra el modal «Actualizado» con
+  instaladores viejos). `Raiz::actualizacion` (`src/ui/actualizacion.rs`) restaura
+  el estado, muestra el modal «Actualizado» con
   `actualizacion::notas::interpretar_notas` y la versión MSIX muestra
-  `ajustes.actualizaciones_tienda` sin controles. Antes de instalar se
-  re-verifica el hash y solo se guarda `pendiente` cuando el instalador ya se
-  lanzó (`Instalacion::Reiniciar`). Un `pendiente` de otra versión indica un
-  intento fallido: el arranque no repite la instalación automática de esa misma
-  descarga (evita el bucle de cierres si el MSI falla). Al auto-instalar una
-  descarga pendiente restaurada al arrancar se difiere con `cx.spawn` para no
-  cerrar la app durante la construcción de `Raiz`; el auto-instalado solo aplica
-  a la comprobación de arranque (nunca a la búsqueda manual ni a activar el
-  interruptor) y se omite con `Ajustes::actualizaciones_detenidas`. Las reglas
-  viven en `instalar_tras_descarga()` / `instalar_pendiente_al_arrancar()` con
-  pruebas.
-- **Pitfalls del MSI**: `scripts/instalador.ps1` debe seguir en UTF-8 con BOM
-  (PowerShell 5.1); fijar WiX v5 (v6 cambia atributos como
-  `Id`/`UpgradeStrategy`); las transformaciones de idioma `es-ES`/`zh-CN` se
-  incrustan como substorages `3082`/`2052` del MSI base `en-US` (técnica de
-  Windows Installer usada por InstallShield/Advanced Installer, no documentada
-  oficialmente) con `Template` `x64;1033,3082,2052`; los `.wxl` usan
-  `Codepage="65001"`; `MultiSelectModel = Player` (no `Document`) entrega toda
-  la selección en un solo proceso; `retroly.msi` conserva ese nombre fijo para
-  los actualizadores antiguos.
-- **Maquetación del MSI**: el asistente propio (`RetrolyUI`) usa textos
-  `!(loc.Retroly…)` en `instalador/textos/{es-ES,en-US,zh-CN}.wxl`, accesos
-  directos opcionales con keypath en `HKCU\Software\Retroly\Instalador`,
-  `ARPNOMODIFY=1`, `ExitDialog` con «Abrir Retroly» y bitmaps propios en
-  `instalador/bitmaps/` (493×312 y 493×58 px, equivalentes a 370×234 y 370×44
-  DLU).
+  `ajustes.actualizaciones_tienda` sin controles. Antes de instalar se re-verifica
+  el hash y solo se guarda `pendiente` cuando el instalador ya se lanzó
+  (`Instalacion::Reiniciar`). Al auto-instalar una descarga pendiente restaurada
+  al arrancar se difiere con `cx.spawn` para no cerrar la app durante la
+  construcción de `Raiz`. Las reglas viven en `instalar_tras_descarga()` /
+  `instalar_pendiente_al_arrancar()` con pruebas.
+- **Pitfalls del instalador**: el instalador es el propio `Retroly.exe` en modo
+  instalador, detectado por `modo_solicitado()` **antes** de
+  instancia única/colección/audio: args `--instalar`, `/quiet`, `--desinstalar`,
+  `--desinstalar-silencioso` o nombre distinto de `Retroly.exe` (Windows,
+  comparación exacta: el asset genérico `retroly.exe` en minúsculas también abre
+  el instalador). El asset versionado no debe llamarse `Retroly.exe` en
+  `target\release\` (colisiona en mayúsculas/minúsculas con la app): el script
+  local genera `target\release\retroly_<versión>.exe`.
+  La ventana del asistente es fija de 520×360, sin marco
+  (`window_decorations: None` + `titlebar` transparente, como la mini) y deja el
+  redondeo, la sombra y el borde a Windows (sin `SetWindowRgn`); usa
+  `linear_gradient` vertical. El cierre se bloquea durante la instalación con
+  `on_window_should_close` y el botón X deshabilitado. `utils::instalador`
+  escribe `HKCU\...\Uninstall\Retroly` y `HKCU\Software\Retroly\Instalador`,
+  copia con `.nuevo`/`.viejo` (rollback, en `reemplazar_exe` /
+  `apartar_y_colocar`), crea `.lnk` con `IShellLinkW` y `IPersistFile`, y antes
+  desinstala en silencio cualquier MSI antiguo de Retroly (`msiexec /x
+  {ProductCode} /qn /norestart`). Los helpers HKCU/UTF-16 viven en
+  `utils/registro`; la instancia abierta se consulta con
+  `instancia::en_ejecucion()`; el directorio sale de `dirs::data_local_dir()`
+  vía `instalador::directorio_instalacion()`. `ya_instalado()` cuenta registro +
+  exe, el MSI antiguo y el paquete MSIX de la Store (`Yizjak.Retroly_*`).
+  Instalar y desinstalar comprueban antes si hay una instancia de Retroly abierta
+  y devuelven un error pidiendo cerrarla. En actualización silenciosa sin
+  preferencias guardadas usa Inicio sí / Escritorio no; en la UI ambos checks
+  empiezan apagados en la primera instalación, en una reinstalación se rellenan
+  con las preferencias guardadas y, si quedan apagados, `instalar()` borra el
+  `.lnk` correspondiente. Si falla abrir el desinstalador desde la pantalla de
+  reinstalación, Reintentar vuelve a intentar la desinstalación (no instala).
+  El desinstalador UI corre desde `Retroly.exe --desinstalar`; al marcar «Quitar
+  mis ajustes y datos» oculta la línea que explica que los datos se conservan y
+  borra las carpetas de datos/caché con `persistencia::borrar_datos` (solo la
+  grafía `Retroly`) y las asociaciones. Como el `.exe` en ejecución no puede
+  borrarse, borra el resto y lanza un `cmd.exe` oculto (`CREATE_NO_WINDOW`) que
+  hace `rmdir /s /q` tras salir. `scripts/instalador.ps1` debe seguir en UTF-8
+  con BOM (PowerShell 5.1). Los `.msi` ya no se contemplan en el actualizador ni
+  se publican; solo sobreviven como instalaciones antiguas a migrar.
+
 ---
 
 ## 7. Linux y WSL: entorno y verificación
@@ -2210,23 +2481,18 @@ Linux/WSLg (MPRIS, asociaciones, icono, marcos, audio y watcher) está en §5.
   parche de una línea en `vendor/gpui_platform_linux` (`src/linux/x11/window.rs`)
   prefiere `visual_set.opaque` y lo arregla; la app no usa ventanas
   transparentes en X11. Quitar el vendor cuando upstream cierre gpui#192.
-- **Mini y ventanas en WSLg**: WSLg/XWayland no anuncia `_NET_WM_STATE_HIDDEN`
-  ni `_NET_WM_STATE_ABOVE` en `_NET_SUPPORTED`, y su XWM no oculta con
-  `WM_CHANGE_STATE`; por eso se usa `unmap_window`/`map_window` directo y la
-  chincheta puede no funcionar en WSLg (sí en X11 con un WM EWMH normal).
-  Multi-monitor: el root X11 es la unión de todos los monitores de Windows
-  (p. ej. 2560×2520 con `rdp-2` y `rdp-0` desplazados); GPUI 0.3 solo ve esa
-  unión como una pantalla, así que Retroly consulta RandR 1.5 para centrar la
-  principal, la mini y validar posiciones guardadas por monitor. En WSLg el
+- **Mini y ventanas en WSLg**: pendiente de verificar (`//NoRevisadoLinux`); su
   XWM no reparenta como Mutter/KWin y las coordenadas guardadas pueden incluir
   el desplazamiento del marco (`+8,+27`); la validación por monitor evita que la
-  mini quede fuera del monitor visible.
+  mini quede fuera del monitor visible. La implementación (unmap/map, tamaño
+  fijo, chincheta y RandR) está en §5.1.
 
 ---
 
 ## 8. Gotchas de esta máquina (Windows)
 
 - Toolchain por defecto `windows-gnu` **no tiene `dlltool`** → falla al compilar `windows-sys`. `rust-toolchain.toml` fija `channel = "stable"` sin triple (rustup resuelve el host); si en Windows el rustup quedó GNU, forzarlo con `rustup default stable-x86_64-pc-windows-msvc` (requiere VS 2022 Build Tools con workload C++).
+- `.cargo/config.toml` fija `TMP`/`TEMP` a `target/`: con `/Z7` `cl.exe` escribe allí sus «debug records» y, si el temporal del usuario está bloqueado (p. ej. Defender), aborta con `D8050` sin poder ejecutar `c1.dll` (`ring`, `vswhom-sys`...).
 - Sin el workload C++, `link.exe` resuelve al `link.exe` de Git y da *"extra operand"*. La solución es instalar `Microsoft.VisualStudio.2022.BuildTools`.
 - Modo dev (`scripts/win.ps1 -Modo dev`): perfil `dev` con la app a `opt-level = 0`, dependencias a 3 con `debug = false`, la app con `debug = "line-tables-only"` y `linker = "rust-lld"` en `.cargo/config.toml` para Windows x64 (`rust-lld` viene en el sysroot y enlaza más rápido que `link.exe`). El script sondea `src/`, `recursos/`, `Cargo.toml` y `build.rs` cada 300 ms, espera a que los guardados se asienten, cierra la instancia anterior antes de compilar (Windows bloquea el `.exe` al enlazar) y relanza; si la compilación falla sigue esperando al siguiente guardado. Antes de compilar o relanzar consulta `GET /api/session/active` con el CLI de OpenCode (`opencode-cli.exe api get ...`, localizado por el proceso de Rune, el PATH o `%APPDATA%\rune-opencode.stable\cli`) y espera hasta que no haya sesiones activas cuya `location.directory` sea este repo (incluye subagentes); si no encuentra el CLI avisa una vez y sigue sin esperar agentes. La previa actual sigue abierta mientras espera y también espera a que no haya procesos `cargo`/`rustc` en marcha antes de construir. Al arrancar y después de cada build comprueba con `icacls` si `target\` o `target\debug\Retroly.exe` tienen integridad baja (típico si el build lo hizo un sandbox como Codex) y los pasa a nivel medio con `icacls` (sin `/T`: `target`, `target\debug` con `(OI)(CI)M` y el `.exe` con `M`); si la propia terminal es de baja integridad no puede repararlo, avisa con el comando a ejecutar y no lanza la previa. Cualquier otro Retroly abierto estorba por la instancia única. Cambiar el perfil o el linker recompila las dependencias una vez.
 

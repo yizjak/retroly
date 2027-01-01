@@ -29,7 +29,7 @@
 </p>
 
 <p align="center">
-  <img src="msix/capturas_tienda/1.png" alt="Retroly immersive view with the 2.5D cassette" width="900" />
+  <img src="msix/capturas_tienda/3.png" alt="Retroly immersive view with the 2.5D cassette" width="900" />
 </p>
 
 ## Benchmarks
@@ -49,9 +49,6 @@ Indexing 1,007 FLAC songs (23 GB of files, including 369 album covers) on the sa
 
 ## Features
 
-<!-- TODO: UI comparison image (Windows Media Player vs Retroly) -->
-<!-- <p align="center"><img src="docs/comparativa.png" alt="UI comparison" width="900" /></p> -->
-
 <p align="center">
   <img src="recursos/gifs/1_intro.gif" alt="Retroly intro" width="360" />
 </p>
@@ -59,34 +56,30 @@ Indexing 1,007 FLAC songs (23 GB of files, including 369 album covers) on the sa
 - Plays **FLAC**, **WAV**, **MP3**, **M4A** and **AAC** from up to five configurable folders.
 - **Indexes music in real time**: new, removed or changed files show up without a rescan.
 - **Artist → Album → Track** library with covers, technical metadata, search and sorting per category.
+
+<p align="center">
+  <img src="recursos/gifs/2_interfaz_categorias.gif" alt="Retroly interface tour" width="360" />
+  <img src="recursos/gifs/3_busqueda.gif" alt="Retroly search" width="360" />
+</p>
+
 - Reorderable queue, persistent **`BUCLE`** (loop) and **`REPETIR`** (repeat), shuffle, **favorites** and **custom playlists** with `.m3u8` import/export.
 - **Metadata editor** for title, artist, album, album artist, genre, track number, year and cover art, with bulk album editing and album merging.
+
+<p align="center">
+  <img src="recursos/gifs/4_album.gif" alt="Retroly album" width="360" />
+</p>
+
 - Instant startup from the saved collection while changes are scanned in the background.
-
-<p align="center">
-  <img src="recursos/gifs/2_interfaz.gif" alt="Retroly interface tour" width="360" />
-</p>
-
 - Own visual identity: 8-bit icons, cassette reels and an accent color taken from the cover art.
-
-<p align="center">
-  <img src="recursos/gifs/3_casetera.gif" alt="Retroly cassette deck" width="360" />
-</p>
-
 - Immersive **"Now Playing"** view with a 2.5D cassette, cassette deck and Material 3 palette extracted from the cover art.
 - **Synced lyrics** from LRCLib and embedded lyrics, with karaoke-style highlighting and local cache.
-
-<p align="center">
-  <img src="recursos/gifs/4_mini.gif" alt="Retroly mini player" width="360" />
-</p>
-
 - **Mini player** window with its own transport and volume, remembering its monitor and position.
+- **Fully multilingual**: 100% translated into **Spanish, English and Chinese** (`AUTO` follows the system). Want your language in the app? It's open to it — open a PR or request it.
 
 <p align="center">
-  <img src="recursos/gifs/5_ajustes.gif" alt="Retroly settings" width="360" />
+  <img src="recursos/gifs/5_tema_claro.gif" alt="Retroly light theme" width="360" />
 </p>
 
-- **Fully multilingual**: 100% translated into **Spanish, English and Chinese** (`AUTO` follows the system). Want your language in the app? It's open to it — open a PR or request it.
 - Light/dark/system theme, native Windows (taskbar, media panel, file associations) and Linux (MPRIS, launcher, file associations) integration.
 
 ## Stack
@@ -112,9 +105,9 @@ Latest [Releases](https://github.com/yizjak/retroly/releases/latest):
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows 10/11 x64 | [retroly.msi](https://github.com/yizjak/retroly/releases/latest/download/retroly.msi) | Per-user installer, no admin (`%LOCALAPPDATA%\Programs\Retroly`). |
+| Windows 10/11 x64 | [retroly.exe](https://github.com/yizjak/retroly/releases/latest/download/retroly.exe) | Per-user installer, no admin (`%LOCALAPPDATA%\Programs\Retroly`). |
 | Linux x86_64 | [retroly.appimage](https://github.com/yizjak/retroly/releases/latest/download/retroly.appimage) | `chmod +x retroly.appimage` and run it. |
-| Checksums | [SHA256SUMS.txt](https://github.com/yizjak/retroly/releases/latest/download/SHA256SUMS.txt) | `sha256sum -c SHA256SUMS.txt` or `certutil -hashfile retroly.msi SHA256`. |
+| Checksums | [SHA256SUMS.txt](https://github.com/yizjak/retroly/releases/latest/download/SHA256SUMS.txt) | `sha256sum -c SHA256SUMS.txt` or `certutil -hashfile retroly.exe SHA256`. |
 
 - Binaries are **not signed**: Windows may show the SmartScreen warning ("More info → Run anyway").
 - **Linux**: requires X11/XWayland, `libvulkan1` with a Vulkan driver and glibc ≥ 2.35. If FUSE is missing (`libfuse2`/`libfuse2t64`), run `./retroly.appimage --appimage-extract-and-run`.
@@ -132,19 +125,7 @@ cargo run --release  # release
 
 ### Linux and WSL
 
-In WSL 2 + Ubuntu, keep the repo on the ext4 filesystem and sync from PowerShell with `.\scripts\win.ps1 -Modo wsl` (`-ModoWsl check` only compiles, `-ModoWsl ninguno` only syncs). `bash scripts/linux.sh` detects the environment (`WSL` or `Linux`) and asks what to do (`Preparar`, `Compilar release`, `Run release`); non-interactively it takes `[wsl|linux]` plus `preparar|check|compilar|test|run`. On WSL, `preparar` also installs WSLg audio (`libasound2-plugins`, `libpulse0`), `run` exports `PULSE_SERVER` if missing, and WSLg needs X11 clients (`xeyes` works as a test). Full environment notes are in [documentado.md](documentado.md) §7.
-
-**Verification status:** Windows is the active development and testing platform. Linux is a first-class platform and its UI and features are being verified on WSL 2 + Ubuntu + WSLg (release build, startup, welcome screen, `zenity` folder picker and fonts done; shell, audio, MPRIS and file associations still in progress). New code that may differ between platforms is marked with `//NoRevisadoLinux` only at that spot.
-
-## Versioning and packaging
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\win.ps1
-```
-
-`scripts\win.ps1` asks whether to bump the version, build a local release, package a signed/unsigned MSIX into `target\release\`, sync with WSL or remove the `nul` file. Bumping updates `Cargo.toml`, `Cargo.lock` and the MSIX manifest. Building the MSIX requires [winapp](https://github.com/microsoft/winappcli).
-
-**GitHub releases** (`.github/workflows/release.yml`): pushing a `vX.Y.Z` tag matching `Cargo.toml` builds Windows and Linux and publishes `retroly.msi` (WiX v5 per-user installer, `scripts\instalador.ps1`, unsigned), `retroly.appimage` and `SHA256SUMS.txt`. The AppImage is built on Ubuntu 22.04 (glibc 2.35) with `scripts/linux.sh linux appimage` and `scripts/appimage.sh` (linuxdeploy + appimagetool).
+WSL 2 + Ubuntu setup, synchronization and the verification status live in [documentado.md](documentado.md) §7. Release publishing, installer and packaging live in [release.md](release.md).
 
 ## License
 

@@ -201,3 +201,75 @@ pub fn iniciar(cx: &mut App, proceso: Proceso) {
 
     cx.activate(true);
 }
+
+/// Abre la ventana fija del instalador propio o del desinstalador (solo Windows).
+#[cfg(windows)]
+pub fn iniciar_instalador(cx: &mut App, modo: crate::utils::instalador::ModoInstalador) {
+    use gpui::{Bounds, WindowBounds, WindowOptions, point, px, size};
+
+    gpui_base::init(cx);
+    let _ = cx.text_system().add_fonts(vec![
+        Cow::Borrowed(crate::recursos::FUENTE_UI),
+        Cow::Borrowed(crate::recursos::FUENTE_TITULOS),
+    ]);
+
+    // El instalador siempre es oscuro y sigue el idioma del sistema.
+    crate::idioma::fijar(crate::ajustes::IdiomaPreferido::Auto.resolver());
+    crate::tema::aplicar_tema(TemaAplicacion::Oscuro, true);
+    crate::tema::aplicar_escala(crate::ajustes::EscalaInterfaz::P100);
+    crate::ui::tema::instalar_tema_base(cx);
+
+    let ancho = crate::tema::INSTALADOR_ANCHO;
+    let alto = crate::tema::INSTALADOR_ALTO;
+    let pantalla = ventana::pantalla_del_cursor(cx)
+        .or_else(|| cx.primary_display())
+        .or_else(|| cx.displays().first().cloned());
+    let (bounds, display_id) = if let Some(pantalla) = pantalla {
+        let area = pantalla.bounds();
+        let x = f32::from(area.origin.x) + (f32::from(area.size.width) - ancho) / 2.0;
+        let y = f32::from(area.origin.y) + (f32::from(area.size.height) - alto) / 2.0;
+        (
+            Bounds::new(point(px(x), px(y)), size(px(ancho), px(alto))),
+            Some(pantalla.id()),
+        )
+    } else {
+        (
+            Bounds::new(point(px(0.0), px(0.0)), size(px(ancho), px(alto))),
+            None,
+        )
+    };
+
+    cx.set_quit_mode(QuitMode::LastWindowClosed);
+    cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            display_id,
+            window_min_size: Some(size(px(ancho), px(alto))),
+            window_decorations: None,
+            titlebar: Some(TitlebarOptions {
+                title: Some("Retroly".into()),
+                appears_transparent: true,
+                ..Default::default()
+            }),
+            window_background: WindowBackgroundAppearance::Opaque,
+            app_id: Some("Retroly".into()),
+            icon: ventana::icono_ventana(),
+            is_resizable: false,
+            ..Default::default()
+        },
+        move |window, cx| {
+            let instalador = cx.new(|cx| crate::ui::instalador::Instalador::nuevo(window, cx, modo));
+            let debil = instalador.downgrade();
+            window.on_window_should_close(cx, move |_window, cx| {
+                debil
+                    .upgrade()
+                    .map(|entidad| !entidad.read(cx).bloquea_cierre())
+                    .unwrap_or(true)
+            });
+            let root = cx.new(|cx| gpui_base::Root::new(instalador, window, cx));
+            root
+        },
+    )
+    .detach_and_log_err(cx);
+    cx.activate(true);
+}

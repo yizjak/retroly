@@ -27,9 +27,9 @@ use crate::comps::pintura::{
     pintar_contorno_forma, pintar_forma_boton, silueta_pixelada, sombra_plastica,
 };
 use crate::comps::tokens::{
-    ALTO_BOTON_MD, ALTO_BOTON_SM, ICONO_L, ICONO_M, ICONO_REP,
+    ALTO_BOTON_MD, ALTO_BOTON_SM, ICONO_L, ICONO_M,
     ICONO_S, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE, LADO_BOTON_ICONO_PEQUENO,
-    LADO_BOTON_ICONO_REP, RECORTE_BOTON, RECORTE_BOTON_GRANDE,
+    RECORTE_BOTON, RECORTE_BOTON_GRANDE,
     RELLENO_BOTON_MD, RELLENO_BOTON_SM, SEPARACION_ICONO_TEXTO, acento, alto_linea, borde,
     familia_ui, panel, panel_alt, rojo_peligro, sobre_acento, sobre_rojo_peligro, texto,
 };
@@ -531,14 +531,6 @@ impl BotonPixelado {
     pub fn grande(mut self) -> Self {
         self.lado = LADO_BOTON_ICONO_GRANDE;
         self.lado_icono = ICONO_L;
-        self.recorte = RECORTE_BOTON_GRANDE;
-        self
-    }
-
-    /// Controles de reproducción centrales (anterior, play/pausa y siguiente).
-    pub fn reproduccion(mut self) -> Self {
-        self.lado = LADO_BOTON_ICONO_REP;
-        self.lado_icono = ICONO_REP;
         self.recorte = RECORTE_BOTON_GRANDE;
         self
     }

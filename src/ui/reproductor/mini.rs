@@ -12,8 +12,10 @@ use gpui::{
     Pixels, Render, SharedString, Styled, Subscription, Window, WindowBounds, WindowControlArea,
     WindowOptions, canvas, div, img, point, size, svg,
 };
-use crate::comps::overlays::{CajaDespliegueVertical, panel_desplegable_vertical};
-use crate::comps::tokens::{MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, px};
+use crate::comps::overlays::{
+    CajaDespliegueVertical, espera_cierre_menu, panel_desplegable_vertical,
+};
+use crate::comps::tokens::px;
 use gpui_base::input::{InputEvent, InputState};
 
 use crate::ajustes::Ajustes;
@@ -171,13 +173,10 @@ impl Mini {
         self.popup_volumen_cerrando = true;
         self.generacion_anim_popup = self.generacion_anim_popup.wrapping_add(1);
         let generacion = self.generacion_anim_popup;
+        let espera = espera_cierre_menu(cx.reduce_motion());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(
-                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
-                ))
-                .await;
+            cx.background_executor().timer(espera).await;
             this.update(cx, |this, cx| {
                 if this.generacion_anim_popup == generacion && this.popup_volumen_cerrando {
                     this.popup_volumen = false;
@@ -245,9 +244,8 @@ impl Mini {
                 let posicion = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
                 let pantalla =
                     crate::utils::ventana::identificador_pantalla_ventana(window, cx);
-                this.raiz.update(cx, |raiz, cx| {
-                    raiz.recordar_posicion_mini(posicion, pantalla, cx);
-                });
+                this.raiz
+                    .update(cx, |raiz, cx| raiz.recordar_posicion_mini(posicion, pantalla, cx));
             },
         ));
     }
@@ -1065,10 +1063,23 @@ impl Render for Mini {
             .pb(px(MARGEN_MINI))
             .child(
                 div()
+                    .relative()
                     .flex()
                     .flex_col()
                     .flex_1()
                     .justify_center()
+                    .child(
+                        // Zona de arrastre por debajo de la topbar (botones) y
+                        // por encima de la fila de duración.
+                        //NoRevisadoLinux: en Linux el arrastre lo lleva el gestor.
+                        div()
+                            .absolute()
+                            .top(px(ALTO_BARRA_TITULO - ESPACIO_L))
+                            .left(px(-ESPACIO_M))
+                            .right(px(-ESPACIO_M))
+                            .bottom_0()
+                            .window_control_area(WindowControlArea::Drag),
+                    )
                     .child(zona_texto),
             )
             .child(seek_row);
@@ -1404,6 +1415,7 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.cerrar_buscador_sin_foco(cx);
         if let Some(manejador) = self.mini_handle {
             if manejador
                 .update(cx, |_, window, _| {
@@ -1415,6 +1427,12 @@ impl Raiz {
             }
             self.mini_handle = None;
         }
+        if self.mini_abriendo {
+            return;
+        }
+        self.mini_abriendo = true;
+        self.generacion_mini = self.generacion_mini.wrapping_add(1);
+        let generacion = self.generacion_mini;
         let ancho = crate::tema::escalar(ANCHO_MINI);
         let alto = crate::tema::escalar(ALTO_MINI);
         let tamano = size(gpui::px(ancho), gpui::px(alto));
@@ -1548,51 +1566,66 @@ impl Raiz {
                 root
             },
         );
+        let principal = self.ventana_principal;
         self.ventana_visible = false;
         crate::utils::ventana::ocultar_ventana(window);
-        let principal = self.ventana_principal;
         cx.spawn(async move |this, cx| {
             let resultado = tarea.await;
-            let _ = this.update(cx, |this, cx| match resultado {
-                Ok(handle) => {
-                    let manejador: gpui::AnyWindowHandle = handle.into();
-                    // Refuerzo del tamaño compacto si el backend descartó las
-                    // bounds por un cambio de monitor.
-                    let _ = manejador.update(cx, |_, window, _| {
-                        window.resize(tamano);
-                        crate::utils::ventana::fijar_tamano_fijo(window, ancho, alto);
-                        crate::utils::ventana::mostrar_ventana(window);
-                    });
-                    this.mini_handle = Some(manejador);
-                    // Algunos WM/WSLg ignoran el primer `_NET_WM_STATE_ABOVE`.
-                    #[cfg(target_os = "linux")]
-                    if pin {
-                        cx.spawn(async move |this, cx| {
-                            cx.background_executor()
-                                .timer(Duration::from_millis(100))
-                                .await;
-                            let _ = this.update(cx, |this, cx| {
-                                if this.mini_handle == Some(manejador) {
-                                    let _ = manejador.update(cx, |_, window, _| {
-                                        crate::utils::ventana::fijar_siempre_encima(window, true);
-                                    });
-                                }
-                                cx.notify();
-                            });
-                        })
-                        .detach();
-                    }
-                    cx.notify();
+            let _ = this.update(cx, |this, cx| {
+                let vigente = this.generacion_mini == generacion;
+                if vigente {
+                    this.mini_abriendo = false;
                 }
-                Err(error) => {
-                    crate::utils::diagnostico::anotar(&format!(
-                        "mini: no se pudo abrir: {error:#}"
-                    ));
-                    this.ventana_visible = true;
-                    let _ = principal.update(cx, |_, window, _| {
-                        crate::utils::ventana::mostrar_ventana(window);
-                    });
-                    cx.notify();
+                match resultado {
+                    Ok(handle) => {
+                        let manejador: gpui::AnyWindowHandle = handle.into();
+                        if !vigente {
+                            let _ = manejador.update(cx, |_, window, _| {
+                                window.remove_window();
+                            });
+                            return;
+                        }
+                        // Refuerzo del tamaño compacto si el backend descartó las
+                        // bounds por un cambio de monitor.
+                        let _ = manejador.update(cx, |_, window, _| {
+                            window.resize(tamano);
+                            crate::utils::ventana::fijar_tamano_fijo(window, ancho, alto);
+                            crate::utils::ventana::mostrar_ventana(window);
+                        });
+                        this.mini_handle = Some(manejador);
+                        // Algunos WM/WSLg ignoran el primer `_NET_WM_STATE_ABOVE`.
+                        #[cfg(target_os = "linux")]
+                        if pin {
+                            cx.spawn(async move |this, cx| {
+                                cx.background_executor()
+                                    .timer(Duration::from_millis(100))
+                                    .await;
+                                let _ = this.update(cx, |this, cx| {
+                                    if this.mini_handle == Some(manejador) {
+                                        let _ = manejador.update(cx, |_, window, _| {
+                                            crate::utils::ventana::fijar_siempre_encima(window, true);
+                                        });
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                        cx.notify();
+                    }
+                    Err(error) => {
+                        if !vigente {
+                            return;
+                        }
+                        crate::utils::diagnostico::anotar(&format!(
+                            "mini: no se pudo abrir: {error:#}"
+                        ));
+                        this.ventana_visible = true;
+                        let _ = principal.update(cx, |_, window, _| {
+                            crate::utils::ventana::mostrar_ventana(window);
+                        });
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -1636,6 +1669,8 @@ impl Raiz {
         // update, porque si el cierre viene de su propia X o de `Esc` su
         // ventana sigue en la pila de actualización y `remove_window` no la
         // alcanzaría (quedarían las dos ventanas vivas).
+        self.generacion_mini = self.generacion_mini.wrapping_add(1);
+        self.mini_abriendo = false;
         self.mini_entity = None;
         self.ventana_visible = true;
         let foco = self.foco_raiz.clone();

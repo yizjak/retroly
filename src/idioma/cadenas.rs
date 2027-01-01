@@ -41,6 +41,7 @@ macro_rules! claves {
 
 claves! {
     // Categorías del sidebar y títulos de página.
+    CategoriaInicio => "categoria.inicio",
     CategoriaAlbumes => "categoria.albumes",
     CategoriaCanciones => "categoria.canciones",
     CategoriaArtistas => "categoria.artistas",
@@ -112,15 +113,11 @@ claves! {
     CancionSingular => "plural.cancion.singular",
     CancionPlural => "plural.cancion.plural",
 
-    // Estados vacíos y búsqueda sin resultados.
-    AlbumesSinResultadosDetalle => "albumes.sin_resultados",
-    AlbumesTodos => "albumes.todos",
+    // Estados vacíos.
     AlbumesVacios => "albumes.vacios",
     AlbumesVaciosDetalle => "albumes.vacios_detalle",
     AlbumesSinMusica => "albumes.sin_musica",
     ArtistasVacios => "artistas.vacios",
-    ArtistasSinResultadosDetalle => "artistas.sin_resultados",
-    CancionesSinResultadosDetalle => "canciones.sin_resultados",
     CancionesVaciasDetalle => "canciones.vacias",
     ArtistaSinCancionesDetalle => "artista.sin_canciones",
     ColaVacia => "cola.vacia",
@@ -131,12 +128,16 @@ claves! {
     ListaNoEncontrada => "listas.no_encontrada",
     ListaSinCancionesDetalle => "listas.sin_canciones",
     AlbumNoEncontrado => "album.no_encontrado",
-    PistasSinResultadosDetalle => "pistas.sin_resultados",
+
+    // Página de inicio.
+    InicioSeleccionDia => "inicio.seleccion_dia",
+    InicioRecienAnadido => "inicio.recien_anadido",
+    InicioCanciones => "inicio.canciones",
+    InicioReproducirTodo => "inicio.reproducir_todo",
+    InicioVerAlbumes => "inicio.ver_albumes",
+    InicioVerTodo => "inicio.ver_todo",
 
     // Búsqueda de la barra de título.
-    BuscarAlbum => "buscar.album",
-    BuscarArtista => "buscar.artista",
-    BuscarLista => "buscar.lista",
     BuscarAqui => "buscar.aqui",
 
     // Panel de orden.
@@ -183,6 +184,7 @@ claves! {
     AjustesFondosColorAyuda => "ajustes.fondos_color.ayuda",
     AjustesResplandor => "ajustes.resplandor",
     AjustesResplandorAyuda => "ajustes.resplandor.ayuda",
+    AjustesPildoraMovimiento => "ajustes.pildora_movimiento",
     AjustesAsociar => "ajustes.asociar",
     AjustesAsociarAyuda => "ajustes.asociar.ayuda",
     AjustesPredeterminadaAyuda => "ajustes.predeterminada.ayuda",
@@ -279,12 +281,31 @@ claves! {
 
     // Info de pista y etiquetas de metadatos.
     InfoTitulo => "info.titulo",
+    InfoOrigen => "info.origen",
+    InfoEtiquetas => "info.etiquetas",
+    InfoAudio => "info.audio",
+    InfoSenal => "info.senal",
+    InfoSalida => "info.salida",
+    InfoCalidadSinPerdida => "info.calidad.sin_perdida",
+    InfoCalidadConPerdida => "info.calidad.con_perdida",
+    InfoHastaNyquist => "info.hasta_nyquist",
+    InfoRangoDinamico => "info.rango_dinamico",
     EtiquetaArchivo => "etiqueta.archivo",
     EtiquetaCarpeta => "etiqueta.carpeta",
+    EtiquetaTamano => "etiqueta.tamano",
     EtiquetaFormato => "etiqueta.formato",
+    EtiquetaCalidad => "etiqueta.calidad",
+    EtiquetaCodec => "etiqueta.codec",
     EtiquetaBitrate => "etiqueta.bitrate",
     EtiquetaFrecuencia => "etiqueta.frecuencia",
+    EtiquetaProfundidadBits => "etiqueta.profundidad_bits",
+    EtiquetaCanales => "etiqueta.canales",
     EtiquetaDuracion => "etiqueta.duracion",
+    EtiquetaRangoFrecuencias => "etiqueta.rango_frecuencias",
+    EtiquetaRangoDinamico => "etiqueta.rango_dinamico",
+    EtiquetaDispositivo => "etiqueta.dispositivo",
+    EtiquetaFrecuenciaSalida => "etiqueta.frecuencia_salida",
+    EtiquetaCanalesSalida => "etiqueta.canales_salida",
     EtiquetaTitulo => "etiqueta.titulo",
     EtiquetaArtista => "etiqueta.artista",
     EtiquetaAlbum => "etiqueta.album",
@@ -333,6 +354,8 @@ claves! {
     AvisoMoverFavoritosBloqueado => "aviso.mover_favoritos_bloqueado",
     MenuAnadirLista => "menu.anadir_lista",
     MenuAnadirCola => "menu.anadir_cola",
+    MenuSalida => "menu.salida",
+    MenuSinSalida => "menu.sin_salida",
     MenuColaAlFinal => "menu.cola_al_final",
     MenuColaDespuesActual => "menu.cola_despues_actual",
     MenuReproducirNuevaCola => "menu.reproducir_nueva_cola",
@@ -398,6 +421,7 @@ claves! {
 
     // Reproducción.
     AvisoAudioError => "aviso.audio_error",
+    AvisoRendimientoMonitor => "aviso.rendimiento_monitor",
 
     // Papelera y confirmaciones.
     ConfirmarPapelera => "confirmar.papelera",
@@ -447,6 +471,26 @@ claves! {
     BienvenidaUsarPorDefecto => "bienvenida.usar_por_defecto",
     BienvenidaAceptar => "bienvenida.aceptar",
     BienvenidaSalir => "bienvenida.salir",
+
+    // Instalador y desinstalador propios de Windows.
+    InstaladorTitulo => "instalador.titulo",
+    InstaladorSubtitulo => "instalador.subtitulo",
+    InstaladorIconoEscritorio => "instalador.icono_escritorio",
+    InstaladorIconoInicio => "instalador.icono_inicio",
+    InstaladorInstalar => "instalador.instalar",
+    InstaladorReinstalar => "instalador.reinstalar",
+    InstaladorYaInstalado => "instalador.ya_instalado",
+    InstaladorInstalando => "instalador.instalando",
+    InstaladorListo => "instalador.listo",
+    InstaladorAbrir => "instalador.abrir",
+    InstaladorErrorTitulo => "instalador.error_titulo",
+    InstaladorErrorDesinstalar => "instalador.error_desinstalar",
+    InstaladorReintentar => "instalador.reintentar",
+    InstaladorDesinstalarTitulo => "instalador.desinstalar_titulo",
+    InstaladorDesinstalarTexto => "instalador.desinstalar_texto",
+    InstaladorDesinstalar => "instalador.desinstalar",
+    InstaladorDesinstalando => "instalador.desinstalando",
+    InstaladorQuitarDatos => "instalador.quitar_datos",
 }
 
 /// Cadena con marcas sustituidas, p. ej. `{nombre}`.

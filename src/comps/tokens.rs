@@ -30,9 +30,9 @@ pub use crate::tema::{
     ANCHO_CARACTER_AVISO, ANCHO_CARACTER_TIEMPO, ANCHO_ISO, ANCHO_ISO_CREDITOS,
     ANCHO_TIEMPO_MINIMO, AUMENTO_BOTON_PLAY, AUMENTO_TITULO_PARALLAX, CAJA_ACCION_FILA,
     DESPLAZAMIENTO_SOMBRA_BOTON, ESPACIO_L, ESPACIO_M, ESPACIO_S, FAMILIA_FUENTE, FAMILIA_UI,
-    ICONO_L, ICONO_M, ICONO_REP, ICONO_S, INTERLINEADO_ETIQUETA_CASETE, INTERLINEADO_INSIGNIA,
+    ICONO_L, ICONO_M, ICONO_S, INTERLINEADO_ETIQUETA_CASETE, INTERLINEADO_INSIGNIA,
     INTERLINEADO_TEXTO, INTERLINEADO_TITULO, LADO_BOTON_ICONO, LADO_BOTON_ICONO_GRANDE,
-    LADO_BOTON_ICONO_PEQUENO, LADO_BOTON_ICONO_REP, LADO_BOTON_QUITAR, LADO_PORTADA_LISTA,
+    LADO_BOTON_ICONO_PEQUENO, LADO_BOTON_QUITAR, LADO_PORTADA_LISTA,
     MARGEN_ICONO, MARGEN_ICONO_GRANDE, MARGEN_ICONO_PEQUENO, PADDING_BARRA_TITULO,
     RECORTE_BOTON, RECORTE_BOTON_GRANDE, RECORTE_MODAL,
     RELACION_ISO, RELLENO_BOTON_MD, RELLENO_BOTON_SM, SEPARACION_ICONO_TEXTO, TEXTO_BUSCADOR,
@@ -139,6 +139,18 @@ pub fn sombra_menu() -> Vec<BoxShadow> {
         color: con_alfa(0x000000, 0x55),
         offset: Point::new(px(0.0), px(8.0)),
         blur_radius: px(20.0),
+        spread_radius: px(0.0),
+        inset: false,
+    }]
+}
+
+/// Sombra de la barra flotante: negra y corta, más marcada en tema oscuro y
+/// muy tenue en tema claro.
+pub fn sombra_barra_reproductor(oscuro: bool) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: con_alfa(0x000000, if oscuro { 0x99 } else { 0x2e }),
+        offset: Point::new(px(0.0), px(0.0)),
+        blur_radius: px(8.0),
         spread_radius: px(0.0),
         inset: false,
     }]

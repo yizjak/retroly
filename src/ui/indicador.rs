@@ -229,22 +229,29 @@ fn indicador_reproduccion_alfa(
         .into_any_element()
 }
 
-/// Indicador animado si es la pista actual o el glifo de reproducir si no.
+/// Indicador animado si es la pista actual, glifo de reproducir si la fila
+/// está en hover o enfocada por teclado (`visible`), o `None` para no ocupar
+/// hueco cuando no se muestra.
 pub(super) fn indicador_o_reproducir(
     es_actual: bool,
     reproduciendo: bool,
+    visible: bool,
     color: Hsla,
-) -> AnyElement {
+) -> Option<AnyElement> {
     if es_actual {
-        indicador_reproduccion(reproduciendo, color)
+        Some(indicador_reproduccion(reproduciendo, color))
+    } else if visible {
+        Some(
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .flex_shrink_0()
+                .child(svg().path(RUTA_ICONO_PLAY).size(px(ICONO_M)).text_color(color))
+                .into_any_element(),
+        )
     } else {
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .flex_shrink_0()
-            .child(svg().path(RUTA_ICONO_PLAY).size(px(ICONO_M)).text_color(color))
-            .into_any_element()
+        None
     }
 }
 

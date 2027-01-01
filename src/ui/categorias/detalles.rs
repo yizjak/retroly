@@ -4,39 +4,49 @@
 //! encogido de la carátula en los primeros 150 px y la sustitución del rótulo
 //! de la barra de título por el nombre cuando la cabecera queda tapada.
 
-use crate::tema::{TEXTO_S, TEXTO_M, TEXTO_TITULO, alto_titulo_h4};
+use crate::tema::{
+    ANCHO_MAX_LISTA_PISTAS, LADO_PORTADA, TEXTO_L, TEXTO_S, TEXTO_M, TEXTO_TITULO,
+    alto_titulo_h4,
+};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, DispatchPhase, Font, FontStyle,
-    FontWeight, Hsla, IntoElement, MouseButton, ParentElement, Pixels, ScrollEvent, ScrollHandle,
-    SharedString, Styled, TextRun, Window, canvas, div, ease_out_quint, };
+    Animation, AnimationExt as _, AnyElement, Bounds, Context, DispatchPhase, Div, Font,
+    FontStyle, FontWeight, Hsla, IntoElement, MouseButton, ParentElement, Pixels, ScrollEvent,
+    ScrollHandle, SharedString, SpringAnimation, Styled, TextRun, Window, canvas, div,
+    ease_out_quint, };
 use crate::comps::tokens::px;
-use crate::comps::controles::{BotonRetro, TamanoBoton};
-use crate::comps::scroll::{
-    BarraScroll, RuedaSuave, sombra_inferior, sombra_superior_bajo_barra,
-};
+use crate::comps::controles::{BotonPixelado, BotonRetro, TamanoBoton};
+use crate::comps::scroll::{BarraScroll, RuedaSuave, sombra_superior_bajo_barra};
 use crate::comps::tokens::{
-    ALTO_BARRA_TITULO, TOLERANCIA_FIN_SCROLL, a_diseno, familia_titulo, sombra_resplandor_album,
+    ALTO_BARRA_TITULO, a_diseno, familia_titulo, familia_ui, sombra_resplandor_album,
 };
 use crate::tema::panel_alt;
-use crate::ui::caratulas::{RADIO_PORTADA, portada_con_marco};
+use crate::ui::caratulas::{RADIO_PORTADA, portada, portada_con_marco};
 use crate::ui::indicador::{
     casilla_seleccion, duracion_fila, estrella, indicador_o_reproducir, numero_fila, resalte_fila,
     titulo_fila,
 };
-use crate::ui::raiz::{Raiz};
-use crate::ui::reproductor::barra_play::alto_reserva_barra;
+use crate::ui::raiz::{BotonTarjetaAlbum, DestinoTransicion, Raiz, TransicionCaratula};
+use crate::ui::reproductor::barra_play::espacio_barra_play;
 use crate::ui::seleccion::{Ambito, ZonaLista};
 use crate::ui::tema::color;
-use crate::ui::categorias::vistas::{barra_quitar_busqueda_compacta, colores_primario, colores_secundario};
+use crate::ui::categorias::vistas::{
+    MUELLE_HOVER_ACCIONES_ALBUM, anillo_cursor, boton_redondo_tarjeta_album, colores_primario,
+    colores_secundario,
+};
 use crate::idioma::{Clave, artista_visible, texto as cadena};
 use crate::paleta_album::PaletaAlbum;
-use crate::recursos::{RUTA_ICONO_EDITAR, RUTA_ICONO_MEZCLAR};
+use crate::recursos::{
+    RUTA_ICONO_EDITAR, RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS, RUTA_ICONO_MEZCLAR,
+    RUTA_ICONO_PAUSA, RUTA_ICONO_PLAY,
+};
 use crate::sesion::OrigenCola;
 use crate::tema::FAMILIA_FUENTE;
 use crate::utils::formatear::{duracion, plural};
@@ -209,7 +219,6 @@ impl Raiz {
         let total = album.pistas.len();
         let indices = self.indices_pistas_album(&album);
         let visibles = indices.len();
-        let sin_resultados = self.busqueda_activa() && visibles == 0;
         self.sincronizar_resplandor(cx);
         let resplandor = self.resplandor_album;
         let album_sonando = self
@@ -275,6 +284,8 @@ impl Raiz {
         );
         let debil = cx.entity().downgrade();
         let focos_accion = self.focos_accion_contenido.clone();
+        let tiene_caratula = caratula.is_some();
+        let acciones_extra = usize::from(tiene_caratula);
 
         let boton_aleatorio = BotonRetro::nuevo(
             "reproducir_album_aleatorio",
@@ -283,7 +294,7 @@ impl Raiz {
         .tamano(TamanoBoton::Sm)
         .icono(RUTA_ICONO_MEZCLAR)
         .colores(colores_secundario(&paleta))
-        .foco(focos_accion[0].clone())
+        .foco(focos_accion[acciones_extra].clone())
         .on_click({
             let debil = debil.clone();
             move |_, _, cx| {
@@ -300,9 +311,9 @@ impl Raiz {
             .icono(icono_boton)
             .colores(colores_primario(&paleta))
             .foco(if total > 2 {
-                focos_accion[1].clone()
+                focos_accion[acciones_extra + 1].clone()
             } else {
-                focos_accion[0].clone()
+                focos_accion[acciones_extra].clone()
             })
             .on_click({
                 let debil = debil.clone();
@@ -323,9 +334,9 @@ impl Raiz {
                     .icono(RUTA_ICONO_EDITAR)
                     .colores(colores_secundario(&paleta))
                     .foco(if total > 2 {
-                        focos_accion[2].clone()
+                        focos_accion[acciones_extra + 2].clone()
                     } else {
-                        focos_accion[1].clone()
+                        focos_accion[acciones_extra + 1].clone()
                     })
                     .on_click({
                         let debil = debil.clone();
@@ -352,28 +363,26 @@ impl Raiz {
             .justify_center()
             .w_full()
             .gap(px(ESPACIO_S));
-        if self.busqueda_activa() {
-            acciones = acciones.child(barra_quitar_busqueda_compacta(
-                "album_quitar_busqueda",
-                paleta,
-                debil.clone(),
-                cx,
-                Some(focos_accion[0].clone()),
-            ));
-        } else {
-            if total > 2 {
-                acciones = acciones.child(boton_aleatorio);
-            }
-            acciones = acciones.child(boton_reproducir).child(boton_opciones);
+        if total > 2 {
+            acciones = acciones.child(boton_aleatorio);
         }
+        acciones = acciones.child(boton_reproducir).child(boton_opciones);
 
         // Carátula: con transición activa se oculta la cabecera mientras un
         // overlay animado vuela desde el rectángulo original hasta el destino.
+        let es_favorito_album = self.albumes_fijados().contains(&indice_album);
+        let portada_hover = self.portada_album_hover;
+        let modo_teclado_activo = self.modo_teclado;
         let transicion = self
             .transicion_caratula
             .clone()
-            .filter(|transicion| transicion.album == indice_album);
-        let mut portada_cabecera = div().flex().items_center().justify_center();
+            .filter(|transicion| transicion.destino == DestinoTransicion::Album(indice_album));
+        let mut portada_cabecera = div()
+            .id("album_detalle_portada")
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center();
         if let Some(caratula_ruta) = caratula.as_ref() {
             let mut portada = portada_con_marco(
                 Some(caratula_ruta),
@@ -388,7 +397,7 @@ impl Raiz {
             }
             if transicion
                 .as_ref()
-                .is_some_and(|transicion| transicion.destino.is_none())
+                .is_some_and(|transicion| transicion.rect_destino.is_none())
             {
                 let entidad = cx.entity().downgrade();
                 let captura = canvas(
@@ -398,7 +407,7 @@ impl Raiz {
                             entidad
                                 .update(app, |this, cx| {
                                     this.registrar_destino_caratula(
-                                        indice_album,
+                                        DestinoTransicion::Album(indice_album),
                                         bounds,
                                         cx,
                                     )
@@ -419,9 +428,68 @@ impl Raiz {
             } else {
                 portada_cabecera = portada_cabecera.child(portada);
             }
+
+            let foco_favorito = focos_accion[0].clone();
+            let enfocado = modo_teclado_activo && foco_favorito.is_focused(window);
+            let mostrar_favorito = transicion.is_none() && (portada_hover || enfocado);
+            let mut boton_favorito = boton_redondo_tarjeta_album(if es_favorito_album {
+                RUTA_ICONO_FAVORITO_LLENO
+            } else {
+                RUTA_ICONO_FAVORITOS
+            })
+            .id("album_detalle_favorito");
+            if enfocado {
+                boton_favorito = boton_favorito
+                    .border_2()
+                    .border_color(color(crate::tema::anillo_foco()));
+            }
+            if mostrar_favorito {
+                let debil_favorito = debil.clone();
+                let foco_click = foco_favorito.clone();
+                boton_favorito = boton_favorito
+                    .track_focus(&foco_favorito)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                        cx.stop_propagation();
+                    })
+                    .on_click(move |_, window, cx| {
+                        foco_click.focus(window, cx);
+                        debil_favorito
+                            .update(cx, |this, cx| {
+                                this.alternar_favorito_album(indice_album, cx)
+                            })
+                            .ok();
+                    });
+            }
+            let debil_hover = debil.clone();
+            portada_cabecera = portada_cabecera.on_hover(move |hoverado, _window, cx| {
+                debil_hover
+                    .update(cx, |this, cx| {
+                        if this.portada_album_hover != *hoverado {
+                            this.portada_album_hover = *hoverado;
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+            });
+            let desplazamiento = ESPACIO_S / 2.0;
+            let estrella = div()
+                .absolute()
+                .right(px(ESPACIO_S / 2.0))
+                .child(boton_favorito)
+                .with_spring(
+                    SharedString::from(format!("album-detalle-favorito-{indice_album}")),
+                    SpringAnimation::new(MUELLE_HOVER_ACCIONES_ALBUM)
+                        .to(if mostrar_favorito { 1.0f32 } else { 0.0 })
+                        .from(0.0)
+                        .with_epsilon(0.01),
+                    move |el, progreso| {
+                        let progreso = progreso.clamp(0.0, 1.0);
+                        el.top(px(desplazamiento * progreso)).opacity(progreso)
+                    },
+                );
+            portada_cabecera = portada_cabecera.child(estrella);
         }
 
-        let tiene_caratula = caratula.is_some();
         let mut cabecera = div()
             .flex()
             .flex_col()
@@ -464,6 +532,7 @@ impl Raiz {
         let debil_filas = debil.clone();
         let actual = self.cola.actual().map(|pista| pista.ruta.clone());
         let reproduciendo = self.reproduciendo;
+        let fila_hover = self.fila_hover;
         let ambito = Ambito::de_album(&album);
         let modo_seleccion = self.hay_seleccion(&ambito);
         let orden_visibles: Vec<PathBuf> = indices
@@ -472,8 +541,7 @@ impl Raiz {
             .collect();
         let orden_visibles = Arc::new(orden_visibles);
         let mut filas: Vec<AnyElement> = Vec::with_capacity(visibles);
-        if !sin_resultados {
-            for posicion in 0..visibles {
+        for posicion in 0..visibles {
                 let indice_pista = indices[posicion];
                 let pista = &album.pistas[indice_pista];
                 let ruta = pista.ruta.clone();
@@ -485,6 +553,7 @@ impl Raiz {
                 let seleccionada = modo_seleccion && self.esta_seleccionada(&ambito, &ruta);
                 let es_cursor = self.es_cursor(ZonaLista::PistasAlbum, posicion);
                 let es_cursor_copia = es_cursor;
+                let es_hover = fila_hover == Some((ZonaLista::PistasAlbum, posicion));
                 let celda_cursor = self.bounds_fila_cursor.clone();
 
                 let ruta_click = ruta.clone();
@@ -495,6 +564,7 @@ impl Raiz {
                 let titulo_menu = titulo_pista.clone();
                 let ambito_menu = ambito.clone();
                 let debil_menu = debil_filas.clone();
+                let debil_hover = debil_filas.clone();
 
                 let id_fila =
                     SharedString::from(format!("album-pista-{indice_pista}"));
@@ -535,8 +605,13 @@ impl Raiz {
                                 sobre_acento,
                             )),
                     )
-                    .child(duracion_fila(dur, color_tenue))
-                    .child(indicador_o_reproducir(es_actual, reproduciendo, acento));
+                    .children(indicador_o_reproducir(
+                        es_actual,
+                        reproduciendo,
+                        es_cursor_copia || es_hover,
+                        acento,
+                    ))
+                    .child(duracion_fila(dur, color_tenue));
                 if es_cursor_copia {
                     fila = fila.child(marca_cursor_fila(
                         celda_cursor,
@@ -576,9 +651,7 @@ impl Raiz {
                     .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
                         debil_menu
                             .update(cx, |this, cx| {
-                                if this.hay_seleccion(&ambito_menu)
-                                    && !this.busqueda_activa()
-                                {
+                                if this.hay_seleccion(&ambito_menu) {
                                     this.abrir_menu_seleccion(evento.position, cx);
                                 } else {
                                     this.abrir_menu_cancion(
@@ -595,10 +668,21 @@ impl Raiz {
                             })
                             .ok();
                         cx.stop_propagation();
+                    })
+                    .on_hover(move |dentro, _window, cx| {
+                        debil_hover
+                            .update(cx, |this, cx| {
+                                this.fijar_hover_fila(
+                                    ZonaLista::PistasAlbum,
+                                    posicion,
+                                    *dentro,
+                                    cx,
+                                )
+                            })
+                            .ok();
                     });
                 filas.push(fila.into_any_element());
             }
-        }
 
         let mut lista_pistas = div()
             .flex()
@@ -629,20 +713,11 @@ impl Raiz {
                     .flex_shrink_0()
                     .child(lista_pistas),
             );
-        if sin_resultados {
-            scroll = scroll.child(estado_detalle_vacio(
-                cadena(Clave::ComunSinResultados),
-                Some(cadena(Clave::PistasSinResultadosDetalle)),
-                color_tenue,
-            ));
-        }
-        scroll = scroll.child(div().h(px(alto_reserva_barra())).flex_shrink_0());
+        let alto_barra = espacio_barra_play(self.factor_seek.get());
+        scroll = scroll.child(div().h(px(alto_barra)).flex_shrink_0());
 
         let offset = handle.offset();
-        let maximo = handle.max_offset();
         let sombra_sup = offset.y < gpui::px(-0.5);
-        let sombra_inf = f32::from(maximo.y) > 0.5
-            && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
         let entidad = cx.entity().downgrade();
         let handle_obs = handle.clone();
         let handle_rueda = handle.clone();
@@ -677,94 +752,27 @@ impl Raiz {
             .child(scroll)
             .child(observador_scroll_detalle(entidad, handle_obs))
             .child(sombra_superior_bajo_barra("detalle-album-sup", fondo_pagina, sombra_sup))
-            .child(sombra_inferior("detalle-album-inf", fondo_pagina, sombra_inf))
             .child(RuedaSuave::nueva("rueda_detalle_album", handle_rueda).respetar_bloqueo())
             .child(
                 BarraScroll::vertical_con_acento("barra_detalle_album", handle_barra, acento)
                     .respetar_bloqueo()
-                    .con_inset_superior(ALTO_BARRA_TITULO),
+                    .con_inset_superior(ALTO_BARRA_TITULO)
+                    .con_inset_inferior(alto_barra),
             );
 
         // Vuelo de la carátula desde la tarjeta de la rejilla.
-        if let Some(transicion) = transicion {
-            if let Some(destino) = transicion.destino {
-                let origen = transicion.origen;
-                // Coordenadas relativas al origen real de la vista (la tarjeta
-                // tiene 1 px de borde izquierdo): restar solo `ancho_lateral`
-                // dejaba la portada animada 1 px desplazada al aterrizar.
-                let capa_rect = self.bounds_detalle.get();
-                let base_x = if f32::from(capa_rect.size.width) > 0.5 {
-                    f32::from(capa_rect.origin.x)
-                } else {
-                    crate::tema::escalar(self.ancho_lateral)
-                };
-                let base_y = if f32::from(capa_rect.size.height) > 0.5 {
-                    f32::from(capa_rect.origin.y)
-                } else {
-                    0.0
-                };
-                let x0 = f32::from(origen.origin.x) - base_x;
-                let y0 = f32::from(origen.origin.y) - base_y;
-                let x1 = f32::from(destino.origin.x) - base_x;
-                let y1 = f32::from(destino.origin.y) - base_y;
-                let w0 = f32::from(origen.size.width);
-                let h0 = f32::from(origen.size.height);
-                let w1 = f32::from(destino.size.width);
-                let h1 = f32::from(destino.size.height);
-                let contenido_portada: AnyElement = match caratula.as_ref() {
-                    Some(ruta) => gpui::img(ruta.clone())
-                        .size_full()
-                        .rounded(px(6.0))
-                        .object_fit(gpui::ObjectFit::Cover)
-                        .with_fallback(move || {
-                            crate::ui::caratulas::icono_curvas(187.0)
-                        })
-                        .into_any_element(),
-                    None => crate::ui::caratulas::icono_curvas(187.0),
-                };
-                let portada = div()
-                    .relative()
-                    .size_full()
-                    .child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .rounded(px(6.0))
-                            .overflow_hidden()
-                            .bg(panel_alt_c)
-                            .child(contenido_portada),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .inset(px(-2.0))
-                            .rounded(px(8.0))
-                            .border_2()
-                            .border_color(acento),
-                    );
-                let generacion = transicion.generacion;
-                let animada = div()
-                    .absolute()
-                    .left(gpui::px(x0))
-                    .top(gpui::px(y0))
-                    .w(gpui::px(w0))
-                    .h(gpui::px(h0))
-                    .child(portada)
-                    .with_animation(
-                        SharedString::from(format!("caratula_album_{generacion}")),
-                        Animation::new(Duration::from_millis(MS_ABRIR_CARATULA))
-                            .with_easing(ease_out_quint()),
-                        move |el, progreso| {
-                            let x = x0 + (x1 - x0) * progreso;
-                            let y = y0 + (y1 - y0) * progreso;
-                            el.left(gpui::px(x))
-                                .top(gpui::px(y))
-                                .w(gpui::px(w0 + (w1 - w0) * progreso))
-                                .h(gpui::px(h0 + (h1 - h0) * progreso))
-                        },
-                    );
-                capa = capa.child(animada);
-            }
+        if let Some(transicion) = transicion
+            && let Some(animada) = capa_vuelo_caratula(
+                &transicion,
+                self.bounds_detalle.get(),
+                self.ancho_lateral,
+                caratula.as_ref(),
+                panel_alt_c,
+                acento,
+                false,
+            )
+        {
+            capa = capa.child(animada);
         }
 
         capa.into_any_element()
@@ -779,6 +787,31 @@ impl Raiz {
     ) -> AnyElement {
         let pistas = self.canciones_de_artista(artista);
         let total = pistas.len();
+        let albumes_indices = self.albumes_de_artista(artista);
+        let total_albumes = albumes_indices.len();
+        let album_caratula_artista = albumes_indices.iter().copied().find(|&indice| {
+            self.coleccion
+                .albums
+                .get(indice)
+                .is_some_and(|album| album.caratula.is_some())
+        });
+        let caratula_artista = album_caratula_artista
+            .and_then(|indice| self.coleccion.albums.get(indice))
+            .and_then(|album| album.caratula.clone());
+        let mut caratulas_visibles: Vec<PathBuf> = Vec::new();
+        if let Some(ruta) = &caratula_artista {
+            caratulas_visibles.push(ruta.clone());
+        }
+        for &indice in &albumes_indices {
+            if let Some(ruta) = self
+                .coleccion
+                .albums
+                .get(indice)
+                .and_then(|album| album.caratula.as_ref())
+            {
+                caratulas_visibles.push(ruta.clone());
+            }
+        }
         let mut paleta = self.paleta_interfaz(cx);
         if !self.ajustes.usa_fondos_color() {
             paleta.fondo = crate::tema::fondo();
@@ -790,20 +823,28 @@ impl Raiz {
         let color_tenue = color(paleta.texto_tenue);
         let color_numero = color(paleta.texto_numero());
         let hover_fila = color(paleta.hover_fila());
+        let panel_alt_c = color(panel_alt());
 
         let nombre_artista = artista_visible(artista).to_string();
-        let lineas = lineas_titulo_detalle(
-            &nombre_artista,
-            ancho_titulo_detalle(
-                a_diseno(f32::from(window.viewport_size().width)),
-                self.ancho_lateral,
-            ),
-            window,
-        );
+        let LayoutArtista {
+            ancho_artista,
+            ancho_albumes,
+            columnas_album,
+            apilado,
+        } = self.layout_artista(window);
+        let ancho_titulo = if apilado { ancho_albumes } else { ancho_artista };
+        let lineas = lineas_titulo_detalle(&nombre_artista, ancho_titulo, window);
         self.alto_titulo_detalle = lineas.len().max(1) as f32 * alto_titulo_h4();
 
+        let transicion = self.transicion_caratula.clone().filter(|transicion| {
+            matches!(
+                &transicion.destino,
+                DestinoTransicion::Artista(nombre) if nombre == artista
+            )
+        });
+
         let origen = OrigenCola::Artista(artista.to_string());
-        let (etiqueta_boton, icono_boton, etiqueta_ancho) = self.etiqueta_reproducir(
+        let (etiqueta_boton, icono_boton, _) = self.etiqueta_reproducir(
             self.sonando_desde(origen.clone()),
             cadena(Clave::ComunReproducir),
         );
@@ -811,34 +852,32 @@ impl Raiz {
         let focos_accion = self.focos_accion_contenido.clone();
         let artista_reproducir = artista.to_string();
         let artista_aleatorio = artista.to_string();
-        let boton_play = BotonRetro::nuevo("reproducir_artista", etiqueta_boton)
-            .tamano(TamanoBoton::Sm)
-            .reservar_ancho(etiqueta_ancho)
-            .icono(icono_boton)
-            .colores(colores_primario(&paleta))
-            .foco(focos_accion[0].clone())
-            .on_click({
-                let debil = debil.clone();
-                let origen = origen.clone();
-                let artista = artista_reproducir.clone();
-                move |_, _, cx| {
-                    debil
-                        .update(cx, |this, cx| {
-                            if this.es_misma_cola(&origen) {
-                                this.alternar_reproduccion(cx);
-                            } else {
-                                this.reproducir_artista(&artista, cx);
-                            }
-                        })
-                        .ok();
-                }
-            });
-        let boton_aleatorio = BotonRetro::nuevo("aleatorio_artista", cadena(Clave::ComunAleatorio))
-            .tamano(TamanoBoton::Sm)
-            .icono(RUTA_ICONO_MEZCLAR)
-            .colores(colores_secundario(&paleta))
-            .foco(focos_accion[1].clone())
-            .on_click({
+        let boton_play = BotonPixelado::nuevo("reproducir_artista", icono_boton, true, {
+            let debil = debil.clone();
+            let origen = origen.clone();
+            let artista = artista_reproducir.clone();
+            move |_, _, cx| {
+                debil
+                    .update(cx, |this, cx| {
+                        if this.es_misma_cola(&origen) {
+                            this.alternar_reproduccion(cx);
+                        } else {
+                            this.reproducir_artista(&artista, cx);
+                        }
+                    })
+                    .ok();
+            }
+        })
+        .grande()
+        .redondo(true)
+        .paleta(paleta)
+        .foco(focos_accion[0].clone())
+        .etiqueta(etiqueta_boton);
+        let boton_aleatorio = BotonPixelado::nuevo(
+            "aleatorio_artista",
+            RUTA_ICONO_MEZCLAR,
+            true,
+            {
                 let debil = debil.clone();
                 let artista = artista_aleatorio.clone();
                 move |_, _, cx| {
@@ -848,7 +887,14 @@ impl Raiz {
                         })
                         .ok();
                 }
-            });
+            },
+        )
+        .grande()
+        .redondo(true)
+        .secundario()
+        .paleta(paleta)
+        .foco(focos_accion[1].clone())
+        .etiqueta(cadena(Clave::ComunAleatorio));
         let mut acciones = div()
             .flex()
             .flex_wrap()
@@ -856,41 +902,345 @@ impl Raiz {
             .justify_center()
             .w_full()
             .gap(px(ESPACIO_S));
-        if self.busqueda_activa() {
-            acciones = acciones.child(barra_quitar_busqueda_compacta(
-                "artista_quitar_busqueda",
-                paleta,
-                debil.clone(),
-                cx,
-                Some(focos_accion[0].clone()),
-            ));
-        } else if total > 0 {
+        if total > 0 {
             acciones = acciones.child(boton_play).child(boton_aleatorio);
         }
 
-        let cabecera = div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .w_full()
-            .gap(px(ESPACIO_S))
-            .p(px(ESPACIO_L))
-            .child(titulo_multilinea(lineas, color_texto))
-            .child(
+        let duracion_total: Duration = pistas.iter().map(|pista| pista.duracion).sum();
+        let mut meta_partes = Vec::new();
+        if total_albumes > 0 {
+            meta_partes.push(plural(
+                total_albumes,
+                Clave::TituloAlbumSingular,
+                Clave::TituloAlbumPlural,
+            ));
+        }
+        if total > 0 {
+            meta_partes.push(plural(total, Clave::CancionSingular, Clave::CancionPlural));
+            meta_partes.push(duracion(duracion_total));
+        }
+
+        let mut titulo_artista = div().flex().flex_col().w_full();
+        for linea in lineas {
+            titulo_artista = titulo_artista.child(
                 div()
                     .w_full()
                     .text_center()
-                    .text_size(px(TEXTO_S))
-                    .text_color(acento)
-                    .child(plural(total, Clave::CancionSingular, Clave::CancionPlural)),
-            )
-            .when(total > 0 || self.busqueda_activa(), |el| el.child(acciones));
+                    .font_family(familia_titulo())
+                    .text_size(px(TEXTO_TITULO))
+                    .line_height(px(alto_titulo_h4()))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(color_texto)
+                    .child(linea),
+            );
+        }
+        let columna_izq = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .flex_shrink_0()
+            .when(apilado, |el| el.w_full())
+            .when(!apilado, |el| el.w(px(ancho_artista)))
+            .gap(px(ESPACIO_M))
+            .child(titulo_artista)
+            .when(total > 0, |el| el.child(acciones))
+            .when(!meta_partes.is_empty(), |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .w_full()
+                        .gap(px(ESPACIO_S / 2.0))
+                        .text_size(px(TEXTO_S))
+                        .font_family(familia_ui())
+                        .text_color(color_tenue)
+                        .children(meta_partes.into_iter().map(|parte| {
+                            div().w_full().text_center().child(parte)
+                        })),
+                )
+            });
+
+        let mut columna_der = div()
+            .flex()
+            .flex_col()
+            .when(apilado, |el| el.w_full())
+            .when(!apilado, |el| {
+                el.flex_1()
+                    .min_w(px(0.0))
+                    .max_w(px(crate::tema::ANCHO_MAX_LISTA_PISTAS))
+            })
+            .gap(px(ESPACIO_L));
+        if !albumes_indices.is_empty() {
+            let (_, opacidad_albumes, interactiva_albumes) =
+                self.preparar_fundido_rejilla_albumes(columnas_album, total_albumes, cx);
+            let album_actual = self.cola.actual().map(|pista| pista.ruta.clone());
+            let album_reproduciendo = self.reproduciendo;
+            let album_hover = self.album_tarjeta_hover;
+            let origen_cola_actual = self.origen_cola.clone();
+            let albumes_favoritos = self.albumes_fijados();
+            let modo_teclado_albumes = self.modo_teclado;
+            let album_foco_accion = self.album_foco_accion;
+            self.bounds_albumes_artista.borrow_mut().clear();
+            let mut tarjetas = Vec::with_capacity(albumes_indices.len());
+            for (posicion, indice_album) in albumes_indices.iter().copied().enumerate() {
+                let Some(album) = self.coleccion.albums.get(indice_album).cloned() else {
+                    continue;
+                };
+                let bounds_portada = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+                let bounds_click = bounds_portada.clone();
+                let debil_album = debil.clone();
+                let mut meta_album = Vec::new();
+                if let Some(anio) = album.anio {
+                    meta_album.push(anio.to_string());
+                }
+                if !album.pistas.is_empty() {
+                    meta_album.push(plural(
+                        album.pistas.len(),
+                        Clave::CancionSingular,
+                        Clave::CancionPlural,
+                    ));
+                }
+                let meta_album = meta_album.join(" · ");
+                let hovered = album_hover == Some(indice_album);
+                let es_cursor = modo_teclado_albumes
+                    && self.es_cursor(ZonaLista::ArtistaAlbumes, posicion);
+                let boton_foco = if modo_teclado_albumes {
+                    album_foco_accion
+                        .filter(|(album, _)| *album == indice_album)
+                        .map(|(_, boton)| boton)
+                } else {
+                    None
+                };
+                let mostrar_acciones = hovered || boton_foco.is_some();
+                let es_favorito = albumes_favoritos.contains(&indice_album);
+                let origen_album = OrigenCola::Album(
+                    album
+                        .pistas
+                        .first()
+                        .map(|pista| pista.ruta.clone())
+                        .unwrap_or_default(),
+                );
+                let sonando_este =
+                    album_actual.is_some() && origen_cola_actual == origen_album && album_reproduciendo;
+                let mut boton_favorito = boton_redondo_tarjeta_album(if es_favorito {
+                    RUTA_ICONO_FAVORITO_LLENO
+                } else {
+                    RUTA_ICONO_FAVORITOS
+                })
+                .id(SharedString::from(format!(
+                    "artista-album-favorito-{indice_album}"
+                )));
+                let mut boton_reproducir = boton_redondo_tarjeta_album(if sonando_este {
+                    RUTA_ICONO_PAUSA
+                } else {
+                    RUTA_ICONO_PLAY
+                })
+                .id(SharedString::from(format!(
+                    "artista-album-play-{indice_album}"
+                )));
+                if mostrar_acciones {
+                    let debil_favorito = debil.clone();
+                    boton_favorito = boton_favorito
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation();
+                        })
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            debil_favorito
+                                .update(cx, |this, cx| {
+                                    this.alternar_favorito_album(indice_album, cx)
+                                })
+                                .ok();
+                        });
+                    if boton_foco == Some(BotonTarjetaAlbum::Favorito) {
+                        boton_favorito = boton_favorito
+                            .border_2()
+                            .border_color(color(crate::tema::anillo_foco()));
+                    }
+                    let debil_play = debil.clone();
+                    boton_reproducir = boton_reproducir
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation();
+                        })
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            debil_play
+                                .update(cx, |this, cx| {
+                                    this.alternar_reproduccion_album(indice_album, cx)
+                                })
+                                .ok();
+                        });
+                    if boton_foco == Some(BotonTarjetaAlbum::Reproducir) {
+                        boton_reproducir = boton_reproducir
+                            .border_2()
+                            .border_color(color(crate::tema::anillo_foco()));
+                    }
+                }
+                let acciones_album = div()
+                    .absolute()
+                    .right(px(ESPACIO_S / 2.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(ESPACIO_S / 2.0))
+                    .child(boton_favorito)
+                    .child(boton_reproducir)
+                    .with_spring(
+                        SharedString::from(format!("artista-album-acciones-{indice_album}")),
+                        SpringAnimation::new(MUELLE_HOVER_ACCIONES_ALBUM)
+                            .to(if mostrar_acciones { 1.0f32 } else { 0.0 })
+                            .from(0.0)
+                            .with_epsilon(0.01),
+                        move |el, progreso| {
+                            let progreso = progreso.clamp(0.0, 1.0);
+                            el.top(px(ESPACIO_S / 2.0 * progreso))
+                                .opacity(progreso)
+                        },
+                    );
+                let es_destino_transicion = transicion.is_some()
+                    && Some(indice_album) == album_caratula_artista;
+                let portada_album = if es_destino_transicion {
+                    portada(album.caratula.as_ref(), LADO_PORTADA, panel_alt_c).opacity(0.0)
+                } else {
+                    portada(album.caratula.as_ref(), LADO_PORTADA, panel_alt_c)
+                };
+                let mut cubierta = div()
+                    .relative()
+                    .child(portada_album)
+                    .child(
+                        {
+                            let bounds_mapa = self.bounds_albumes_artista.clone();
+                            canvas(
+                                move |bounds, _, _| {
+                                    bounds_portada.set(bounds);
+                                    bounds_mapa.borrow_mut().insert(posicion, bounds);
+                                },
+                                |_, _, _, _| {},
+                            )
+                        }
+                        .absolute()
+                        .inset_0(),
+                    )
+                    .child(acciones_album);
+                if es_destino_transicion
+                    && transicion
+                        .as_ref()
+                        .is_some_and(|transicion| transicion.rect_destino.is_none())
+                {
+                    let entidad = cx.entity().downgrade();
+                    let destino_artista = artista.to_string();
+                    cubierta = cubierta.child(
+                        canvas(
+                            move |bounds, window, app| {
+                                let entidad = entidad.clone();
+                                let destino_artista = destino_artista.clone();
+                                window.defer(app, move |_window, app| {
+                                    entidad
+                                        .update(app, |this, cx| {
+                                            this.registrar_destino_caratula(
+                                                DestinoTransicion::Artista(
+                                                    destino_artista.clone(),
+                                                ),
+                                                bounds,
+                                                cx,
+                                            )
+                                        })
+                                        .ok();
+                                });
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .inset_0(),
+                    );
+                }
+                let debil_hover = debil.clone();
+                let tarjeta = div()
+                    .id(SharedString::from(format!("artista-album-{indice_album}")))
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .gap(px(ESPACIO_S))
+                    .w(px(LADO_PORTADA))
+                    .on_hover(move |hoverado, _window, cx| {
+                        debil_hover
+                            .update(cx, |this, cx| {
+                                let nuevo = if *hoverado {
+                                    Some(indice_album)
+                                } else if this.album_tarjeta_hover == Some(indice_album) {
+                                    None
+                                } else {
+                                    this.album_tarjeta_hover
+                                };
+                                if this.album_tarjeta_hover != nuevo {
+                                    this.album_tarjeta_hover = nuevo;
+                                    cx.notify();
+                                }
+                            })
+                            .ok();
+                    })
+                    .on_click(move |_, _, cx| {
+                        if !interactiva_albumes {
+                            return;
+                        }
+                        let origen = bounds_click.get();
+                        debil_album
+                            .update(cx, |this, cx| {
+                                this.abrir_album_animado(indice_album, origen, cx)
+                            })
+                            .ok();
+                    })
+                    .child(cubierta)
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w(px(0.0))
+                            .truncate()
+                            .text_size(px(TEXTO_M))
+                            .font_family(familia_ui())
+                            .text_color(color_texto)
+                            .child(album.titulo.clone()),
+                    )
+                    .when(!meta_album.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .w_full()
+                                .text_size(px(TEXTO_S))
+                                .font_family(familia_ui())
+                                .text_color(color_tenue)
+                                .child(meta_album),
+                        )
+                    })
+                    .when(es_cursor, |el| el.child(anillo_cursor(acento)));
+                tarjetas.push(tarjeta.into_any_element());
+            }
+            columna_der = columna_der.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(ESPACIO_M))
+                    .w_full()
+                    .child(titulo_seccion_artista(
+                        cadena(Clave::TituloAlbumPlural),
+                        acento,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(ESPACIO_L))
+                            .opacity(opacidad_albumes)
+                            .children(tarjetas),
+                    ),
+            );
+        }
 
         let handle = self.scroll_unificado.clone();
         let ambito = Ambito::Artista(artista.to_string());
         let modo_seleccion = self.hay_seleccion(&ambito);
         let actual = self.cola.actual().map(|pista| pista.ruta.clone());
         let reproduciendo = self.reproduciendo;
+        let fila_hover = self.fila_hover;
         let pistas_arc = Arc::new(pistas);
         let orden_visibles: Vec<PathBuf> = pistas_arc
             .iter()
@@ -911,6 +1261,7 @@ impl Raiz {
             let es_favorito = self.es_favorito(&ruta);
             let seleccionada = modo_seleccion && self.esta_seleccionada(&ambito, &ruta);
             let es_cursor = self.es_cursor(ZonaLista::ArtistaCanciones, indice);
+            let es_hover = fila_hover == Some((ZonaLista::ArtistaCanciones, indice));
             let celda_cursor = self.bounds_fila_cursor.clone();
 
             let ruta_click = ruta.clone();
@@ -922,6 +1273,7 @@ impl Raiz {
             let titulo_menu = titulo_pista.clone();
             let ambito_menu = ambito.clone();
             let debil_menu = debil_filas.clone();
+            let debil_hover = debil_filas.clone();
 
             let id_fila = SharedString::from(format!("artista-pista-{indice}"));
             let mut fila = div()
@@ -969,8 +1321,13 @@ impl Raiz {
                         .text_color(color_tenue)
                         .child(album_nombre),
                 )
-                .child(duracion_fila(dur, color_tenue))
-                .child(indicador_o_reproducir(es_actual, reproduciendo, acento));
+                .children(indicador_o_reproducir(
+                    es_actual,
+                    reproduciendo,
+                    es_cursor || es_hover,
+                    acento,
+                ))
+                .child(duracion_fila(dur, color_tenue));
             if es_cursor {
                 fila = fila.child(marca_cursor_fila(
                     celda_cursor,
@@ -1010,7 +1367,7 @@ impl Raiz {
                 .on_mouse_down(MouseButton::Right, move |evento, _window, cx| {
                     debil_menu
                         .update(cx, |this, cx| {
-                            if this.hay_seleccion(&ambito_menu) && !this.busqueda_activa() {
+                            if this.hay_seleccion(&ambito_menu) {
                                 this.abrir_menu_seleccion(evento.position, cx);
                             } else {
                                 this.abrir_menu_cancion(
@@ -1027,21 +1384,82 @@ impl Raiz {
                         })
                         .ok();
                     cx.stop_propagation();
+                })
+                .on_hover(move |dentro, _window, cx| {
+                    debil_hover
+                        .update(cx, |this, cx| {
+                            this.fijar_hover_fila(
+                                ZonaLista::ArtistaCanciones,
+                                indice,
+                                *dentro,
+                                cx,
+                            )
+                        })
+                        .ok();
                 });
             filas.push(fila.into_any_element());
         }
 
-        let mensaje_vacio = if self.busqueda_activa() {
-            (
-                cadena(Clave::ComunSinResultados),
-                Some(cadena(Clave::CancionesSinResultadosDetalle)),
-            )
+        let mensaje_vacio = (
+            cadena(Clave::ComunSinCanciones),
+            Some(cadena(Clave::ArtistaSinCancionesDetalle)),
+        );
+        let seccion_canciones = if total == 0 {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(ESPACIO_M))
+                .w_full()
+                .child(titulo_seccion_artista(
+                    cadena(Clave::TituloCancionPlural),
+                    acento,
+                ))
+                .child(estado_detalle_vacio(
+                    mensaje_vacio.0,
+                    mensaje_vacio.1,
+                    color_tenue,
+                ))
         } else {
-            (
-                cadena(Clave::ComunSinCanciones),
-                Some(cadena(Clave::ArtistaSinCancionesDetalle)),
-            )
+            let mut lista_pistas = div().flex().flex_col().w_full().flex_shrink_0();
+            for fila in filas {
+                lista_pistas = lista_pistas.child(fila);
+            }
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(ESPACIO_M))
+                .w_full()
+                .child(titulo_seccion_artista(
+                    cadena(Clave::TituloCancionPlural),
+                    acento,
+                ))
+                .child(lista_pistas)
         };
+        columna_der = columna_der.child(seccion_canciones);
+
+        self.cache_caratulas
+            .update(cx, |cache, _| cache.marcar_visibles(&caratulas_visibles));
+        let contenido = div()
+            .flex()
+            .justify_center()
+            .gap(px(ESPACIO_L))
+            .w_full()
+            .when(apilado, |el| {
+                el.flex_col()
+                    .items_center()
+                    .max_w(px(ANCHO_MAX_LISTA_PISTAS + 2.0 * ESPACIO_L))
+            })
+            .when(!apilado, |el| {
+                el.flex_row()
+                    .items_start()
+                    .max_w(px(
+                        crate::tema::ANCHO_MAX_LISTA_PISTAS + 240.0 + ESPACIO_L,
+                    ))
+            })
+            .px(px(ESPACIO_L))
+            .pt(px(ESPACIO_L))
+            .child(columna_izq)
+            .child(columna_der);
         let mut scroll = div()
             .id("artista-scroll")
             .relative()
@@ -1053,39 +1471,19 @@ impl Raiz {
             .overflow_y_scroll()
             .track_scroll(&handle)
             .child(div().h(px(ALTO_BARRA_TITULO)).flex_shrink_0())
-            .child(cabecera);
-        if total == 0 {
-            scroll = scroll.child(estado_detalle_vacio(
-                mensaje_vacio.0,
-                mensaje_vacio.1,
-                color_tenue,
-            ));
-        } else {
-            let mut lista_pistas = div()
-                .flex()
-                .flex_col()
-                .w_full()
-                .max_w(px(crate::tema::ANCHO_MAX_LISTA_PISTAS))
-                .flex_shrink_0();
-            for fila in filas {
-                lista_pistas = lista_pistas.child(fila);
-            }
-            scroll = scroll.child(
+            .child(
                 div()
                     .flex()
                     .justify_center()
                     .w_full()
                     .flex_shrink_0()
-                    .child(lista_pistas),
+                    .child(contenido),
             );
-        }
-        scroll = scroll.child(div().h(px(alto_reserva_barra())).flex_shrink_0());
+        let alto_barra = espacio_barra_play(self.factor_seek.get());
+        scroll = scroll.child(div().h(px(alto_barra)).flex_shrink_0());
 
         let offset = handle.offset();
-        let maximo = handle.max_offset();
         let sombra_sup = offset.y < gpui::px(-0.5);
-        let sombra_inf = f32::from(maximo.y) > 0.5
-            && f32::from(maximo.y + offset.y) > TOLERANCIA_FIN_SCROLL;
         let entidad = cx.entity().downgrade();
         let handle_obs = handle.clone();
         let handle_rueda = handle.clone();
@@ -1094,7 +1492,8 @@ impl Raiz {
             crate::tema::RADIO_TARJETA,
             window.scale_factor() * crate::tema::escala_ui(),
         );
-        div()
+        let bounds_capa = self.bounds_detalle.clone();
+        let mut capa = div()
             .relative()
             .flex()
             .flex_col()
@@ -1105,6 +1504,16 @@ impl Raiz {
             .rounded_tl(px(radio_tarjeta))
             .rounded_bl(px(radio_tarjeta))
             .text_color(color_texto)
+            .child(
+                canvas(
+                    move |bounds, _, _| bounds_capa.set(bounds),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .child(scroll)
             .child(observador_scroll_detalle(entidad, handle_obs))
             .child(sombra_superior_bajo_barra(
@@ -1112,19 +1521,205 @@ impl Raiz {
                 fondo_pagina,
                 sombra_sup,
             ))
-            .child(sombra_inferior(
-                "detalle-artista-inf",
-                fondo_pagina,
-                sombra_inf,
-            ))
             .child(RuedaSuave::nueva("rueda_detalle_artista", handle_rueda).respetar_bloqueo())
             .child(
                 BarraScroll::vertical_con_acento("barra_detalle_artista", handle_barra, acento)
                     .respetar_bloqueo()
-                    .con_inset_superior(ALTO_BARRA_TITULO),
+                    .con_inset_superior(ALTO_BARRA_TITULO)
+                    .con_inset_inferior(alto_barra),
+            );
+        if let Some(transicion) = transicion
+            && let Some(animada) = capa_vuelo_caratula(
+                &transicion,
+                self.bounds_detalle.get(),
+                self.ancho_lateral,
+                caratula_artista.as_ref(),
+                panel_alt_c,
+                acento,
+                true,
             )
-            .into_any_element()
+        {
+            capa = capa.child(animada);
+        }
+        capa.into_any_element()
     }
+}
+
+fn capa_vuelo_caratula(
+    transicion: &TransicionCaratula,
+    capa_rect: Bounds<Pixels>,
+    ancho_lateral: f32,
+    caratula: Option<&PathBuf>,
+    fondo: Hsla,
+    acento: Hsla,
+    circular: bool,
+) -> Option<AnyElement> {
+    let destino = transicion.rect_destino?;
+    let origen = transicion.origen;
+    // Coordenadas relativas al origen real de la vista (la tarjeta tiene 1 px
+    // de borde izquierdo): restar solo `ancho_lateral` dejaba la portada
+    // animada 1 px desplazada al aterrizar.
+    let base_x = if f32::from(capa_rect.size.width) > 0.5 {
+        f32::from(capa_rect.origin.x)
+    } else {
+        crate::tema::escalar(ancho_lateral)
+    };
+    let base_y = if f32::from(capa_rect.size.height) > 0.5 {
+        f32::from(capa_rect.origin.y)
+    } else {
+        0.0
+    };
+    let x0 = f32::from(origen.origin.x) - base_x;
+    let y0 = f32::from(origen.origin.y) - base_y;
+    let x1 = f32::from(destino.origin.x) - base_x;
+    let y1 = f32::from(destino.origin.y) - base_y;
+    let w0 = f32::from(origen.size.width);
+    let h0 = f32::from(origen.size.height);
+    let w1 = f32::from(destino.size.width);
+    let h1 = f32::from(destino.size.height);
+    let generacion = transicion.generacion;
+    if circular {
+        // El círculo de la rejilla de artistas aterriza en la portada cuadrada
+        // del álbum del artista: el radio pasa de círculo a `RADIO_PORTADA`.
+        let radio_inicio = w0 / 2.0;
+        let radio_final = w1 * (RADIO_PORTADA / LADO_PORTADA);
+        let imagen: AnyElement = match caratula {
+            Some(ruta) => gpui::img(ruta.clone())
+                .size_full()
+                .object_fit(gpui::ObjectFit::Cover)
+                .with_animation(
+                    SharedString::from(format!("caratula_vuelo_forma_{generacion}")),
+                    Animation::new(Duration::from_millis(MS_ABRIR_CARATULA))
+                        .with_easing(ease_out_quint()),
+                    move |el, progreso| {
+                        let radio = radio_inicio + (radio_final - radio_inicio) * progreso;
+                        el.rounded(gpui::px(radio))
+                    },
+                )
+                .into_any_element(),
+            None => div().size_full().rounded_full().bg(fondo).into_any_element(),
+        };
+        let animada = div()
+            .absolute()
+            .left(gpui::px(x0))
+            .top(gpui::px(y0))
+            .w(gpui::px(w0))
+            .h(gpui::px(h0))
+            .overflow_hidden()
+            .child(imagen)
+            .with_animation(
+                SharedString::from(format!("caratula_vuelo_{generacion}")),
+                Animation::new(Duration::from_millis(MS_ABRIR_CARATULA))
+                    .with_easing(ease_out_quint()),
+                move |el, progreso| {
+                    let x = x0 + (x1 - x0) * progreso;
+                    let y = y0 + (y1 - y0) * progreso;
+                    let w = w0 + (w1 - w0) * progreso;
+                    let h = h0 + (h1 - h0) * progreso;
+                    let radio = radio_inicio + (radio_final - radio_inicio) * progreso;
+                    el.left(gpui::px(x))
+                        .top(gpui::px(y))
+                        .w(gpui::px(w))
+                        .h(gpui::px(h))
+                        .rounded(gpui::px(radio))
+                },
+            );
+        return Some(animada.into_any_element());
+    }
+    let contenido: AnyElement = match caratula {
+        Some(ruta) => gpui::img(ruta.clone())
+            .size_full()
+            .rounded(px(6.0))
+            .object_fit(gpui::ObjectFit::Cover)
+            .with_fallback(move || crate::ui::caratulas::icono_curvas(187.0))
+            .into_any_element(),
+        None => crate::ui::caratulas::icono_curvas(187.0),
+    };
+    let marco = div()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .rounded(px(6.0))
+        .bg(fondo)
+        .child(contenido);
+    let portada = div().relative().size_full().child(marco).child(
+        div()
+            .absolute()
+            .inset(px(-2.0))
+            .rounded(px(8.0))
+            .border_2()
+            .border_color(acento),
+    );
+    let animada = div()
+        .absolute()
+        .left(gpui::px(x0))
+        .top(gpui::px(y0))
+        .w(gpui::px(w0))
+        .h(gpui::px(h0))
+        .child(portada)
+        .with_animation(
+            SharedString::from(format!("caratula_vuelo_{generacion}")),
+            Animation::new(Duration::from_millis(MS_ABRIR_CARATULA))
+                .with_easing(ease_out_quint()),
+            move |el, progreso| {
+                let x = x0 + (x1 - x0) * progreso;
+                let y = y0 + (y1 - y0) * progreso;
+                el.left(gpui::px(x))
+                    .top(gpui::px(y))
+                    .w(gpui::px(w0 + (w1 - w0) * progreso))
+                    .h(gpui::px(h0 + (h1 - h0) * progreso))
+            },
+        );
+    Some(animada.into_any_element())
+}
+
+/// Medidas de la página de artista según el ancho disponible.
+pub(crate) struct LayoutArtista {
+    pub(crate) ancho_artista: f32,
+    pub(crate) ancho_albumes: f32,
+    pub(crate) columnas_album: usize,
+    pub(crate) apilado: bool,
+}
+
+impl Raiz {
+    pub(crate) fn layout_artista(&self, window: &Window) -> LayoutArtista {
+        let ancho_contenido =
+            (a_diseno(f32::from(window.viewport_size().width)) - self.ancho_lateral).max(1.0);
+        let ancho_util = (ancho_contenido - 2.0 * ESPACIO_L).max(1.0);
+        let ancho_artista = (ancho_util * 0.30).clamp(180.0, 260.0);
+        let ancho_detalle = ancho_contenido.min(ANCHO_MAX_LISTA_PISTAS + 240.0 + ESPACIO_L);
+        let ancho_interior = (ancho_detalle - 2.0 * ESPACIO_L).max(1.0);
+        let ancho_albumes_lado = (ancho_interior - ancho_artista - ESPACIO_L)
+            .clamp(LADO_PORTADA, ANCHO_MAX_LISTA_PISTAS);
+        let columnas_lado =
+            (((ancho_albumes_lado + ESPACIO_L) / (LADO_PORTADA + ESPACIO_L)).floor() as usize)
+                .max(1);
+        let apilado = columnas_lado < 3;
+        let ancho_albumes = if apilado {
+            (ancho_contenido.min(ANCHO_MAX_LISTA_PISTAS + 2.0 * ESPACIO_L) - 2.0 * ESPACIO_L)
+                .clamp(LADO_PORTADA, ANCHO_MAX_LISTA_PISTAS)
+        } else {
+            ancho_albumes_lado
+        };
+        let columnas_album = (((ancho_albumes + ESPACIO_L) / (LADO_PORTADA + ESPACIO_L)).floor()
+            as usize)
+            .max(1);
+        LayoutArtista {
+            ancho_artista,
+            ancho_albumes,
+            columnas_album,
+            apilado,
+        }
+    }
+}
+
+fn titulo_seccion_artista(texto: &'static str, color_texto: Hsla) -> Div {
+    div()
+        .font_family(familia_ui())
+        .text_size(px(TEXTO_L))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(color_texto)
+        .child(texto)
 }
 
 /// Marca invisible que guarda el rectángulo de la fila del cursor para anclar

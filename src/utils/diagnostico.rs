@@ -187,8 +187,8 @@ fn candidatas_log() -> Vec<PathBuf> {
     rutas
 }
 
-/// Ruta del log, resolviéndola una sola vez.
-fn ruta_log() -> Option<PathBuf> {
+/// Ruta del log, resolviéndola una sola vez (la usa también el actualizador).
+pub fn ruta_log() -> Option<PathBuf> {
     if let Ok(guardado) = RUTA_LOG.lock() {
         if let Some(elegida) = guardado.as_ref() {
             return elegida.clone();

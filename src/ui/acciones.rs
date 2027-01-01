@@ -209,6 +209,7 @@ impl Raiz {
                     &self.coleccion.albums,
                 ) == Some(album_indice)
             });
+        let anadido = posicion.is_none();
         let cambiado = match posicion {
             Some(posicion) => self.favoritos_albumes.quitar(posicion),
             None => {
@@ -219,12 +220,20 @@ impl Raiz {
         };
         if cambiado {
             self.guardar_favoritos_albumes(cx);
+            let aviso = if anadido {
+                texto(Clave::AvisoAnadidoFavoritos)
+            } else {
+                texto(Clave::AvisoQuitadoFavoritos)
+            };
+            self.mostrar_aviso(aviso, false, cx);
         }
         self.album_foco_accion = None;
         cx.notify();
     }
 
     pub(super) fn guardar_listas(&mut self, cx: &mut Context<Self>) -> bool {
+        // La búsqueda cachea las listas; cualquier cambio invalida el resultado.
+        self.cache_resultados.borrow_mut().take();
         match self.listas.guardar() {
             Ok(()) => true,
             Err(error) => {
@@ -711,7 +720,11 @@ impl Raiz {
             if matches!(&self.vista, crate::ui::raiz::Vista::Lista(actual) if *actual == id)
             {
                 self.vista = crate::ui::raiz::Vista::Principal;
+                self.reiniciar_scroll_categorias_sin_memoria();
+                self.fila_hover = None;
+                self.portada_album_hover = false;
                 self.salida_atras = false;
+                self.sincronizar_busqueda_con_vista(cx);
             }
             if guardado {
                 self.mostrar_aviso(texto(Clave::AvisoListaBorrada), false, cx);
@@ -922,6 +935,8 @@ impl Raiz {
                 .any(|pista| rutas_destino.contains(&pista.ruta))
         }) {
             self.vista = crate::ui::raiz::Vista::Album(indice);
+            self.fila_hover = None;
+            self.portada_album_hover = false;
             self.salida_atras = false;
             self.transicion_caratula = None;
             self.seleccion_lista = None;
@@ -1489,6 +1504,7 @@ impl Raiz {
                 self.letras_estado = Default::default();
                 self.letras_pista = None;
                 self.letra_archivo_cache = None;
+                self.letras_vista = None;
             }
         }
         if pines_cambiaron {
@@ -1514,6 +1530,7 @@ impl Raiz {
             .is_some_and(|(ruta, _)| eliminadas.iter().any(|pista| &pista.ruta == ruta))
         {
             self.letra_archivo_cache = None;
+            self.letras_vista = None;
         }
 
         self.reconstruir_coleccion(pistas, cx);

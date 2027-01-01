@@ -5,19 +5,21 @@ use crate::tema::{
     TEXTO_TITULO, alto_titulo_h4,
 };
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
+use std::time::{Duration, Instant};
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, FocusHandle, Hsla, IntoElement, ParentElement, SharedString, Styled,
-    Window, div, svg,
+    AnyElement, Context, FocusHandle, Hsla, IntoElement, MouseButton, ParentElement, Pixels,
+    Point, SharedString, Styled, Window, div, svg,
 };
-use crate::comps::tokens::px;
+use crate::comps::tokens::{
+    LADO_BOTON_ICONO, a_diseno, px, sombra_barra_reproductor,
+};
 
 use crate::ajustes::{self, IdiomaPreferido, MAX_CARPETAS, TemaAplicacion};
-use crate::comps::controles::{BotonRetro, ColoresBoton, TamanoBoton};
+use crate::comps::controles::{BotonPixelado, BotonRetro, ColoresBoton, Interruptor, TamanoBoton};
 use crate::comps::overlays::{
-    alto_modal, boton_cerrar_modal, cabecera_modal,
-    espera_animacion_modal, modal_animado, mover_seleccion, panel_modal_con_acento, titulo_modal,
-    TituloParallax,
+    alto_modal, boton_cerrar_modal, cabecera_modal, espera_animacion_modal, modal_animado,
+    mover_seleccion, panel_modal_con_acento, titulo_modal, TituloParallax,
 };
 use crate::ui::ajustes_modal::{
     ETIQUETAS_IDIOMA, ancho_trigger_desplegable, idioma_desde_indice, indice_idioma,
@@ -26,16 +28,39 @@ use crate::ui::ajustes_modal::{
 use crate::comps::scroll::{
     BarraScroll, RuedaSuave, muestreo_scroll, sombras_scroll_dinamicas_inset,
 };
-use crate::comps::tokens::{familia_titulo, familia_ui};
+use crate::comps::tokens::{ALTO_BOTON_TEXTO_COMPACTO, familia_titulo, familia_ui};
 use crate::ui::raiz::Raiz;
 use crate::ui::tema::color;
+use crate::coleccion::metadata::{leer_propiedades_audio, PropiedadesAudio};
 use crate::paleta_album::PaletaAlbum;
-use crate::idioma::{Clave, artista_visible, texto as cadena};
-use crate::recursos::{RUTA_ICONO_CARPETA, RUTA_ICONO_GUARDAR, RUTA_ICONO_MAS, RUTA_ICONO_QUITAR};
-use crate::tema::{
-    acento as acento_tema, borde, panel, panel_alt, texto as texto_color, texto_tenue,
+use crate::idioma::{Clave, artista_visible, texto as cadena, texto_con};
+use crate::recursos::{
+    RUTA_ICONO_CARPETA, RUTA_ICONO_FLECHA_ABAJO, RUTA_ICONO_GUARDAR, RUTA_ICONO_MAS,
+    RUTA_ICONO_QUITAR,
 };
-use crate::utils::formatear::{duracion, frecuencia};
+use crate::tema::{
+    ANCHO_MAX_BARRA_FLOTANTE, RADIO_TARJETA, acento as acento_tema, borde, panel, panel_alt,
+    texto as texto_color, texto_tenue,
+};
+use crate::ui::categorias::vistas::ALTO_FILA_LISTA;
+use crate::ui::reproductor::pantalla_completa::progreso_pantalla;
+use crate::utils::formatear::{duracion, frecuencia_khz, tamano_archivo};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum EstadoCola {
+    #[default]
+    Cerrada,
+    Abriendo,
+    Abierta,
+    Cerrando,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum OrigenColaPanel {
+    #[default]
+    Barra,
+    Reproductor,
+}
 
 pub(super) struct ModalSimple {
     pub foco_panel: FocusHandle,
@@ -46,6 +71,8 @@ pub(super) struct ModalSimple {
     pub titulo: TituloParallax,
     pub foco_inicial_pendiente: bool,
     pub foco_previo: Option<FocusHandle>,
+    pub ruta_info: Option<std::path::PathBuf>,
+    pub propiedades_info: PropiedadesAudio,
 }
 
 impl ModalSimple {
@@ -59,6 +86,8 @@ impl ModalSimple {
             titulo: TituloParallax::default(),
             foco_inicial_pendiente: true,
             foco_previo: None,
+            ruta_info: None,
+            propiedades_info: PropiedadesAudio::default(),
         }
     }
 }
@@ -107,6 +136,46 @@ const MODO_TECLADO: [(Tecla, Clave); 6] = [
     (Tecla::Texto(Clave::AtajosTeclaRetroceso), Clave::AtajosAtras),
 ];
 
+fn alto_panel_cola(
+    alto_ventana: f32,
+    filas: usize,
+    alto_base: f32,
+    alto_pie: f32,
+    con_cierre: bool,
+) -> f32 {
+    let maximo = (alto_ventana * 0.80).max(alto_base);
+    let alto_lista = if filas == 0 {
+        ALTO_FILA_LISTA * 2.0
+    } else {
+        filas as f32 * ALTO_FILA_LISTA
+    };
+    let alto_cabecera = if con_cierre {
+        LADO_BOTON_ICONO.max(ALTO_BOTON_TEXTO_COMPACTO)
+    } else {
+        ALTO_BOTON_TEXTO_COMPACTO
+    };
+    let cabecera = ESPACIO_L + alto_cabecera;
+    // `border_1` de la barra/hoja no escala con el zoom y come 2 px lógicos del
+    // alto interior; contarlos evita que la lista desborde y pinte la barra.
+    let borde = a_diseno(2.0);
+    let contenido = cabecera + ESPACIO_M * 2.0 + alto_lista + alto_pie + borde;
+    contenido.min(maximo).max(alto_base)
+}
+
+/// Progreso de la animación de la cola. Al cerrar parte del progreso actual
+/// para no saltar al tamaño completo si se cierra antes de terminar de abrir.
+fn progreso_animacion_cola(
+    abriendo: bool,
+    progreso_actual: f32,
+    transcurrido: Duration,
+) -> f32 {
+    if abriendo {
+        progreso_pantalla(true, transcurrido)
+    } else {
+        progreso_actual.clamp(0.0, 1.0) * progreso_pantalla(false, transcurrido)
+    }
+}
+
 impl Raiz {
     // -----------------------------------------------------------------
     // Atajos
@@ -119,6 +188,7 @@ impl Raiz {
         let modal = ModalSimple::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
         self.atajos_modal = Some(modal);
         self.info_pista_modal = None;
+        self.cerrar_cola_sin_animacion();
         self.cerrar_menu_cancion_sin_animacion(cx);
         self.cerrar_menu_album(cx);
         cx.notify();
@@ -178,6 +248,14 @@ impl Raiz {
                 modal.foco_previo.clone(),
             )
         };
+        let id = SharedString::from(format!("atajos_{generacion}"));
+        let escala = crate::comps::overlays::escala_animacion_modal(
+            id.clone(),
+            cerrando,
+            window,
+            cx,
+        );
+        crate::tema::con_escala_uniforme(escala, || {
         let paleta = self.paleta_modal(cx);
         let acento = color(paleta.acento);
         let tenue_c = color(texto_tenue());
@@ -266,14 +344,9 @@ impl Raiz {
                     ))
                     .child(muestreo),
             );
-        let overlay = modal_animado(
-            SharedString::from(format!("atajos_{generacion}")),
-            cerrando,
-            panel,
-            window,
-            cx,
-        );
+        let overlay = modal_animado(id, cerrando, panel, window, cx);
         Some(overlay.into_any_element())
+        })
     }
 
     fn registrar_scroll_modal_atajos(&mut self, offset_y: gpui::Pixels, cx: &mut Context<Self>) {
@@ -292,9 +365,14 @@ impl Raiz {
         if self.info_pista_modal.is_some() || self.cola.actual().is_none() {
             return;
         }
-        let modal = ModalSimple::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
+        let mut modal = ModalSimple::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
+        if let Some(pista) = self.cola.actual() {
+            modal.propiedades_info = leer_propiedades_audio(&pista.ruta);
+            modal.ruta_info = Some(pista.ruta.clone());
+        }
         self.info_pista_modal = Some(modal);
         self.atajos_modal = None;
+        self.cerrar_cola_sin_animacion();
         self.cerrar_menu_cancion_sin_animacion(cx);
         cx.notify();
     }
@@ -356,6 +434,22 @@ impl Raiz {
             self.info_pista_modal = None;
             return None;
         };
+        let propiedades = {
+            let modal = self.info_pista_modal.as_mut()?;
+            if modal.ruta_info.as_deref() != Some(pista.ruta.as_path()) {
+                modal.propiedades_info = leer_propiedades_audio(&pista.ruta);
+                modal.ruta_info = Some(pista.ruta.clone());
+            }
+            modal.propiedades_info
+        };
+        let id = SharedString::from(format!("info_pista_{generacion}"));
+        let escala = crate::comps::overlays::escala_animacion_modal(
+            id.clone(),
+            cerrando,
+            window,
+            cx,
+        );
+        crate::tema::con_escala_uniforme(escala, || {
         let paleta = if self.estado_pantalla
             == crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada
         {
@@ -366,6 +460,7 @@ impl Raiz {
         let acento = color(paleta.acento);
         let texto_c = color(texto_color());
         let tenue_c = color(texto_tenue());
+        let borde_c = color(borde());
         let archivo = pista
             .ruta
             .file_name()
@@ -377,6 +472,10 @@ impl Raiz {
             .map(|r| r.display().to_string())
             .filter(|r| !r.is_empty())
             .unwrap_or_else(|| "—".to_string());
+        let tamano = propiedades
+            .tamano_bytes
+            .map(tamano_archivo)
+            .unwrap_or_else(|| "—".to_string());
         let tasa = pista
             .tasa
             .filter(|k| *k > 0)
@@ -385,15 +484,61 @@ impl Raiz {
         let muestreo = pista
             .frecuencia
             .filter(|hz| *hz > 0)
-            .map(frecuencia)
+            .map(frecuencia_khz)
             .unwrap_or_else(|| "—".to_string());
-        let filas = vec![
+        let sin_perdida = matches!(pista.formato.as_str(), "FLAC" | "WAV");
+        let calidad = cadena(if sin_perdida {
+            Clave::InfoCalidadSinPerdida
+        } else {
+            Clave::InfoCalidadConPerdida
+        })
+        .to_string();
+        let codec = codec_de(&pista.formato).to_string();
+        let profundidad = propiedades
+            .profundidad_bits
+            .map(|bits| format!("{bits}-bit"))
+            .unwrap_or_else(|| "—".to_string());
+        let canales = propiedades
+            .canales
+            .map(|canales| canales.to_string())
+            .unwrap_or_else(|| "—".to_string());
+        let rango_frecuencias = pista
+            .frecuencia
+            .filter(|hz| *hz > 0)
+            .map(|hz| {
+                texto_con(
+                    Clave::InfoHastaNyquist,
+                    &[("{frecuencia}", &frecuencia_khz(hz / 2))],
+                )
+            })
+            .unwrap_or_else(|| "—".to_string());
+        let rango_dinamico = propiedades
+            .profundidad_bits
+            .map(|bits| {
+                let db = (f32::from(bits) * 6.02).round() as u32;
+                texto_con(Clave::InfoRangoDinamico, &[("{valor}", &db.to_string())])
+            })
+            .unwrap_or_else(|| "—".to_string());
+        let salida = self.motor.as_ref().map(|motor| motor.salida());
+        let dispositivo = salida
+            .as_ref()
+            .map(|salida| salida.dispositivo.trim().to_string())
+            .filter(|nombre| !nombre.is_empty())
+            .unwrap_or_else(|| "—".to_string());
+        let frecuencia_salida = salida
+            .as_ref()
+            .map(|salida| frecuencia_khz(salida.frecuencia))
+            .unwrap_or_else(|| "—".to_string());
+        let canales_salida = salida
+            .as_ref()
+            .map(|salida| salida.canales.to_string())
+            .unwrap_or_else(|| "—".to_string());
+        let filas_origen = vec![
             (cadena(Clave::EtiquetaArchivo), archivo),
             (cadena(Clave::EtiquetaCarpeta), carpeta),
-            (cadena(Clave::EtiquetaFormato), pista.formato.clone()),
-            (cadena(Clave::EtiquetaBitrate), tasa),
-            (cadena(Clave::EtiquetaFrecuencia), muestreo),
-            (cadena(Clave::EtiquetaDuracion), duracion(pista.duracion)),
+            (cadena(Clave::EtiquetaTamano), tamano),
+        ];
+        let filas_etiquetas = vec![
             (cadena(Clave::EtiquetaTitulo), pista.titulo.clone()),
             (
                 cadena(Clave::EtiquetaArtista),
@@ -432,33 +577,71 @@ impl Raiz {
                 },
             ),
         ];
-        let mut cuerpo = div().flex().flex_col().gap(px(ESPACIO_S)).w_full().pb(px(ESPACIO_L));
-        for (etiqueta, valor) in filas {
-            cuerpo = cuerpo.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(ESPACIO_M))
-                    .w_full()
-                    .child(
-                        div()
-                            .w(px(150.0))
-                            .flex_shrink_0()
-                            .text_size(px(TEXTO_S))
-                            .text_color(tenue_c)
-                            .child(etiqueta),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .truncate()
-                            .text_size(px(TEXTO_M))
-                            .text_color(texto_c)
-                            .child(valor),
-                    ),
-            );
-        }
+        let filas_audio = vec![
+            (cadena(Clave::EtiquetaCalidad), calidad),
+            (cadena(Clave::EtiquetaFormato), pista.formato.clone()),
+            (cadena(Clave::EtiquetaCodec), codec),
+            (cadena(Clave::EtiquetaFrecuencia), muestreo),
+            (cadena(Clave::EtiquetaProfundidadBits), profundidad),
+            (cadena(Clave::EtiquetaCanales), canales),
+            (cadena(Clave::EtiquetaBitrate), tasa),
+            (cadena(Clave::EtiquetaDuracion), duracion(pista.duracion)),
+        ];
+        let filas_senal = vec![
+            (cadena(Clave::EtiquetaRangoFrecuencias), rango_frecuencias),
+            (cadena(Clave::EtiquetaRangoDinamico), rango_dinamico),
+        ];
+        let filas_salida = vec![
+            (cadena(Clave::EtiquetaDispositivo), dispositivo),
+            (cadena(Clave::EtiquetaFrecuenciaSalida), frecuencia_salida),
+            (cadena(Clave::EtiquetaCanalesSalida), canales_salida),
+        ];
+        let cuerpo = div()
+            .flex()
+            .flex_col()
+            .gap(px(ESPACIO_M))
+            .w_full()
+            .pb(px(ESPACIO_L))
+            .child(seccion_info(
+                cadena(Clave::InfoOrigen),
+                &filas_origen,
+                acento,
+                texto_c,
+                tenue_c,
+                borde_c,
+            ))
+            .child(seccion_info(
+                cadena(Clave::InfoEtiquetas),
+                &filas_etiquetas,
+                acento,
+                texto_c,
+                tenue_c,
+                borde_c,
+            ))
+            .child(seccion_info(
+                cadena(Clave::InfoAudio),
+                &filas_audio,
+                acento,
+                texto_c,
+                tenue_c,
+                borde_c,
+            ))
+            .child(seccion_info(
+                cadena(Clave::InfoSenal),
+                &filas_senal,
+                acento,
+                texto_c,
+                tenue_c,
+                borde_c,
+            ))
+            .child(seccion_info(
+                cadena(Clave::InfoSalida),
+                &filas_salida,
+                acento,
+                texto_c,
+                tenue_c,
+                borde_c,
+            ));
         let debil = cx.entity().downgrade();
         let debil_cerrar = debil.clone();
         let foco_raiz = self.foco_raiz.clone();
@@ -488,7 +671,7 @@ impl Raiz {
             .py(px(ESPACIO_M))
             .child(cuerpo);
         let panel = panel_modal_con_acento(acento)
-            .w(px(560.0))
+            .w(px(600.0))
             .max_h(alto_modal(window, 680.0))
             .track_focus(&foco_panel)
             .child(cabecera_modal(
@@ -536,13 +719,523 @@ impl Raiz {
                         acento,
                     )),
             );
-        let overlay = modal_animado(
-            SharedString::from(format!("info_pista_{generacion}")),
-            cerrando,
-            panel,
+        let overlay = modal_animado(id, cerrando, panel, window, cx);
+        Some(overlay.into_any_element())
+        })
+    }
+
+    // -----------------------------------------------------------------
+    // Cola
+    // -----------------------------------------------------------------
+
+    pub(super) fn cerrar_cola_sin_animacion(&mut self) {
+        self.cola_modal = None;
+        self.estado_cola = EstadoCola::Cerrada;
+        self.progreso_cola = 0.0;
+        self.progreso_cierre_cola = 0.0;
+        self.inicio_cola = None;
+        self.cola_frame_activo = false;
+        self.cola_scroll_actual_pendiente = false;
+        if self
+            .cursor_lista
+            .as_ref()
+            .is_some_and(|cursor| cursor.zona == crate::ui::seleccion::ZonaLista::Cola)
+        {
+            self.cursor_lista = None;
+        }
+        self.generacion_cola = self.generacion_cola.wrapping_add(1);
+    }
+
+    pub(super) fn alternar_cola_modal(
+        &mut self,
+        origen: OrigenColaPanel,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.cola_modal.is_some() {
+            if !self.cola_modal.as_ref().is_some_and(|modal| modal.cerrando) {
+                self.cerrar_cola_modal(window, cx);
+            }
+            return;
+        }
+        self.origen_panel_cola = origen;
+        let mut modal = ModalSimple::nuevo(cx, self.generacion_menu_cancion.wrapping_add(1));
+        modal.foco_previo = window.focused(cx);
+        // Desde la barra con ratón la cola no es modal: no robar el foco.
+        if origen == OrigenColaPanel::Barra && !crate::comps::foco::modo_teclado() {
+            modal.foco_inicial_pendiente = false;
+        }
+        self.cola_modal = Some(modal);
+        self.atajos_modal = None;
+        self.info_pista_modal = None;
+        self.cerrar_ordenar_sin_foco(cx);
+        self.cerrar_menu_cancion_sin_animacion(cx);
+        if self
+            .cursor_lista
+            .as_ref()
+            .is_some_and(|cursor| cursor.zona == crate::ui::seleccion::ZonaLista::Cola)
+        {
+            self.cursor_lista = None;
+        }
+        self.generacion_cola = self.generacion_cola.wrapping_add(1);
+        let reduce = cx.reduce_motion();
+        self.estado_cola = if reduce {
+            EstadoCola::Abierta
+        } else {
+            EstadoCola::Abriendo
+        };
+        self.progreso_cola = if reduce { 1.0 } else { 0.0 };
+        self.inicio_cola = None;
+        self.cola_frame_activo = false;
+        self.progreso_cierre_cola = 0.0;
+        self.cola_scroll_actual_pendiente = true;
+        cx.notify();
+    }
+
+    pub(super) fn alto_objetivo_cola_barra(
+        &self,
+        window: &Window,
+        alto_base: f32,
+        alto_pie: f32,
+    ) -> f32 {
+        let alto_ventana = a_diseno(f32::from(window.viewport_size().height));
+        alto_panel_cola(
+            alto_ventana,
+            self.cola.pistas().len(),
+            alto_base,
+            alto_pie,
+            true,
+        )
+    }
+
+    pub(super) fn procesar_clic_cola(
+        &mut self,
+        posicion: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.origen_panel_cola != OrigenColaPanel::Barra {
+            return;
+        }
+        if self.cola_modal.as_ref().is_none_or(|modal| modal.cerrando) {
+            return;
+        }
+        let barra = self.bounds_barra_reproductor.get();
+        if barra.size.width > px(0.0)
+            && barra.size.height > px(0.0)
+            && barra.contains(&posicion)
+        {
+            return;
+        }
+        self.cerrar_cola_modal(window, cx);
+    }
+
+    fn foco_en_cola(&self, window: &Window) -> bool {
+        self.cola_modal.as_ref().is_some_and(|modal| {
+            modal.foco_panel.is_focused(window)
+                || modal.foco_cerrar.is_focused(window)
+                || self.foco_bucle_modal.is_focused(window)
+        })
+    }
+
+    /// Deja la pista en curso como segunda fila visible si no lo estaba: tras
+    /// terminar de desplegar la cola se coloca una fila por encima de ella.
+    fn desplazar_cola_actual_si_necesario(&self) -> bool {
+        let total = self.cola.pistas().len();
+        if total == 0 {
+            return true;
+        }
+        let Some(indice) = self.cola.indice_actual() else {
+            return true;
+        };
+        if indice >= total {
+            return true;
+        }
+        let base = self.handle_cola.0.borrow().base_handle.clone();
+        let viewport = f32::from(base.bounds().size.height);
+        if viewport <= 0.5 {
+            return false;
+        }
+        let alto_fila = f32::from(px(crate::ui::categorias::vistas::ALTO_FILA_LISTA));
+        if alto_fila <= 0.5 {
+            return true;
+        }
+        let offset = -f32::from(base.offset().y);
+        let arriba = indice as f32 * alto_fila;
+        let visible = arriba >= offset - 0.5
+            && arriba + alto_fila <= offset + viewport + 0.5;
+        if visible {
+            return true;
+        }
+        let destino = indice.saturating_sub(1);
+        self.handle_cola
+            .scroll_to_item_strict(destino, gpui::ScrollStrategy::Top);
+        true
+    }
+
+    pub(super) fn cerrar_cola_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(modal) = self.cola_modal.as_ref() else {
+            return;
+        };
+        if modal.cerrando {
+            return;
+        }
+        let foco_en_cola = self.foco_en_cola(window);
+        let foco_previo = modal.foco_previo.clone();
+        if let Some(modal) = self.cola_modal.as_mut() {
+            modal.cerrando = true;
+            modal.generacion = modal.generacion.wrapping_add(1);
+        }
+        if cx.reduce_motion() {
+            self.cerrar_cola_sin_animacion();
+            if foco_en_cola {
+                let destino = foco_previo.unwrap_or_else(|| self.foco_raiz.clone());
+                window.focus(&destino, cx);
+            }
+            cx.notify();
+            return;
+        }
+        self.estado_cola = EstadoCola::Cerrando;
+        self.progreso_cierre_cola = self.progreso_cola.clamp(0.0, 1.0);
+        self.inicio_cola = Some(Instant::now());
+        self.cola_frame_activo = false;
+        self.generacion_cola = self.generacion_cola.wrapping_add(1);
+        cx.notify();
+    }
+
+    fn programar_frame_cola(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.cola_frame_activo {
+            return;
+        }
+        self.cola_frame_activo = true;
+        self.encolar_frame_cola(window, cx);
+    }
+
+    fn encolar_frame_cola(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let generacion = self.generacion_cola;
+        let debil = cx.entity().downgrade();
+        window.on_next_frame(move |window, cx| {
+            debil
+                .update(cx, |this, cx| this.paso_frame_cola(window, cx, generacion))
+                .ok();
+        });
+    }
+
+    fn paso_frame_cola(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        generacion: u64,
+    ) {
+        if self.generacion_cola != generacion || self.cola_modal.is_none() {
+            return;
+        }
+        let Some(inicio) = self.inicio_cola else {
+            if matches!(self.estado_cola, EstadoCola::Abriendo | EstadoCola::Cerrando) {
+                self.inicio_cola = Some(Instant::now());
+                self.encolar_frame_cola(window, cx);
+                cx.notify();
+            } else {
+                self.cola_frame_activo = false;
+            }
+            return;
+        };
+        let reduce = cx.reduce_motion();
+        match self.estado_cola {
+            EstadoCola::Abriendo => {
+                let progreso = if reduce {
+                    1.0
+                } else {
+                    progreso_animacion_cola(true, 0.0, inicio.elapsed())
+                };
+                self.progreso_cola = progreso;
+                cx.notify();
+                if progreso >= 1.0 {
+                    self.estado_cola = EstadoCola::Abierta;
+                    self.inicio_cola = None;
+                    self.cola_frame_activo = false;
+                    cx.notify();
+                } else {
+                    self.encolar_frame_cola(window, cx);
+                }
+            }
+            EstadoCola::Cerrando => {
+                let progreso = if reduce {
+                    0.0
+                } else {
+                    progreso_animacion_cola(
+                        false,
+                        self.progreso_cierre_cola,
+                        inicio.elapsed(),
+                    )
+                };
+                self.progreso_cola = progreso;
+                cx.notify();
+                if progreso <= 0.0 {
+                    let foco_en_cola = self.foco_en_cola(window);
+                    let foco_previo = self
+                        .cola_modal
+                        .as_ref()
+                        .and_then(|modal| modal.foco_previo.clone());
+                    self.cerrar_cola_sin_animacion();
+                    if foco_en_cola {
+                        let destino = foco_previo.unwrap_or_else(|| self.foco_raiz.clone());
+                        window.focus(&destino, cx);
+                    }
+                    cx.notify();
+                } else {
+                    self.encolar_frame_cola(window, cx);
+                }
+            }
+            EstadoCola::Cerrada | EstadoCola::Abierta => {
+                self.inicio_cola = None;
+                self.cola_frame_activo = false;
+            }
+        }
+    }
+
+    pub(super) fn render_panel_cola(
+        &mut self,
+        paleta: PaletaAlbum,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (foco_panel, foco_cerrar) = {
+            let modal = self.cola_modal.as_ref()?;
+            (modal.foco_panel.clone(), modal.foco_cerrar.clone())
+        };
+        let acento = color(paleta.acento);
+        let debil = cx.entity().downgrade();
+        let debil_cerrar = debil.clone();
+        let foco_bucle = self.foco_bucle_modal.clone();
+        let foco_chip = self.foco_bucle_modal.clone();
+        let debil_bucle = debil.clone();
+        let debil_chip = debil.clone();
+        let etiqueta_bucle = cadena(Clave::ComunBucle);
+        let interruptor = Interruptor::nuevo("cola_modal_bucle", self.bucle)
+            .etiqueta(etiqueta_bucle)
+            .colores(paleta.acento, borde(), panel())
+            .foco(foco_bucle)
+            .on_change(move |_valor, _window, cx| {
+                debil_bucle
+                    .update(cx, |this, cx| this.alternar_bucle(cx))
+                    .ok();
+            });
+        let color_bucle = color(paleta.acento);
+        let desfase_bucle = crate::comps::controles::desfase_vertical_optico_texto(
             window,
-            cx,
+            TEXTO_S,
+            etiqueta_bucle.as_ref(),
+            color_bucle,
         );
+        let chip_bucle = div()
+            .id("cola_modal_bucle_chip")
+            .flex()
+            .items_center()
+            .gap(px(ESPACIO_S))
+            .h(px(ALTO_BOTON_TEXTO_COMPACTO))
+            .px(px(ESPACIO_S))
+            .rounded(px(6.0))
+            .bg(color(panel()))
+            .hover(move |estilo| estilo.bg(color(paleta.hover())))
+            .flex_shrink_0()
+            .child(
+                div()
+                    .relative()
+                    .top(px(desfase_bucle))
+                    .flex()
+                    .items_center()
+                    .text_size(px(TEXTO_S))
+                    .text_color(color_bucle)
+                    .child(etiqueta_bucle),
+            )
+            .child(interruptor)
+            .on_click(move |_, window, cx| {
+                foco_chip.focus(window, cx);
+                debil_chip
+                    .update(cx, |this, cx| this.alternar_bucle(cx))
+                    .ok();
+            });
+        let cerrar = BotonPixelado::nuevo(
+            "cola_cerrar",
+            RUTA_ICONO_FLECHA_ABAJO,
+            false,
+            move |_, window, cx| {
+                debil_cerrar
+                    .update(cx, |this, cx| this.cerrar_cola_modal(window, cx))
+                    .ok();
+            },
+        )
+        .paleta(paleta)
+        .etiqueta(cadena(Clave::ComunCerrar))
+        .foco(foco_cerrar);
+        let acciones = div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .gap(px(ESPACIO_S))
+            .child(chip_bucle)
+            .child(cerrar);
+        let total = self.cola.pistas().len();
+        let titulo = SharedString::from(format!(
+            "{} {}",
+            total,
+            cadena(Clave::TituloColaPlural)
+        ));
+        let lista = self.render_lista_cola_modal(paleta, cx);
+        let panel = div()
+            .occlude()
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_w(px(0.0))
+            .min_h(px(0.0))
+            .overflow_hidden()
+            .track_focus(&foco_panel)
+            .text_color(color(texto_color()))
+            .font_family(familia_ui())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w_full()
+                    .flex_shrink_0()
+                    .gap(px(ESPACIO_S))
+                    .px(px(ESPACIO_L))
+                    .pt(px(ESPACIO_L))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(titulo_modal(titulo, acento)),
+                    )
+                    .child(acciones),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .w_full()
+                    .pb(px(ESPACIO_M))
+                    .pt(px(ESPACIO_M))
+                    .child(lista),
+            );
+        Some(panel.into_any_element())
+    }
+
+    pub(super) fn render_cola_modal(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        self.cola_modal.as_ref()?;
+        if self.cola_scroll_actual_pendiente && self.estado_cola == EstadoCola::Abierta {
+            if self.desplazar_cola_actual_si_necesario() {
+                self.cola_scroll_actual_pendiente = false;
+            } else {
+                let debil = cx.entity().downgrade();
+                window.on_next_frame(move |_, cx| {
+                    debil
+                        .update(cx, |this, cx| {
+                            if this.cola_scroll_actual_pendiente {
+                                cx.notify();
+                            }
+                        })
+                        .ok();
+                });
+            }
+        }
+        if matches!(
+            self.estado_cola,
+            EstadoCola::Abriendo | EstadoCola::Cerrando
+        ) && !self.cola_frame_activo
+        {
+            self.programar_frame_cola(window, cx);
+        }
+        let listo_para_foco = self.estado_cola != EstadoCola::Cerrando
+            && (self.origen_panel_cola != OrigenColaPanel::Barra
+                || self.progreso_cola > 0.25);
+        if listo_para_foco
+            && let Some(modal) = self.cola_modal.as_mut()
+            && modal.foco_inicial_pendiente
+        {
+            modal.foco_inicial_pendiente = false;
+            let foco = modal.foco_panel.clone();
+            window.focus(&foco, cx);
+        }
+        if self.origen_panel_cola == OrigenColaPanel::Barra {
+            return None;
+        }
+        let generacion = self.generacion_cola;
+        let paleta = if self.estado_pantalla
+            == crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada
+        {
+            self.paleta_reproduccion(cx)
+        } else {
+            self.paleta_modal(cx)
+        };
+        let panel_cola = self.render_panel_cola(paleta, window, cx)?;
+        let debil = cx.entity().downgrade();
+
+        let tamano = window.viewport_size();
+        let ancho_ventana = a_diseno(f32::from(tamano.width));
+        let alto_ventana = a_diseno(f32::from(tamano.height));
+        let ancho = ANCHO_MAX_BARRA_FLOTANTE
+            .min((ancho_ventana - ESPACIO_S * 2.0).max(1.0));
+        let izquierda = (ancho_ventana - ancho) * 0.5;
+        let alto_objetivo = alto_panel_cola(
+            alto_ventana,
+            self.cola.pistas().len(),
+            0.0,
+            0.0,
+            true,
+        );
+        let alto = alto_objetivo * self.progreso_cola.clamp(0.0, 1.0);
+        let hoja = div()
+            .occlude()
+            .absolute()
+            .left(px(izquierda))
+            .bottom(px(ESPACIO_S))
+            .w(px(ancho))
+            .h(px(alto.max(0.0)))
+            .rounded(px(RADIO_TARJETA))
+            .border_1()
+            .border_color(color(borde()))
+            .bg(color(panel()))
+            .shadow(sombra_barra_reproductor(crate::tema::oscuro_activo()))
+            .overflow_hidden()
+            .child(panel_cola);
+
+        let debil_fondo_izq = debil.clone();
+        let debil_fondo_der = debil.clone();
+        let fondo = div()
+            .id("cola_panel_fondo")
+            .occlude()
+            .absolute()
+            .inset_0()
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                debil_fondo_izq
+                    .update(cx, |this, cx| this.cerrar_cola_modal(window, cx))
+                    .ok();
+            })
+            .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+                debil_fondo_der
+                    .update(cx, |this, cx| this.cerrar_cola_modal(window, cx))
+                    .ok();
+            });
+        let overlay = div()
+            .id(SharedString::from(format!("cola_panel_{generacion}")))
+            .occlude()
+            .absolute()
+            .inset_0()
+            .child(fondo)
+            .child(hoja);
         Some(overlay.into_any_element())
     }
 
@@ -559,6 +1252,7 @@ impl Raiz {
         }
         self.atajos_modal = None;
         self.info_pista_modal = None;
+        self.cerrar_cola_sin_animacion();
         self.dialogo_eliminar = None;
         self.detener_audio_conservando_cola(cx);
         self.salir_cola_temporal();
@@ -993,7 +1687,14 @@ impl Raiz {
             );
         }
 
-        let tarjeta_tema = render_tarjeta_tema(tema_actual, focos_tema, debil.clone(), true);
+        let paleta_tema = PaletaAlbum::del_tema();
+        let tarjeta_tema = render_tarjeta_tema(
+            tema_actual,
+            focos_tema,
+            debil.clone(),
+            true,
+            &paleta_tema,
+        );
         let ancho_idioma = ancho_trigger_desplegable(DesplegableAjustes::Idioma, window);
         let abierto_idioma = self.bienvenida_desplegable_abierto;
         let tarjeta_idioma = render_tarjeta_idioma(
@@ -1005,6 +1706,7 @@ impl Raiz {
             debil.clone(),
             true,
             window,
+            &paleta_tema,
         );
 
         let debil_agregar = debil.clone();
@@ -1200,6 +1902,78 @@ impl Raiz {
     }
 }
 
+fn codec_de(formato: &str) -> &str {
+    match formato {
+        "WAV" => "PCM",
+        "M4A" | "AAC" => "AAC",
+        otro => otro,
+    }
+}
+
+fn seccion_info(
+    titulo: &'static str,
+    filas: &[(&'static str, String)],
+    acento: Hsla,
+    texto: Hsla,
+    tenue: Hsla,
+    borde: Hsla,
+) -> AnyElement {
+    let mut tarjeta = div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(borde)
+        .overflow_hidden();
+    for (indice, (etiqueta, valor)) in filas.iter().enumerate() {
+        let mut fila = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(ESPACIO_M))
+            .w_full()
+            .px(px(ESPACIO_M))
+            .py(px(ESPACIO_S))
+            .child(
+                div()
+                    .w(px(190.0))
+                    .flex_shrink_0()
+                    .text_size(px(TEXTO_S))
+                    .text_color(tenue)
+                    .child(*etiqueta),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .truncate()
+                    .text_align(gpui::TextAlign::Right)
+                    .text_size(px(TEXTO_M))
+                    .text_color(texto)
+                    .child(valor.clone()),
+            );
+        if indice + 1 < filas.len() {
+            fila = fila.border_b_1().border_color(borde);
+        }
+        tarjeta = tarjeta.child(fila);
+    }
+    div()
+        .flex()
+        .flex_col()
+        .w_full()
+        .gap(px(ESPACIO_S))
+        .child(
+            div()
+                .w_full()
+                .text_size(px(TEXTO_S))
+                .text_color(acento)
+                .child(titulo),
+        )
+        .child(tarjeta)
+        .into_any_element()
+}
+
 fn seccion_atajos(
     titulo: &'static str,
     filas: &'static [(Tecla, Clave)],
@@ -1255,6 +2029,55 @@ fn seccion_atajos(
     }
     let _ = texto;
     columna.into_any_element()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::{alto_panel_cola, progreso_animacion_cola};
+    use std::time::Duration;
+
+    #[test]
+    fn cerrar_la_cola_a_medio_abrir_no_salta_al_tamano_completo() {
+        use crate::ui::reproductor::pantalla_completa::{
+            MS_ABRIR_PANTALLA, MS_CERRAR_PANTALLA,
+        };
+        let inicio = Duration::ZERO;
+        assert_eq!(progreso_animacion_cola(false, 0.3, inicio), 0.3);
+        let medio = progreso_animacion_cola(
+            false,
+            0.3,
+            Duration::from_millis(MS_CERRAR_PANTALLA / 2),
+        );
+        assert!(medio < 0.3 && medio > 0.0);
+        let fin = progreso_animacion_cola(
+            false,
+            0.3,
+            Duration::from_millis(MS_CERRAR_PANTALLA),
+        );
+        assert!(fin.abs() < 1e-6);
+        let abierto = progreso_animacion_cola(
+            true,
+            0.0,
+            Duration::from_millis(MS_ABRIR_PANTALLA),
+        );
+        assert!((abierto - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn la_cola_en_barra_crece_con_las_filas_y_se_acota_al_ochenta_por_ciento() {
+        let base = 102.0;
+        let pie = 72.0;
+        assert!(alto_panel_cola(1000.0, 3, base, pie, true) > base);
+        assert_eq!(alto_panel_cola(1000.0, 100, base, pie, true), 800.0);
+        assert_eq!(
+            alto_panel_cola(1000.0, 0, base, pie, true),
+            base.max(16.0 + 26.0 + 24.0 + 104.0 + 72.0 + 2.0)
+        );
+        assert_eq!(
+            alto_panel_cola(1000.0, 0, 0.0, 0.0, false),
+            16.0 + 24.0 + 24.0 + 104.0 + 2.0
+        );
+    }
 }
 
 

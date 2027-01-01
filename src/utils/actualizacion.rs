@@ -2,9 +2,8 @@
 //! versión de Microsoft Store y cómo instalar/relanzar en cada SO.
 //!
 //! - Windows no-MSIX: lanza en oculto un PowerShell que espera al PID actual,
-//!   ejecuta en silencio el instalador (`msiexec /i <msi> /qn /norestart`, o el
-//!   `.exe` con `/quiet` si esa release lo trae) y, si termina bien, abre
-//!   `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`.
+//!   ejecuta en silencio el instalador `.exe` con `/quiet` y, si termina bien,
+//!   abre `%LOCALAPPDATA%\Programs\Retroly\Retroly.exe`.
 //! - Linux: si corre como AppImage (`$APPIMAGE`) y la carpeta es escribible,
 //!   copia el nuevo AppImage al lado, conserva el bit ejecutable, lo renombra
 //!   sobre el actual y relanza; si no, lo guarda en `~/Descargas`.
@@ -56,27 +55,28 @@ pub fn instalar(archivo: &Path) -> Result<Instalacion, String> {
 }
 
 #[cfg(windows)]
-fn comando_instalador_windows(archivo: &Path, exe: &Path, pid: u32) -> String {
+fn comando_instalador_windows(
+    archivo: &Path,
+    exe: &Path,
+    pid: u32,
+    log: Option<&Path>,
+) -> String {
     // Comillas simples de PowerShell: una comilla interna se duplica.
     let archivo_ps = archivo.display().to_string().replace('\'', "''");
     let exe_ps = exe.display().to_string().replace('\'', "''");
-    let es_ejecutable = archivo
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
-    let paso = if es_ejecutable {
-        format!(
-            "$p = Start-Process '{archivo_ps}' -ArgumentList '/quiet' -Wait -PassThru;"
-        )
-    } else {
-        format!(
-            "$p = Start-Process msiexec -ArgumentList '/i','\"{archivo_ps}\"','/qn','/norestart' -Wait -PassThru;"
-        )
-    };
+    let registro = log
+        .map(|ruta| {
+            format!(
+                "if ($p) {{ Add-Content -Path '{}' -Value ('actualizacion: el instalador salio con codigo ' + $p.ExitCode) }}; ",
+                ruta.display().to_string().replace('\'', "''")
+            )
+        })
+        .unwrap_or_default();
     format!(
         "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
-         {paso} \
-         if ($p.ExitCode -in 0,3010 -and (Test-Path '{exe_ps}')) {{ Start-Process '{exe_ps}' }}"
+         $p = Start-Process '{archivo_ps}' -ArgumentList '/quiet' -Wait -PassThru; \
+         if ($p -and $p.ExitCode -in 0,3010 -and (Test-Path '{exe_ps}')) {{ Start-Process '{exe_ps}' }} \
+         elseif (Test-Path '{exe_ps}') {{ {registro}Start-Process '{exe_ps}' }}"
     )
 }
 
@@ -89,11 +89,11 @@ fn instalar_windows(archivo: &Path) -> Result<Instalacion, String> {
     if !archivo.is_file() {
         return Err("no existe el instalador descargado".into());
     }
-    let exe = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .map(|base| base.join("Programs").join("Retroly").join("Retroly.exe"))
-        .ok_or_else(|| "no se encontró LOCALAPPDATA".to_string())?;
-    let comando = comando_instalador_windows(archivo, &exe, std::process::id());
+    let exe = crate::utils::instalador::directorio_instalacion()
+        .ok_or_else(|| "no se encontró la carpeta local del usuario".to_string())?
+        .join("Retroly.exe");
+    let log = crate::utils::diagnostico::ruta_log();
+    let comando = comando_instalador_windows(archivo, &exe, std::process::id(), log.as_deref());
 
     std::process::Command::new("powershell.exe")
         .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &comando])
@@ -115,31 +115,22 @@ fn instalar_linux(archivo: &Path) -> Result<Instalacion, String> {
     let appimage = std::env::var_os("APPIMAGE")
         .map(PathBuf::from)
         .filter(|ruta| ruta.is_file());
-    if let Some(destino) = appimage.as_ref() {
-        if let Some(carpeta) = destino.parent() {
-            let temporal = carpeta.join(".retroly.appimage.nuevo");
-            if std::fs::copy(archivo, &temporal).is_ok() {
-                let _ = std::fs::set_permissions(&temporal, std::fs::Permissions::from_mode(0o755));
-                if std::fs::rename(&temporal, destino).is_ok() {
-                    // El relanzamiento espera a que salga este proceso: si
-                    // arrancara antes, la instancia única cerraría la nueva.
-                    let pid = std::process::id();
-                    let ruta_ps = destino.display().to_string();
-                    std::process::Command::new("sh")
-                        .arg("-c")
-                        .arg(
-                            "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec \"$2\"",
-                        )
-                        .arg("sh")
-                        .arg(pid.to_string())
-                        .arg(&ruta_ps)
-                        .spawn()
-                        .map_err(|error| format!("no se pudo relanzar el AppImage: {error}"))?;
-                    return Ok(Instalacion::Reiniciar);
-                }
-                let _ = std::fs::remove_file(&temporal);
-            }
-        }
+    if let Some(destino) = appimage.as_ref()
+        && reemplazar_appimage(archivo, destino)
+    {
+        // El relanzamiento espera a que salga este proceso: si arrancara antes,
+        // la instancia única cerraría la nueva.
+        let pid = std::process::id();
+        let ruta_ps = destino.display().to_string();
+        std::process::Command::new("sh")
+            .arg("-c")
+            .arg("while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec \"$2\"")
+            .arg("sh")
+            .arg(pid.to_string())
+            .arg(&ruta_ps)
+            .spawn()
+            .map_err(|error| format!("no se pudo relanzar el AppImage: {error}"))?;
+        return Ok(Instalacion::Reiniciar);
     }
 
     // Sin $APPIMAGE o sin permisos de escritura: se guarda en Descargas para
@@ -157,6 +148,26 @@ fn instalar_linux(archivo: &Path) -> Result<Instalacion, String> {
         .map_err(|error| format!("no se pudo guardar la actualización: {error}"))?;
     let _ = std::fs::set_permissions(&destino, std::fs::Permissions::from_mode(0o755));
     Ok(Instalacion::Guardada(destino))
+}
+
+/// Copia `archivo` junto a `destino`, le da permiso de ejecución y lo pone en
+/// su sitio; si algo falla deja `destino` como estaba.
+#[cfg(target_os = "linux")]
+fn reemplazar_appimage(archivo: &Path, destino: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some(carpeta) = destino.parent() else {
+        return false;
+    };
+    let temporal = carpeta.join(".retroly.appimage.nuevo");
+    if std::fs::copy(archivo, &temporal).is_ok() {
+        let _ = std::fs::set_permissions(&temporal, std::fs::Permissions::from_mode(0o755));
+        if std::fs::rename(&temporal, destino).is_ok() {
+            return true;
+        }
+        let _ = std::fs::remove_file(&temporal);
+    }
+    false
 }
 
 /// Nombre libre en una carpeta para no sobrescribir un archivo existente
@@ -195,10 +206,8 @@ mod pruebas {
     #[cfg(target_os = "linux")]
     #[test]
     fn no_sobrescribe_una_descarga_existente() {
-        let carpeta = std::env::temp_dir().join(format!(
-            "retroly-prueba-descargas-{}",
-            std::process::id()
-        ));
+        let carpeta =
+            std::env::temp_dir().join(format!("retroly-prueba-descargas-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&carpeta);
         std::fs::create_dir_all(&carpeta).unwrap();
         let nombre = Path::new("retroly.appimage");
@@ -224,25 +233,58 @@ mod pruebas {
     #[cfg(windows)]
     #[test]
     fn comando_windows_escapa_comillas_y_espacios() {
-        let archivo = Path::new(r"C:\Users\O'Brien\App Data\retroly.msi");
+        let archivo = Path::new(r"C:\Users\O'Brien\App Data\retroly_0.3.9.exe");
         let exe = Path::new(r"C:\Users\O'Brien\App Data\Retroly.exe");
-        let comando = comando_instalador_windows(archivo, exe, 4321);
+        let log = Path::new(r"C:\Users\O'Brien\App Data\Retroly.log");
+        let comando = comando_instalador_windows(archivo, exe, 4321, Some(log));
         assert!(comando.contains("Wait-Process -Id 4321"));
         assert!(comando.contains(
-            r#"'/i','"C:\Users\O''Brien\App Data\retroly.msi"','/qn','/norestart'"#
+            r"Start-Process 'C:\Users\O''Brien\App Data\retroly_0.3.9.exe' -ArgumentList '/quiet' -Wait -PassThru"
         ));
         assert!(comando.contains(r"Test-Path 'C:\Users\O''Brien\App Data\Retroly.exe'"));
+        assert!(comando.contains(r"Add-Content -Path 'C:\Users\O''Brien\App Data\Retroly.log'"));
     }
 
     #[cfg(windows)]
     #[test]
-    fn comando_windows_usa_quiet_para_el_exe() {
+    fn comando_windows_usa_quiet_y_relanza_si_falla() {
         let archivo = Path::new(r"C:\Cache\retroly_0.3.9.exe");
         let exe = Path::new(r"C:\Users\Ana\Retroly.exe");
-        let comando = comando_instalador_windows(archivo, exe, 77);
+        let comando = comando_instalador_windows(archivo, exe, 77, None);
         assert!(comando.contains(
             r"Start-Process 'C:\Cache\retroly_0.3.9.exe' -ArgumentList '/quiet' -Wait -PassThru"
         ));
+        assert!(comando.contains(
+            "elseif (Test-Path 'C:\\Users\\Ana\\Retroly.exe') { Start-Process 'C:\\Users\\Ana\\Retroly.exe' }"
+        ));
         assert!(!comando.contains("msiexec"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reemplaza_appimage_en_su_sitio_con_permiso_de_ejecucion() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let carpeta =
+            std::env::temp_dir().join(format!("retroly-prueba-appimage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&carpeta);
+        std::fs::create_dir_all(&carpeta).unwrap();
+        let origen = carpeta.join("origen.appimage");
+        let destino = carpeta.join("retroly.appimage");
+        std::fs::write(&origen, b"nuevo").unwrap();
+        std::fs::write(&destino, b"viejo").unwrap();
+
+        assert!(reemplazar_appimage(&origen, &destino));
+        assert_eq!(std::fs::read(&destino).unwrap(), b"nuevo");
+        let modo = std::fs::metadata(&destino).unwrap().permissions().mode();
+        assert!(modo & 0o111 != 0);
+        assert!(!carpeta.join(".retroly.appimage.nuevo").exists());
+
+        assert!(!reemplazar_appimage(
+            &carpeta.join("no-existe.appimage"),
+            &destino
+        ));
+        assert_eq!(std::fs::read(&destino).unwrap(), b"nuevo");
+        let _ = std::fs::remove_dir_all(&carpeta);
     }
 }

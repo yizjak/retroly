@@ -54,6 +54,7 @@ pub const RUTA_ICONO_BUSCAR_WEB: &str = "iconos/buscar_web.svg";
 /// Ideogramas: acompaña al ajuste de idioma de la interfaz.
 pub const RUTA_ICONO_TRADUCIR: &str = "iconos/traducir.svg";
 /// Categorías del sidebar.
+pub const RUTA_ICONO_INICIO: &str = "iconos/inicio.svg";
 pub const RUTA_ICONO_ALBUMES: &str = "iconos/albumes.svg";
 /// Nota musical: todas las canciones de la colección.
 pub const RUTA_ICONO_CANCIONES: &str = "iconos/musica.svg";
@@ -188,6 +189,7 @@ const ICONO_AJUSTES: &[u8] = include_bytes!("../recursos/iconos/ajustes.svg");
 const ICONO_BUSCAR: &[u8] = include_bytes!("../recursos/iconos/buscar.svg");
 const ICONO_BUSCAR_WEB: &[u8] = include_bytes!("../recursos/iconos/buscar_web.svg");
 const ICONO_TRADUCIR: &[u8] = include_bytes!("../recursos/iconos/traducir.svg");
+const ICONO_INICIO: &[u8] = include_bytes!("../recursos/iconos/inicio.svg");
 const ICONO_ALBUMES: &[u8] = include_bytes!("../recursos/iconos/albumes.svg");
 const ICONO_CANCIONES: &[u8] = include_bytes!("../recursos/iconos/musica.svg");
 const ICONO_ARTISTAS: &[u8] = include_bytes!("../recursos/iconos/artistas.svg");
@@ -256,6 +258,7 @@ pub fn cargar(ruta: &str) -> Result<Option<Cow<'static, [u8]>>> {
             RUTA_ICONO_BUSCAR => Some(ICONO_BUSCAR),
             RUTA_ICONO_BUSCAR_WEB => Some(ICONO_BUSCAR_WEB),
             RUTA_ICONO_TRADUCIR => Some(ICONO_TRADUCIR),
+            RUTA_ICONO_INICIO => Some(ICONO_INICIO),
             RUTA_ICONO_ALBUMES => Some(ICONO_ALBUMES),
             RUTA_ICONO_CANCIONES => Some(ICONO_CANCIONES),
             RUTA_ICONO_ARTISTAS => Some(ICONO_ARTISTAS),

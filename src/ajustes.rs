@@ -124,7 +124,10 @@ pub enum MonitorBarra {
     HiloFrecuenciador,
     /// Banda simétrica rellena que crece con la amplitud de la canción.
     OndaAmplitud,
-    /// Indicador clásico de tres puntos.
+    /// Barras de ecualizador; su altura sigue el espectro de frecuencias.
+    BarrasOnda,
+    /// Indicador clásico de tres puntos. Solo aparece forzado en ahorro de
+    /// batería o con movimiento reducido; no es una opción del ciclo.
     Puntitos,
 }
 
@@ -133,15 +136,15 @@ impl MonitorBarra {
     pub fn siguiente(self) -> Self {
         match self {
             Self::HiloFrecuenciador => Self::OndaAmplitud,
-            Self::OndaAmplitud => Self::Puntitos,
-            Self::Puntitos => Self::HiloFrecuenciador,
+            Self::OndaAmplitud => Self::BarrasOnda,
+            Self::BarrasOnda | Self::Puntitos => Self::HiloFrecuenciador,
         }
     }
 
-    /// Animación mostrada: en ahorro de batería se fuerza a los tres puntos
-    /// sin tocar la preferencia guardada.
-    pub fn efectivo(self, ahorro_bateria: bool) -> Self {
-        if ahorro_bateria {
+    /// Animación mostrada: en ahorro de batería o con movimiento reducido se
+    /// fuerza a los tres puntos sin tocar la preferencia guardada.
+    pub fn efectivo(self, ahorro_bateria: bool, reduce_motion: bool) -> Self {
+        if ahorro_bateria || reduce_motion {
             Self::Puntitos
         } else {
             self
@@ -153,8 +156,10 @@ impl MonitorBarra {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CategoriaColeccion {
-    /// Cuadrícula de álbumes.
+    /// Página de inicio con favoritos y selecciones.
     #[default]
+    Inicio,
+    /// Cuadrícula de álbumes.
     Albumes,
     /// Todas las canciones de la colección.
     Canciones,
@@ -172,35 +177,37 @@ impl CategoriaColeccion {
     /// Etiqueta visible en el sidebar y en las opciones de ajustes.
     pub fn etiqueta(self) -> &'static str {
         texto(match self {
+            Self::Inicio => Clave::CategoriaInicio,
             Self::Albumes => Clave::CategoriaAlbumes,
             Self::Canciones => Clave::CategoriaCanciones,
             Self::Artistas => Clave::CategoriaArtistas,
             Self::Favoritos => Clave::CategoriaFavoritos,
             Self::Listas => Clave::CategoriaListas,
+            // Legado: la cola ya no se muestra como categoría.
             Self::ColaActual => Clave::CategoriaCola,
         })
     }
 
-    /// Categoría siguiente en el ciclo del sidebar (`Ctrl+Tab`): después de la
-    /// cola vuelve a Álbumes.
+    /// Categoría siguiente en el ciclo del sidebar (`Ctrl+Tab`).
     pub fn siguiente(self) -> Self {
         match self {
+            Self::Inicio => Self::Albumes,
             Self::Albumes => Self::Canciones,
             Self::Canciones => Self::Artistas,
             Self::Artistas => Self::Favoritos,
             Self::Favoritos => Self::Listas,
-            Self::Listas => Self::ColaActual,
-            Self::ColaActual => Self::Albumes,
+            Self::Listas => Self::Inicio,
+            Self::ColaActual => Self::Inicio,
         }
     }
 
     /// Normaliza el valor que puede persistirse como categoría inicial.
     ///
-    /// La Cola actual es navegación, no un punto de arranque válido en el
-    /// desplegable, así que los configs antiguos vuelven a `Álbumes`.
+    /// La antigua Cola ya no es una categoría, así que los configs antiguos
+    /// vuelven a `Álbumes`.
     pub fn como_inicial(self) -> Self {
         match self {
-            Self::ColaActual => Self::Albumes,
+            Self::ColaActual => Self::Inicio,
             otra => otra,
         }
     }
@@ -560,6 +567,9 @@ pub struct Ajustes {
     /// Resplandor de vúmetro detrás del panel de la casetera.
     #[serde(default = "efecto_resplandor_por_defecto")]
     pub efecto_resplandor: bool,
+    /// Muestra el monitor de ondas en la barra y la casetera.
+    #[serde(default = "movimiento_sonidos_por_defecto")]
+    pub movimiento_sonidos: bool,
     /// La vista inmersiva muestra el casete suelto (2.5D) en vez de la
     /// casetera que lo aloja.
     ///
@@ -576,6 +586,10 @@ pub struct Ajustes {
     /// Volumen maestro de la sesión anterior (`0.0` a `1.0`).
     #[serde(default = "volumen_por_defecto")]
     pub volumen: f32,
+    /// Identificador estable (`cpal::DeviceId`) del dispositivo de salida
+    /// preferido por el usuario. Si no está disponible se usa otro.
+    #[serde(default)]
+    pub salida_audio: Option<String>,
     /// Tamaño dejado por el usuario para la ventana principal (ancho y alto en
     /// píxeles lógicos). `None` usa el tamaño por defecto.
     #[serde(default)]
@@ -682,6 +696,10 @@ fn efecto_resplandor_por_defecto() -> bool {
     true
 }
 
+fn movimiento_sonidos_por_defecto() -> bool {
+    true
+}
+
 fn volumen_por_defecto() -> f32 {
     1.0
 }
@@ -718,10 +736,12 @@ impl Default for Ajustes {
             monitor_barra: MonitorBarra::default(),
             onda_barra_legado: None,
             efecto_resplandor: efecto_resplandor_por_defecto(),
+            movimiento_sonidos: movimiento_sonidos_por_defecto(),
             casete_clasico: false,
             pestana_letras: PestanaLetras::default(),
             letras_visibles: false,
             volumen: volumen_por_defecto(),
+            salida_audio: None,
             tamano_ventana: None,
             ventana_posicion: None,
             ventana_pantalla: None,
@@ -824,16 +844,22 @@ impl Ajustes {
         )
     }
 
-    /// Pasa el antiguo `onda_barra` binario a `monitor_barra`: apagado vuelve
-    /// a los puntitos; encendido conserva el valor por defecto (hilo).
+    /// Migra el antiguo `onda_barra` binario: apagado desactiva el monitor de
+    /// ondas; encendido conserva el valor por defecto (hilo). El antiguo estado
+    /// `puntitos`, ya no elegible, vuelve a `hilo_frecuenciador`.
     fn migrar_monitor_legado(&mut self) -> bool {
-        let Some(activo) = self.onda_barra_legado.take() else {
-            return false;
-        };
-        if !activo {
-            self.monitor_barra = MonitorBarra::Puntitos;
+        let mut cambio = false;
+        if let Some(activo) = self.onda_barra_legado.take() {
+            if !activo {
+                self.movimiento_sonidos = false;
+            }
+            cambio = true;
         }
-        true
+        if self.monitor_barra == MonitorBarra::Puntitos {
+            self.monitor_barra = MonitorBarra::HiloFrecuenciador;
+            cambio = true;
+        }
+        cambio
     }
 
     /// Pasa el antiguo campo `colores` a los interruptores y lo descarta.
@@ -1047,33 +1073,52 @@ mod pruebas {
             MonitorBarra::HiloFrecuenciador.siguiente(),
             MonitorBarra::OndaAmplitud
         );
-        assert_eq!(MonitorBarra::OndaAmplitud.siguiente(), MonitorBarra::Puntitos);
+        assert_eq!(
+            MonitorBarra::OndaAmplitud.siguiente(),
+            MonitorBarra::BarrasOnda
+        );
+        assert_eq!(
+            MonitorBarra::BarrasOnda.siguiente(),
+            MonitorBarra::HiloFrecuenciador
+        );
         assert_eq!(
             MonitorBarra::Puntitos.siguiente(),
             MonitorBarra::HiloFrecuenciador
         );
         assert_eq!(
-            MonitorBarra::HiloFrecuenciador.efectivo(true),
+            MonitorBarra::HiloFrecuenciador.efectivo(true, false),
             MonitorBarra::Puntitos
         );
         assert_eq!(
-            MonitorBarra::OndaAmplitud.efectivo(false),
+            MonitorBarra::BarrasOnda.efectivo(false, true),
+            MonitorBarra::Puntitos
+        );
+        assert_eq!(
+            MonitorBarra::OndaAmplitud.efectivo(false, false),
             MonitorBarra::OndaAmplitud
         );
 
         let mut apagado: Ajustes =
             serde_json::from_str(r#"{"onda_barra":false}"#).expect("lee config antiguo");
         assert!(apagado.migrar_monitor_legado());
-        assert_eq!(apagado.monitor_barra, MonitorBarra::Puntitos);
+        assert!(!apagado.movimiento_sonidos);
+        assert_eq!(apagado.monitor_barra, MonitorBarra::HiloFrecuenciador);
 
         let mut encendido: Ajustes =
             serde_json::from_str(r#"{"onda_barra":true}"#).expect("lee config antiguo");
         assert!(encendido.migrar_monitor_legado());
+        assert!(encendido.movimiento_sonidos);
         assert_eq!(encendido.monitor_barra, MonitorBarra::HiloFrecuenciador);
+
+        let mut puntitos: Ajustes =
+            serde_json::from_str(r#"{"monitor_barra":"puntitos"}"#).expect("lee config antiguo");
+        assert!(puntitos.migrar_monitor_legado());
+        assert_eq!(puntitos.monitor_barra, MonitorBarra::HiloFrecuenciador);
 
         let json = serde_json::to_string(&encendido).expect("serializa los ajustes");
         assert!(json.contains("\"monitor_barra\":\"hilo_frecuenciador\""));
         assert!(!json.contains("\"onda_barra\""));
+        assert!(json.contains("\"movimiento_sonidos\":true"));
     }
 
     #[test]

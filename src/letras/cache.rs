@@ -95,15 +95,13 @@ pub fn leer(clave: &str) -> Option<Vec<ResultadoBusqueda>> {
 
     let mut resultados = entrada.resultados;
     // Las entradas antiguas pueden no traer el `♪` de introducción ni haber
-    // limpiado las marcas inline de una letra sincronizada.
+    // limpiado las marcas inline o las etiquetas de voz de una letra.
     for resultado in &mut resultados {
         if resultado.letra.sincronia == Sincronia::Linea {
             lrc::preparar_entrada(&mut resultado.letra.lineas);
         }
         for linea in &mut resultado.letra.lineas {
-            if linea.texto.contains('<') {
-                linea.texto = lrc::limpiar_marcas(&linea.texto);
-            }
+            linea.texto = lrc::limpiar_marcas(&linea.texto);
         }
     }
 
@@ -301,7 +299,13 @@ fn escribir_atomico(ruta: &Path, contenido: &[u8]) -> bool {
         return false;
     }
 
-    let temporal = ruta.with_extension("tmp");
+    static SECUENCIA_TEMPORAL: AtomicU64 = AtomicU64::new(0);
+    let secuencia = SECUENCIA_TEMPORAL.fetch_add(1, Ordering::Relaxed);
+    let temporal = ruta.with_extension(format!(
+        "{}.{}.tmp",
+        std::process::id(),
+        secuencia
+    ));
 
     if let Err(error) = std::fs::write(&temporal, contenido) {
         let _ = std::fs::remove_file(&temporal);

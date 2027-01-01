@@ -4,7 +4,6 @@
 use crate::tema::{TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_S};
 use std::path::PathBuf;
-use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
@@ -15,11 +14,11 @@ use gpui::{
 use crate::comps::tokens::{a_diseno, px};
 
 use crate::comps::interaccion::Marquesina;
-use crate::comps::overlays::{CajaDespliegue, EsquinaDespliegue, panel_desplegable};
-use crate::comps::scroll::RuedaSuave;
-use crate::comps::tokens::{
-    MS_CIERRE_MENU, MS_MARGEN_CIERRE_MENU, SEPARACION_ICONO_TEXTO, familia_ui, sombra_menu,
+use crate::comps::overlays::{
+    CajaDespliegue, EsquinaDespliegue, espera_cierre_menu, panel_desplegable,
 };
+use crate::comps::scroll::RuedaSuave;
+use crate::comps::tokens::{SEPARACION_ICONO_TEXTO, familia_ui, sombra_menu};
 use crate::paleta_album::PaletaAlbum;
 use crate::tema::{ICONO_M, anillo_foco};
 use crate::ui::raiz::Raiz;
@@ -30,7 +29,8 @@ use crate::recursos::{
     RUTA_ICONO_ELIMINAR, RUTA_ICONO_EXPORTAR, RUTA_ICONO_FAVORITO_LLENO, RUTA_ICONO_FAVORITOS,
     RUTA_ICONO_IMPORTAR, RUTA_ICONO_LISTA_REP, RUTA_ICONO_MAS,
     RUTA_ICONO_PLAY,
-    RUTA_ICONO_QUITAR, RUTA_ICONO_SELECCION_MULTIPLE, RUTA_ICONO_SIGUIENTE,
+    RUTA_ICONO_QUITAR, RUTA_ICONO_SELECCIONAR, RUTA_ICONO_SELECCIONAR_LLENO,
+    RUTA_ICONO_SELECCION_MULTIPLE, RUTA_ICONO_SIGUIENTE, RUTA_ICONO_VOLUMEN,
 };
 
 /// Alto de una fila de menú.
@@ -62,6 +62,7 @@ pub(super) enum Submenu {
     Ninguno,
     Listas,
     Cola,
+    Salida,
 }
 
 /// Colores del menú de pista: los de la interfaz o, con la vista inmersiva
@@ -141,6 +142,8 @@ enum AccionMenu {
     ColaAlFinal,
     ColaDespuesActual,
     ReproducirNuevaCola,
+    Salida,
+    SalidaDispositivo(String),
     BorrarAlbum,
 }
 
@@ -212,6 +215,9 @@ impl Raiz {
         self.scroll_menu.set_offset(Point::default());
         self.scroll_submenu_listas.set_offset(Point::default());
         self.scroll_submenu_cola.set_offset(Point::default());
+        if origen == OrigenCancion::Reproductor {
+            self.dispositivos_salida = crate::play::motor::dispositivos_salida();
+        }
         let colores = self.colores_menu_cancion(origen, cx);
         self.menu_cancion = Some(MenuCancion {
             ruta,
@@ -245,8 +251,16 @@ impl Raiz {
         posicion: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let Some(ambito) = self.ambito_seleccion_actual() else {
-            return;
+        let ambito = if self.buscador_abierto
+            && self.seleccion_lista.as_ref().is_some_and(|seleccion| {
+                seleccion.ambito == crate::ui::seleccion::Ambito::Resultados
+            }) {
+            crate::ui::seleccion::Ambito::Resultados
+        } else {
+            let Some(ambito) = self.ambito_seleccion_actual() else {
+                return;
+            };
+            ambito
         };
         let Some(seleccion) = self
             .seleccion_lista
@@ -312,12 +326,9 @@ impl Raiz {
     }
 
     fn menu_cancion_cerrando_animacion(&mut self, generacion: u64, cx: &mut Context<Self>) {
+        let espera = espera_cierre_menu(cx.reduce_motion());
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(
-                    MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
-                ))
-                .await;
+            cx.background_executor().timer(espera).await;
             this.update(cx, |this, cx| {
                 if this.generacion_menu_cancion == generacion
                     && this
@@ -392,6 +403,7 @@ impl Raiz {
             Submenu::Ninguno => self.items_menu_principal(&menu).len(),
             Submenu::Listas => self.items_submenu_listas(&menu).len(),
             Submenu::Cola => self.items_submenu_cola(&menu).len(),
+            Submenu::Salida => self.items_submenu_salida(&menu).len(),
         };
         let (actual, siguiente) = match menu.submenu {
             Submenu::Ninguno => (
@@ -469,6 +481,9 @@ impl Raiz {
                 AccionMenu::AnadirCola => {
                     self.abrir_submenu_menu(Submenu::Cola, indice, cx)
                 }
+                AccionMenu::Salida => {
+                    self.abrir_submenu_menu(Submenu::Salida, indice, cx)
+                }
                 _ => {}
             }
         } else {
@@ -497,6 +512,12 @@ impl Raiz {
             }
             Submenu::Cola => {
                 let items = self.items_submenu_cola(&menu);
+                if let Some(item) = items.get(indice).cloned() {
+                    self.ejecutar_accion_menu(item.accion, &menu, window, cx);
+                }
+            }
+            Submenu::Salida => {
+                let items = self.items_submenu_salida(&menu);
                 if let Some(item) = items.get(indice).cloned() {
                     self.ejecutar_accion_menu(item.accion, &menu, window, cx);
                 }
@@ -603,6 +624,7 @@ impl Raiz {
             Submenu::Ninguno => self.items_menu_album(&menu).len(),
             Submenu::Listas => self.items_submenu_listas_album(&menu).len(),
             Submenu::Cola => self.items_submenu_cola_album(&menu).len(),
+            Submenu::Salida => 0,
         };
         let (actual, siguiente) = match menu.submenu {
             Submenu::Ninguno => (menu.foco, mover_indice(menu.foco, total, delta)),
@@ -693,7 +715,9 @@ impl Raiz {
                     self.ejecutar_accion_submenu_album(item.accion, &menu, window, cx);
                 }
             }
-            Submenu::Ninguno => self.activar_item_menu_album(indice, window, cx),
+            Submenu::Ninguno | Submenu::Salida => {
+                self.activar_item_menu_album(indice, window, cx)
+            }
         }
     }
 
@@ -915,9 +939,7 @@ impl Raiz {
 
         let compacto = menu.origen == OrigenCancion::Reproductor;
         let favorito = self.es_favorito(&menu.ruta);
-        let con_seleccionar = !compacto
-            && self.ambito_seleccion_actual().is_some()
-            && !self.busqueda_activa();
+        let con_seleccionar = !compacto && self.ambito_seleccion_actual().is_some();
         if con_seleccionar {
             items.push(ItemMenu {
                 accion: AccionMenu::Seleccionar,
@@ -999,6 +1021,17 @@ impl Raiz {
                 color: tenue,
                 color_hover: acento_c,
                 con_submenu: false,
+                divisor_antes: false,
+            });
+        }
+        if compacto {
+            items.push(ItemMenu {
+                accion: AccionMenu::Salida,
+                icono: RUTA_ICONO_VOLUMEN,
+                etiqueta: cadena(Clave::MenuSalida).into(),
+                color: tenue,
+                color_hover: acento_c,
+                con_submenu: true,
                 divisor_antes: false,
             });
         }
@@ -1211,6 +1244,31 @@ impl Raiz {
         self.items_submenu_cola_para(&rutas, self.colores_menu_interfaz())
     }
 
+    fn items_submenu_salida(&self, menu: &MenuCancion) -> Vec<ItemMenu> {
+        let activa = self.motor.as_ref().map(|motor| motor.salida().id);
+        let tenue = menu.colores.tenue;
+        let acento = menu.colores.acento;
+        self.dispositivos_salida
+            .iter()
+            .map(|dispositivo| {
+                let actual = activa.as_deref() == Some(dispositivo.id.as_str());
+                ItemMenu {
+                    accion: AccionMenu::SalidaDispositivo(dispositivo.id.clone()),
+                    icono: if actual {
+                        RUTA_ICONO_SELECCIONAR_LLENO
+                    } else {
+                        RUTA_ICONO_SELECCIONAR
+                    },
+                    etiqueta: dispositivo.nombre.clone().into(),
+                    color: if actual { acento } else { tenue },
+                    color_hover: acento,
+                    con_submenu: false,
+                    divisor_antes: false,
+                }
+            })
+            .collect()
+    }
+
     fn ejecutar_accion_submenu_album(
         &mut self,
         accion: AccionMenu,
@@ -1404,8 +1462,13 @@ impl Raiz {
                 self.mostrar_aviso(cadena(Clave::AvisoHecho), false, cx);
                 cx.notify();
             }
+            AccionMenu::SalidaDispositivo(id) => {
+                self.cerrar_menu_cancion(cx);
+                self.elegir_salida_audio(id, cx);
+            }
             AccionMenu::AnadirLista
             | AccionMenu::AnadirCola
+            | AccionMenu::Salida
             | AccionMenu::BorrarAlbum => {}
         }
     }
@@ -1660,8 +1723,10 @@ impl Raiz {
                         {
                             return;
                         }
-                        if submenu_abierto == Submenu::Cola
-                            && cola_handle.bounds().contains(&pos)
+                        if matches!(
+                            submenu_abierto,
+                            Submenu::Cola | Submenu::Salida
+                        ) && cola_handle.bounds().contains(&pos)
                         {
                             return;
                         }
@@ -1693,8 +1758,35 @@ impl Raiz {
             ));
         } else if menu.submenu == Submenu::Cola {
             let items = self.items_submenu_cola(&menu);
-            raiz = raiz.child(self.render_submenu_cola(
+            raiz = raiz.child(self.render_submenu_items(
+                "submenu_cola",
+                cadena(Clave::MenuAnadirCola).into(),
                 items,
+                None,
+                menu.submenu_hover,
+                menu.submenu_foco,
+                self.generacion_submenu_menu,
+                false,
+                ANCHO_MENU,
+                izquierda,
+                arriba,
+                ancho_px,
+                alto_px,
+                colores,
+                window,
+                cx,
+            ));
+        } else if menu.submenu == Submenu::Salida {
+            let items = self.items_submenu_salida(&menu);
+            let vacio: Option<SharedString> = self
+                .dispositivos_salida
+                .is_empty()
+                .then(|| cadena(Clave::MenuSinSalida).into());
+            raiz = raiz.child(self.render_submenu_items(
+                "submenu_salida",
+                cadena(Clave::MenuSalida).into(),
+                items,
+                vacio,
                 menu.submenu_hover,
                 menu.submenu_foco,
                 self.generacion_submenu_menu,
@@ -1933,9 +2025,12 @@ impl Raiz {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn render_submenu_cola(
+    fn render_submenu_items(
         &mut self,
+        id: &'static str,
+        titulo: SharedString,
         items: Vec<ItemMenu>,
+        vacio: Option<SharedString>,
         submenu_hover: Option<usize>,
         submenu_foco: Option<usize>,
         generacion: u64,
@@ -1949,6 +2044,7 @@ impl Raiz {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        const MAX_VISIBLES: usize = 8;
         let tenue = colores.tenue;
         let borde_c = colores.borde;
         let fondo_panel = colores.panel;
@@ -1960,11 +2056,14 @@ impl Raiz {
         } else {
             (izquierda - ancho_sub - 6.0).max(MARGEN_MENU)
         };
-        let alto = alto_menu(items.len(), false).max(ALTO_ITEM_MENU);
+        let visibles = items.len().clamp(1, MAX_VISIBLES);
+        let alto = alto_menu(1 + visibles, false)
+            + if vacio.is_some() { 28.0 } else { 0.0 };
         let arriba_sub = arriba.min(alto_px - alto - MARGEN_MENU).max(MARGEN_MENU);
+        let alto_lista = visibles as f32 * ALTO_ITEM_MENU;
 
         let mut contenido = div()
-            .id("submenu_cola")
+            .id(SharedString::from(id))
             .flex()
             .flex_col()
             .flex_shrink_0()
@@ -1979,7 +2078,8 @@ impl Raiz {
                     .text_size(px(TEXTO_S))
                     .text_color(tenue)
                     .font_family(familia_ui())
-                    .child(cadena(Clave::MenuAnadirCola)),
+                    .truncate()
+                    .child(titulo),
             )
             .child(div().h(px(1.0)).mx(px(ESPACIO_S)).mb(px(ESPACIO_S)).bg(borde_c));
         let mut lista_items = div().flex().flex_col().w_full();
@@ -1987,10 +2087,10 @@ impl Raiz {
             let activo = submenu_hover == Some(indice) || submenu_foco == Some(indice);
             let enfocado = self.modo_teclado && submenu_foco == Some(indice);
             lista_items = lista_items.child(item_menu_visual(
-                SharedString::from(format!("submenu_cola_item_{indice}")),
+                SharedString::from(format!("{id}_item_{indice}")),
                 item.icono,
                 item.etiqueta.clone(),
-                item.color,
+                if activo { item.color_hover } else { item.color },
                 activo,
                 enfocado,
                 false,
@@ -2022,7 +2122,44 @@ impl Raiz {
                 },
             ));
         }
-        contenido = contenido.child(lista_items);
+        let scroll = self.scroll_submenu_cola.clone();
+        let scroll_rueda = self.scroll_submenu_cola.clone();
+        contenido = contenido.child(
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .min_h(px(0.0))
+                .w_full()
+                .max_h(px(alto_lista))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{id}_items")))
+                        .flex()
+                        .flex_col()
+                        .min_h(px(0.0))
+                        .w_full()
+                        .max_h(px(alto_lista))
+                        .overflow_y_scroll()
+                        .track_scroll(&scroll)
+                        .child(lista_items),
+                )
+                .child(RuedaSuave::nueva(
+                    SharedString::from(format!("rueda_{id}")),
+                    scroll_rueda,
+                )),
+        );
+        if let Some(vacio) = vacio {
+            contenido = contenido.child(
+                div()
+                    .px(px(ESPACIO_S))
+                    .py(px(ESPACIO_S))
+                    .text_size(px(TEXTO_S))
+                    .text_color(tenue)
+                    .font_family(familia_ui())
+                    .child(vacio),
+            );
+        }
         let panel = div()
             .occlude()
             .absolute()
@@ -2036,8 +2173,8 @@ impl Raiz {
             .child(contenido);
         panel_desplegable(
             panel,
-            "submenu_cola_anim",
-            "submenu_cola",
+            SharedString::from(format!("{id}_anim")),
+            SharedString::from(id),
             generacion,
             false,
             CajaDespliegue {
@@ -2100,12 +2237,9 @@ impl Raiz {
                 menu.submenu = Submenu::Ninguno;
                 menu.submenu_padre = None;
             }
+            let espera = espera_cierre_menu(cx.reduce_motion());
             cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(
-                        MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
-                    ))
-                    .await;
+                cx.background_executor().timer(espera).await;
                 this.update(cx, |this, cx| {
                     if this.generacion_menu_album == generacion
                         && this
@@ -2318,8 +2452,10 @@ impl Raiz {
                         {
                             return;
                         }
-                        if submenu_abierto == Submenu::Cola
-                            && cola_handle.bounds().contains(&pos)
+                        if matches!(
+                            submenu_abierto,
+                            Submenu::Cola | Submenu::Salida
+                        ) && cola_handle.bounds().contains(&pos)
                         {
                             return;
                         }
@@ -2351,8 +2487,11 @@ impl Raiz {
             ));
         } else if menu.submenu == Submenu::Cola {
             let items = self.items_submenu_cola_album(&menu);
-            raiz = raiz.child(self.render_submenu_cola(
+            raiz = raiz.child(self.render_submenu_items(
+                "submenu_cola",
+                cadena(Clave::MenuAnadirCola).into(),
                 items,
+                None,
                 menu.submenu_hover,
                 menu.submenu_foco,
                 self.generacion_submenu_menu,
@@ -2408,12 +2547,9 @@ impl Raiz {
             if let Some(menu) = self.menu_lista.as_mut() {
                 menu.cerrando = true;
             }
+            let espera = espera_cierre_menu(cx.reduce_motion());
             cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(
-                        MS_CIERRE_MENU + MS_MARGEN_CIERRE_MENU,
-                    ))
-                    .await;
+                cx.background_executor().timer(espera).await;
                 this.update(cx, |this, cx| {
                     if this.generacion_menu_lista == generacion
                         && this

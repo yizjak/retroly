@@ -8,6 +8,8 @@ use crate::coleccion::models::Pista;
 pub struct Cola {
     pistas: Vec<Pista>,
     indice: Option<usize>,
+    /// Cambia con cada mutación para invalidar cachés de la cola en la UI.
+    version: u64,
 }
 
 impl Default for Cola {
@@ -15,6 +17,7 @@ impl Default for Cola {
         Self {
             pistas: Vec::new(),
             indice: None,
+            version: 0,
         }
     }
 }
@@ -25,6 +28,7 @@ impl Cola {
         Self {
             indice: if pistas.is_empty() { None } else { Some(0) },
             pistas,
+            version: 1,
         }
     }
 
@@ -36,13 +40,24 @@ impl Cola {
         Self {
             indice: if pistas.is_empty() { None } else { Some(0) },
             pistas,
+            version: 1,
         }
+    }
+
+    /// Versión de la cola para invalidar listados cacheados.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    fn marcar(&mut self) {
+        self.version = self.version.wrapping_add(1);
     }
 
     /// Salta a una pista concreta de la cola.
     pub fn ir_a(&mut self, indice: usize) {
-        if indice < self.pistas.len() {
+        if indice < self.pistas.len() && self.indice != Some(indice) {
             self.indice = Some(indice);
+            self.marcar();
         }
     }
 
@@ -71,6 +86,7 @@ impl Cola {
             });
         }
 
+        self.marcar();
         true
     }
 
@@ -86,10 +102,15 @@ impl Cola {
 
     /// Sustituye las entradas de una pista por su versión recién leída.
     pub fn actualizar_pista(&mut self, pista: &Pista) {
+        let mut cambio = false;
         for existente in &mut self.pistas {
             if existente.ruta == pista.ruta {
                 *existente = pista.clone();
+                cambio = true;
             }
+        }
+        if cambio {
+            self.marcar();
         }
     }
 
@@ -107,6 +128,7 @@ impl Cola {
             0
         };
         self.indice = Some(siguiente);
+        self.marcar();
         self.actual()
     }
 
@@ -134,22 +156,28 @@ impl Cola {
     ) -> bool {
         let mut era_actual = false;
         let mut indice = 0;
+        let mut cambio = false;
 
         while indice < self.pistas.len() {
             let pista = &self.pistas[indice];
 
             if !conservar(pista) {
                 era_actual |= self.quitar(indice);
+                cambio = true;
                 continue;
             }
 
             if let Some(actualizada) = buscar(pista) {
                 self.pistas[indice] = actualizada;
+                cambio = true;
             }
 
             indice += 1;
         }
 
+        if cambio {
+            self.marcar();
+        }
         era_actual
     }
 
@@ -176,6 +204,7 @@ impl Cola {
             }
         }
 
+        self.marcar();
         era_actual
     }
 
@@ -222,6 +251,7 @@ impl Cola {
         for (posicion, pista) in nuevas.into_iter().enumerate() {
             self.pistas.insert(destino + posicion, pista);
         }
+        self.marcar();
 
         cantidad
     }
@@ -235,6 +265,7 @@ impl Cola {
             self.pistas.len().saturating_sub(1)
         };
         self.indice = Some(anterior);
+        self.marcar();
         self.actual()
     }
 }

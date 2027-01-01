@@ -516,6 +516,14 @@ impl Raiz {
         let cerrando = form.cerrando;
         let generacion = form.generacion;
         let enfocado = input.read(cx).focus_handle(cx).is_focused(window);
+        let id = SharedString::from(format!("formulario_lista_{generacion}"));
+        let escala = crate::comps::overlays::escala_animacion_modal(
+            id.clone(),
+            cerrando,
+            window,
+            cx,
+        );
+        crate::tema::con_escala_uniforme(escala, || {
         let paleta = self.paleta_modal(cx);
         let acento = color(paleta.acento);
         let borde_c = color(borde());
@@ -752,16 +760,11 @@ impl Raiz {
             )
             .child(acciones_modal().child(cancelar).child(guardar));
 
-        let overlay = modal_animado(
-            SharedString::from(format!("formulario_lista_{generacion}")),
-            cerrando,
-            panel,
-            window,
-            cx,
-        );
+        let overlay = modal_animado(id, cerrando, panel, window, cx);
         // Devolver el foco al campo al abrir (el modal no se remonta).
         let _ = foco_cambiar;
         Some(overlay.into_any_element())
+        })
     }
 }
 

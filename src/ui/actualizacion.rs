@@ -209,7 +209,7 @@ impl Raiz {
                 .background_spawn(async {
                     // La marca se guarda también si falla: un fallo cuenta
                     // como intento y no se reintenta en bucle.
-                    let _ = crate::actualizacion::marcar_chequeo();
+                    crate::actualizacion::marcar_chequeo();
                     crate::actualizacion::comprobar()
                 })
                 .await;
@@ -456,6 +456,14 @@ impl Raiz {
                 modal.scroll.clone(),
             )
         };
+        let id = SharedString::from(format!("actualizado_{generacion}"));
+        let escala = crate::comps::overlays::escala_animacion_modal(
+            id.clone(),
+            cerrando,
+            window,
+            cx,
+        );
+        crate::tema::con_escala_uniforme(escala, || {
 
         let paleta = self.paleta_modal(cx);
         let acento = color(paleta.acento);
@@ -608,15 +616,10 @@ impl Raiz {
             );
 
         Some(
-            crate::comps::overlays::modal_animado(
-                SharedString::from(format!("actualizado_{generacion}")),
-                cerrando,
-                panel,
-                window,
-                cx,
-            )
-            .into_any_element(),
+            crate::comps::overlays::modal_animado(id, cerrando, panel, window, cx)
+                .into_any_element(),
         )
+        })
     }
 }
 

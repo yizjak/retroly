@@ -3,6 +3,7 @@
 use crate::tema::{TEXTO_KARAOKE, TEXTO_KARAOKE_ACTIVO, TEXTO_S, TEXTO_M};
 use crate::tema::{ESPACIO_L, ESPACIO_M, ESPACIO_S};
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -76,10 +77,60 @@ pub(crate) struct EstadoLetras {
     pub desde_cache: bool,
 }
 
+/// Líneas visibles de la pestaña activa, cacheadas para no clonar ni
+/// reinterpretar la letra en cada repintado.
+#[derive(Clone, PartialEq, Eq)]
+enum ClaveVistaLetras {
+    Archivo(PathBuf),
+    Sincronizadas { generacion: u64, id: Option<u64> },
+}
+
+#[derive(Clone)]
+pub(crate) struct VistaLetras {
+    clave: ClaveVistaLetras,
+    pub(crate) lineas: Rc<Vec<LineaLetra>>,
+    textos: Rc<Vec<SharedString>>,
+    pub(crate) sincronizada: bool,
+    pub(crate) letra_id: Option<u64>,
+}
+
+impl VistaLetras {
+    fn con_lineas(
+        clave: ClaveVistaLetras,
+        lineas: Vec<LineaLetra>,
+        sincronizada: bool,
+        letra_id: Option<u64>,
+    ) -> Self {
+        let textos = Rc::new(
+            lineas
+                .iter()
+                .map(|linea| SharedString::from(linea.texto.clone()))
+                .collect(),
+        );
+        Self {
+            clave,
+            lineas: Rc::new(lineas),
+            textos,
+            sincronizada,
+            letra_id,
+        }
+    }
+
+    fn vacia(clave: ClaveVistaLetras) -> Self {
+        Self {
+            clave,
+            lineas: Rc::new(Vec::new()),
+            textos: Rc::new(Vec::new()),
+            sincronizada: false,
+            letra_id: None,
+        }
+    }
+}
+
 /// Estado del modal de elección de letras.
 pub(crate) struct ElegirLetra {
     pub input: Entity<InputState>,
-    pub seleccion: Option<usize>,
+    pub seleccion: Option<u64>,
     pub lista_activa: bool,
     pub cursor: Option<usize>,
     pub bounds_resultados: Rc<RefCell<Vec<gpui::Bounds<gpui::Pixels>>>>,
@@ -211,17 +262,13 @@ impl Raiz {
         self.letras_pista = ruta;
         self.letras_generacion = self.letras_generacion.wrapping_add(1);
         self.letras_estado = EstadoLetras::default();
-        self.letras_pausa_seguir = false;
-        self.letras_pausa_hasta = None;
-        self.letras_offset_auto = Point::default();
-        self.letras_offset_esperado = None;
-        self.letras_cursor = None;
-        self.letras_animando = false;
+        self.limpiar_seguimiento_letras();
         self.scroll_letra_archivo
             .set_offset(Point::new(px(0.0), px(0.0)));
         self.scroll_letra_sinc
             .set_offset(Point::new(px(0.0), px(0.0)));
         self.letra_archivo_cache = None;
+        self.letras_vista = None;
         if self.estado_pantalla != crate::ui::reproductor::pantalla_completa::EstadoPantalla::Cerrada
             && self.letras_visibles
         {
@@ -264,6 +311,11 @@ impl Raiz {
                 consulta = consulta.con_texto(texto);
             }
             _ => consulta.texto_libre = None,
+        }
+        if let Some(modal) = self.modal_elegir_letra.as_mut() {
+            modal.seleccion = None;
+            modal.lista_activa = false;
+            modal.cursor = None;
         }
         self.iniciar_busqueda_letras(consulta, true, cx);
     }
@@ -308,7 +360,8 @@ impl Raiz {
                     desde_cache: true,
                 };
                 self.letras_pausa_seguir = false;
-                self.letras_animando = false;
+                self.letras_cursor = None;
+                self.letras_vista = None;
                 cx.notify();
                 return;
             }
@@ -343,6 +396,7 @@ impl Raiz {
                 if this.letras_generacion != generacion {
                     return;
                 }
+                this.letras_vista = None;
                 let desde_cache = matches!(&respuesta, Respuesta::Cacheado(_));
                 let sin_conexion = matches!(&respuesta, Respuesta::SinConexion);
                 match respuesta {
@@ -356,7 +410,6 @@ impl Raiz {
                         this.letras_estado.seleccion = seleccion;
                         this.letras_estado.desde_cache = desde_cache;
                         this.letras_pausa_seguir = false;
-                        this.letras_animando = false;
                     }
                     Respuesta::Vacio | Respuesta::SinConexion => {
                         if let Some(archivo) = this.resultado_letra_archivo() {
@@ -367,7 +420,6 @@ impl Raiz {
                             this.letras_estado.seleccion = seleccion;
                             this.letras_estado.desde_cache = false;
                             this.letras_pausa_seguir = false;
-                            this.letras_animando = false;
                         } else {
                             this.letras_estado.fase = if sin_conexion {
                                 FaseLetras::SinConexion
@@ -384,17 +436,25 @@ impl Raiz {
         .detach();
     }
 
-    pub(crate) fn alternar_letras(&mut self, cx: &mut Context<Self>) {
+    /// Deja el seguimiento en reposo sin tocar los desplazamientos guardados.
+    fn limpiar_seguimiento_letras(&mut self) {
+        self.letras_pausa_seguir = false;
+        self.letras_pausa_hasta = None;
+        self.letras_offset_auto = Point::default();
+        self.letras_offset_esperado = None;
+        self.letras_cursor = None;
+        self.letras_intentos_centrado = 0;
+        self.letras_indice_activo = None;
+        self.letras_frame_previo = None;
+    }
+
+    pub(crate) fn alternar_letras(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.soltar_velo_casetera();
         self.letras_visibles = !self.letras_visibles;
         self.ajustes.letras_visibles = self.letras_visibles;
         self.persistir_ajustes(cx);
         if self.letras_visibles {
-            self.letras_pausa_seguir = false;
-            self.letras_pausa_hasta = None;
-            self.letras_offset_auto = Point::default();
-            self.letras_offset_esperado = None;
-            self.letras_animando = false;
+            self.limpiar_seguimiento_letras();
             self.scroll_letra_archivo
                 .set_offset(Point::new(px(0.0), px(0.0)));
             self.scroll_letra_sinc
@@ -402,6 +462,19 @@ impl Raiz {
             self.asegurar_letras(cx);
         } else {
             self.modal_elegir_letra = None;
+            let foco_letras = self.foco_tab_sinc.is_focused(window)
+                || self.foco_tab_archivo.is_focused(window)
+                || self.foco_buscar_letras.is_focused(window)
+                || self.foco_letras_scroll.is_focused(window)
+                || self.foco_subir_letras.is_focused(window);
+            if self.modo_teclado && foco_letras {
+                let foco = if self.vista_casete_suelto {
+                    self.foco_etiqueta_casete.clone()
+                } else {
+                    self.foco_casetera.clone()
+                };
+                window.focus(&foco, cx);
+            }
         }
         cx.notify();
     }
@@ -417,12 +490,11 @@ impl Raiz {
         self.pestana_letras = pestana;
         self.ajustes.pestana_letras = pestana;
         self.persistir_ajustes(cx);
-        self.letras_cursor = None;
-        self.letras_pausa_seguir = false;
-        self.letras_pausa_hasta = None;
-        self.letras_offset_auto = Point::default();
-        self.letras_offset_esperado = None;
-        self.letras_animando = false;
+        self.limpiar_seguimiento_letras();
+        self.scroll_letra_archivo
+            .set_offset(Point::new(px(0.0), px(0.0)));
+        self.scroll_letra_sinc
+            .set_offset(Point::new(px(0.0), px(0.0)));
         if pestana == PestanaLetras::Sincronizadas {
             self.asegurar_letras(cx);
         }
@@ -430,19 +502,27 @@ impl Raiz {
     }
 
     pub(crate) fn letra_archivo_actual(&mut self) -> Option<SharedString> {
-        let pista = self.cola.actual()?.clone();
-        let cacheada = self
-            .letra_archivo_cache
-            .as_ref()
-            .is_some_and(|(ruta, _)| ruta == &pista.ruta);
-        if !cacheada {
-            let letra = if pista.tiene_letra {
-                metadata::leer_letra(&pista.ruta).map(SharedString::from)
-            } else {
-                None
-            };
-            self.letra_archivo_cache = Some((pista.ruta, letra));
+        let cacheada = self.cola.actual().is_some_and(|pista| {
+            self.letra_archivo_cache
+                .as_ref()
+                .is_some_and(|(ruta, _)| ruta == &pista.ruta)
+        });
+        if cacheada {
+            return self
+                .letra_archivo_cache
+                .as_ref()
+                .and_then(|(_, letra)| letra.clone());
         }
+        let pista = self.cola.actual()?;
+        let ruta = pista.ruta.clone();
+        let tiene_letra = pista.tiene_letra;
+        let letra = if tiene_letra {
+            metadata::leer_letra(&ruta).map(SharedString::from)
+        } else {
+            None
+        };
+        self.letra_archivo_cache = Some((ruta, letra));
+        self.letras_vista = None;
         self.letra_archivo_cache
             .as_ref()
             .and_then(|(_, letra)| letra.clone())
@@ -450,31 +530,74 @@ impl Raiz {
 
     /// Resultado sintético con la letra sincronizada incrustada en el archivo.
     pub(crate) fn resultado_letra_archivo(&mut self) -> Option<ResultadoBusqueda> {
-        let pista = self.cola.actual()?.clone();
         let texto = self.letra_archivo_actual()?;
-        resultado_archivo(&pista, &texto)
+        let pista = self.cola.actual()?;
+        resultado_archivo(pista, &texto)
     }
 
-    /// Letra visible según la pestaña activa: líneas, si es sincronizada y la
-    /// letra que la respalda.
-    pub(crate) fn letras_visibles_actuales(&mut self) -> (Vec<LineaLetra>, bool, Option<Letra>) {
-        match self.pestana_letras {
-            PestanaLetras::DelArchivo => match self.letra_archivo_actual() {
-                Some(texto) => {
-                    let (lineas, sincronizada) = lineas_de_texto(&texto);
-                    (lineas, sincronizada, None)
-                }
-                None => (Vec::new(), false, None),
+    /// Letra visible según la pestaña activa, con las líneas ya interpretadas
+    /// y cacheadas mientras no cambien la pista, la pestaña ni la selección.
+    pub(crate) fn letras_visibles_actuales(&mut self) -> VistaLetras {
+        let clave = match self.pestana_letras {
+            PestanaLetras::DelArchivo => {
+                let Some(pista) = self.cola.actual() else {
+                    return VistaLetras::vacia(ClaveVistaLetras::Archivo(PathBuf::new()));
+                };
+                ClaveVistaLetras::Archivo(pista.ruta.clone())
+            }
+            PestanaLetras::Sincronizadas => ClaveVistaLetras::Sincronizadas {
+                generacion: self.letras_generacion,
+                id: self.letras_estado.seleccion.as_ref().map(|r| r.letra.id),
             },
-            PestanaLetras::Sincronizadas => self
-                .letras_estado
-                .seleccion
-                .clone()
-                .map(|resultado| {
-                    let sincronizada = resultado.letra.sincronia == Sincronia::Linea;
-                    (resultado.letra.lineas.clone(), sincronizada, Some(resultado.letra))
-                })
-                .unwrap_or_default(),
+        };
+        if let Some(cache) = self.letras_vista.as_ref()
+            && cache.clave == clave
+        {
+            return cache.clone();
+        }
+        let vista = match self.pestana_letras {
+            PestanaLetras::DelArchivo => {
+                let (lineas, sincronizada) = match self.letra_archivo_actual() {
+                    Some(texto) => lineas_de_texto(&texto),
+                    None => (Vec::new(), false),
+                };
+                VistaLetras::con_lineas(clave, lineas, sincronizada, None)
+            }
+            PestanaLetras::Sincronizadas => match self.letras_estado.seleccion.as_ref() {
+                Some(resultado) => VistaLetras::con_lineas(
+                    clave,
+                    resultado.letra.lineas.clone(),
+                    resultado.letra.sincronia == Sincronia::Linea,
+                    Some(resultado.letra.id),
+                ),
+                None => VistaLetras::vacia(clave),
+            },
+        };
+        self.letras_vista = Some(vista.clone());
+        vista
+    }
+
+    /// Dirección del botón de recentrar (`Some(true)` arriba, `Some(false)`
+    /// abajo) cuando la línea activa queda fuera de la vista.
+    pub(crate) fn direccion_recentrar_letras(
+        &self,
+        lineas: &[LineaLetra],
+        sincronizada: bool,
+    ) -> Option<bool> {
+        if !self.letras_pausa_seguir || !sincronizada {
+            return None;
+        }
+        let tiempo_ms = u64::try_from(self.posicion.as_millis()).unwrap_or(0);
+        let indice = indice_linea_activa(lineas, tiempo_ms)?;
+        let rect = *self.letras_medidas.borrow().get(indice)?;
+        let centro = f32::from(rect.origin.y + rect.size.height / 2.0);
+        let vista = self.scroll_letra_sinc.bounds();
+        if centro < f32::from(vista.top()) {
+            Some(true)
+        } else if centro > f32::from(vista.bottom()) {
+            Some(false)
+        } else {
+            None
         }
     }
 
@@ -497,7 +620,7 @@ impl Raiz {
         self.letras_intentos_centrado = 0;
         self.letras_offset_auto = self.scroll_letra_sinc.offset();
         self.letras_offset_esperado = None;
-        self.letras_animando = false;
+        self.letras_cursor = None;
         cx.notify();
     }
 
@@ -509,7 +632,7 @@ impl Raiz {
         self.letras_intentos_centrado = 0;
         self.letras_offset_auto = self.scroll_letra_sinc.offset();
         self.letras_offset_esperado = None;
-        self.letras_animando = false;
+        self.letras_cursor = None;
         cx.notify();
     }
 
@@ -551,16 +674,18 @@ impl Raiz {
         if self.pestana_letras != PestanaLetras::Sincronizadas {
             return false;
         }
-        let (lineas, sincronizada, _) = self.letras_visibles_actuales();
-        if !sincronizada || lineas.is_empty() {
+        let vista = self.letras_visibles_actuales();
+        let lineas = &vista.lineas;
+        if !vista.sincronizada || lineas.is_empty() {
             return false;
         }
         let total = lineas.len();
         let tiempo_ms = u64::try_from(self.posicion.as_millis()).unwrap_or(0);
-        let activa = indice_linea_activa(&lineas, tiempo_ms).unwrap_or(0);
+        let activa = indice_linea_activa(lineas, tiempo_ms).unwrap_or(0);
         let actual = self.letras_cursor.unwrap_or(activa).min(total - 1);
         if clave == "enter" {
-            self.saltar_a_linea_letra(lineas[actual].inicio_ms, cx);
+            let inicio_ms = lineas[actual].inicio_ms;
+            self.saltar_a_linea_letra(inicio_ms, cx);
             return true;
         }
         let Some(nuevo) = mover_cursor_letras(actual, total, clave) else {
@@ -571,7 +696,6 @@ impl Raiz {
         self.letras_pausa_hasta = Some(
             std::time::Instant::now() + Duration::from_millis(MS_PAUSA_MANUAL_LETRAS),
         );
-        self.letras_animando = false;
         self.desplazar_letras_a_linea(nuevo, window);
         cx.notify();
         true
@@ -660,7 +784,11 @@ impl Raiz {
                 PestanaLetras::DelArchivo,
             ));
 
-        let (lineas, sincronizada, letra) = self.letras_visibles_actuales();
+        let vista = self.letras_visibles_actuales();
+        let lineas = vista.lineas;
+        let textos = vista.textos;
+        let sincronizada = vista.sincronizada;
+        let letra_id = vista.letra_id;
         let tiempo_ms = u64::try_from(self.posicion.as_millis()).unwrap_or(0);
         let activa = if sincronizada {
             indice_linea_activa(&lineas, tiempo_ms)
@@ -683,7 +811,7 @@ impl Raiz {
             {
                 self.letras_pausa_seguir = false;
                 self.letras_pausa_hasta = None;
-                self.letras_animando = false;
+                self.letras_cursor = None;
             }
             let actual = self.scroll_letra_sinc.offset();
             let maximo = self.scroll_letra_sinc.max_offset().y;
@@ -702,7 +830,6 @@ impl Raiz {
                 self.letras_pausa_hasta = Some(
                     ahora + Duration::from_millis(MS_PAUSA_MANUAL_LETRAS),
                 );
-                self.letras_animando = false;
             }
             self.letras_offset_auto = actual;
         }
@@ -745,21 +872,14 @@ impl Raiz {
                             let punto = Point::new(offset_actual.x, gpui::px(nuevo));
                             self.scroll_letra_sinc.set_offset(punto);
                             self.letras_offset_esperado = Some(punto);
-                            self.letras_animando = true;
                             if self.reproduciendo || self.letras_intentos_centrado < 60 {
                                 self.letras_intentos_centrado =
                                     self.letras_intentos_centrado.saturating_add(1);
                                 pedir_frame = true;
                             }
-                        } else {
-                            self.letras_animando = false;
                         }
                     }
-                } else {
-                    self.letras_animando = false;
                 }
-            } else {
-                self.letras_animando = false;
             }
             self.letras_frame_previo = Some(ahora);
             if pedir_frame {
@@ -860,7 +980,10 @@ impl Raiz {
                     TEXTO_KARAOKE
                 };
                 let interior = div()
-                    .id(SharedString::from(format!("letra_linea_{indice}")))
+                    .id(gpui::ElementId::NamedInteger(
+                        SharedString::new_static("letra_linea"),
+                        indice as u64,
+                    ))
                     .relative()
                     .flex()
                     .justify_center()
@@ -890,7 +1013,7 @@ impl Raiz {
                         div()
                             .w_full()
                             .text_align(gpui::TextAlign::Center)
-                            .child(linea.texto.clone()),
+                            .child(textos[indice].clone()),
                     );
                 let fila = div()
                     .flex()
@@ -900,9 +1023,9 @@ impl Raiz {
                 columna = columna.child(fila);
             }
             if pestana_activa == PestanaLetras::Sincronizadas
-                && let Some(letra_actual) = letra.as_ref()
+                && let Some(letra_actual_id) = letra_id
             {
-                let es_archivo = letra_actual.id == ID_LETRA_ARCHIVO;
+                let es_archivo = letra_actual_id == ID_LETRA_ARCHIVO;
                 let debil_atrib = debil.clone();
                 let mut atrib = div()
                     .id("atribucion_letras_sinc")
@@ -950,22 +1073,13 @@ impl Raiz {
                 .track_focus(&foco_scroll)
                 .child(columna);
             let destino_recentrar: Option<(&'static str, bool)> =
-                if self.letras_pausa_seguir && sincronizada {
-                    let vista = self.scroll_letra_sinc.bounds();
-                    activa
-                        .and_then(|indice| {
-                            self.letras_medidas
-                                .borrow()
-                                .get(indice)
-                                .map(|rect| f32::from(rect.origin.y + rect.size.height / 2.0))
-                        })
-                        .and_then(|centro| {
-                            if centro < f32::from(vista.top()) {
-                                Some((RUTA_ICONO_SUBIR, true))
-                            } else if centro > f32::from(vista.bottom()) {
-                                Some((RUTA_ICONO_BAJAR, false))
+                if pestana_activa == PestanaLetras::Sincronizadas {
+                    self.direccion_recentrar_letras(&lineas, sincronizada)
+                        .map(|arriba| {
+                            if arriba {
+                                (RUTA_ICONO_SUBIR, true)
                             } else {
-                                None
+                                (RUTA_ICONO_BAJAR, false)
                             }
                         })
                 } else {
@@ -1009,7 +1123,7 @@ impl Raiz {
             if let Some((icono, arriba)) = destino_recentrar {
                 let debil_centrar = debil.clone();
                 let foco_boton = self.foco_subir_letras.clone();
-                let foco_clic = foco_boton.clone();
+                let foco_scroll_clic = self.foco_letras_scroll.clone();
                 let id = if arriba {
                     "letras-recentrar-subir"
                 } else {
@@ -1070,12 +1184,12 @@ impl Raiz {
                         // El botón flota sobre las líneas: este clic no debe
                         // saltar además a la línea que quede debajo.
                         cx.stop_propagation();
-                        foco_clic.focus(window, cx);
                         debil_centrar
                             .update(cx, |this, cx| {
                                 this.reanudar_letras(cx);
                             })
                             .ok();
+                        foco_scroll_clic.focus(window, cx);
                     });
                 if crate::comps::foco::anillo_visible(Some(&foco_boton), window) {
                     boton = boton.child(anillo_foco_pixelado(2.0));
@@ -1100,10 +1214,7 @@ impl Raiz {
         let debil_buscar = debil.clone();
         let buscando = self.letras_estado.fase == FaseLetras::Buscando;
         let estado_txt: String = if pestana_activa == PestanaLetras::Sincronizadas {
-            if letra
-                .as_ref()
-                .is_some_and(|letra| letra.id == ID_LETRA_ARCHIVO)
-            {
+            if letra_id == Some(ID_LETRA_ARCHIVO) {
                 cadena(Clave::LetrasPestanaArchivo).to_string()
             } else if self.letras_estado.desde_cache {
                 cadena(Clave::LetrasCache).to_string()
@@ -1230,15 +1341,9 @@ impl Raiz {
         let input = nuevo_estado(window, cx, valor.clone(), cadena(Clave::LetrasPlaceholder));
         let sub = cx.subscribe(&input, |_, _, _evento: &InputEvent, cx| cx.notify());
         enfocar_al_final(&input, &valor, window, cx);
-        let seleccion = self.letras_estado.seleccion.as_ref().and_then(|seleccion| {
-            self.letras_estado
-                .resultados
-                .iter()
-                .position(|resultado| resultado.letra.id == seleccion.letra.id)
-        });
         self.modal_elegir_letra = Some(ElegirLetra {
             input,
-            seleccion,
+            seleccion: None,
             lista_activa: false,
             cursor: None,
             bounds_resultados: Rc::new(RefCell::new(Vec::new())),
@@ -1284,16 +1389,11 @@ impl Raiz {
         cx.notify();
     }
 
-    pub(crate) fn confirmar_busqueda_modal_letras(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn confirmar_busqueda_modal_letras(&mut self, cx: &mut Context<Self>) {
         let Some(modal) = &self.modal_elegir_letra else {
             return;
         };
         let texto = modal.input.read(cx).value().to_string();
-        let _ = window;
         if texto.trim().is_empty() {
             self.reintentar_busqueda_letras(None, cx);
         } else {
@@ -1347,12 +1447,7 @@ impl Raiz {
         self.pestana_letras = PestanaLetras::Sincronizadas;
         self.ajustes.pestana_letras = PestanaLetras::Sincronizadas;
         self.persistir_ajustes(cx);
-        self.letras_pausa_seguir = false;
-        self.letras_pausa_hasta = None;
-        self.letras_offset_auto = Point::default();
-        self.letras_offset_esperado = None;
-        self.letras_cursor = None;
-        self.letras_animando = false;
+        self.limpiar_seguimiento_letras();
         self.scroll_letra_sinc
             .set_offset(Point::new(px(0.0), px(0.0)));
         self.cerrar_modal_letras(cx);
@@ -1458,7 +1553,7 @@ impl Raiz {
         }
 
         if clave == "enter" && sin_mods && en_input {
-            self.confirmar_busqueda_modal_letras(window, cx);
+            self.confirmar_busqueda_modal_letras(cx);
             return true;
         }
 
@@ -1473,10 +1568,22 @@ impl Raiz {
                         let inicial = cursor
                             .filter(|indice| *indice < total)
                             .or_else(|| {
-                                self.modal_elegir_letra
+                                let id = self
+                                    .modal_elegir_letra
                                     .as_ref()
                                     .and_then(|modal| modal.seleccion)
-                                    .filter(|indice| *indice < total)
+                                    .or_else(|| {
+                                        self.letras_estado
+                                            .seleccion
+                                            .as_ref()
+                                            .map(|seleccion| seleccion.letra.id)
+                                    });
+                                id.and_then(|id| {
+                                    self.letras_estado
+                                        .resultados
+                                        .iter()
+                                        .position(|resultado| resultado.letra.id == id)
+                                })
                             })
                             .unwrap_or(0);
                         if let Some(modal) = self.modal_elegir_letra.as_mut() {
@@ -1494,7 +1601,7 @@ impl Raiz {
             }
             if foco_buscar.is_focused(window) {
                 if clave == "enter" {
-                    self.confirmar_busqueda_modal_letras(window, cx);
+                    self.confirmar_busqueda_modal_letras(cx);
                 }
             } else if foco_cerrar.is_focused(window) {
                 self.cerrar_modal_letras(cx);
@@ -1578,7 +1685,7 @@ impl Raiz {
     ) -> Option<AnyElement> {
         let modal = self.modal_elegir_letra.as_ref()?;
         let input = modal.input.clone();
-        let seleccion = modal.seleccion;
+        let seleccion_id = modal.seleccion;
         let foco_panel = modal.foco_panel.clone();
         let foco_cerrar = modal.foco_cerrar.clone();
         let foco_buscar = modal.foco_buscar.clone();
@@ -1589,6 +1696,14 @@ impl Raiz {
         let lista_activa = modal.lista_activa;
         let cursor_lista = modal.cursor;
         let bounds_resultados = modal.bounds_resultados.clone();
+        let id = SharedString::from(format!("elegir_letra_{generacion}"));
+        let escala = crate::comps::overlays::escala_animacion_modal(
+            id.clone(),
+            cerrando,
+            window,
+            cx,
+        );
+        crate::tema::con_escala_uniforme(escala, || {
         let paleta = self.paleta_modal(cx);
         let acento = color(paleta.acento);
         let texto_c = color(paleta.texto);
@@ -1607,7 +1722,7 @@ impl Raiz {
             .map(|pista| pista.titulo.clone())
             .unwrap_or_default();
         let fase = self.letras_estado.fase;
-        let resultados = self.letras_estado.resultados.clone();
+        let resultados = &self.letras_estado.resultados;
         let seleccionada_id = self.letras_estado.seleccion.as_ref().map(|r| r.letra.id);
         let buscando = fase == FaseLetras::Buscando;
 
@@ -1643,9 +1758,9 @@ impl Raiz {
             })
             .foco(foco_buscar)
             .deshabilitado(buscando)
-            .on_click(move |_, window, cx| {
+            .on_click(move |_, _, cx| {
                 debil_buscar
-                    .update(cx, |this, cx| this.confirmar_busqueda_modal_letras(window, cx))
+                    .update(cx, |this, cx| this.confirmar_busqueda_modal_letras(cx))
                     .ok();
             });
 
@@ -1673,10 +1788,11 @@ impl Raiz {
             FaseLetras::Listo => {
                 let mut lista = div().flex().flex_col().gap(px(ESPACIO_M)).w_full();
                 for (indice, resultado) in resultados.iter().enumerate() {
-                    let elegida = seleccion == Some(indice);
-                    let es_cursor = lista_activa && cursor_lista == Some(indice);
                     let en_uso = seleccionada_id == Some(resultado.letra.id);
+                    let elegida = seleccion_id.map_or(en_uso, |id| id == resultado.letra.id);
+                    let es_cursor = lista_activa && cursor_lista == Some(indice);
                     let es_archivo = resultado.letra.id == ID_LETRA_ARCHIVO;
+                    let id_resultado = resultado.letra.id;
                     let debil_tarjeta = debil.clone();
                     let debil_usar = debil.clone();
                     let boton = if elegida {
@@ -1732,7 +1848,7 @@ impl Raiz {
                             debil_tarjeta
                                 .update(cx, |this, cx| {
                                     if let Some(modal) = this.modal_elegir_letra.as_mut() {
-                                        modal.seleccion = Some(indice);
+                                        modal.seleccion = Some(id_resultado);
                                         modal.lista_activa = false;
                                         modal.cursor = None;
                                         cx.notify();
@@ -1967,15 +2083,10 @@ impl Raiz {
             .child(div().w_full().flex().flex_col().flex_1().min_h(px(0.0)).child(contenido))
             .child(div().flex_shrink_0().child(atribucion));
 
-        let overlay = modal_animado(
-            SharedString::from(format!("elegir_letra_{generacion}")),
-            cerrando,
-            panel,
-            window,
-            cx,
-        );
+        let overlay = modal_animado(id, cerrando, panel, window, cx);
         let _ = foco_lista;
         Some(overlay.into_any_element())
+        })
     }
 }
 
