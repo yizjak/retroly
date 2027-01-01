@@ -54,7 +54,11 @@ rm -rf "$APPDIR"
 mkdir -p "$APPDIR"
 cp "$ICONO_FUENTE" "$ICONO"
 
-DESKTOP="$TRABAJO/retroly.desktop"
+# AppStream exige un ID de componente y un .desktop en nombre inverso de dominio.
+APP_ID="io.github.yizjak.Retroly"
+DESKTOP="$TRABAJO/$APP_ID.desktop"
+VERSION="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$REPO/Cargo.toml" | head -n 1)"
+FECHA="$(date +%F)"
 cat > "$DESKTOP" <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -67,12 +71,12 @@ Categories=AudioVideo;Audio;Player;
 StartupWMClass=Retroly
 EOF
 
-# Metadatos AppStream (appimagetool avisa si faltan).
+# Metadatos AppStream (appimagetool exige metainfo con ID inverso y releases).
 mkdir -p "$APPDIR/usr/share/metainfo"
-cat > "$APPDIR/usr/share/metainfo/retroly.appdata.xml" <<'EOF'
+cat > "$APPDIR/usr/share/metainfo/$APP_ID.metainfo.xml" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>retroly.desktop</id>
+  <id>$APP_ID.desktop</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>AGPL-3.0-only</project_license>
   <name>Retroly</name>
@@ -81,8 +85,11 @@ cat > "$APPDIR/usr/share/metainfo/retroly.appdata.xml" <<'EOF'
     <p>Reproductor de música retro-futurista con interfaz pixelada, casete 2.5D, letras sincronizadas y paleta extraída de la carátula.</p>
   </description>
   <url type="homepage">https://github.com/yizjak/retroly</url>
-  <launchable type="desktop-id">retroly.desktop</launchable>
+  <launchable type="desktop-id">$APP_ID.desktop</launchable>
   <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="$VERSION" date="$FECHA"/>
+  </releases>
 </component>
 EOF
 
